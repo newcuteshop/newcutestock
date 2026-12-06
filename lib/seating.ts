@@ -19,6 +19,16 @@ export type SeatRsvp = 'pending' | 'yes' | 'no' | 'maybe'
 export type SeatEventStatus = 'draft' | 'published' | 'closed'
 export type SeatTableShape = 'round' | 'rect' | 'square'
 export type SeatTableRole = 'guest' | 'head' | 'vip' | 'kids' | 'cocktail' | 'lounge'
+/** รูปแบบเลขที่นั่ง (fix-14): วนรอบโต๊ะ / ฝั่งละชุด / คี่-คู่ คนละฝั่ง (สองแบบหลัง = โต๊ะยาวเท่านั้น) */
+export type SeatNoScheme = 'around' | 'sides' | 'oddeven'
+/**
+ * เลขที่นั่งของโต๊ะ (supabase-fix-14) — ไม่มี = โต๊ะนี้ไม่ได้กำหนดเลขที่นั่ง (ทำงานแบบเดิม)
+ * labels = เลขของเก้าอี้ทุกตัว (รหัสเก้าอี้ a1/b3/r5 → เลข) ตัวแก้ผังคำนวณให้ด้วย lib/seatingChairs.ts ; หน้าอื่นอ่าน labels ตรงๆ
+ */
+export interface SeatNo {
+  scheme: SeatNoScheme; start: string; dir: 'cw' | 'ccw'; first: number; prefix?: string
+  manual?: Record<string, string>; labels: Record<string, string>
+}
 export type SeatItemType = 'table' | 'stage' | 'aisle' | 'arch' | 'dance-floor' | 'backdrop' | 'photo-booth' | 'monk-seats' | 'water-pouring'
   | 'led-screen' | 'speaker' | 'dj' | 'buffet' | 'food-station' | 'bar' | 'dessert' | 'refill' | 'dish-return' | 'cake'
   | 'registration' | 'gift' | 'souvenir' | 'guestbook' | 'sign' | 'entrance' | 'exit' | 'emergency-exit' | 'restroom' | 'parking'
@@ -31,6 +41,7 @@ export interface LayoutItem {
   locked?: boolean; fixed?: boolean; pub?: boolean; main?: boolean
   shape?: SeatTableShape; role?: SeatTableRole; prefix?: string; num?: number
   name?: string; name_en?: string; seats?: number; stoves?: number; hint?: string; hint_en?: string
+  seatno?: SeatNo
 }
 export interface LayoutBg { path: string; x: number; y: number; w: number; h: number; opacity: number; locked: boolean }
 export interface LayoutDoc { v: 1; room: { w: number; d: number }; grid: number; view_rot: 0 | 90 | 180 | 270; bg: LayoutBg | null; items: LayoutItem[] }
@@ -69,6 +80,8 @@ export interface SeatParty {
   rsvp: SeatRsvp; rsvp_adults: number | null; rsvp_kids: number | null; rsvp_message: string | null; rsvp_at: string | null
   rsvp_source: 'staff' | 'guest' | null; needs_review: boolean; dup_of: string | null; source: 'staff' | 'import' | 'walkin' | 'rsvp_open'
   token: string; table_id: string | null
+  /** ที่นั่งที่เลือกไว้ (รหัสเก้าอี้ในโต๊ะ table_id) — null = ยังไม่ระบุที่นั่ง (fix-14) */
+  chairs: string[] | null
   checked_in_at: string | null; arrived_adults: number | null; arrived_kids: number | null; checkin_desk: string | null; checked_in_by_name: string | null
   created_at: string; updated_at: string
 }
@@ -81,6 +94,8 @@ export interface SeatPublicItem {
   shape?: SeatTableShape; role?: SeatTableRole; label?: string; label_en?: string; code?: string
   name?: string; name_en?: string; seats?: number; hint?: string; hint_en?: string; main?: boolean; color?: string
 }
+/** เลขที่นั่งของแขกเอง (หน้าแขก) — key = รหัสเก้าอี้ (ไฮไลต์ในแผนที่), label = เลขที่แสดง */
+export interface SeatPublicChair { key: string; label: string }
 export interface SeatPublicTable { id: string; code: string; title: string; title_en: string | null; hint: string | null; hint_en: string | null; seats: number; free: number }
 export interface SeatPublicEvent {
   state: 'ok' | 'draft' | 'closed' | 'not_found'
@@ -96,11 +111,11 @@ export interface SeatPublicEvent {
   map?: { room: { w: number; d: number }; view_rot: 0 | 90 | 180 | 270; items: SeatPublicItem[] }
   updated_at?: string
 }
-export interface SeatPublicMatch { name: string; nickname: string | null; side: SeatSide; group: string | null; size: number; table: SeatPublicTable | null; tablemates?: string[]; tablemates_total?: number }
+export interface SeatPublicMatch { name: string; nickname: string | null; side: SeatSide; group: string | null; size: number; table: SeatPublicTable | null; tablemates?: string[]; tablemates_total?: number; chairs?: SeatPublicChair[] }
 export interface SeatPublicSearch { state: 'ok' | 'lookup_off' | 'too_short' | 'busy' | 'draft' | 'closed' | 'not_found'; results: SeatPublicMatch[]; more: boolean; too_many: boolean }
 export interface SeatPublicParty {
   name: string; nickname: string | null; side: SeatSide; invited: { adults: number; kids: number }; size: number
-  table: SeatPublicTable | null; tablemates?: string[]; tablemates_total?: number; checked_in: boolean
+  table: SeatPublicTable | null; tablemates?: string[]; tablemates_total?: number; chairs?: SeatPublicChair[]; checked_in: boolean
   rsvp: { status: SeatRsvp; adults: number | null; kids: number | null; no_pork: boolean; vegetarian: boolean; allergy: string | null; message: string | null; answered_at: string | null }
   rsvp_editable: boolean; rsvp_allow_more: boolean
 }
@@ -145,6 +160,36 @@ const VIEW_ROTS: readonly (0 | 90 | 180 | 270)[] = [0, 90, 180, 270]
 const COLOR_RE = /^#[0-9A-Fa-f]{6}$/
 const PREFIX_RE = /^[A-Za-zก-ฮ0-9]{0,4}$/
 const BG_PATH_RE = /^bg\/[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/
+// เลขที่นั่ง (fix-14) — ชุดเดียวกับ lib/seatingChairs.ts และ seat_check_seatno ในฐานข้อมูล
+const SEATNO_SCHEMES: readonly SeatNoScheme[] = ['around', 'sides', 'oddeven']
+const CHAIR_KEY_RE = /^[a-er][1-9][0-9]?$/
+const SEAT_LABEL_RE = /^[0-9A-Za-zก-ฮ][0-9A-Za-zก-ฮ.-]{0,7}$/
+const SEAT_PREFIX_RE = /^[A-Za-zก-ฮ0-9]{0,3}$/
+
+/**
+ * รหัสเก้าอี้ทั้งหมดของโต๊ะ — สำเนาของ chairKeys() ใน lib/seatingChairs.ts (ไฟล์นี้ import ของจริงไม่ได้ ;
+ * tools/seat-tests/chairs.test.mjs เทียบสองชุดให้ และตรงกับ seat_chair_keys() ในฐานข้อมูล)
+ */
+export function seatChairKeys(shape: string | undefined, seats: number | undefined): string[] {
+  const n = seats ?? 0
+  if (!Number.isInteger(n) || n < 1 || n > 60) return []
+  const out: string[] = []
+  if (shape === 'round' || !shape) {
+    for (let i = 1; i <= n; i++) out.push(`r${i}`)
+    return out
+  }
+  if (shape === 'square' && n >= 4) {
+    ['a', 'b', 'c', 'd'].forEach((s, k) => {
+      const per = Math.floor(n / 4) + (k < n % 4 ? 1 : 0)
+      for (let i = 1; i <= per; i++) out.push(`${s}${i}`)
+    })
+    return out
+  }
+  const top = Math.ceil(n / 2)
+  for (let i = 1; i <= top; i++) out.push(`a${i}`)
+  for (let i = 1; i <= n - top; i++) out.push(`b${i}`)
+  return out
+}
 
 // ---------------------------------------------------------------------------
 // ตัวอ่านค่าพื้นฐาน (ไม่ throw)
@@ -267,6 +312,30 @@ function parseBg(raw: unknown): LayoutBg | null {
   }
 }
 
+/** เลขที่นั่งจาก JSON (ไม่ throw) — ไม่มี labels = ไม่มีเลขที่นั่ง */
+function parseSeatNo(v: unknown): SeatNo | undefined {
+  const o = asObj(v)
+  const lo = o ? asObj(o.labels) : null
+  if (!o || !lo) return undefined
+  const labels: Record<string, string> = {}
+  for (const [k, x] of Object.entries(lo)) if (CHAIR_KEY_RE.test(k) && typeof x === 'string' && x !== '') labels[k] = x
+  const manual: Record<string, string> = {}
+  for (const [k, x] of Object.entries(asObj(o.manual) ?? {})) {
+    if (CHAIR_KEY_RE.test(k) && typeof x === 'string' && SEAT_LABEL_RE.test(x)) manual[k] = x
+  }
+  const prefix = typeof o.prefix === 'string' && o.prefix !== '' && SEAT_PREFIX_RE.test(o.prefix) ? o.prefix : undefined
+  const first = intN(o.first)
+  return {
+    scheme: oneOf(o.scheme, SEATNO_SCHEMES, 'around'),
+    start: typeof o.start === 'string' && CHAIR_KEY_RE.test(o.start) ? o.start : Object.keys(labels)[0] ?? 'a1',
+    dir: o.dir === 'ccw' ? 'ccw' : 'cw',
+    first: first !== null && first >= 0 && first <= 9999 ? first : 1,
+    ...(prefix ? { prefix } : {}),
+    ...(Object.keys(manual).length > 0 ? { manual } : {}),
+    labels,
+  }
+}
+
 function optText(o: Record<string, unknown>, key: string, max: number): string | undefined {
   const s = typeof o[key] === 'string' ? (o[key] as string) : ''
   return s.trim() === '' ? undefined : s.slice(0, max)
@@ -321,6 +390,8 @@ function parseItem(raw: unknown): LayoutItem | null {
     if (hint !== undefined) it.hint = hint
     const hintEn = optText(o, 'hint_en', LAYOUT_LIMITS.hintMax)
     if (hintEn !== undefined) it.hint_en = hintEn
+    const seatno = parseSeatNo(o.seatno)
+    if (seatno) it.seatno = seatno
   }
   return it
 }
@@ -369,6 +440,61 @@ function textErr(o: Record<string, unknown>, key: string, max: number, tag: stri
   if (v === '') return undefined
   if (Array.from(v).length > max) { errors.push(`${tag}: ${label}ยาวเกิน ${max} ตัวอักษร`); return undefined }
   return v
+}
+/** ตรวจเลขที่นั่งของโต๊ะ 1 ตัว (เกณฑ์/ข้อความเดียวกับ seat_check_seatno ในฐานข้อมูล) — ผิด = ใส่ errors ; คืนค่าที่ทำมาตรฐานแล้ว */
+function checkSeatNo(raw: unknown, where: string, shape: SeatTableShape, seats: number, errors: string[]): SeatNo | undefined {
+  const o = raw && typeof raw === 'object' && !Array.isArray(raw) ? (raw as Record<string, unknown>) : null
+  if (!o) { errors.push(`${where}: เลขที่นั่งไม่ถูกต้อง`); return undefined }
+  const scheme = oneOfN(o.scheme, SEATNO_SCHEMES)
+  if (!scheme) { errors.push(`${where}: รูปแบบเลขที่นั่งไม่ถูกต้อง`); return undefined }
+  if (scheme !== 'around' && shape !== 'rect') errors.push(`${where}: โต๊ะกลม/สี่เหลี่ยมจัตุรัสใช้เลขแบบวนรอบโต๊ะเท่านั้น`)
+  let dir: 'cw' | 'ccw' = 'cw'
+  if (o.dir !== undefined && o.dir !== null) {
+    if (o.dir === 'cw' || o.dir === 'ccw') dir = o.dir
+    else errors.push(`${where}: ทิศทางเลขที่นั่งไม่ถูกต้อง`)
+  }
+  const first = typeof o.first === 'number' && Number.isInteger(o.first) && o.first >= 0 && o.first <= 9999 ? o.first : null
+  if (first === null) errors.push(`${where}: เลขที่นั่งแรกต้องเป็น 0–9999`)
+  let prefix: string | undefined
+  if (o.prefix !== undefined && o.prefix !== null) {
+    if (typeof o.prefix === 'string' && SEAT_PREFIX_RE.test(o.prefix)) prefix = o.prefix || undefined
+    else errors.push(`${where}: อักษรนำหน้าเลขที่นั่งใช้ได้เฉพาะตัวอักษร/ตัวเลข ไม่เกิน 3 ตัว`)
+  }
+  const lo = o.labels && typeof o.labels === 'object' && !Array.isArray(o.labels) ? (o.labels as Record<string, unknown>) : null
+  if (!lo) { errors.push(`${where}: ยังไม่มีเลขของเก้าอี้ — เปิดตัวแก้ผังแล้วบันทึกใหม่`); return undefined }
+  const keys = seatChairKeys(shape, seats)
+  const lk = Object.keys(lo)
+  if (lk.length !== keys.length || lk.some(k => !keys.includes(k))) {
+    errors.push(`${where}: เลขที่นั่งไม่ตรงกับเก้าอี้ของโต๊ะ (ต้องมีครบ ${seats} ที่) — เปิดตัวแก้ผังแล้วบันทึกใหม่`)
+  }
+  const labels: Record<string, string> = {}
+  const seen = new Set<string>()
+  for (const k of lk.slice().sort()) {
+    const v = lo[k]
+    if (typeof v !== 'string' || !SEAT_LABEL_RE.test(v)) {
+      errors.push(`${where}: เลขที่นั่ง "${String(v ?? '').slice(0, 12)}" ใช้ได้เฉพาะตัวอักษร/ตัวเลข 1–8 ตัว`)
+      continue
+    }
+    if (seen.has(v.toUpperCase())) errors.push(`${where}: เลขที่นั่ง ${v} ซ้ำกัน`)
+    seen.add(v.toUpperCase())
+    labels[k] = v
+  }
+  const start = typeof o.start === 'string' && keys.includes(o.start) ? o.start : null
+  if (!start) errors.push(`${where}: เก้าอี้เริ่มต้นไม่ถูกต้อง`)
+  let manual: Record<string, string> | undefined
+  if (o.manual !== undefined && o.manual !== null) {
+    const mo = typeof o.manual === 'object' && !Array.isArray(o.manual) ? (o.manual as Record<string, unknown>) : null
+    const entries = mo ? Object.entries(mo) : []
+    if (!mo || entries.some(([k, v]) => !keys.includes(k) || typeof v !== 'string' || !SEAT_LABEL_RE.test(v))) {
+      errors.push(`${where}: เลขที่แก้เองไม่ถูกต้อง`)
+    } else if (entries.length > 0) {
+      manual = Object.fromEntries(entries) as Record<string, string>
+    }
+  }
+  return {
+    scheme, start: start ?? keys[0] ?? 'a1', dir, first: first ?? 1,
+    ...(prefix ? { prefix } : {}), ...(manual ? { manual } : {}), labels,
+  }
 }
 function utf8Bytes(s: string): number {
   if (typeof TextEncoder !== 'undefined') return new TextEncoder().encode(s).length
@@ -483,6 +609,11 @@ export function normalizeLayout(input: unknown): { doc: LayoutDoc; errors: strin
       if (hint !== undefined) it.hint = hint
       const hintEn = textErr(io, 'hint_en', L.hintMax, tag, 'คำบอกทางภาษาอังกฤษ', errors)
       if (hintEn !== undefined) it.hint_en = hintEn
+      if (io.seatno !== undefined && io.seatno !== null) {
+        const where = it.num !== undefined ? `โต๊ะ ${tableCode(it)}` : it.name ? `โต๊ะ ${it.name}` : tag
+        const seatno = checkSeatNo(io.seatno, where, it.shape, it.seats ?? 0, errors)
+        if (seatno) it.seatno = seatno
+      }
       if (it.num !== undefined) {
         const code = tableCode(it)
         const prev = codes.get(code.toLowerCase())
@@ -781,6 +912,12 @@ const SIDES: readonly SeatSide[] = ['groom', 'bride', 'both']
 const RSVPS: readonly SeatRsvp[] = ['pending', 'yes', 'no', 'maybe']
 const SOURCES = ['staff', 'import', 'walkin', 'rsvp_open'] as const
 
+/** รหัสเก้าอี้ของแขก (ไม่มี/ผิดรูปแบบ = null) */
+function chairList(v: unknown): string[] | null {
+  const out = Array.from(new Set(asArr(v).filter((x): x is string => typeof x === 'string' && CHAIR_KEY_RE.test(x)))).slice(0, 60)
+  return out.length > 0 ? out : null
+}
+
 export function parseSeatParty(raw: unknown): SeatParty | null {
   const o = asObj(raw)
   if (!o) return null
@@ -817,6 +954,7 @@ export function parseSeatParty(raw: unknown): SeatParty | null {
     source: oneOf(o.source, SOURCES, 'staff'),
     token: str(o.token),
     table_id: tableId || null,
+    chairs: tableId ? chairList(o.chairs) : null,
     checked_in_at: strN(o.checked_in_at),
     arrived_adults: intN(o.arrived_adults),
     arrived_kids: intN(o.arrived_kids),

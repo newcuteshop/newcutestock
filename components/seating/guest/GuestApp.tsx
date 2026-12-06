@@ -215,7 +215,7 @@ export default function GuestApp({
   const updatedText = evAt ? t('updated_at', { time: timeOf(evAt) }) : ''
   const origin = typeof window !== 'undefined' ? window.location.origin : ''
 
-  function mapBlock(highlightId: string | null, highlightLabel?: string, showTableButton = true): ReactNode {
+  function mapBlock(highlightId: string | null, highlightLabel?: string, showTableButton = true, chairs: GuestResult['chairs'] | null = null): ReactNode {
     if (!ev?.map) return null
     const code = highlightId ? items.find(i => i.id === highlightId)?.code ?? '' : ''
     return (
@@ -227,6 +227,7 @@ export default function GuestApp({
           landmark={landmark}
           onLandmark={setLandmark}
           showTableButton={showTableButton}
+          chairs={chairs}
           ariaLabel={code ? t('map_label_table', { code }) : t('map_label')}
         />
       </Suspense>
@@ -246,7 +247,8 @@ export default function GuestApp({
           updatedText={updatedText}
           onBack={opts.onBack}
           backHref={opts.backHref}
-          map={mapBlock(r.table?.id ?? null)}
+          map={mapBlock(r.table?.id ?? null, undefined, true, r.chairs ?? null)}
+          viewRot={ev?.map?.view_rot ?? 0}
         >
           {opts.children}
         </ResultCard>

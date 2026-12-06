@@ -7,7 +7,7 @@
 supabase-schema.sql → supabase-indexes.sql → supabase-users.sql → supabase-fix-01.sql → supabase-fix-02.sql
 → supabase-fix-03-integrations.sql → supabase-fix-04-pos.sql → supabase-fix-05-rental.sql
 → supabase-fix-06-rental-online.sql → supabase-fix-07-wedding.sql → supabase-fix-08-lock-order.sql → supabase-fix-09-wedding-pay-on-event-day.sql → supabase-fix-10-wedding-package-detail.sql
-→ supabase-fix-11-wedding-source-detail.sql → supabase-fix-12-seating.sql → supabase-fix-13-seating-tablemates.sql
+→ supabase-fix-11-wedding-source-detail.sql → supabase-fix-12-seating.sql → supabase-fix-13-seating-tablemates.sql → supabase-fix-14-seating-seatnumbers.sql
 ```
 
 (`supabase-cron-integrations.sql` และ `supabase-cleanup-test-data.sql` ไม่ได้โหลด — ต้องใช้ pg_cron/pg_net ของ Supabase)
@@ -100,3 +100,4 @@ export function register(test) {
 | `95-seat-onsite` | เช็คอินกดซ้ำ/สองเครื่องไม่นับซ้ำ, แก้จำนวน, ยกเลิกต้องมีเหตุผล, walk-in (ครั้งเดียว + client_id เดิม), แขกงานอื่น, งานเก็บถาวร/ลบข้อมูลแล้วแก้ไม่ได้, ตัวเลขรวม = ผลรวมรายชื่อ |
 | `96-seat-envelopes` | บันทึกซองช่วยงาน (fix-12 ข้อ 14.5): สิทธิ์ 7 ฟังก์ชัน × ทุกบทบาท + ตารางซองอ่าน/เขียนตรงไม่ได้ทุกบทบาท (รวม service_role), เลขซองรันไม่ซ้ำไม่ข้าม/client_id เดิม, ยอด 0/ว่าง = ไม่ระบุยอด, ใครเห็นยอด (own/all/manager), แก้-ยกเลิก-กู้คืน + ประวัติค่าเดิม→ใหม่, นับเงินปิดยอด (เงินสดไม่ยกเลิก), ไม่หลุดหน้าแขก, ลบข้อมูลส่วนตัว, ลบงานที่มีซองไม่ได้, รันไฟล์ซ้ำ |
 | `97-seat-tablemates` | fix-13 เพื่อนร่วมโต๊ะเป็นค่าเริ่มต้น (06/12/2569): ตารางตรวจผลทุกแถว "ถูกต้อง", ฐานข้อมูลแบบ production (ค่าเริ่มต้นเดิม = ปิด) → งานเดิมทุกงานเปิด + จดประวัติ + เวอร์ชันงานขยับ, งานใหม่เปิดเอง, เจ้าภาพปิดแล้วหน้าแขกไม่เห็น, รันซ้ำไม่เปิดงานที่ปิดเอง, tablemates_total + เพดาน 12 ชื่อ (ไม่รวมตัวเอง/ไม่มา/รอตรวจ), ชื่อสั้นตัดที่ช่องว่างทุกแบบ (เว้นวรรคไม่ตัดบรรทัด/แท็บ/U+3000 ไม่หลุดนามสกุล), ยังไม่รัน fix-12 = หยุดพร้อมข้อความไทย, รัน fix-12 ซ้ำแล้วตารางตรวจผลจับได้, สิทธิ์ตัวช่วยไม่เปลี่ยน |
+| `98-seat-seatnumbers` | fix-14: เลขที่นั่งรายเก้าอี้ — รหัสเก้าอี้ตรงกับแอป, ตรวจ/จัดรูปเลขในผัง, เลือก/สลับ/ล้างที่นั่งผ่าน seat_assign (ซ้ำไม่ได้, ไม่เกินจำนวนที่ใช้), แก้ผังจนเก้าอี้หาย = ถามก่อน, หน้าแขกเห็นเฉพาะที่นั่งตัวเอง, รันซ้ำ/รัน fix-12 ซ้ำจับได้ |

@@ -2,15 +2,28 @@
 // ===== ร้านผังงานแต่ง: จัด/ย้าย/เอาออกจากโต๊ะ (seat_assign) ใช้ร่วมกันทุกจุดของแท็บแขก =====
 // - แสดงผลที่หน้าจอหลังเซิร์ฟเวอร์ยืนยันเท่านั้น (ระหว่างรอ แขกที่กำลังย้ายขึ้นสถานะ "กำลังย้าย")
 // - โต๊ะจะเกิน → ถามก่อน (OverCapacityDialog) → ยืนยัน = ส่งซ้ำแบบ p_force
+// - fix-14: move มี chairs ได้ (array = เลือกที่นั่ง, null/[] = ล้าง, ไม่ส่ง = ไม่แตะ) ; เก้าอี้ชนกับกลุ่มอื่น (chair_taken) = ไม่บันทึกอะไร + โหลดใหม่
 // - ไม่รู้ผล (เน็ตหลุด) → แจ้ง + อัปเดตข้อมูลจากเซิร์ฟเวอร์ (การย้ายไปโต๊ะเดิมซ้ำไม่มีผลเสีย กดใหม่ได้)
 import { useCallback, useMemo, useRef, useState } from 'react'
 import { createClient } from '@/lib/supabase/client'
 import { parseSeatList, parseSeatParty } from '@/lib/seating'
-import { UNSURE_MSG, seatErrorText, seatRpc } from '@/components/seating/rpc'
+import { UNSURE_MSG, isChairTaken, seatErrorText, seatRpc } from '@/components/seating/rpc'
 import { useSeatEvent } from '@/components/seating/store/EventStore'
 import OverCapacityDialog, { type OverRow } from './OverCapacityDialog'
 
-export interface AssignMove { party_id: string; table_id: string | null }
+export interface AssignMove {
+  party_id: string
+  table_id: string | null
+  chairs?: string[] | null
+  /** เปลี่ยนที่นั่งอย่างเดียว (หน้าต่างเลือกที่นั่ง) — แขกถูกย้ายโต๊ะจากเครื่องอื่นแล้ว = เซิร์ฟเวอร์ไม่บันทึก (ไม่ย้ายกลับ) */
+  same_table?: boolean
+}
+
+function sameChairs(a: readonly string[] | null | undefined, b: readonly string[] | null | undefined): boolean {
+  const x = a ?? []
+  const y = b ?? []
+  return x.length === y.length && x.every((k, i) => k === y[i])
+}
 export type AssignOutcome = 'applied' | 'cancelled' | 'failed'
 export type Notify = (t: { ok: boolean; text: string }) => void
 
@@ -61,8 +74,12 @@ export function useSeatAssign(notify: Notify) {
       notifyRef.current({ ok: false, text: 'แขกบางรายการกำลังย้ายอยู่ รอสักครู่แล้วลองใหม่' })
       return 'cancelled'
     }
-    // ไม่ส่งรายการที่อยู่โต๊ะนั้นแล้ว
-    const real = moves.filter(m => (st.partiesById.get(m.party_id)?.table_id ?? null) !== m.table_id)
+    // ไม่ส่งรายการที่อยู่โต๊ะนั้นแล้ว (และที่นั่งไม่เปลี่ยน)
+    const real = moves.filter(m => {
+      const cur = st.partiesById.get(m.party_id)
+      if ((cur?.table_id ?? null) !== m.table_id) return true
+      return m.chairs !== undefined && !sameChairs(cur?.chairs, m.chairs)
+    })
     if (real.length === 0) return 'applied'
     const realIds = real.map(m => m.party_id)
     mark(realIds, true)
@@ -98,6 +115,7 @@ export function useSeatAssign(notify: Notify) {
       }
       if (res.answered) {
         notifyRef.current({ ok: false, text: seatErrorText(res.error) })
+        if (isChairTaken(res.error)) void storeRef.current.sync()
       } else {
         notifyRef.current({ ok: false, text: UNSURE_MSG })
         void storeRef.current.sync()

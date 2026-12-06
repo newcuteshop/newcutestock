@@ -9,8 +9,10 @@ import { expectedCounts, partyFlags, sizeText } from './onsiteModel'
 const MAX_ROWS = 50
 
 export default function CheckinSearch({
-  query, onQuery, results, title, tableCodes, groups, onOpen, onScan, onWalkin,
+  query, onQuery, results, title, tableCodes, groups, onOpen, onScan, onWalkin, seatTextOf,
 }: {
+  /** เลขที่นั่งของแขก ("5–8") — fix-14 */
+  seatTextOf?: (p: SeatParty) => string
   query: string
   onQuery: (q: string) => void
   results: readonly SeatParty[] | null
@@ -70,6 +72,7 @@ export default function CheckinSearch({
                   <div className="w-16 shrink-0 text-center">
                     <p className="text-xs text-gray-600">โต๊ะ</p>
                     <p className="text-2xl font-extrabold leading-tight text-brand-700 break-all">{code || '-'}</p>
+                    {seatTextOf && seatTextOf(p) && <p className="text-sm font-semibold text-brand-700 break-words">ที่ {seatTextOf(p)}</p>}
                   </div>
                   <div className="min-w-0 flex-1">
                     <p className="font-semibold text-gray-900 break-words">

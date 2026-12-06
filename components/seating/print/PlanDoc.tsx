@@ -59,6 +59,7 @@ const PlanDoc = forwardRef<HTMLDivElement, {
         meta={<>ห้อง {doc.room.w} × {doc.room.d} ม.<br />{tables.length} โต๊ะ · {seats} ที่นั่ง · จัดแล้ว {seated} คน</>}
       />
       <LayoutSvg
+        seatNumbers={false}
         doc={doc}
         fills={fills}
         showFillText={showFill}

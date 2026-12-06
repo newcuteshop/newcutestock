@@ -11,6 +11,8 @@ import { FILL_STATE_LABEL, fillText, parseSeatList, parseSeatParty, partyNeed, t
 import { UNSURE_MSG, seatErrorText, seatRpc } from '@/components/seating/rpc'
 import { useSeatEvent } from '@/components/seating/store/EventStore'
 import { sortedTables, suggestTables } from './onsiteModel'
+import { seatTextOf, tableItemOf, withSuggestedChairs } from '@/components/seating/guests/chairMoves'
+import { chairsText } from '@/lib/seatingChairs'
 
 type Over = { code: string; seats: number; need: number }
 
@@ -44,6 +46,13 @@ export default function MoveTableDialog({
   }, [tables, q])
 
   const targetCode = target ? tableCode(tables.find(t => t.id === target) ?? { type: 'table' }) : ''
+  // fix-14: โต๊ะปลายทางมีเลขที่นั่ง → เสนอเก้าอี้ติดกัน ; ที่นั่งเดิมถูกล้างเมื่อย้ายโต๊ะ
+  const move = useMemo(
+    () => (target === undefined ? null : withSuggestedChairs(event?.layout, store.parties, [{ party_id: party.id, table_id: target }], event?.kids_take_seat ?? true)[0]),
+    [target, event?.layout, event?.kids_take_seat, store.parties, party.id],
+  )
+  const newSeatText = move?.chairs && target ? chairsText(tableItemOf(event?.layout, target), move.chairs) : ''
+  const oldSeatText = seatTextOf(event?.layout, party)
 
   async function submit(force: boolean) {
     if (busyRef.current || target === undefined || !event) return
@@ -52,7 +61,7 @@ export default function MoveTableDialog({
     setMsg(null)
     try {
       const res = await seatRpc(sb, 'seat_assign', {
-        p_event_id: event.id, p_moves: [{ party_id: party.id, table_id: target }], p_force: force,
+        p_event_id: event.id, p_moves: [move ?? { party_id: party.id, table_id: target }], p_force: force,
       })
       if (!res.ok) {
         if (res.answered) setMsg({ tone: 'err', text: seatErrorText(res.error) })
@@ -104,6 +113,13 @@ export default function MoveTableDialog({
             />
           )}
           <DialogMessage tone={msg?.tone ?? 'err'} text={msg?.text ?? ''} />
+          {target !== undefined && target !== party.table_id && (newSeatText || oldSeatText) && (
+            <p className="text-sm text-gray-700">
+              {newSeatText ? `จะได้ที่นั่ง ${newSeatText}` : ''}
+              {newSeatText && oldSeatText ? ' · ' : ''}
+              {oldSeatText ? `ที่นั่งเดิม (${oldSeatText}) จะถูกล้าง` : ''}
+            </p>
+          )}
           <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
             <button type="button" className="btn-secondary" onClick={onClose} disabled={busy}>ยกเลิก</button>
             {over && over.length > 0 ? (

@@ -12,6 +12,8 @@ import { isSpecialTable, plannableTables, toPlanParty, toPlanTables } from './pl
 import { SwitchRow, namesPreview } from './partyBits'
 import { intIn } from './guestRpc'
 import type { AssignMove, AssignOutcome } from './useAssign'
+import { withSuggestedChairs } from './chairMoves'
+import { hasSeatNumbers } from '@/lib/seatingChairs'
 
 /** ตัวอย่างผลการจัด: โต๊ะ → ชื่อแขก + ที่นั่งหลังจัด ; จัดไม่ลง = รายชื่อ */
 export function PlanPreview({
@@ -66,6 +68,7 @@ export default function AutoSeatDialog({
   const [special, setSpecial] = useState(false)
   const [spare, setSpare] = useState(String(event?.spare_seats ?? 1))
   const [busy, setBusy] = useState(false)
+  const [seatNos, setSeatNos] = useState(true)
   const groupsById = useMemo(() => new Map(groups.map(g => [g.id, g])), [groups])
 
   const computed = useMemo(() => {
@@ -95,7 +98,10 @@ export default function AutoSeatDialog({
   if (!event || !computed) return null
   const { plan, tables, todo, needs } = computed
   // ทั้งหมด: แขกที่จัดไม่ลงจะไม่ถูกย้าย (คงโต๊ะเดิม)
-  const moves: AssignMove[] = plan.moves.map(m => ({ party_id: m.party_id, table_id: m.table_id }))
+  const baseMoves: AssignMove[] = plan.moves.map(m => ({ party_id: m.party_id, table_id: m.table_id }))
+  // fix-14: โต๊ะที่มีเลขที่นั่ง → เลือกเก้าอี้ติดกันให้ด้วย
+  const anyNumbered = event.layout.items.some(i => i.type === 'table' && hasSeatNumbers(i))
+  const moves: AssignMove[] = anyNumbered && seatNos ? withSuggestedChairs(event.layout, parties, baseMoves, event.kids_take_seat) : baseMoves
 
   async function apply() {
     if (busy || moves.length === 0 || locked) return
@@ -137,6 +143,7 @@ export default function AutoSeatDialog({
         </div>
       </div>
       <SwitchRow label="ใช้โต๊ะพิเศษด้วย" hint="โต๊ะบ่าวสาว / ค็อกเทล / โซฟา" checked={special} onChange={setSpecial} />
+      {anyNumbered && <SwitchRow label="จัดเลขที่นั่งให้ด้วย (โต๊ะที่มีเลขที่นั่ง)" hint="เลือกเก้าอี้ติดกันให้แต่ละกลุ่ม" checked={seatNos} onChange={setSeatNos} />}
       <div className="max-w-xs">
         <label className="field-label" htmlFor="auto-spare">เว้นที่ว่างต่อโต๊ะ (ที่)</label>
         <input id="auto-spare" className="input" type="number" inputMode="numeric" min={0} max={10} value={spare} onChange={e => setSpare(e.target.value)} />

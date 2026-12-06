@@ -4,7 +4,7 @@ import { SIDE_LABEL, coupleTitle, type SeatEvent, type SeatParty } from '@/lib/s
 import { formatThaiDateTime, formatThaiDayLong } from '@/lib/format'
 import { expectedCounts, partyFlags } from '@/components/seating/onsite/onsiteModel'
 import { DocHead, SeatDocFrame } from './SeatDocKit'
-import { SIDE_FILTER_LABEL, byThaiName, type SideFilter, type TableInfo } from './printModel'
+import { SIDE_FILTER_LABEL, byThaiName, partySeatText, type SideFilter, type TableInfo } from './printModel'
 
 export default function DeskListDoc({
   event, parties, tables, groupNames, side, printedAt,
@@ -17,6 +17,7 @@ export default function DeskListDoc({
   printedAt: Date
 }) {
   const code = new Map(tables.map(t => [t.table.id, t.code]))
+  const tableOf = new Map(tables.map(t => [t.table.id, t.table]))
   const list = parties.slice().sort(byThaiName)
   return (
     <SeatDocFrame paper="A4" orientation="portrait" label="รายชื่อโต๊ะลงทะเบียน">
@@ -51,7 +52,7 @@ export default function DeskListDoc({
                 <td className="nw">{SIDE_LABEL[p.side].replace('ฝ่าย', '')}</td>
                 <td>{p.group_id ? groupNames.get(p.group_id) ?? '' : ''}</td>
                 <td className="c">{e.adults}/{e.kids}</td>
-                <td className="c" style={{ fontWeight: 700 }}>{p.table_id ? code.get(p.table_id) ?? '' : '-'}</td>
+                <td className="c" style={{ fontWeight: 700 }}>{p.table_id ? `${code.get(p.table_id) ?? ''}${partySeatText(tableOf.get(p.table_id), p) ? ` · ${partySeatText(tableOf.get(p.table_id), p)}` : ''}` : '-'}</td>
                 <td className="c"><span className="sdoc-blank" /></td>
                 <td>{notes.join(', ')}</td>
               </tr>

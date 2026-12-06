@@ -19,7 +19,7 @@ export type SaveStatus = 'saved' | 'dirty' | 'saving' | 'error' | 'unsure' | 'co
 export type LayoutSaveResult =
   | { status: 'ok'; rev: LayoutRev; savedAt: string }
   | { status: 'conflict' }
-  | { status: 'unassign'; count: number }
+  | { status: 'unassign'; count: number; kind?: 'tables' | 'chairs'; chairs?: number }
   | { status: 'error'; message: string }
   | { status: 'unsure'; message: string }
 
@@ -40,6 +40,10 @@ export interface Autosave {
   errors: string[]
   savedAt: string | null
   unassignCount: number
+  /** รอยืนยันเรื่องอะไร: tables = ลบโต๊ะที่มีแขก ; chairs = เก้าอี้ที่แขกเลือกไว้จะหายไป (fix-14) */
+  unassignKind: 'tables' | 'chairs'
+  /** kind 'tables': แขกโต๊ะอื่นที่เก้าอี้ที่เลือกไว้จะหายไปด้วยเมื่อยืนยัน (fix-14 — ถามครั้งเดียวให้ครบ) */
+  unassignChairs: number
   rev: () => LayoutRev
   savedDoc: () => LayoutDoc
   /** ไม่มีที่แก้ค้าง + ไม่มีคำขอค้าง */
@@ -73,6 +77,8 @@ export default function useAutosave(opts: {
   const [errors, setErrors] = useState<string[]>([])
   const [savedAt, setSavedAt] = useState<string | null>(opts.savedAtInitial ?? null)
   const [unassignCount, setUnassignCount] = useState(0)
+  const [unassignKind, setUnassignKind] = useState<'tables' | 'chairs'>('tables')
+  const [unassignChairs, setUnassignChairs] = useState(0)
 
   const docRef = useRef(doc)
   docRef.current = doc
@@ -170,6 +176,8 @@ export default function useAutosave(opts: {
       case 'unassign':
         paused.current = true
         setUnassignCount(res.count)
+        setUnassignKind(res.kind ?? 'tables')
+        setUnassignChairs(res.chairs ?? 0)
         setStatus('unassign')
         return
       case 'error':
@@ -273,7 +281,7 @@ export default function useAutosave(opts: {
   }, [router])
 
   return {
-    status, message, errors, savedAt, unassignCount,
+    status, message, errors, savedAt, unassignCount, unassignKind, unassignChairs,
     rev: () => revRef.current,
     savedDoc: () => savedDocRef.current,
     isClean: () => !inflight.current && docRef.current === savedDocRef.current,

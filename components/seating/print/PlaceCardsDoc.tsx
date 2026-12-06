@@ -1,4 +1,5 @@
 // การ์ดชื่อวางบนโต๊ะ: 8 ใบต่อ A4 (2 × 4) พับครึ่งตามเส้นประ — ครึ่งบนกลับหัวให้อ่านได้ทั้งสองด้าน · ชื่อ (ชื่อเล่น) + รหัสโต๊ะ
+// fix-14: เลือกที่นั่งแล้ว → "โต๊ะ L1 · ที่นั่ง 5–8"
 import type { SeatParty } from '@/lib/seating'
 import { SeatDocFrame, u } from './SeatDocKit'
 
@@ -6,7 +7,7 @@ export const PLACE_MARGIN = 8
 const SHEET_H = 279
 const CARD_H = SHEET_H / 4
 
-function Half({ name, nick, code, flip }: { name: string; nick: string | null; code: string; flip: boolean }) {
+function Half({ name, nick, code, seat, flip }: { name: string; nick: string | null; code: string; seat: string; flip: boolean }) {
   return (
     <div
       style={{
@@ -16,12 +17,16 @@ function Half({ name, nick, code, flip }: { name: string; nick: string | null; c
     >
       <p style={{ fontSize: u(name.length > 22 ? 4.6 : 6), fontWeight: 800, lineHeight: 1.15 }}>{name}</p>
       {nick && <p style={{ fontSize: u(4), color: '#333333' }}>({nick})</p>}
-      <p style={{ fontSize: u(4.2), fontWeight: 700, marginTop: u(1), color: 'rgb(var(--c-brand-800))' }}>โต๊ะ {code}</p>
+      <p style={{ fontSize: u(4.2), fontWeight: 700, marginTop: u(1), color: 'rgb(var(--c-brand-800))' }}>โต๊ะ {code}{seat ? ` · ที่นั่ง ${seat}` : ''}</p>
     </div>
   )
 }
 
-export default function PlaceCardsDoc({ parties, codes }: { parties: readonly SeatParty[]; codes: ReadonlyMap<string, string> }) {
+export default function PlaceCardsDoc({ parties, codes, seats }: {
+  parties: readonly SeatParty[]; codes: ReadonlyMap<string, string>
+  /** id แขก → เลขที่นั่ง ("5–8") */
+  seats?: ReadonlyMap<string, string>
+}) {
   const sheets: SeatParty[][] = []
   for (let i = 0; i < parties.length; i += 8) sheets.push(parties.slice(i, i + 8))
   return (
@@ -31,11 +36,12 @@ export default function PlaceCardsDoc({ parties, codes }: { parties: readonly Se
         <div key={si} className="sdoc-sheet" style={{ height: u(SHEET_H), display: 'grid', gridTemplateColumns: '1fr 1fr', gridAutoRows: u(CARD_H) }}>
           {ps.map(p => {
             const code = p.table_id ? codes.get(p.table_id) ?? '' : ''
+            const seat = seats?.get(p.id) ?? ''
             return (
               <div key={p.id} style={{ border: `${u(0.25)} dotted #888888`, overflow: 'hidden' }}>
-                <Half name={p.name} nick={p.nickname} code={code} flip />
+                <Half name={p.name} nick={p.nickname} code={code} seat={seat} flip />
                 <div style={{ borderTop: `${u(0.25)} dashed #AAAAAA` }} aria-hidden="true" />
-                <Half name={p.name} nick={p.nickname} code={code} flip={false} />
+                <Half name={p.name} nick={p.nickname} code={code} seat={seat} flip={false} />
               </div>
             )
           })}

@@ -26,7 +26,7 @@ function shortFlags(p: SeatParty): string[] {
 }
 
 export default function PartyChip({
-  p, selected, pending, onClick, drag, onRemove, groupColor, disabled,
+  p, selected, pending, onClick, drag, onRemove, groupColor, disabled, seatText, seatNote,
 }: {
   p: SeatParty
   selected: boolean
@@ -36,6 +36,10 @@ export default function PartyChip({
   onRemove?: () => void
   groupColor?: string
   disabled?: boolean
+  /** เลขที่นั่ง ("5–8") — fix-14 */
+  seatText?: string
+  /** ยังไม่เลือกที่นั่ง / เลือกไว้เกิน */
+  seatNote?: { text: string; tone: 'muted' | 'warn' } | null
 }) {
   const flags = shortFlags(p)
   return (
@@ -60,8 +64,11 @@ export default function PartyChip({
         <span className="min-w-0 flex-1">
           <span className="block truncate font-medium text-gray-900">{p.nickname ? `${p.name} (${p.nickname})` : p.name}</span>
           <span className="block truncate text-xs text-gray-600">
-            {sizeText(p)} คน{flags.length > 0 ? ` · ${flags.join(' · ')}` : ''}
+            {sizeText(p)} คน{seatText ? ` · ที่ ${seatText}` : ''}{flags.length > 0 ? ` · ${flags.join(' · ')}` : ''}
           </span>
+          {seatNote && (
+            <span className={clsx('block truncate text-xs', seatNote.tone === 'warn' ? 'font-semibold text-amber-800' : 'text-gray-500')}>{seatNote.text}</span>
+          )}
         </span>
         {pending && <Loader2 {...ICON_XS} className="shrink-0 animate-spin text-gray-500" />}
         {pending && <span className="sr-only">กำลังย้าย</span>}

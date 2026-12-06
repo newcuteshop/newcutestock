@@ -3,10 +3,12 @@
 // เลขโต๊ะตัวใหญ่ (≥ 72px) + ชื่อโต๊ะ + จำนวนท่าน + ที่ว่าง (เฉพาะเมื่อ > 0) + คำบอกทาง (โซน · จุดใกล้ · ระยะจากทางเข้า) + คำแนะนำที่ร้านเขียน
 // + "เพื่อนร่วมโต๊ะ (N)" ชื่อสั้นของคนโต๊ะเดียวกัน (งานที่เปิดให้เห็น — เปิดเป็นค่าเริ่มต้นตั้งแต่ fix-13 ; เกิน 12 ชื่อ = "และอีก N รายชื่อ")
 // + แผนที่ที่เน้นโต๊ะด้วยกรอบแดง (ส่งมาเป็น map) + ปุ่มแชร์/รีเฟรช/ค้นหาใหม่ ; ภาษาไทยเท่านั้น
+// fix-14: กลุ่มที่เลือกที่นั่งแล้ว → "ที่นั่งของคุณ 5–8" ตัวใหญ่ + รูปโต๊ะที่เก้าอี้ของแขกเป็นสีแดง (เฉพาะที่นั่งของตัวเอง)
 // ยังไม่มีโต๊ะ → บอกให้ติดต่อโต๊ะลงทะเบียน (หน้าหลักเน้นจุดลงทะเบียนในแผนที่ให้เอง)
 // แชร์: Web Share API ถ้ามี ไม่งั้นคัดลอกลิงก์ (ไม่เปิดหน้าต่างใหม่ — เบราว์เซอร์ใน LINE)
 import { Suspense, lazy, useState, type ReactNode } from 'react'
 import type { SeatPublicItem } from '@/lib/seating'
+import { formatSeatLabels } from '@/lib/seatingChairs'
 import { copyGuestText } from './api'
 import { partyForText, sideWord, t, tablematesView } from './i18n'
 import type { GuestResult } from './parse'
@@ -14,6 +16,8 @@ import { BTN_GHOST, BTN_SECONDARY, CARD, Icon } from './ui'
 
 // คำบอกทางใช้ lib/seatingGeo (อยู่ในก้อนแผนที่ที่โหลดแยก) → โหลดแยกเช่นกัน หน้าแรกจึงเบา
 const DirectionBox = lazy(() => import('./DirectionBox'))
+// รูปโต๊ะ + เก้าอี้สีแดง ใช้ตัววาดผัง (ก้อนแผนที่) → โหลดแยก
+const SeatChartBox = lazy(() => import('./SeatChartBox'))
 
 export default function ResultCard({
   result,
@@ -26,6 +30,7 @@ export default function ResultCard({
   onBack,
   backHref,
   map,
+  viewRot = 0,
   children,
 }: {
   result: GuestResult
@@ -38,6 +43,8 @@ export default function ResultCard({
   onBack?: () => void
   backHref?: string
   map: ReactNode
+  /** ทิศของแผนที่ (view_rot) — รูปโต๊ะหมุนตามแผนที่ */
+  viewRot?: number
   children?: ReactNode
 }) {
   const [shareMsg, setShareMsg] = useState('')
@@ -49,6 +56,9 @@ export default function ResultCard({
   // ไม่มีคีย์ tablemates = เจ้าภาพปิดการแสดงเพื่อนร่วมโต๊ะ → ไม่แสดงส่วนนี้เลย
   const mates = table && result.tablemates ? tablematesView(result.tablemates, result.tablemates_total) : null
   const showTitle = !!title && title !== codeTitle && title !== table?.code
+  const chairs = table && result.chairs && result.chairs.length > 0 ? result.chairs : null
+  const seatText = chairs ? formatSeatLabels(chairs.map(c => c.label)) : ''
+  const tableItem = table ? items.find(i => i.id === table.id && i.type === 'table') ?? null : null
 
   async function share() {
     setShareMsg('')
@@ -78,6 +88,14 @@ export default function ResultCard({
             {table.code}
           </p>
           {showTitle && <p className="mt-2 text-lg font-extrabold text-gray-900">{title}</p>}
+          {chairs && seatText && (
+            <div className="mt-3">
+              <p className="text-base text-gray-600">{t('your_seats')}</p>
+              <p className="break-words text-[2.5rem] font-extrabold leading-none text-brand-700" aria-label={t('seats_aria', { seats: seatText })}>
+                {seatText}
+              </p>
+            </div>
+          )}
           <p className="mt-2 text-[15px] text-gray-700">{partyForText(result.size)}</p>
           {table.free > 0 && <p className="mt-1 text-sm text-green-700">{t('free_seats', { n: table.free })}</p>}
           {result.checked_in && (
@@ -85,6 +103,11 @@ export default function ResultCard({
               <Icon name="check" size={16} />
               {t('checked_in')}
             </p>
+          )}
+          {chairs && (
+            <Suspense fallback={null}>
+              <SeatChartBox item={tableItem} chairs={chairs} viewRot={viewRot} />
+            </Suspense>
           )}
           <Suspense fallback={null}>
             <DirectionBox tableId={table.id} items={items} hint={hint} />

@@ -16,6 +16,7 @@ import { ITEM_CATALOG, TABLE_PRESETS, TABLE_ROLE_LABEL, TABLE_SHAPE_LABEL, type 
 import { alignItems, applyTablePreset, distributeItems, patchItems, patchTables, type AlignMode } from './ops'
 import { NumField, SwitchRow, TextField } from './fields'
 import { GlyphIcon } from './Palette'
+import SeatNumbersPanel from './SeatNumbersPanel'
 
 const PREFIX_RE = /^[A-Za-zก-ฮ0-9]{0,4}$/
 const COLOR_RE = /^#[0-9A-Fa-f]{6}$/
@@ -152,6 +153,7 @@ function SingleItem({ ctx, item }: { ctx: PanelCtx; item: LayoutItem }) {
             <NumField label="เตาหมูกระทะ" value={item.stoves ?? 0} integer min={0} max={10}
               onCommit={n => (n ? set({ stoves: n }) : set({}, ['stoves']))} />
           </div>
+          <SeatNumbersPanel item={item} doc={doc} commit={commit} parties={ctx.partiesByTable ? parties : null} />
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="field-label" htmlFor={`shape-${item.id}`}>รูปทรง</label>

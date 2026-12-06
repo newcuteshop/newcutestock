@@ -16,6 +16,8 @@ import { PlanPreview } from './AutoSeatDialog'
 import { SwitchRow } from './partyBits'
 import { intIn } from './guestRpc'
 import type { AssignMove, AssignOutcome } from './useAssign'
+import { withSuggestedChairs } from './chairMoves'
+import { hasSeatNumbers } from '@/lib/seatingChairs'
 
 export default function AssignGroupDialog({
   onClose, assign, locked, initialGroupId,
@@ -34,6 +36,7 @@ export default function AssignGroupDialog({
   const [picked, setPicked] = useState<string[]>([])
   const [spare, setSpare] = useState(String(event?.spare_seats ?? 1))
   const [busy, setBusy] = useState(false)
+  const [seatNos, setSeatNos] = useState(true)
   const groupsById = useMemo(() => new Map(groups.map(g => [g.id, g])), [groups])
 
   const computed = useMemo(() => {
@@ -60,6 +63,9 @@ export default function AssignGroupDialog({
   if (!event || !computed) return null
   const { chosen, ordered, tables, plan, needs } = computed
   const people = chosen.reduce((s, p) => s + (needs.get(p.id) ?? 0), 0)
+  // fix-14: โต๊ะที่มีเลขที่นั่ง → เลือกเก้าอี้ติดกันให้ด้วย
+  const anyNumbered = event.layout.items.some(i => i.type === 'table' && hasSeatNumbers(i))
+  const moves: AssignMove[] = anyNumbered && seatNos ? withSuggestedChairs(event.layout, parties, plan.moves, event.kids_take_seat) : plan.moves
 
   function togglePick(id: string) {
     setPicked(cur => (cur.includes(id) ? cur.filter(x => x !== id) : [...cur, id]))
@@ -69,7 +75,7 @@ export default function AssignGroupDialog({
     if (busy || plan.moves.length === 0 || locked) return
     setBusy(true)
     try {
-      const out = await assign(plan.moves, `จัดที่นั่ง ${plan.moves.length} กลุ่มแล้ว`)
+      const out = await assign(moves, `จัดที่นั่ง ${plan.moves.length} กลุ่มแล้ว`)
       if (out === 'applied') onClose()
     } finally {
       setBusy(false)
@@ -115,6 +121,7 @@ export default function AssignGroupDialog({
         </div>
       )}
       <SwitchRow label="เฉพาะที่ยังไม่มีโต๊ะ" checked={onlyUnassigned} onChange={setOnlyUnassigned} />
+      {anyNumbered && <SwitchRow label="จัดเลขที่นั่งให้ด้วย (โต๊ะที่มีเลขที่นั่ง)" checked={seatNos} onChange={setSeatNos} />}
       <p className="text-sm text-gray-700">แขก {chosen.length} กลุ่ม · {people} ที่นั่ง</p>
 
       <div>

@@ -28,10 +28,12 @@ export function NumField({
   const shown = value === null ? '' : fmt(value, integer ? 0 : decimals)
   const [draft, setDraft] = useState(shown)
   const [focused, setFocused] = useState(false)
+  // พิมพ์แล้วยังไม่ได้บันทึก — ไม่พิมพ์ = ตามค่าในผังเสมอ แม้ยังโฟกัสอยู่ (โหลดผังจากอีกเครื่องแล้วออกจากช่อง ต้องไม่เอาค่าเก่ากลับมาทับ)
+  const [dirty, setDirty] = useState(false)
   const [err, setErr] = useState<string | null>(null)
   useEffect(() => {
-    if (!focused) setDraft(shown)
-  }, [shown, focused])
+    if (!focused || !dirty) setDraft(shown)
+  }, [shown, focused, dirty])
 
   function commit(): boolean {
     const t = draft.trim().replace(',', '.')
@@ -63,10 +65,13 @@ export function NumField({
         value={draft}
         aria-invalid={err ? true : undefined}
         aria-describedby={err || hint ? `${id}-h` : undefined}
-        onFocus={() => setFocused(true)}
-        onChange={e => setDraft(e.target.value)}
+        onFocus={() => { setFocused(true); setDirty(false) }}
+        onChange={e => { setDraft(e.target.value); setDirty(true) }}
         onBlur={() => {
           setFocused(false)
+          const typed = dirty
+          setDirty(false)
+          if (!typed) { setErr(null); return }
           if (!commit()) {
             setDraft(shown)
           }
@@ -74,11 +79,12 @@ export function NumField({
         onKeyDown={e => {
           if (e.key === 'Enter') {
             e.preventDefault()
-            commit()
+            if (commit()) setDirty(false)
           }
           if (e.key === 'Escape') {
             setDraft(shown)
             setErr(null)
+            setDirty(false)
           }
         }}
       />
@@ -104,10 +110,12 @@ export function TextField({
   const shown = value ?? ''
   const [draft, setDraft] = useState(shown)
   const [focused, setFocused] = useState(false)
+  // พิมพ์แล้วยังไม่ได้บันทึก — ไม่พิมพ์ = ตามค่าในผังเสมอ แม้ยังโฟกัสอยู่ (โหลดผังจากอีกเครื่องแล้วออกจากช่อง ต้องไม่เอาค่าเก่ากลับมาทับ)
+  const [dirty, setDirty] = useState(false)
   const [err, setErr] = useState<string | null>(null)
   useEffect(() => {
-    if (!focused) setDraft(shown)
-  }, [shown, focused])
+    if (!focused || !dirty) setDraft(shown)
+  }, [shown, focused, dirty])
 
   function commit(): boolean {
     const v = draft.trim()
@@ -129,16 +137,19 @@ export function TextField({
         placeholder={placeholder}
         aria-invalid={err ? true : undefined}
         aria-describedby={err || hint ? `${id}-h` : undefined}
-        onFocus={() => setFocused(true)}
-        onChange={e => setDraft(e.target.value)}
+        onFocus={() => { setFocused(true); setDirty(false) }}
+        onChange={e => { setDraft(e.target.value); setDirty(true) }}
         onBlur={() => {
           setFocused(false)
+          const typed = dirty
+          setDirty(false)
+          if (!typed) { setErr(null); return }
           if (!commit()) setDraft(shown)
         }}
         onKeyDown={e => {
           if (e.key === 'Enter') {
             e.preventDefault()
-            commit()
+            if (commit()) setDirty(false)
           }
         }}
       />

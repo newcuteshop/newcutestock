@@ -47,6 +47,7 @@ function cachedResult(v: unknown): GuestResult | null {
   const out: GuestResult = { ...r }
   if (r.tablemates !== undefined && !(Array.isArray(r.tablemates) && r.tablemates.every(x => typeof x === 'string'))) delete out.tablemates
   if (r.tablemates_total !== undefined && !(typeof r.tablemates_total === 'number' && Number.isFinite(r.tablemates_total))) delete out.tablemates_total
+  if (r.chairs !== undefined && !(Array.isArray(r.chairs) && r.chairs.every(c => !!c && typeof c.key === 'string' && typeof c.label === 'string'))) delete out.chairs
   return out
 }
 
@@ -83,6 +84,7 @@ export default function useGuestCache(slug: string) {
       ? {
           name: r.name, nickname: r.nickname, side: r.side, group: r.group, size: r.size, table: r.table,
           tablemates: r.tablemates, tablemates_total: r.tablemates_total, checked_in: r.checked_in,
+          ...(r.chairs && r.chairs.length > 0 ? { chairs: r.chairs } : {}),
         }
       : null
     writeRaw(slug, { ...cur, result: clean, resultAt: clean ? Date.now() : null })

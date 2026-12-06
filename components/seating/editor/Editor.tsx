@@ -20,7 +20,7 @@ import type { Pt } from '@/lib/seatingGeo'
 import { seatPublicUrl } from '@/components/seating/storage'
 import useEditorState from './useEditorState'
 import useAutosave, { type LayoutSaveFn } from './useAutosave'
-import { addItemAt, deleteItems, duplicateItems, layoutHash, moveItems, removedTableIds, restoreItems, type LayoutRev } from './ops'
+import { addItemAt, changedChairTables, deleteItems, duplicateItems, layoutHash, moveItems, removedTableIds, restoreItems, revertItems, type LayoutRev } from './ops'
 import EditorCanvas, { type CalibrateState, type CanvasApi } from './EditorCanvas'
 import Palette from './Palette'
 import PropertiesPanel from './PropertiesPanel'
@@ -89,7 +89,7 @@ export default function Editor(props: EditorProps) {
   const [sheet, setSheet] = useState<Sheet>(null)
   const [dialog, setDialog] = useState<Dialog>(null)
   const [calibrate, setCalibrate] = useState<CalibrateState | null>(null)
-  const [removeInfo, setRemoveInfo] = useState<{ tables: RemovedTableInfo[]; count: number; pending: string[] | null } | null>(null)
+  const [removeInfo, setRemoveInfo] = useState<{ tables: RemovedTableInfo[]; count: number; pending: string[] | null; kind?: 'tables' | 'chairs'; chairsAlso?: number } | null>(null)
   const [announce, setAnnounce] = useState('')
 
   const { doc, sel } = ed
@@ -184,7 +184,10 @@ export default function Editor(props: EditorProps) {
     if (was === auto.status) return
     // กำลังจะออกจากหน้าแต่บันทึกแล้วชน/ต้องยืนยัน → ยกเลิกการออก แสดงกล่องของเรื่องนั้นแทน
     if ((auto.status === 'unassign' || auto.status === 'conflict') && auto.leaveTo) auto.cancelLeave()
-    if (auto.status === 'unassign') {
+    if (auto.status === 'unassign' && auto.unassignKind === 'chairs') {
+      setRemoveInfo({ tables: [], count: auto.unassignCount, pending: null, kind: 'chairs' })
+      setDialog('remove')
+    } else if (auto.status === 'unassign') {
       const removed = removedTableIds(auto.savedDoc(), doc)
       const saved = auto.savedDoc()
       const tables: RemovedTableInfo[] = []
@@ -193,7 +196,7 @@ export default function Editor(props: EditorProps) {
         const it = saved.items.find(i => i.id === id)
         if (it && ps.length) tables.push({ id, code: tableCode(it), parties: ps })
       }
-      setRemoveInfo({ tables, count: auto.unassignCount, pending: null })
+      setRemoveInfo({ tables, count: auto.unassignCount, pending: null, chairsAlso: auto.unassignChairs })
       setDialog('remove')
     }
     if (auto.status === 'conflict') setDialog('conflict')
@@ -329,7 +332,7 @@ export default function Editor(props: EditorProps) {
   return (
     <div className="space-y-3">
       <Toolbar
-        status={auto.status} savedAt={auto.savedAt} onStatusClick={onStatusClick}
+        status={auto.status} savedAt={auto.savedAt} unassignKind={auto.unassignKind} onStatusClick={onStatusClick}
         canUndo={ed.canUndo} canRedo={ed.canRedo} onUndo={ed.undo} onRedo={ed.redo}
         onZoomIn={() => canvasApi.current?.zoomBy(0.7)} onZoomOut={() => canvasApi.current?.zoomBy(1 / 0.7)} onFit={() => canvasApi.current?.fit()}
         snapOn={snapOn} onSnap={() => setSnapOn(v => !v)}
@@ -434,6 +437,8 @@ export default function Editor(props: EditorProps) {
         <RemoveTablesDialog
           tables={removeInfo.tables}
           count={removeInfo.count}
+          kind={removeInfo.kind}
+          chairsAlso={removeInfo.chairsAlso ?? 0}
           onConfirm={() => {
             auto.allowUnassign()
             if (removeInfo.pending) ed.commit(deleteItems(doc, removeInfo.pending), [])
@@ -442,7 +447,12 @@ export default function Editor(props: EditorProps) {
             setDialog(null)
           }}
           onCancel={() => {
-            if (!removeInfo.pending) {
+            if (removeInfo.kind === 'chairs') {
+              const saved = auto.savedDoc()
+              ed.commit(revertItems(doc, saved, changedChairTables(saved, doc)))
+              auto.resume()
+              setToast({ ok: true, text: 'คืนเก้าอี้ของโต๊ะนั้นแล้ว' })
+            } else if (!removeInfo.pending) {
               const ids = removedTableIds(auto.savedDoc(), doc)
               ed.commit(restoreItems(doc, auto.savedDoc(), ids))
               auto.resume()
@@ -459,7 +469,7 @@ export default function Editor(props: EditorProps) {
       {auto.leaveTo && (() => {
         const waiting = auto.status === 'dirty' || auto.status === 'saving'
         const why = auto.status === 'conflict' ? 'ผังนี้ถูกแก้ไขจากเครื่องอื่น บันทึกอัตโนมัติหยุดอยู่'
-          : auto.status === 'unassign' ? 'รอยืนยันการลบโต๊ะที่ยังมีแขกนั่ง'
+          : auto.status === 'unassign' ? (auto.unassignKind === 'chairs' ? 'รอยืนยันการล้างที่นั่งที่แขกเลือกไว้' : 'รอยืนยันการลบโต๊ะที่ยังมีแขกนั่ง')
           : auto.status === 'invalid' ? 'ผังมีข้อผิดพลาด ยังบันทึกไม่ได้'
           : auto.message ?? 'บันทึกผังไม่สำเร็จ'
         return (

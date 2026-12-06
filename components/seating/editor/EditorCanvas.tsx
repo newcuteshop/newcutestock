@@ -10,6 +10,7 @@ import { docBBox, focusViewBox, hitTest, itemBBox, rotatePoint, snap, type BBox,
 import LayoutSvg from '@/components/seating/map/LayoutSvg'
 import usePanZoom from '@/components/seating/map/usePanZoom'
 import { patchItems, r3 } from './ops'
+import { CHAIR_GAP, chairRadius, chairSlots } from '@/lib/seatingChairs'
 
 export interface CanvasApi {
   fit: () => void
@@ -453,10 +454,12 @@ function Handles({ item, unit }: { item: LayoutItem; unit: number }) {
   const hh = item.h / 2
   const vis = 6 * unit
   const hit = 22 * unit
-  const rotY = -hh - 30 * unit
+  // โต๊ะที่มีเก้าอี้ (fix-14): ปุ่มหมุนอยู่นอกแถวเก้าอี้ ไม่บังเลขที่นั่งตัวกลาง
+  const chairOut = item.type === 'table' && chairSlots(item).length > 0 ? CHAIR_GAP + 2 * chairRadius(item) : 0
+  const rotY = -hh - Math.max(30 * unit, chairOut + 14 * unit)
   return (
     <g transform={`translate(${item.x} ${item.y})${item.rot ? ` rotate(${item.rot})` : ''}`}>
-      <line x1={0} y1={-hh} x2={0} y2={rotY} style={{ stroke: 'rgb(var(--c-brand-600))', pointerEvents: 'none' }}
+      <line x1={0} y1={-hh - chairOut} x2={0} y2={rotY} style={{ stroke: 'rgb(var(--c-brand-600))', pointerEvents: 'none' }}
         strokeWidth={1.5} vectorEffect="non-scaling-stroke" />
       {HANDLES.map(([hx, hy]) => (
         <g key={`${hx},${hy}`} data-handle={`${hx},${hy}`} style={{ cursor: CURSORS[`${hx},${hy}`] }}>

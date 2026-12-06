@@ -1,7 +1,7 @@
 // ===== ตัวแก้ผัง: การแก้เอกสารผังแบบ pure (ไม่มี state/React) — ทุกฟังก์ชันคืนเอกสารใหม่ ไม่แก้ของเดิม =====
 // ใช้กับ useEditorState (ทุกการเปลี่ยน = 1 ขั้นของย้อนกลับ) ; ตัวเลขปัด 3 ตำแหน่งแบบเดียวกับฐานข้อมูล
 import type { LayoutBg, LayoutDoc, LayoutItem, SeatItemType, SeatTableRole } from '@/lib/seating'
-import { normalizeLayout, tableCode } from '@/lib/seating'
+import { normalizeLayout, seatChairKeys, tableCode } from '@/lib/seating'
 import { itemBBox, renumberOrder, snap, unionBBox, type BBox, type Pt } from '@/lib/seatingGeo'
 import { newItem, nextTableNum, TABLE_PRESETS, type TablePresetKey } from '@/lib/seatingItems'
 import { newUuid } from '@/lib/products'
@@ -223,6 +223,35 @@ export function compareCodes(a: string, b: string): number {
 export function removedTableIds(prev: LayoutDoc, next: LayoutDoc): string[] {
   const keep = new Set(next.items.filter(i => i.type === 'table').map(i => i.id))
   return prev.items.filter(i => i.type === 'table' && !keep.has(i.id)).map(i => i.id)
+}
+
+/** โต๊ะที่มีทั้งสองผัง แต่เก้าอี้ชุดเดิมหายไป (จำนวนที่นั่ง/รูปทรงเปลี่ยน หรือปิดเลขที่นั่ง) — fix-14 */
+export function changedChairTables(saved: LayoutDoc, doc: LayoutDoc): string[] {
+  const now = new Map(doc.items.filter(i => i.type === 'table').map(i => [i.id, i]))
+  const out: string[] = []
+  for (const s of saved.items) {
+    if (s.type !== 'table' || !s.seatno) continue
+    const n = now.get(s.id)
+    if (!n) continue
+    const a = seatChairKeys(s.shape, s.seats).join(',')
+    const b = seatChairKeys(n.shape, n.seats).join(',')
+    if (a !== b || !n.seatno) out.push(s.id)
+  }
+  return out
+}
+
+/** แทนชิ้นตาม ids ด้วยของในผังที่บันทึกไว้ (ยกเลิกการลดที่นั่ง/ปิดเลขที่นั่งของโต๊ะที่มีแขกเลือกเก้าอี้) */
+export function revertItems(doc: LayoutDoc, saved: LayoutDoc, ids: readonly string[]): LayoutDoc {
+  if (ids.length === 0) return doc
+  const from = new Map(saved.items.filter(i => ids.includes(i.id)).map(i => [i.id, i]))
+  let changed = false
+  const items = doc.items.map(i => {
+    const s = from.get(i.id)
+    if (!s || s === i) return i
+    changed = true
+    return s
+  })
+  return changed ? { ...doc, items } : doc
 }
 
 /** ใส่โต๊ะที่ถูกลบกลับคืน (ยกเลิกการลบโต๊ะที่มีแขก) */

@@ -2,6 +2,7 @@
 // ===== ร้านผังงานแต่ง: จัดที่นั่ง — รายชื่อ (ซ้าย/บน) + โต๊ะ (การ์ด หรือ ผัง) =====
 // สองวิธี (ใช้ได้ทั้งคู่): (ก) ลากชิปชื่อไปวางที่โต๊ะ (มือถือ: กดค้างแล้วลาก) (ข) แตะชื่อเพื่อเลือก (หลายคนได้) แล้วแตะโต๊ะ
 // วางกลับที่รายชื่อ / กด × = เอาออกจากโต๊ะ ; ทุกการย้ายผ่าน seat_assign (โต๊ะจะเกิน = ถามก่อน) แสดงผลหลังเซิร์ฟเวอร์ยืนยัน
+// fix-14: โต๊ะที่มีเลขที่นั่ง → ระบบเลือกเก้าอี้ติดกันให้ตอนจัดลงโต๊ะ ; ปุ่ม "ผังที่นั่ง" เปิดหน้าต่างเลือก/สลับเก้าอี้
 import { useCallback, useMemo, useState } from 'react'
 import clsx from 'clsx'
 import { FolderInput, LayoutGrid, Map as MapIcon, Search, Sparkles, X } from 'lucide-react'
@@ -9,10 +10,13 @@ import { ICON_SM, ICON_XS } from '@/components/theme/icons'
 import type { SeatParty } from '@/lib/seating'
 import { partyNeed, tablesOf } from '@/lib/seating'
 import { searchParties, thaiCollator } from '@/lib/seatingSearch'
+import { formatSeatLabels } from '@/lib/seatingChairs'
 import { useSeatEvent } from '@/components/seating/store/EventStore'
 import AssignMap from './AssignMap'
 import AssignGroupDialog from './AssignGroupDialog'
 import AutoSeatDialog from './AutoSeatDialog'
+import ChairPickerDialog from './ChairPickerDialog'
+import { seatNoteOf, seatTextOf, tableItemOf, withSuggestedChairs } from './chairMoves'
 import PartyChip from './PartyChip'
 import TableCards, { type TableCardData } from './TableCards'
 import { useTableOptions } from './TableSelect'
@@ -36,6 +40,7 @@ export default function AssignBoard({
   const [selected, setSelected] = useState<ReadonlySet<string>>(() => new Set())
   const [focusTable, setFocusTable] = useState<string | null>(null)
   const [dialog, setDialog] = useState<'group' | 'auto' | null>(null)
+  const [pickerFor, setPickerFor] = useState<{ tableId: string; partyId?: string } | null>(null)
   const groupsById = useMemo(() => new Map(groups.map(g => [g.id, g])), [groups])
   const options = useTableOptions(event?.layout, fills)
   const kts = event?.kids_take_seat ?? true
@@ -66,8 +71,8 @@ export default function AssignBoard({
 
   const roles = useMemo(() => new Map(tablesOf(event?.layout).map(t => [t.id, t.role])), [event?.layout])
   const cards: TableCardData[] = useMemo(
-    () => options.map(o => ({ ...o, role: roles.get(o.id), parties: byTable.get(o.id) ?? [] })),
-    [options, roles, byTable],
+    () => options.map(o => ({ ...o, role: roles.get(o.id), parties: byTable.get(o.id) ?? [], item: tableItemOf(event?.layout, o.id) })),
+    [options, roles, byTable, event?.layout],
   )
 
   const selectedList = useMemo(() => Array.from(selected).map(id => partiesById.get(id)).filter((p): p is SeatParty => !!p), [selected, partiesById])
@@ -85,13 +90,21 @@ export default function AssignBoard({
 
   const move = useCallback(async (ids: string[], tableId: string | null) => {
     const code = tableId ? options.find(o => o.id === tableId)?.code ?? '' : ''
-    const out = await assign(ids.map(id => ({ party_id: id, table_id: tableId })), tableId ? `จัดลงโต๊ะ ${code} แล้ว` : 'เอาออกจากโต๊ะแล้ว')
+    const moves = withSuggestedChairs(event?.layout, parties, ids.map(id => ({ party_id: id, table_id: tableId })), kts)
+    const withSeats = moves.filter(m => m.chairs && m.chairs.length > 0)
+    const item = tableItemOf(event?.layout, tableId)
+    const seatText = withSeats.length === 1 && item?.seatno
+      ? formatSeatLabels((withSeats[0].chairs ?? []).map(k => item.seatno?.labels[k] ?? '').filter(Boolean))
+      : ''
+    const out = await assign(moves, tableId ? `จัดลงโต๊ะ ${code} แล้ว${seatText ? ` · ที่นั่ง ${seatText}` : ''}` : 'เอาออกจากโต๊ะแล้ว')
     if (out === 'applied') setSelected(cur => {
       const next = new Set(cur)
       for (const id of ids) next.delete(id)
       return next
     })
-  }, [assign, options])
+  }, [assign, options, event?.layout, parties, kts])
+  const seatNote = useCallback((p: SeatParty) => seatNoteOf(event?.layout, p, kts), [event?.layout, kts])
+  const openSeatChart = useCallback((tableId: string) => setPickerFor({ tableId }), [])
 
   const drag = useDragParty({
     disabled: locked,
@@ -218,6 +231,8 @@ export default function AssignBoard({
               onRemove={p => void move([p.id], null)}
               dragBind={drag.bind}
               locked={locked}
+              onSeatChart={openSeatChart}
+              seatNote={seatNote}
             />
           ) : (
             <>
@@ -233,6 +248,11 @@ export default function AssignBoard({
                     <p className="text-lg font-extrabold text-gray-900">โต๊ะ {focus.code}{focus.title ? ` · ${focus.title}` : ''}</p>
                     <FillChip fill={focus.fill} />
                   </div>
+                  {focus.item?.seatno && (
+                    <button type="button" className="btn-secondary min-h-[44px]" onClick={() => setPickerFor({ tableId: focus.id })}>
+                      ผังที่นั่ง
+                    </button>
+                  )}
                   {focus.parties.length === 0 ? (
                     <p className="text-sm text-gray-500">ยังไม่มีแขก</p>
                   ) : (
@@ -241,7 +261,8 @@ export default function AssignBoard({
                         <li key={p.id}>
                           <PartyChip p={p} selected={selected.has(p.id)} pending={pending.has(p.id)} onClick={() => onChipTap(p.id)}
                             drag={drag.bind(p.id)} onRemove={() => void move([p.id], null)}
-                            groupColor={p.group_id ? groupsById.get(p.group_id)?.color : undefined} disabled={locked} />
+                            groupColor={p.group_id ? groupsById.get(p.group_id)?.color : undefined} disabled={locked}
+                            seatText={seatTextOf(event.layout, p)} seatNote={seatNote(p)} />
                         </li>
                       ))}
                     </ul>
@@ -284,6 +305,9 @@ export default function AssignBoard({
 
       {dialog === 'group' && <AssignGroupDialog onClose={() => setDialog(null)} assign={assign} locked={locked} />}
       {dialog === 'auto' && <AutoSeatDialog onClose={() => setDialog(null)} assign={assign} locked={locked} />}
+      {pickerFor && (
+        <ChairPickerDialog tableId={pickerFor.tableId} focusPartyId={pickerFor.partyId} assign={assign} locked={locked} onClose={() => setPickerFor(null)} />
+      )}
     </div>
   )
 }

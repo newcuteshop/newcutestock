@@ -4,7 +4,7 @@ import { Fragment } from 'react'
 import { coupleTitle, type SeatEvent, type SeatParty } from '@/lib/seating'
 import { formatThaiDayLong } from '@/lib/format'
 import { DocHead, SeatDocFrame, u, type PaperSize } from './SeatDocKit'
-import { SIDE_FILTER_LABEL, byThaiName, letterOf, type SideFilter, type TableInfo } from './printModel'
+import { SIDE_FILTER_LABEL, bySeatThenName, byThaiName, letterOf, partySeatText, type SideFilter, type TableInfo } from './printModel'
 
 export type BoardSize = 'S' | 'M' | 'L'
 const FONT: Record<BoardSize, number> = { S: 3.4, M: 4.2, L: 5.4 }
@@ -22,6 +22,8 @@ export default function BoardDoc({
   byTable: boolean
 }) {
   const code = new Map(tables.map(t => [t.table.id, t.code]))
+  const tableOf = new Map(tables.map(t => [t.table.id, t.table]))
+  const seatOf = (p: SeatParty) => partySeatText(tableOf.get(p.table_id ?? ''), p)
   const list = parties.filter(p => p.table_id && code.has(p.table_id)).slice().sort(byThaiName)
   const fs = FONT[size]
   const cols = paper === 'A4' ? Math.max(1, COLS[size] - 1) : COLS[size]
@@ -30,14 +32,15 @@ export default function BoardDoc({
   const row = (p: SeatParty, showCode: boolean) => (
     <li key={p.id} style={{ display: 'flex', alignItems: 'baseline', gap: u(2), padding: `${u(0.6)} 0`, borderBottom: `${u(0.2)} dotted #999999`, breakInside: 'avoid' }}>
       <span style={{ flex: '1 1 auto', minWidth: 0 }}>{nameOf(p)}</span>
-      {showCode && <b style={{ flex: 'none', fontWeight: 800 }}>{code.get(p.table_id ?? '') ?? ''}</b>}
+      {showCode && <b style={{ flex: 'none', fontWeight: 800 }}>{code.get(p.table_id ?? '') ?? ''}{seatOf(p) ? ` · ${seatOf(p)}` : ''}</b>}
+      {!showCode && seatOf(p) && <b style={{ flex: 'none', fontWeight: 800 }}>ที่ {seatOf(p)}</b>}
     </li>
   )
 
   let body: JSX.Element
   if (byTable) {
     const groups = tables
-      .map(t => ({ t, ps: list.filter(p => p.table_id === t.table.id) }))
+      .map(t => ({ t, ps: list.filter(p => p.table_id === t.table.id).sort(bySeatThenName(t.table)) }))
       .filter(g => g.ps.length > 0)
     body = (
       <div style={{ columnCount: cols, columnGap: u(6), fontSize: u(fs) }}>

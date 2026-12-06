@@ -10,7 +10,7 @@ import { ICON, ICON_SM } from '@/components/theme/icons'
 import { createClient } from '@/lib/supabase/client'
 import { formatThaiDate } from '@/lib/format'
 import { parseSeatList, parseSeatVenue, tablesOf, type LayoutDoc, type SeatParty, type SeatVenue } from '@/lib/seating'
-import { isLayoutConflict, seatErrorText, seatRpc, unassignRequired, UNSURE_MSG } from '@/components/seating/rpc'
+import { isLayoutConflict, seatClearRequired, seatErrorText, seatRpc, unassignChairs, unassignRequired, UNSURE_MSG } from '@/components/seating/rpc'
 import { VenueThumb } from '@/components/seating/venues/VenueCard'
 
 export default function ApplyVenueDialog({
@@ -33,6 +33,9 @@ export default function ApplyVenueDialog({
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
   const [confirmN, setConfirmN] = useState<number | null>(null)
+  // fix-14: chairs = เก้าอี้ที่แขกเลือกไว้ไม่มีในผังใหม่ (แขกยังอยู่โต๊ะเดิม แต่ที่นั่งถูกล้าง)
+  const [confirmKind, setConfirmKind] = useState<'tables' | 'chairs'>('tables')
+  const [confirmChairs, setConfirmChairs] = useState(0)
   const busyRef = useRef(false)
 
   useEffect(() => {
@@ -76,7 +79,9 @@ export default function ApplyVenueDialog({
     }
     if (res.answered) {
       const n = unassignRequired(res.error)
-      if (n !== null) { setConfirmN(n); return }
+      if (n !== null) { setConfirmN(n); setConfirmKind('tables'); setConfirmChairs(unassignChairs(res.error)); return }
+      const c = seatClearRequired(res.error)
+      if (c !== null) { setConfirmN(c); setConfirmKind('chairs'); return }
       setErr(isLayoutConflict(res.error) ? 'ผังของงานนี้ถูกแก้จากเครื่องอื่น — ปิดหน้าต่างนี้ โหลดผังล่าสุดแล้วลองใหม่' : seatErrorText(res.error))
       return
     }
@@ -96,14 +101,16 @@ export default function ApplyVenueDialog({
         <>
           {!clean && <DialogMessage tone="warn" text='ผังมีที่แก้ยังไม่ได้บันทึก — รอให้ขึ้น "บันทึกแล้ว" ก่อน' />}
           {confirmN !== null && (
-            <DialogMessage tone="warn" text={`แขก ${confirmN} กลุ่มนั่งโต๊ะที่ไม่มีในผังใหม่ — จะกลายเป็นยังไม่มีโต๊ะ`} />
+            <DialogMessage tone="warn" text={confirmKind === 'chairs'
+              ? `แขก ${confirmN} กลุ่มเลือกที่นั่งที่ไม่มีในผังใหม่ — ที่นั่งจะถูกล้าง (ยังอยู่โต๊ะเดิม)`
+              : `แขก ${confirmN} กลุ่มนั่งโต๊ะที่ไม่มีในผังใหม่ — จะกลายเป็นยังไม่มีโต๊ะ${confirmChairs > 0 ? ` และแขก ${confirmChairs} กลุ่มต้องเลือกที่นั่งใหม่ (ยังอยู่โต๊ะเดิม)` : ''}`} />
           )}
           <DialogMessage tone="err" text={err} />
           <div className="flex flex-wrap justify-end gap-2">
             <button type="button" className="btn-secondary" onClick={onClose} disabled={busy}>ยกเลิก</button>
             {confirmN !== null ? (
               <button type="button" className="btn-danger" disabled={busy || !clean} onClick={() => void apply(true)}>
-                {busy && <Loader2 {...ICON_SM} className="animate-spin" />}ใช้ผังนี้ และย้ายแขก {confirmN} กลุ่มไป &quot;ยังไม่มีโต๊ะ&quot;
+                {busy && <Loader2 {...ICON_SM} className="animate-spin" />}{confirmKind === 'chairs' ? `ใช้ผังนี้ และล้างที่นั่งของแขก ${confirmN} กลุ่ม` : <>ใช้ผังนี้ และย้ายแขก {confirmN} กลุ่มไป &quot;ยังไม่มีโต๊ะ&quot;</>}
               </button>
             ) : (
               <button type="button" className="btn-primary" disabled={busy || !venue || !clean} onClick={() => void apply(false)}>

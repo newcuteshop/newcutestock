@@ -20,6 +20,7 @@ import { useSeatEvent } from '@/components/seating/store/EventStore'
 import { fetchPartyChangedSince, intIn, textOrNull } from './guestRpc'
 import { SwitchRow, invitationText } from './partyBits'
 import TableSelect, { useTableOptions } from './TableSelect'
+import { seatTextOf } from './chairMoves'
 import type { Notify } from './useAssign'
 
 const SIDES: SeatSide[] = ['groom', 'bride', 'both']
@@ -268,6 +269,12 @@ export default function PartyDialog({
         <div>
           <label className="field-label" htmlFor="pd-table">โต๊ะ</label>
           <TableSelect id="pd-table" value={form.table_id} onChange={v => set('table_id', v)} options={tableOptions} />
+          {base && base.chairs && seatTextOf(event?.layout, base) && (
+            <p className="field-hint">
+              ที่นั่ง {seatTextOf(event?.layout, base)}
+              {form.table_id !== base.table_id ? ' — เปลี่ยนโต๊ะแล้วต้องเลือกที่นั่งใหม่' : ''}
+            </p>
+          )}
           {over && (
             <div className="alert-warn mt-2 flex-col items-stretch">
               <p className="min-w-0 break-words">โต๊ะ {over.code} จะมี {over.need} คน (นั่งได้ {over.seats}) — จัดเกินไหม?</p>

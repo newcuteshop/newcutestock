@@ -1,6 +1,8 @@
 // ===== ร้านผังงานแต่ง: วาดของ 1 ชิ้นในผัง (SVG <g> หน่วยเมตร) — ใช้ร่วมกันทุกหน้า (ตัวแก้ผัง/แขก/หน้างาน/พิมพ์/หน้าแขก) =====
 // - ตัวของ: โต๊ะกลม = วงรี w×h ; โต๊ะยาว/สี่เหลี่ยม = สี่เหลี่ยมมุมมน ; ของอื่น = สี่เหลี่ยมตามหมวด + ไอคอนเส้นกลางชิ้น
 // - เก้าอี้ (จุดกลมรอบโต๊ะกลม / สองข้างยาวของโต๊ะยาว) เมื่อที่นั่ง ≤ 24 และเห็นบนจอได้ (ขนาดจริงบนจอ ≥ 6px ตาม detail)
+//   fix-14: โต๊ะที่เปิดเลขที่นั่ง วาดเก้าอี้ได้ถึง 60 ที่ + เลขบนเก้าอี้เมื่อเลขใหญ่พอ (≥ 7px บนจอ) ;
+//   chairMarks = เก้าอี้ที่ต้องเน้น (ที่นั่งของแขก = แดง / เลือกอยู่ / มีคนนั่ง / เลขซ้ำ / จุดเริ่ม) — ตอนซูมไกลยังวาดเฉพาะเก้าอี้ที่เน้น
 // - ตัวอักษรตั้งตรงเสมอ ไม่ว่าชิ้นนั้นหมุนกี่องศาหรือแผนที่หมุนตาม view_rot (ส่ง viewRot มาให้ตรงกับ LayoutSvg)
 // - สีจากตัวแปร CSS ของร้าน (style ไม่ใช่ attribute — attribute ของ SVG ใช้ var() ไม่ได้) → พิมพ์/บันทึกรูปได้สีของร้าน
 //   สีสถานะ (เขียว/อำพัน/แดง) เป็นสีตามความหมาย hex ตายตัวแบบเดียวกับ tailwind.config.ts ; สถานะมีข้อความกำกับเสมอ ("8/10")
@@ -10,8 +12,13 @@ import { memo } from 'react'
 import type { LayoutItem, SeatFillState, SeatPublicItem } from '@/lib/seating'
 import { tableCode } from '@/lib/seating'
 import { ITEM_CATALOG, type ItemCategory } from '@/lib/seatingItems'
+import { chairSlots, chairRadius, hasSeatNumbers, CHAIRS_PLAIN_MAX } from '@/lib/seatingChairs'
 
 type AnyItem = LayoutItem | SeatPublicItem
+
+/** สถานะเก้าอี้ที่เน้น: mine = ที่นั่งของแขก (แดง) · picked = กำลังเลือก · taken = กลุ่มอื่นนั่ง · dup = เลขซ้ำ · start = จุดเริ่มเลข */
+export type ChairTone = 'mine' | 'picked' | 'taken' | 'dup' | 'start'
+export interface ChairMark { tone: ChairTone; label?: string }
 
 export interface ItemShapeProps {
   item: AnyItem
@@ -33,6 +40,10 @@ export interface ItemShapeProps {
   detail?: number
   /** องศาที่แผนที่หมุนทั้งห้อง (view_rot) — ให้ตัวอักษรตั้งตรง */
   viewRot?: number
+  /** เก้าอี้ที่เน้น (รหัสเก้าอี้ → สถานะ/เลข) — ผู้เรียกต้อง memo ไว้ */
+  chairMarks?: Readonly<Record<string, ChairMark>> | null
+  /** แสดงเลขที่นั่งบนเก้าอี้ (ค่าเริ่มต้น true) */
+  seatNumbers?: boolean
 }
 
 // สีพื้น/เส้นตามหมวด (ตัวแปรของร้าน หรือสีตามความหมายแบบเดียวกับ tailwind.config.ts)
@@ -121,53 +132,20 @@ function fitText(s: string, widthM: number, fs: number): string {
   return chars.length <= max ? s : `${chars.slice(0, max - 1).join('')}…`
 }
 
-function chairs(item: AnyItem): { x: number; y: number }[] {
-  const seats = item.seats ?? 0
-  if (seats < 1 || seats > 24) return []
-  const hw = item.w / 2
-  const hh = item.h / 2
-  const gap = 0.22
-  const out: { x: number; y: number }[] = []
-  if (item.shape === 'round' || !item.shape) {
-    for (let i = 0; i < seats; i++) {
-      const a = (i / seats) * Math.PI * 2 - Math.PI / 2
-      out.push({ x: r3(Math.cos(a) * (hw + gap)), y: r3(Math.sin(a) * (hh + gap)) })
-    }
-    return out
-  }
-  if (item.shape === 'square' && seats >= 4) {
-    // กระจาย 4 ด้าน
-    const per = [0, 0, 0, 0]
-    for (let i = 0; i < seats; i++) per[i % 4]++
-    const sides: [number, number, number, number][] = [
-      [-hw, -hh - gap, hw, -hh - gap], [hw + gap, -hh, hw + gap, hh], [hw, hh + gap, -hw, hh + gap], [-hw - gap, hh, -hw - gap, -hh],
-    ]
-    sides.forEach(([x0, y0, x1, y1], s) => {
-      for (let k = 0; k < per[s]; k++) {
-        const t = (k + 1) / (per[s] + 1)
-        out.push({ x: r3(x0 + (x1 - x0) * t), y: r3(y0 + (y1 - y0) * t) })
-      }
-    })
-    return out
-  }
-  // โต๊ะยาว: สองข้างยาว (ข้างบนได้เศษ)
-  const long = item.w >= item.h
-  const top = Math.ceil(seats / 2)
-  const bottom = seats - top
-  const len = long ? item.w : item.h
-  const place = (n: number, side: 1 | -1) => {
-    for (let k = 0; k < n; k++) {
-      const t = -len / 2 + (len * (k + 0.5)) / n
-      out.push(long ? { x: r3(t), y: r3(side * (hh + gap)) } : { x: r3(side * (hw + gap)), y: r3(t) })
-    }
-  }
-  place(top, -1)
-  place(bottom, 1)
-  return out
+// สีเก้าอี้ตามสถานะ — แดงเดียวกับกรอบโต๊ะแขก (GUEST_TABLE_RED ใน LayoutSvg ; import ข้ามไฟล์ไม่ได้)
+const CHAIR_RED = '#DC2626'
+const CHAIR_TONE: Record<ChairTone | 'plain', { fill: string; stroke: string; text: string; sw: number }> = {
+  plain: { fill: C.b200, stroke: C.b600, text: C.ink, sw: 0.75 },
+  mine: { fill: CHAIR_RED, stroke: '#991B1B', text: '#FFFFFF', sw: 1.5 },
+  picked: { fill: C.b600, stroke: C.b700, text: '#FFFFFF', sw: 1.5 },
+  taken: { fill: C.g150, stroke: C.g500, text: C.ink, sw: 0.75 },
+  dup: { fill: '#FFF1F1', stroke: '#BF2B2B', text: '#BF2B2B', sw: 2.5 },
+  start: { fill: C.b100, stroke: C.b700, text: C.b700, sw: 2.5 },
 }
 
 function ItemShapeImpl({
   item, state = null, fill = null, highlight = false, dim = false, showLabel = true, objectLabels = true, detail = 20, viewRot = 0,
+  chairMarks = null, seatNumbers = true,
 }: ItemShapeProps) {
   const isTable = item.type === 'table'
   const hw = item.w / 2
@@ -206,9 +184,15 @@ function ItemShapeImpl({
     )
   }
 
-  // เก้าอี้
-  const chairR = 0.17
-  const chairDots = isTable && chairR * 2 * detail >= 6 ? chairs(item) : []
+  // เก้าอี้ (โต๊ะเปิดเลขที่นั่ง = ถึง 60 ที่ ; ไม่เปิด = ≤ 24 แบบเดิม) — เล็กเกินมองเห็น = วาดเฉพาะเก้าอี้ที่เน้น
+  const numbered = isTable && hasSeatNumbers(item as LayoutItem)
+  const labels = numbered ? (item as LayoutItem).seatno?.labels ?? null : null
+  const drawChairs = isTable && (numbered || !!chairMarks || (item.seats ?? 0) <= CHAIRS_PLAIN_MAX)
+  const chairR0 = drawChairs ? chairRadius(item) : 0
+  const allChairs = chairR0 * 2 * detail >= 6
+  const chairR = allChairs ? chairR0 : Math.max(chairR0, 2.5 / Math.max(detail, 0.1))
+  const chairDots = drawChairs ? chairSlots(item).filter(p => allChairs || !!chairMarks?.[p.key]) : []
+  const chairFs = chairR * 1.15
 
   // วงเน้น 0.25 ม. (บางสุด 3px บนจอ) ห่างจากขอบ 0.35 ม.
   const ringW = Math.max(0.25, 3 / Math.max(detail, 0.1))
@@ -290,9 +274,23 @@ function ItemShapeImpl({
       style={dim ? { opacity: 0.45 } : undefined}
     >
       {!objectLabels && !isTable && item.type !== 'label' && (item.label ?? '').trim() && <title>{(item.label ?? '').trim()}</title>}
-      {chairDots.map((p, i) => (
-        <circle key={i} cx={p.x} cy={p.y} r={chairR} style={{ fill: C.b200, stroke: C.b600 }} strokeWidth={0.75} vectorEffect="non-scaling-stroke" />
-      ))}
+      {chairDots.map(p => {
+        const mark = chairMarks?.[p.key]
+        const tone = CHAIR_TONE[mark?.tone ?? 'plain']
+        const label = mark?.label ?? (seatNumbers && labels ? labels[p.key] : undefined)
+        const showNo = !!label && chairFs * detail >= 7
+        return (
+          <g key={p.key} data-chair-key={p.key}>
+            <circle cx={p.x} cy={p.y} r={chairR} style={{ fill: tone.fill, stroke: tone.stroke }} strokeWidth={tone.sw} vectorEffect="non-scaling-stroke" />
+            {showNo && label && (
+              <text x={p.x} y={r3(p.y + chairFs * 0.36)} transform={textRot ? `rotate(${textRot} ${p.x} ${p.y})` : undefined}
+                textAnchor="middle" fontSize={chairFs} fontWeight={700} style={{ fill: tone.text }}>
+                {fitText(label, chairR * 2.2, chairFs)}
+              </text>
+            )}
+          </g>
+        )
+      })}
       {body}
       {ring}
       {glyphEl}

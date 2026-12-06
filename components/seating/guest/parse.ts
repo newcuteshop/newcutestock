@@ -4,7 +4,7 @@
 // หน้าแขกเป็นภาษาไทยเท่านั้น (บอสสั่ง 06/12/2569): ช่องภาษาอังกฤษ (*_en / welcome.en / announcement.en) ถูกทิ้งที่นี่ — ไม่ถึงหน้าจอ
 // ไม่มี import ตอนรัน (หน้าแขกครั้งแรกไม่โหลด lib/seating.ts ทั้งก้อน — งบขนาดหน้า §13.1)
 import type {
-  SeatItemType, SeatPublicEvent, SeatPublicItem, SeatPublicMatch, SeatPublicParty,
+  SeatItemType, SeatPublicChair, SeatPublicEvent, SeatPublicItem, SeatPublicMatch, SeatPublicParty,
   SeatPublicSearch, SeatPublicTable, SeatRsvp, SeatScheduleRow, SeatSide,
 } from '@/lib/seating'
 
@@ -172,6 +172,17 @@ function parseMatchInto(o: Obj): SeatPublicMatch {
     // จำนวนเพื่อนร่วมโต๊ะทั้งหมด (fix-13) — ไม่มี/ผิดรูปแบบ = เท่าจำนวนรายชื่อ
     const total = nN(o.tablemates_total)
     m.tablemates_total = total !== null && total >= m.tablemates.length ? total : m.tablemates.length
+  }
+  // ที่นั่งของแขกเอง (fix-14) — รหัสเก้าอี้ + เลข ; ไม่มี/ผิดรูปแบบ = ไม่มีคีย์
+  if (Array.isArray(o.chairs)) {
+    const chairs: SeatPublicChair[] = []
+    for (const c of o.chairs) {
+      const co = obj(c)
+      const key = co ? s(co.key) : ''
+      const label = co ? s(co.label) : ''
+      if (/^[a-er][1-9][0-9]?$/.test(key) && label.length >= 1 && label.length <= 8 && chairs.length < 60) chairs.push({ key, label })
+    }
+    if (chairs.length > 0) m.chairs = chairs
   }
   return m
 }

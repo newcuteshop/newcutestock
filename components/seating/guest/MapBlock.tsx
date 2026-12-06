@@ -3,7 +3,7 @@
 // ตัววาดผัง (LayoutSvg/ItemShape/usePanZoom + lib ผัง) ใหญ่ที่สุดของหน้า → แยกเป็นก้อนที่เริ่มโหลดทันทีตอนหน้าเปิด
 // (เซิร์ฟเวอร์วาด SVG มาใน HTML แล้ว แขกเห็นผังก่อน JavaScript มาถึง) ; ช่องค้นหา/การ์ดโต๊ะใช้งานได้โดยไม่ต้องรอก้อนนี้
 import type { PublicMap } from '@/components/seating/map/LayoutSvg'
-import type { SeatLandmark } from '@/lib/seating'
+import type { SeatLandmark, SeatPublicChair } from '@/lib/seating'
 import GuestMap from './GuestMap'
 import WhereIsBar from './WhereIsBar'
 
@@ -15,6 +15,7 @@ export default function MapBlock({
   onLandmark,
   ariaLabel,
   showTableButton = true,
+  chairs = null,
 }: {
   map: PublicMap
   highlightId: string | null
@@ -23,6 +24,8 @@ export default function MapBlock({
   onLandmark: (v: SeatLandmark | null) => void
   ariaLabel: string
   showTableButton?: boolean
+  /** ที่นั่งของแขกเอง (fix-14) */
+  chairs?: readonly SeatPublicChair[] | null
 }) {
   return (
     <div className="space-y-3">
@@ -33,6 +36,7 @@ export default function MapBlock({
         highlightLabel={highlightLabel}
         landmark={landmark}
         showTableButton={showTableButton}
+        chairs={chairs}
         ariaLabel={ariaLabel}
       />
     </div>

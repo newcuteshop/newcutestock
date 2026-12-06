@@ -1,21 +1,26 @@
 'use client'
 // ===== ร้านผังงานแต่ง: การ์ดโต๊ะทั้งหมด (หน้าจัดที่นั่ง) — รหัส · ชื่อ · ความเต็ม "8/10" + ข้อความ · ชิปแขกในโต๊ะ =====
 // แตะหัวการ์ดเมื่อเลือกแขกไว้ = จัดลงโต๊ะนี้ ; ลากชิปมาวางที่การ์ด = จัด/ย้าย ; × ที่ชิป = เอาออกจากโต๊ะ
+// fix-14: โต๊ะที่มีเลขที่นั่ง → "เลขที่นั่ง 1–18 · เลือกแล้ว 8/18" + ปุ่ม "ผังที่นั่ง" ; ชิปแขกแสดง "ที่ 5–8"
 import { memo } from 'react'
 import clsx from 'clsx'
-import { MoveDown } from 'lucide-react'
+import { Armchair, MoveDown } from 'lucide-react'
 import { ICON_XS } from '@/components/theme/icons'
 import { TABLE_ROLE_LABEL } from '@/lib/seatingItems'
-import type { SeatGroup, SeatParty, SeatTableRole } from '@/lib/seating'
+import type { LayoutItem, SeatGroup, SeatParty, SeatTableRole } from '@/lib/seating'
+import { chairsText, formatSeatLabels, hasSeatNumbers, validChairs } from '@/lib/seatingChairs'
 import { FillChip } from './partyBits'
 import type { TableOption } from './TableSelect'
 import PartyChip, { type DragBind } from './PartyChip'
 
-export interface TableCardData extends TableOption { role: SeatTableRole | undefined; parties: SeatParty[] }
+export interface TableCardData extends TableOption { role: SeatTableRole | undefined; parties: SeatParty[]; item: LayoutItem | null }
+export type SeatNoteFn = (p: SeatParty) => { text: string; tone: 'muted' | 'warn' } | null
 
 export default function TableCards({
-  tables, selectedCount, selected, pending, over, groupsById, onTableTap, onChipTap, onRemove, dragBind, locked,
+  tables, selectedCount, selected, pending, over, groupsById, onTableTap, onChipTap, onRemove, dragBind, locked, onSeatChart, seatNote,
 }: {
+  onSeatChart?: (tableId: string) => void
+  seatNote?: SeatNoteFn
   tables: TableCardData[]
   selectedCount: number
   selected: ReadonlySet<string>
@@ -52,6 +57,8 @@ export default function TableCards({
           onRemove={onRemove}
           dragBind={dragBind}
           locked={locked}
+          onSeatChart={onSeatChart}
+          seatNote={seatNote}
         />
       ))}
     </ul>
@@ -59,8 +66,10 @@ export default function TableCards({
 }
 
 const TableCard = memo(function TableCard({
-  t, selectedCount, selected, pending, isOver, groupsById, onTableTap, onChipTap, onRemove, dragBind, locked,
+  t, selectedCount, selected, pending, isOver, groupsById, onTableTap, onChipTap, onRemove, dragBind, locked, onSeatChart, seatNote,
 }: {
+  onSeatChart?: (tableId: string) => void
+  seatNote?: SeatNoteFn
   t: TableCardData
   selectedCount: number
   selected: ReadonlySet<string>
@@ -74,6 +83,9 @@ const TableCard = memo(function TableCard({
   locked: boolean
 }) {
   const role = t.role && t.role !== 'guest' ? TABLE_ROLE_LABEL[t.role] : null
+  const numbered = !!t.item && hasSeatNumbers(t.item)
+  const seatCount = numbered && t.item?.seatno ? Object.keys(t.item.seatno.labels).length : 0
+  const picked = numbered ? t.parties.reduce((s, p) => s + validChairs(t.item, p.chairs).length, 0) : 0
   return (
     <li
       data-table-id={t.id}
@@ -100,6 +112,19 @@ const TableCard = memo(function TableCard({
           )}
         </span>
       </button>
+      {numbered && t.item?.seatno && (
+        <div className="flex flex-wrap items-center gap-2">
+          <p className="min-w-0 flex-1 text-xs text-gray-700">
+            เลขที่นั่ง {formatSeatLabels(Object.values(t.item.seatno.labels))} · เลือกแล้ว {picked}/{seatCount}
+          </p>
+          {onSeatChart && (
+            <button type="button" className="btn-secondary min-h-[44px]" onClick={() => onSeatChart(t.id)}>
+              <Armchair {...ICON_XS} />
+              ผังที่นั่ง
+            </button>
+          )}
+        </div>
+      )}
       {t.parties.length === 0 ? (
         <p className="rounded-lg border border-dashed border-gray-300 px-3 py-2 text-sm text-gray-500">ว่าง — ลากชื่อมาวางที่นี่</p>
       ) : (
@@ -115,6 +140,8 @@ const TableCard = memo(function TableCard({
                 onRemove={() => onRemove(p)}
                 groupColor={p.group_id ? groupsById.get(p.group_id)?.color : undefined}
                 disabled={locked}
+                seatText={numbered ? chairsText(t.item, p.chairs) : undefined}
+                seatNote={numbered && seatNote ? seatNote(p) : null}
               />
             </li>
           ))}

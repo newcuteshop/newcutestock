@@ -1,10 +1,13 @@
 // ใบสรุปต่อโต๊ะสำหรับทีมงาน/ครัว (A4): ยอดรวมด้านบน (ผู้ใหญ่/เด็ก ไม่ทานหมู มังสวิรัติ แพ้อาหาร เก้าอี้เด็ก แยกตามโซน)
 // แล้วทีละโต๊ะ: รหัส · ชื่อ · โซน · ที่นั่ง · เตา · กลุ่มแขกพร้อมจำนวนและป้าย (VIP ฯลฯ) — กล่องโต๊ะไม่ถูกตัดข้ามหน้า
+// fix-14: โต๊ะที่มีเลขที่นั่ง → รูปโต๊ะพร้อมเลขเก้าอี้ + แถวแขกขึ้นต้น "ที่ 5–8" เรียงตามที่นั่ง + "ยังไม่ระบุที่นั่ง: …"
 import { coupleTitle, partyNeed, type SeatEvent, type SeatParty } from '@/lib/seating'
 import { formatThaiDateTime, formatThaiDayLong } from '@/lib/format'
 import { expectedCounts, partyFlags, sizeText } from '@/components/seating/onsite/onsiteModel'
 import { DocHead, SeatDocFrame, u } from './SeatDocKit'
-import { byThaiName, type TableInfo } from './printModel'
+import { bySeatThenName, byThaiName, partySeatText, type TableInfo } from './printModel'
+import { hasSeatNumbers } from '@/lib/seatingChairs'
+import TableChart from '@/components/seating/map/TableChart'
 
 interface Tot { parties: number; adults: number; kids: number; noPork: number; noPorkPeople: number; veg: number; vegPeople: number; allergy: number; chairs: number }
 const zero = (): Tot => ({ parties: 0, adults: 0, kids: 0, noPork: 0, noPorkPeople: 0, veg: 0, vegPeople: 0, allergy: 0, chairs: 0 })
@@ -42,7 +45,7 @@ export default function TableSheetDoc({
   const all = zero()
   const byZone = new Map<string, Tot & { tables: number }>()
   const blocks = tables.map(t => {
-    const ps = coming.filter(p => p.table_id === t.table.id).sort(byThaiName)
+    const ps = coming.filter(p => p.table_id === t.table.id).sort(hasSeatNumbers(t.table) ? bySeatThenName(t.table) : byThaiName)
     const tot = zero()
     for (const p of ps) add(tot, p)
     const key = (t.table.prefix ?? '').trim() || t.zone || 'อื่นๆ'
@@ -84,6 +87,11 @@ export default function TableSheetDoc({
               {tot.adults + tot.kids} คน{tot.kids ? ` (เด็ก ${tot.kids})` : ''}
               {tot.noPork ? ` · ไม่ทานหมู ${tot.noPorkPeople}` : ''}{tot.veg ? ` · มังฯ ${tot.vegPeople}` : ''}{tot.chairs ? ` · เก้าอี้เด็ก ${tot.chairs}` : ''}
             </p>
+            {hasSeatNumbers(t.table) && (
+              <div style={{ margin: `${u(1)} 0` }}>
+                <TableChart item={t.table} widthPx={260} ariaLabel={`ผังที่นั่งโต๊ะ ${t.code}`} sideTags />
+              </div>
+            )}
             <ul style={{ marginTop: u(1), fontSize: u(3) }}>
               {ps.length === 0 && <li style={{ color: '#666666' }}>ว่าง</li>}
               {ps.map(p => {
@@ -91,12 +99,18 @@ export default function TableSheetDoc({
                 const f = partyFlags(p)
                 return (
                   <li key={p.id} style={{ borderTop: `${u(0.15)} dotted #AAAAAA`, padding: `${u(0.5)} 0` }}>
+                    {partySeatText(t.table, p) && <b>ที่ {partySeatText(t.table, p)} · </b>}
                     {p.vip && <b>[VIP] </b>}{p.name}{p.nickname ? ` (${p.nickname})` : ''} · {sizeText(e.adults, e.kids)}
                     {f.filter(x => x !== 'VIP').length > 0 && <span> · {f.filter(x => x !== 'VIP').join(', ')}</span>}
                   </li>
                 )
               })}
             </ul>
+            {hasSeatNumbers(t.table) && ps.some(p => !partySeatText(t.table, p)) && (
+              <p className="sdoc-small" style={{ marginTop: u(0.8) }}>
+                ยังไม่ระบุที่นั่ง: {ps.filter(p => !partySeatText(t.table, p)).map(p => p.nickname || p.name).join(', ')}
+              </p>
+            )}
           </section>
         ))}
       </div>

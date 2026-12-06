@@ -19,7 +19,7 @@ import { DEFAULT_SEATING_SHOP_NAME } from '@/lib/seating'
 import { useSeatEvent } from '@/components/seating/store/EventStore'
 import { useSeatDocAssets } from './useSeatDocAssets'
 import { SeatPageStyle, frameWidthPx, type Orientation, type PaperSize } from './SeatDocKit'
-import { SIDE_FILTER_LABEL, byThaiName, codeCollator, comingParties, groupNameMap, sideOk, tableInfos, type SideFilter } from './printModel'
+import { SIDE_FILTER_LABEL, bySeatThenName, byThaiName, codeCollator, partySeatText, comingParties, groupNameMap, sideOk, tableInfos, type SideFilter } from './printModel'
 import PosterDoc from './PosterDoc'
 import TentCardsDoc, { TENT_MARGIN } from './TentCardsDoc'
 import BoardDoc, { type BoardSize } from './BoardDoc'
@@ -79,11 +79,22 @@ export default function PrintTab({ active }: { active: boolean }): JSX.Element {
   const coming = useMemo(() => comingParties(parties), [parties])
   const sideParties = useMemo(() => coming.filter(p => sideOk(p, side)), [coming, side])
   const deskParties = useMemo(() => parties.filter(p => !p.needs_review && sideOk(p, side)), [parties, side])
+  // fix-14: เรียงตามโต๊ะ แล้วตามเลขที่นั่ง (ไม่มีเลขที่นั่ง = ตามชื่อ)
+  const tableItems = useMemo(() => new Map((event?.layout.items ?? []).filter(i => i.type === 'table').map(i => [i.id, i])), [event?.layout])
   const placeParties = useMemo(
     () => sideParties.filter(p => p.table_id && codes.has(p.table_id)).sort((a, b) =>
-      codeCollator.compare(codes.get(a.table_id ?? '') ?? '', codes.get(b.table_id ?? '') ?? '') || byThaiName(a, b)),
-    [sideParties, codes],
+      codeCollator.compare(codes.get(a.table_id ?? '') ?? '', codes.get(b.table_id ?? '') ?? '')
+      || (a.table_id === b.table_id ? bySeatThenName(tableItems.get(a.table_id ?? ''))(a, b) : byThaiName(a, b))),
+    [sideParties, codes, tableItems],
   )
+  const placeSeats = useMemo(() => {
+    const m = new Map<string, string>()
+    for (const p of placeParties) {
+      const s = partySeatText(tableItems.get(p.table_id ?? ''), p)
+      if (s) m.set(p.id, s)
+    }
+    return m
+  }, [placeParties, tableItems])
   const dataSig = useMemo(() => {
     let max = ''
     for (const p of parties) if (p.updated_at > max) max = p.updated_at
@@ -124,7 +135,7 @@ export default function PrintTab({ active }: { active: boolean }): JSX.Element {
       case 'tables':
         return <TableSheetDoc event={event} parties={parties} tables={tables} printedAt={printedAt} />
       case 'place':
-        return <PlaceCardsDoc parties={placeParties} codes={codes} />
+        return <PlaceCardsDoc parties={placeParties} codes={codes} seats={placeSeats} />
       case 'plan':
         return <PlanDoc ref={ref} event={event} parties={coming} tables={tables} fills={fills} paper={planPaper} names={planNames} showFill={planFill} bg={planBg} />
     }

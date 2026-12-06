@@ -165,6 +165,7 @@ export default function ExportPngDialog({
           {subtitle && <p style={{ fontSize: 22, marginTop: 6 }} className="text-gray-600 break-words">{subtitle}</p>}
           <div style={{ marginTop: 20, height: svgH }} className="relative">
             <LayoutSvg
+              seatNumbers={false}
               doc={doc}
               viewRotation={rot}
               viewBox={vb}

@@ -5,6 +5,7 @@
 // reset = โหลดผังใหม่ทั้งชุด (ผังล่าสุดจากเครื่องอื่น) — ล้างประวัติ
 import { useCallback, useMemo, useReducer } from 'react'
 import type { LayoutDoc } from '@/lib/seating'
+import { syncDocSeatNo } from '@/lib/seatingChairs'
 
 export const HISTORY_CAP = 200
 
@@ -32,9 +33,11 @@ function keepSel(sel: string[], doc: LayoutDoc): string[] {
 function reducer(s: EdState, a: Action): EdState {
   switch (a.type) {
     case 'commit': {
-      if (a.doc === s.doc) return a.sel ? { ...s, sel: keepSel(a.sel, s.doc) } : s
+      // fix-14: เลขที่นั่งตามรูปทรง/จำนวนที่นั่ง/รูปแบบล่าสุด (ไม่มีอะไรเปลี่ยน = ผังเดิม)
+      const doc = syncDocSeatNo(a.doc)
+      if (doc === s.doc) return a.sel ? { ...s, sel: keepSel(a.sel, s.doc) } : s
       const past = s.past.length >= HISTORY_CAP ? [...s.past.slice(1), s.doc] : [...s.past, s.doc]
-      return { doc: a.doc, sel: keepSel(a.sel ?? s.sel, a.doc), past, future: [] }
+      return { doc, sel: keepSel(a.sel ?? s.sel, doc), past, future: [] }
     }
     case 'select':
       return { ...s, sel: keepSel(a.sel, s.doc) }

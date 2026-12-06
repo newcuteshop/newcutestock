@@ -59,7 +59,7 @@ export function register(test) {
     eq((await ctx.pg.one(`select count(*)::int as n from pg_policies where schemaname = 'public' and tablename like 'seat\\_%'`)).n, 7);
     eq((await ctx.pg.one(`select count(*)::int as n from pg_policies where schemaname = 'storage' and policyname like 'seating\\_%'`)).n, 4);
     eq((await ctx.pg.one(`select count(*)::int as n from storage.buckets where id = 'seating-public'`)).n, 1);
-    eq((await ctx.pg.one(`select count(*)::int as n from pg_trigger where tgrelid = 'public.seat_parties'::regclass and not tgisinternal`)).n, 2);
+    eq((await ctx.pg.one(`select count(*)::int as n from pg_trigger where tgrelid = 'public.seat_parties'::regclass and not tgisinternal`)).n, 3); // touch + words (fix-12) + chairs (fix-14)
   });
 
   test('ลบผังตั้งต้นแล้วรันไฟล์ซ้ำ = ได้ผังตั้งต้นคืน (งานที่สร้างจากผังนั้นไม่กระทบ)', async (ctx, st) => {

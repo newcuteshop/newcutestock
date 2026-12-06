@@ -7,6 +7,7 @@
 // - เน้นจุดหมายตา (landmark): วงหนารอบทุกชิ้นของจุดนั้น (ห้องน้ำทุกจุด ฯลฯ)
 // - หมุด "ทางเข้า" ที่ทางเข้าหลัก (main) หรือทางเข้าแรก
 // - ตัวอักษรในผังเป็นภาษาไทยเท่านั้น (บอสสั่ง 06/12/2569: หน้าหาโต๊ะมีเฉพาะภาษาไทย)
+// - fix-14: chairMarks = เก้าอี้ที่เน้นของโต๊ะเดียว (หน้าแขก = เก้าอี้ของแขกสีแดง) ; seatNumbers=false = ไม่วาดเลขบนเก้าอี้ (พิมพ์แปลน)
 // - เข้าถึงได้: role="img" + <title> ; แตะชิ้นไหน → onItemClick(item) (หาจาก data-item-id ของจุดที่แตะ)
 // ไม่มี hook — ใช้ได้ทั้ง server และ client component (ตัวจัดการคลิกต้องส่งมาจาก client)
 import { forwardRef, type MouseEvent, type ReactNode, type SVGProps } from 'react'
@@ -14,7 +15,8 @@ import type { LayoutDoc, LayoutItem, SeatLandmark, SeatPublicItem, SeatTableFill
 import { tableTitle } from '@/lib/seating'
 import { itemLandmark, itemPub } from '@/lib/seatingItems'
 import { docBBox, fitViewBox, itemBBox, mainEntrance, viewBBox, viewTransform, type BBox } from '@/lib/seatingGeo'
-import ItemShape from './ItemShape'
+import { CHAIR_GAP, CHAIRS_PLAIN_MAX, chairRadius, hasSeatNumbers } from '@/lib/seatingChairs'
+import ItemShape, { type ChairMark } from './ItemShape'
 
 export type MapItem = LayoutItem | SeatPublicItem
 export type PublicMap = { room: { w: number; d: number }; view_rot: 0 | 90 | 180 | 270; items: SeatPublicItem[] }
@@ -66,6 +68,10 @@ export interface LayoutSvgProps {
   /** props เพิ่มของ <svg> (เช่น bind จาก usePanZoom ยกเว้น ref) */
   svgProps?: Omit<SVGProps<SVGSVGElement>, 'ref' | 'viewBox' | 'className' | 'role' | 'aria-label' | 'onClick'>
   style?: React.CSSProperties
+  /** เก้าอี้ที่เน้นของโต๊ะเดียว (ผู้เรียกต้อง memo) */
+  chairMarks?: { tableId: string; marks: Readonly<Record<string, ChairMark>> } | null
+  /** เลขที่นั่งบนเก้าอี้ (ค่าเริ่มต้น true) */
+  seatNumbers?: boolean
 }
 
 /** ขนาดตัวอักษรป้าย/หมุดในแผนที่ (เมตร) ที่ความกว้างมุมมอง vbW — อ่านได้ทั้งตอนดูทั้งห้องและตอนซูมใกล้ (อย่างน้อย ~1/32 ของความกว้างมุมมอง) */
@@ -75,15 +81,23 @@ export function mapMarkFs(vbW: number): number {
 
 /** ตำแหน่งกรอบ (โทนแดง) + ป้ายเหนือโต๊ะที่เน้น ในพิกัดมุมมอง — ใช้ทั้งตอนวาดและตอนแผนที่ของแขกขยับให้เห็นครบ
  *  b = กล่องโต๊ะ (viewBBox) ; label '' = ไม่มีป้าย ; โทน brand = ไม่มีกรอบ (frame = กล่องโต๊ะ) */
-export function highlightGeometry(b: BBox, fs: number, label: string, red: boolean): { frame: BBox; badge: BBox | null } {
+export function highlightGeometry(b: BBox, fs: number, label: string, red: boolean, minPad = 0): { frame: BBox; badge: BBox | null } {
   // กรอบ: ห่างขอบโต๊ะ ≥ 0.4 ม. และกว้างอย่างน้อย 2.2 เท่าตัวอักษรป้าย (ดูทั้งห้องบนมือถือยังเห็นเป็นกรอบ ไม่ใช่จุด)
-  const pad = red ? Math.max(0.4, fs * 0.45, (fs * 2.2 - Math.min(b.w, b.h)) / 2) : 0
+  //   โต๊ะที่วาดเก้าอี้: ห่างพ้นเก้าอี้ (minPad = framePad(item)) กรอบไม่ตัดผ่านเก้าอี้
+  const pad = red ? Math.max(0.4, minPad, fs * 0.45, (fs * 2.2 - Math.min(b.w, b.h)) / 2) : 0
   const frame = { x: b.x - pad, y: b.y - pad, w: b.w + pad * 2, h: b.h + pad * 2 }
   if (!label) return { frame, badge: null }
   const wBadge = Math.max(Array.from(label).length * fs * 0.6 + fs * 1.2, fs * 4)
   const hBadge = fs * 1.6
   const cx = b.x + b.w / 2
   return { frame, badge: { x: cx - wBadge / 2, y: frame.y - fs * 0.6 - hBadge, w: wBadge, h: hBadge } }
+}
+
+/** ระยะกรอบแดงที่พ้นเก้าอี้ของโต๊ะนี้ (เมตร) — โต๊ะที่ไม่วาดเก้าอี้ = 0 */
+export function framePad(item: MapItem | null | undefined, marked = false): number {
+  if (!item || item.type !== 'table') return 0
+  const draws = hasSeatNumbers(item as LayoutItem) || marked || (item.seats ?? 0) <= CHAIRS_PLAIN_MAX
+  return draws && (item.seats ?? 0) > 0 ? CHAIR_GAP + 2 * chairRadius(item) + 0.15 : 0
 }
 
 /** ป้ายเหนือโต๊ะที่เน้นเมื่อไม่ส่ง highlightLabel */
@@ -118,7 +132,7 @@ const LayoutSvg = forwardRef<SVGSVGElement, LayoutSvgProps>(function LayoutSvg(
     doc = null, publicMap = null, items: itemsOverride = null, viewRotation, fills = null, showFillText,
     highlightId = null, highlightLabel, highlightTone = 'brand', landmark = null, onItemClick, viewBox = null, className, ariaLabel,
     pubOnly = false, showGrid = false, showDimensions = false, showEntrance = true, showLabels = true, objectLabels = true,
-    bgUrl = null, pxPerM = 12, roomChildren, children, svgProps, style,
+    bgUrl = null, pxPerM = 12, roomChildren, children, svgProps, style, chairMarks = null, seatNumbers = true,
   },
   ref,
 ) {
@@ -160,7 +174,7 @@ const LayoutSvg = forwardRef<SVGSVGElement, LayoutSvgProps>(function LayoutSvg(
     const b = viewBBox(itemBBox(highlighted), view)
     const fs = markFs
     const label = highlightLabel ?? DEFAULT_HIGHLIGHT_LABEL
-    const g = highlightGeometry(b, fs, label, red)
+    const g = highlightGeometry(b, fs, label, red, framePad(highlighted, chairMarks?.tableId === highlighted.id))
     const fr = g.frame
     if (red) {
       frame = (
@@ -260,6 +274,8 @@ const LayoutSvg = forwardRef<SVGSVGElement, LayoutSvgProps>(function LayoutSvg(
               objectLabels={objectLabels}
               detail={pxPerM}
               viewRot={view.rot}
+              chairMarks={chairMarks && chairMarks.tableId === it.id ? chairMarks.marks : null}
+              seatNumbers={seatNumbers}
             />
           )
         })}

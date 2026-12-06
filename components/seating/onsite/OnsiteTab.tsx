@@ -13,6 +13,7 @@ import PageToast, { useToast } from '@/components/wedding/settings/PageToast'
 import type { ScanFeedback } from '@/components/BarcodeScanner'
 import { coupleTitle, parseSeatQrText, tableCode, type SeatParty } from '@/lib/seating'
 import { searchParties, thaiCollator } from '@/lib/seatingSearch'
+import { chairsText } from '@/lib/seatingChairs'
 import { useSeatEvent } from '@/components/seating/store/EventStore'
 import Counters from './Counters'
 import CheckinSearch from './CheckinSearch'
@@ -50,6 +51,8 @@ export default function OnsiteTab({ active }: { active: boolean }): JSX.Element 
 
   const tables = useMemo(() => sortedTables(event?.layout), [event?.layout])
   const tableCodes = useMemo(() => new Map(tables.map(t => [t.id, tableCode(t)])), [tables])
+  const tableById = useMemo(() => new Map(tables.map(t => [t.id, t])), [tables])
+  const seatTextOf = useCallback((p: SeatParty) => chairsText(p.table_id ? tableById.get(p.table_id) : null, p.chairs), [tableById])
   const words = useMemo(() => partyWordsMap(parties, tableCodes), [parties, tableCodes])
   const counts = useMemo(() => onsiteCounts(parties), [parties])
   const arrived = useMemo(() => arrivedByTable(parties), [parties])
@@ -143,6 +146,7 @@ export default function OnsiteTab({ active }: { active: boolean }): JSX.Element 
           results={results}
           title={selTable ? `โต๊ะ ${tableCode(selTable)} · ที่นั่ง ${selTable.seats ?? 0}` : null}
           tableCodes={tableCodes}
+          seatTextOf={seatTextOf}
           groups={groups}
           onOpen={p => setOpenId(p.id)}
           onScan={() => setScanning(true)}

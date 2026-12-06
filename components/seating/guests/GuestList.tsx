@@ -8,6 +8,8 @@ import { Check } from 'lucide-react'
 import type { SeatGroup, SeatParty } from '@/lib/seating'
 import { SIDE_LABEL } from '@/lib/seating'
 import { CheckinTick, FlagChips, GroupDot, RsvpChip, sizeText } from './partyBits'
+import { useSeatEvent } from '@/components/seating/store/EventStore'
+import { seatTextOf } from './chairMoves'
 
 const PAGE = 200
 
@@ -25,8 +27,10 @@ export interface GuestListProps {
 }
 
 function TableText({ p, codes }: { p: SeatParty; codes: ReadonlyMap<string, string> }) {
+  const { event } = useSeatEvent()
   if (!p.table_id) return <span className="text-gray-500">ยังไม่มีโต๊ะ</span>
-  return <span className="font-semibold text-gray-900">โต๊ะ {codes.get(p.table_id) ?? '?'}</span>
+  const seat = p.chairs ? seatTextOf(event?.layout, p) : ''
+  return <span className="font-semibold text-gray-900">โต๊ะ {codes.get(p.table_id) ?? '?'}{seat ? ` · ${seat}` : ''}</span>
 }
 
 export default function GuestList(props: GuestListProps) {

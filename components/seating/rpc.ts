@@ -47,3 +47,30 @@ export function unassignRequired(err: unknown): number | null {
   const m = typeof hint === 'string' ? /unassign_required:(\d+)/.exec(hint) : null
   return m ? Number(m[1]) : null
 }
+
+/**
+ * ลบโต๊ะที่มีแขก + เก้าอี้ที่แขกโต๊ะอื่นเลือกไว้จะหายไปในการบันทึกเดียวกัน (fix-14): hint 'unassign_required:N;chairs:M' → M
+ * ไม่มีส่วน chairs → 0
+ */
+export function unassignChairs(err: unknown): number {
+  if (!err || typeof err !== 'object') return 0
+  const hint = (err as { hint?: unknown }).hint
+  const m = typeof hint === 'string' ? /unassign_required:\d+;chairs:(\d+)/.exec(hint) : null
+  return m ? Number(m[1]) : 0
+}
+
+/**
+ * แก้ผังจนเก้าอี้ที่แขกเลือกไว้หายไป (ลดที่นั่ง/ปิดเลขที่นั่ง/เปลี่ยนรูปทรง — fix-14): hint 'seat_clear_required:N' → N (จำนวนกลุ่มแขก)
+ * ไม่ใช่กรณีนี้ → null
+ */
+export function seatClearRequired(err: unknown): number | null {
+  if (!err || typeof err !== 'object') return null
+  const hint = (err as { hint?: unknown }).hint
+  const m = typeof hint === 'string' ? /seat_clear_required:(\d+)/.exec(hint) : null
+  return m ? Number(m[1]) : null
+}
+
+/** seat_assign: มีแขกกลุ่มอื่นเลือกเก้าอี้ตัวนี้ไปแล้ว (fix-14 hint 'chair_taken') */
+export function isChairTaken(err: unknown): boolean {
+  return !!err && typeof err === 'object' && (err as { hint?: unknown }).hint === 'chair_taken'
+}

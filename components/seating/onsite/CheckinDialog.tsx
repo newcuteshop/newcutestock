@@ -2,6 +2,7 @@
 // ป็อปอัปเช็คอินแขก 1 กลุ่ม: ชื่อ · ฝ่าย/กลุ่ม · รหัสโต๊ะตัวใหญ่ + ผังย่อที่เน้นโต๊ะ · จำนวนที่มาจริง · ป้ายอาหาร/เก้าอี้เด็ก (บอกครัว)
 // - seat_checkin ทำซ้ำได้ปลอดภัย: สองเครื่องกดพร้อมกัน = เช็คอินครั้งเดียว อีกเครื่องได้ already → "เช็คอินแล้วเมื่อ … โดย …"
 // - ไม่รู้ผล (เน็ตหลุด) → บอกตรงๆ ให้กดอีกครั้งได้ (ระบบไม่นับซ้ำ) + อัปเดตข้อมูลทันที
+// - fix-14: ที่นั่งที่เลือกไว้ "ที่นั่ง 5–8" ใต้รหัสโต๊ะ + เก้าอี้ในผังย่อ (พนักงานพาไปนั่ง)
 // - เช็คอินแล้ว: แก้จำนวน (p_update) / ยกเลิกเช็คอิน (ต้องมีเหตุผล) / ย้ายโต๊ะ
 import { useMemo, useRef, useState } from 'react'
 import { ArrowRightLeft, CheckCircle2, Loader2, Pencil, Undo2 } from 'lucide-react'
@@ -9,9 +10,12 @@ import DialogShell, { DialogMessage } from '@/components/rental/booking/DialogSh
 import { ICON_SM } from '@/components/theme/icons'
 import { createClient } from '@/lib/supabase/client'
 import { formatThaiTime } from '@/lib/format'
-import { SIDE_LABEL, RSVP_LABEL, parseSeatParty, tableCode, tableTitle, type SeatParty } from '@/lib/seating'
+import { SIDE_LABEL, RSVP_LABEL, parseSeatParty, partyNeed, tableCode, tableTitle, type SeatParty } from '@/lib/seating'
+import { chairsText, validChairs } from '@/lib/seatingChairs'
+import type { ChairMark } from '@/components/seating/map/ItemShape'
 import { focusViewBox, viewTransform } from '@/lib/seatingGeo'
 import LayoutSvg from '@/components/seating/map/LayoutSvg'
+import TableChart from '@/components/seating/map/TableChart'
 import { seatErrorText, seatRpc } from '@/components/seating/rpc'
 import { useSeatEvent } from '@/components/seating/store/EventStore'
 import Stepper from './Stepper'
@@ -50,6 +54,15 @@ export default function CheckinDialog({
   const [adults, setAdults] = useState(init.adults)
   const [kids, setKids] = useState(init.kids)
   const [desk, setDesk] = useState(() => readDeskName())
+  const seatItem = party?.table_id && event ? event.layout.items.find(i => i.id === party.table_id && i.type === 'table') ?? null : null
+  const seatKeys = useMemo(() => validChairs(seatItem, party?.chairs), [seatItem, party?.chairs])
+  const chairMarks = useMemo(() => {
+    if (!seatItem || seatKeys.length === 0) return null
+    const marks: Record<string, ChairMark> = {}
+    // แดง = เก้าอี้ของกลุ่มนี้ (ตัดกับกรอบน้ำตาลของโต๊ะ — สีน้ำตาลเดิมกลืนกับกรอบ)
+    for (const k of seatKeys) marks[k] = { tone: 'mine' }
+    return { tableId: seatItem.id, marks }
+  }, [seatItem, seatKeys])
 
   if (!party || !event) {
     return (
@@ -67,6 +80,8 @@ export default function CheckinDialog({
   const showForm = !checked || editing
   const inv = expectedCounts(party)
   const view = viewTransform(event.layout)
+  const seatText = chairsText(table, seatKeys)
+  const seatNeed = partyNeed(party, event.kids_take_seat)
 
   async function submit() {
     if (busyRef.current || !party || !event) return
@@ -171,8 +186,18 @@ export default function CheckinDialog({
           {table ? (
             <>
               <p className="text-6xl font-extrabold leading-tight text-brand-700 break-all">{tableCode(table) || '-'}</p>
+              {seatText && <p className="text-2xl font-extrabold leading-tight text-gray-900 break-words">ที่นั่ง {seatText}</p>}
               {table.name && <p className="text-sm text-gray-700 break-words">{tableTitle(table)}</p>}
-              {fill && <p className="text-sm text-gray-600">ที่นั่ง {fill.fill}/{fill.seats}{fill.state === 'over' ? ` (เกิน ${fill.fill - fill.seats})` : ''}</p>}
+              {checked && seatText && seatKeys.length < seatNeed && (
+                <p className="text-xs text-gray-600">มา {seatNeed} คน เลือกที่นั่งไว้ {seatKeys.length} ที่ — เพิ่มที่นั่งได้ที่แท็บแขก</p>
+              )}
+              {seatText && chairMarks && (
+                <div className="mt-2 w-full max-w-[260px]">
+                  <TableChart item={table} marks={chairMarks.marks} viewRot={view.rot} widthPx={260} maxHeightPx={150}
+                    ariaLabel={`ผังที่นั่งโต๊ะ ${tableCode(table)} ที่นั่ง ${seatText}`} />
+                </div>
+              )}
+              {fill && <p className="text-sm text-gray-600">โต๊ะนี้ {fill.fill}/{fill.seats} คน{fill.state === 'over' ? ` (เกิน ${fill.fill - fill.seats})` : ''}</p>}
             </>
           ) : (
             <p className="py-3 text-lg font-semibold text-amber-800">ยังไม่มีโต๊ะ</p>
@@ -186,6 +211,7 @@ export default function CheckinDialog({
               showFillText={false}
               highlightId={table.id}
               highlightLabel=""
+              chairMarks={chairMarks}
               viewBox={focusViewBox(table, 9, view)}
               pxPerM={14}
               ariaLabel={`ผังรอบโต๊ะ ${tableCode(table)}`}

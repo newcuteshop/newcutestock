@@ -9,11 +9,13 @@
 // - ปุ่ม "อยู่ตรงไหน" (landmark) → เน้นทุกจุดของประเภทนั้นและขยับมุมมองให้เห็นครบ
 // - ไม่มีรูปพื้นหลัง/ของที่ร้านซ่อนไว้ (ข้อมูลจาก seat_pub_event คัดมาแล้ว)
 // - ตัวอักษรในแผนที่บังคับน้ำหนัก 800 (หน้าแขกใช้ Prompt แค่ 400/800)
+// - fix-14: chairs = ที่นั่งของแขกเอง → เก้าอี้สีแดงพร้อมเลขที่โต๊ะที่เน้น ; กรอบแดงถอยพ้นเก้าอี้
 import { useEffect, useMemo, useRef, useState } from 'react'
-import type { LayoutItem, SeatLandmark } from '@/lib/seating'
+import type { LayoutItem, SeatLandmark, SeatPublicChair } from '@/lib/seating'
 import { itemLandmark } from '@/lib/seatingItems'
 import { docBBox, fitViewBox, focusViewBox, itemBBox, mainEntrance, unionBBox, viewBBox, viewTransform, type BBox, type Pt } from '@/lib/seatingGeo'
-import LayoutSvg, { DEFAULT_HIGHLIGHT_LABEL, highlightGeometry, mapMarkFs, type PublicMap } from '@/components/seating/map/LayoutSvg'
+import LayoutSvg, { DEFAULT_HIGHLIGHT_LABEL, framePad, highlightGeometry, mapMarkFs, type PublicMap } from '@/components/seating/map/LayoutSvg'
+import type { ChairMark } from '@/components/seating/map/ItemShape'
 import usePanZoom from '@/components/seating/map/usePanZoom'
 import { t } from './i18n'
 import { BTN_SECONDARY, Icon, ICON_BTN } from './ui'
@@ -38,8 +40,8 @@ function visibleBox(vb: BBox, size: Size): { box: BBox; s: number } {
 }
 
 /** กล่องของกรอบแดง + ป้ายเหนือโต๊ะ ที่มุมมองกว้าง vbW (ตรงกับที่ LayoutSvg วาด) */
-function markBox(table: BBox, vbW: number, label: string): BBox {
-  const g = highlightGeometry(table, mapMarkFs(vbW), label, true)
+function markBox(table: BBox, vbW: number, label: string, pad: number): BBox {
+  const g = highlightGeometry(table, mapMarkFs(vbW), label, true, pad)
   return g.badge ? unionBBox([g.frame, g.badge]) : g.frame
 }
 
@@ -52,9 +54,9 @@ function fitShift(lo: number, hi: number, a: number, b: number): number {
 }
 
 /** ต้องเลื่อนกรอบ/ป้ายไปเท่าไร (เมตร, ทิศ +x = เลื่อนมุมมองไปขวา) ให้อยู่ในจอ ไม่ชิดขอบ และไม่อยู่ใต้คอลัมน์ปุ่มซูม ; ใหญ่กว่าจอ = 0 */
-function markShift(vb: BBox, size: Size, table: BBox, label: string): { dx: number; dy: number } {
+function markShift(vb: BBox, size: Size, table: BBox, label: string, pad: number): { dx: number; dy: number } {
   const { box: vis, s } = visibleBox(vb, size)
-  const k = markBox(table, vb.w, label)
+  const k = markBox(table, vb.w, label, pad)
   const m = EDGE / s
   let dx = fitShift(vis.x + m, vis.x + vis.w - m, k.x, k.x + k.w)
   let dy = fitShift(vis.y + m, vis.y + vis.h - m, k.y, k.y + k.h)
@@ -73,11 +75,11 @@ function markShift(vb: BBox, size: Size, table: BBox, label: string): { dx: numb
 }
 
 /** มุมมองที่เปิดมา/กลับไปที่โต๊ะ: ถอยออก (ไม่เลื่อน — ทางเข้ายังอยู่ในจอ) จนกรอบ + ป้ายไม่ชนขอบและไม่อยู่ใต้ปุ่มซูม */
-function roomForMark(b0: BBox, size: Size, table: BBox, label: string): BBox {
+function roomForMark(b0: BBox, size: Size, table: BBox, label: string, pad: number): BBox {
   if (!(size.w > 0 && size.h > 0)) return b0
   let b = b0
   for (let i = 0; i < 6; i++) {
-    const { dx, dy } = markShift(b, size, table, label)
+    const { dx, dy } = markShift(b, size, table, label, pad)
     if (Math.abs(dx) < 0.01 && Math.abs(dy) < 0.01) return b
     const ax = Math.abs(dx)
     const ay = Math.abs(dy)
@@ -112,8 +114,11 @@ export default function GuestMap({
   landmark,
   ariaLabel,
   showTableButton = true,
+  chairs = null,
 }: {
   map: PublicMap
+  /** ที่นั่งของแขกเอง (fix-14) — เก้าอี้สีแดงพร้อมเลขที่โต๊ะที่เน้น */
+  chairs?: readonly SeatPublicChair[] | null
   highlightId: string | null
   /** ป้ายเหนือโต๊ะที่เน้น (ไม่ส่ง = "โต๊ะของคุณ") */
   highlightLabel?: string
@@ -132,6 +137,14 @@ export default function GuestMap({
   const target = highlightId ? map.items.find(i => i.id === highlightId && i.type === 'table') ?? null : null
   const targetBox = useMemo(() => (target ? viewBBox(itemBBox(target), view) : null), [target, view])
   const label = highlightLabel ?? DEFAULT_HIGHLIGHT_LABEL
+  const hasChairs = !!target && !!chairs && chairs.length > 0
+  const pad = framePad(target, hasChairs)
+  const chairMarks = useMemo(() => {
+    if (!target || !chairs || chairs.length === 0) return null
+    const marks: Record<string, ChairMark> = {}
+    for (const c of chairs) marks[c.key] = { tone: 'mine', label: c.label }
+    return { tableId: target.id, marks }
+  }, [target, chairs])
   // เปิดมาให้เห็นทั้งโต๊ะและหมุดทางเข้า (แขกเห็นทางเดินจากทางเข้า) ; ทางเข้าไกลเกิน 50 ม. → เฉพาะรอบโต๊ะ (โต๊ะเล็กเกินบนมือถือ)
   const tableBox = useMemo<BBox | null>(() => {
     if (!target) return null
@@ -152,7 +165,7 @@ export default function GuestMap({
   }, [size.w, size.h])
 
   /** มุมมองรอบโต๊ะที่กรอบ + ป้ายเห็นครบ (ยังไม่รู้ขนาดจอ = กรอบเดิม) */
-  const tableView = (b: BBox): BBox => (targetBox ? roomForMark(b, size, targetBox, label) : b)
+  const tableView = (b: BBox): BBox => (targetBox ? roomForMark(b, size, targetBox, label, pad) : b)
 
   // มุมมองรอบโต๊ะที่ตั้งให้เอง (เปิดมา / กลับไปที่โต๊ะ / เปลี่ยนโต๊ะ) — ขนาดแผนที่เปลี่ยน (หมุนจอ, แถบของ LINE ยุบ/ขยาย ฯลฯ)
   // และผู้ใช้ยังไม่ได้เลื่อน/ซูมเอง → คำนวณใหม่ให้กรอบ + ป้ายยังไม่อยู่ใต้ปุ่มซูม ; เลื่อน/ซูมเองแล้ว = ไม่ยุ่ง
@@ -203,7 +216,7 @@ export default function GuestMap({
     const f = w / cur.w
     if (Math.abs(f - 1) < 1e-6) return
     const next = { x: c.x - (c.x - cur.x) * f, y: c.y - (c.y - cur.y) * f, w, h: cur.h * f }
-    const { dx, dy } = markShift(next, size, targetBox, label)
+    const { dx, dy } = markShift(next, size, targetBox, label, pad)
     pz.focus({ x: next.x + dx, y: next.y + dy, w: next.w, h: next.h })
   }
 
@@ -235,6 +248,7 @@ export default function GuestMap({
           pxPerM={pz.pxPerM}
           highlightId={target ? target.id : null}
           highlightLabel={highlightLabel}
+          chairMarks={chairMarks}
           landmark={landmark}
           ariaLabel={ariaLabel}
           className="block h-[min(56dvh,560px)] min-h-[300px] w-full select-none [&_text]:font-extrabold"

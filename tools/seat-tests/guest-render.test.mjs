@@ -130,6 +130,24 @@ export default async function (t) {
     thaiOnly(html, 'ลิงก์ส่วนตัว')
   })
 
+  t.test('fix-14 เลขที่นั่ง: "ที่นั่งของคุณ 5–6" + รูปโต๊ะเก้าอี้แดงพร้อมเลข + เก้าอี้แดงในแผนที่ ; ไม่มีเลขของคนอื่น ; ไทยล้วน', async () => {
+    const seated = parse.parsePubParty({
+      ...JSON.parse(JSON.stringify(party)), table: { id: T1, code: 'A1', title: 'โต๊ะโชคดี', title_en: null, hint: null, hint_en: null, seats: 10, free: 2 },
+      chairs: [{ key: 'r6', label: '6' }, { key: 'r5', label: '5' }, { key: 'zz', label: '9' }, { key: 'r7', label: 'ยาวเกินแปดตัวอักษร' }],
+    })
+    t.eq(seated.chairs, [{ key: 'r6', label: '6' }, { key: 'r5', label: '5' }], 'ตัวอ่านคำตอบต้องทิ้งรหัสเก้าอี้/เลขที่ผิดรูปแบบ')
+    const html = await render(h(GuestApp, { slug: SLUG, mode: 'party', initial: ev, logoUrl: null, token: TOKEN, initialParty: seated }))
+    const v = visible(html)
+    t.ok(v.includes('ที่นั่งของคุณ') && v.includes('5–6'), 'ไม่มี "ที่นั่งของคุณ 5–6"')
+    t.ok(v.includes('เก้าอี้สีแดง = ที่นั่งของคุณ'), 'ไม่มีคำอธิบายเก้าอี้สีแดง')
+    const red = html.match(/<g data-chair-key="r[56]"><circle[^>]*fill:#DC2626/g) ?? []
+    t.eq(red.length, 4, 'เก้าอี้ของแขกต้องเป็นสีแดงทั้งในรูปโต๊ะและในแผนที่ (2 ตัว × 2 ที่)')
+    t.ok(!/data-chair-key="r[1-47-9]0?"><circle[^>]*fill:#DC2626/.test(html), 'เก้าอี้ของคนอื่นต้องไม่เป็นสีแดง')
+    thaiOnly(html, 'ลิงก์ส่วนตัว (เลขที่นั่ง)')
+    const plain = visible(await render(h(GuestApp, { slug: SLUG, mode: 'party', initial: ev, logoUrl: null, token: TOKEN, initialParty: party })))
+    t.ok(!plain.includes('ที่นั่งของคุณ'), 'กลุ่มที่ยังไม่เลือกที่นั่ง ต้องไม่มีบรรทัดที่นั่ง')
+  })
+
   t.test('ไม่มีเพื่อนร่วมโต๊ะ = "เพื่อนร่วมโต๊ะ (0)" + บอกว่ายังไม่มีใคร ; เจ้าภาพปิด = ไม่มีส่วนนี้', async () => {
     const alone = { ...party, tablemates: [], tablemates_total: 0 }
     const v1 = visible(await render(h(GuestApp, { slug: SLUG, mode: 'party', initial: ev, logoUrl: null, token: TOKEN, initialParty: alone })))

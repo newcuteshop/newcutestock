@@ -2,6 +2,7 @@
 import { tableCode, tableTitle, type LayoutItem, type SeatEvent, type SeatGroup, type SeatParty, type SeatSide } from '@/lib/seating'
 import { seatClean, thaiCollator } from '@/lib/seatingSearch'
 import { zoneOf } from '@/lib/seatingGeo'
+import { chairsText, seatLabel, seatLabelCompare, validChairs } from '@/lib/seatingChairs'
 import { codeCollator, sortedTables } from '@/components/seating/onsite/onsiteModel'
 
 export type SideFilter = 'all' | SeatSide
@@ -59,6 +60,33 @@ export function shortName(p: Pick<SeatParty, 'name' | 'nickname'>): string {
   if (p.nickname && p.nickname.trim()) return p.nickname.trim()
   const t = p.name.trim().replace(/^(นางสาว|นาง|นาย|น\.ส\.|นส\.|คุณ|ดร\.|mrs\.?|mr\.?|ms\.?|miss)\s*/i, '')
   return (t.split(/\s+/)[0] ?? '') || p.name.trim()
+}
+
+/** เลขที่นั่งของแขก ("5–8") จากโต๊ะของเขา (fix-14) — ไม่มี = '' */
+export function partySeatText(table: LayoutItem | null | undefined, p: Pick<SeatParty, 'chairs'>): string {
+  return chairsText(table, p.chairs)
+}
+
+/** เลขที่นั่งน้อยสุดของแขก (เรียงตามที่นั่ง) — ไม่มี = null */
+export function lowestSeat(table: LayoutItem | null | undefined, p: Pick<SeatParty, 'chairs'>): string | null {
+  let best: string | null = null
+  for (const k of validChairs(table, p.chairs)) {
+    const l = seatLabel(table, k)
+    if (l !== null && (best === null || seatLabelCompare(l, best) < 0)) best = l
+  }
+  return best
+}
+
+/** ในโต๊ะเดียวกัน: เรียงตามเลขที่นั่งน้อยสุด (คนที่ยังไม่เลือกที่นั่งไว้ท้าย) แล้วตามชื่อ */
+export function bySeatThenName(table: LayoutItem | null | undefined): (a: SeatParty, b: SeatParty) => number {
+  return (a, b) => {
+    const la = lowestSeat(table, a)
+    const lb = lowestSeat(table, b)
+    if (la !== null && lb !== null) return seatLabelCompare(la, lb) || byThaiName(a, b)
+    if (la !== null) return -1
+    if (lb !== null) return 1
+    return byThaiName(a, b)
+  }
 }
 
 export { codeCollator }

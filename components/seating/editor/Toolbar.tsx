@@ -9,7 +9,7 @@ import { ICON_SM } from '@/components/theme/icons'
 import { formatThaiTime } from '@/lib/format'
 import type { SaveStatus } from './useAutosave'
 
-export function saveStatusText(status: SaveStatus, savedAt: string | null): string {
+export function saveStatusText(status: SaveStatus, savedAt: string | null, unassignKind: 'tables' | 'chairs' = 'tables'): string {
   switch (status) {
     case 'saved': return savedAt && formatThaiTime(savedAt) !== '-' ? `บันทึกแล้ว ${formatThaiTime(savedAt)}` : 'บันทึกแล้ว'
     case 'dirty': return 'ยังไม่ได้บันทึก'
@@ -17,7 +17,7 @@ export function saveStatusText(status: SaveStatus, savedAt: string | null): stri
     case 'error':
     case 'unsure': return 'บันทึกไม่สำเร็จ — แตะเพื่อลองใหม่'
     case 'conflict': return 'ผังถูกแก้จากเครื่องอื่น — แตะเพื่อเลือก'
-    case 'unassign': return 'รอยืนยันลบโต๊ะที่มีแขก — แตะ'
+    case 'unassign': return unassignKind === 'chairs' ? 'รอยืนยันล้างที่นั่งที่แขกเลือกไว้ — แตะ' : 'รอยืนยันลบโต๊ะที่มีแขก — แตะ'
     case 'invalid': return 'ผังมีจุดที่ต้องแก้ — ยังไม่ได้บันทึก'
   }
 }
@@ -33,6 +33,8 @@ function Toggle({ on, onClick, label, children }: { on: boolean; onClick: () => 
 export default function Toolbar(p: {
   status: SaveStatus
   savedAt: string | null
+  /** fix-14: status 'unassign' เพราะลบโต๊ะที่มีแขก หรือเพราะเก้าอี้ที่แขกเลือกไว้หายไป */
+  unassignKind?: 'tables' | 'chairs'
   onStatusClick: () => void
   canUndo: boolean
   canRedo: boolean
@@ -56,7 +58,7 @@ export default function Toolbar(p: {
   const s = p.status
   const bad = s === 'error' || s === 'unsure' || s === 'conflict' || s === 'unassign' || s === 'invalid'
   const clickable = s === 'error' || s === 'unsure' || s === 'conflict' || s === 'unassign'
-  const text = saveStatusText(s, p.savedAt)
+  const text = saveStatusText(s, p.savedAt, p.unassignKind)
   const icon = s === 'saving' ? <Loader2 {...ICON_SM} className="animate-spin" />
     : s === 'saved' ? <Check {...ICON_SM} />
     : bad ? (s === 'error' || s === 'unsure' ? <CloudOff {...ICON_SM} /> : <AlertTriangle {...ICON_SM} />)

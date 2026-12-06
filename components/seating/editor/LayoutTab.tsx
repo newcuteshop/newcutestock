@@ -10,7 +10,7 @@ import { ICON_SM } from '@/components/theme/icons'
 import { createClient } from '@/lib/supabase/client'
 import { formatThaiDate, formatThaiDayLong } from '@/lib/format'
 import { coupleTitle, parseSeatBundle, type LayoutDoc, type SeatEventBundle, type SeatParty } from '@/lib/seating'
-import { isLayoutConflict, seatErrorText, seatRpc, unassignRequired } from '@/components/seating/rpc'
+import { isLayoutConflict, seatClearRequired, seatErrorText, seatRpc, unassignChairs, unassignRequired } from '@/components/seating/rpc'
 import { useSeatEvent } from '@/components/seating/store/EventStore'
 import LayoutSvg from '@/components/seating/map/LayoutSvg'
 import Editor, { type LayoutRev, type LayoutSaveFn, type LayoutSaveResult } from './Editor'
@@ -65,12 +65,14 @@ export default function LayoutTab(props: { active: boolean }): JSX.Element {
       const d = (res.data ?? {}) as { rev?: unknown; saved_at?: unknown; unassigned?: unknown }
       const r = Number(d.rev)
       if (!Number.isFinite(r)) return verify()
-      if (Number(d.unassigned) > 0) void sync()
+      if (Number(d.unassigned) > 0 || Number((d as { chairs_cleared?: unknown }).chairs_cleared) > 0) void sync()
       return { status: 'ok', rev: r, savedAt: typeof d.saved_at === 'string' ? d.saved_at : new Date().toISOString() }
     }
     if (res.answered) {
       const n = unassignRequired(res.error)
-      if (n !== null) return { status: 'unassign', count: n }
+      if (n !== null) return { status: 'unassign', count: n, chairs: unassignChairs(res.error) }
+      const c = seatClearRequired(res.error)
+      if (c !== null) return { status: 'unassign', count: c, kind: 'chairs' }
       if (isLayoutConflict(res.error)) {
         if (opts.wasUnsure) {
           const v = await verify()
