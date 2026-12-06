@@ -1,0 +1,308 @@
+// ===== ทดสอบแกนกลางของร้านผังงานแต่ง: ค้นหาชื่อไทย / เรขาคณิต / ตรวจผัง / ที่นั่ง / แคตตาล็อก / ผังร้านตั้งต้น / กติกา path สาธารณะ =====
+// ชุดคำทดสอบชื่อไทย: tools/db-tests/tests/lib/seat-norm-vectors.json (ชุดเดียวกับฝั่ง SQL) — ไม่มีไฟล์ → ใช้ path จาก env SEAT_VECTORS
+// ผังร้านตั้งต้น: env SEAT_SEED_LAYOUT (ไฟล์ JSON) หรือ $seed$…$seed$ ใน supabase-fix-12-seating.sql
+import fs from 'node:fs'
+import path from 'node:path'
+
+const SEED_VENUE_ID = '0c6f1d2e-5a7b-4c3d-9e8f-a1b2c3d4e5f6'
+
+function uuidN(n) {
+  const h = n.toString(16).padStart(12, '0')
+  return `00000000-0000-4000-8000-${h}`
+}
+
+export default async function core(t) {
+  const S = await t.load('lib/seating.ts')
+  const Q = await t.load('lib/seatingSearch.ts')
+  const G = await t.load('lib/seatingGeo.ts')
+  const I = await t.load('lib/seatingItems.ts')
+
+  // -------------------------------------------------------------------------
+  t.test('ชื่อไทย: ชุดคำทดสอบร่วมกับฐานข้อมูล', () => {
+    const rel = 'tools/db-tests/tests/lib/seat-norm-vectors.json'
+    let file = path.join(t.repo, rel)
+    if (!fs.existsSync(file)) file = process.env.SEAT_VECTORS || ''
+    t.ok(file && fs.existsSync(file), `ไม่พบไฟล์ชุดคำทดสอบ (${rel} หรือ env SEAT_VECTORS)`)
+    if (!file || !fs.existsSync(file)) return
+    const V = JSON.parse(fs.readFileSync(file, 'utf8'))
+    t.ok(V.norm.length > 0 && V.qkey.length > 0 && V.words.length > 0, 'ชุดคำทดสอบต้องมีครบ 3 หมวด')
+    for (const [a, b] of V.norm) t.eq(Q.seatNorm(a), b, `seatNorm(${JSON.stringify(a)})`)
+    for (const [a, b] of V.qkey) t.eq(Q.seatQueryKey(a), b, `seatQueryKey(${JSON.stringify(a)})`)
+    for (const [args, b] of V.words) t.eq(Q.seatSearchWords(...args), b, `seatSearchWords(${JSON.stringify(args)})`)
+  })
+
+  t.test('ชื่อไทย: ระดับความตรง + ค้นหาฝั่งพนักงาน', () => {
+    const words = Q.seatSearchWords('นุ่น', 'นุ่นนุ่น', '')
+    t.eq(Q.matchTier(words, Q.seatQueryKey('นุ้น')), 1, 'วรรณยุกต์ผิดยังตรงทั้งคำ')
+    t.eq(Q.matchTier(Q.seatSearchWords('สมศรี ใจดี', '', ''), Q.seatQueryKey('สม')), 2, 'ขึ้นต้นด้วย')
+    t.eq(Q.matchTier(Q.seatSearchWords('สมศรี ใจดี', '', ''), Q.seatQueryKey('ศรี')), 3, 'มีอยู่ในคำ (≥ 3 ตัว)')
+    t.eq(Q.matchTier(Q.seatSearchWords('สมศรี', '', ''), Q.seatQueryKey('ร')), 0, 'สั้นเกิน = ไม่ตรง')
+    const rows = [
+      { name: 'นุ่น ฝ่ายเจ้าสาว', w: Q.seatSearchWords('นุ่น ฝ่ายเจ้าสาว', 'นุ่น', '') },
+      { name: 'คุณนุ่นนภา', w: Q.seatSearchWords('คุณนุ่นนภา', '', '') },
+      { name: 'ต้น', w: Q.seatSearchWords('ต้น', '', 'นุ่น') },
+      { name: 'ปลา', w: Q.seatSearchWords('ปลา', '', '') },
+    ]
+    const r = Q.searchParties(rows, x => x.w, 'นุ้น')
+    t.eq(r.map(x => x.row.name), ['ต้น', 'นุ่น ฝ่ายเจ้าสาว', 'คุณนุ่นนภา'], 'เรียงระดับ 1 → 2 แล้วชื่อ ก–ฮ (ชื่อคนในกลุ่มนับด้วย)')
+    t.eq(r.map(x => x.tier), [1, 1, 2], 'ระดับของแต่ละแถว')
+    t.eq(Q.searchParties(rows, x => x.w, 'น'), [], 'คำค้นสั้นกว่า 2 ตัว = ไม่ค้น')
+  })
+
+  // -------------------------------------------------------------------------
+  t.test('เรขาคณิต: หมุนจุด / มุมมองแขก 0-90-180-270', () => {
+    t.eq(G.rotatePoint({ x: 1, y: 0 }, 90), { x: 0, y: 1 }, 'หมุน 90 (ตามเข็ม แกน y ชี้ลง)')
+    t.eq(G.rotatePoint({ x: 1, y: 0 }, 180), { x: -1, y: 0 }, 'หมุน 180')
+    t.eq(G.rotatePoint({ x: 1, y: 0 }, 270), { x: 0, y: -1 }, 'หมุน 270')
+    t.eq(G.rotatePoint({ x: 3, y: 2 }, 90, { x: 2, y: 2 }), { x: 2, y: 3 }, 'หมุนรอบจุดกึ่งกลาง')
+    const p45 = G.rotatePoint({ x: 1, y: 0 }, 45)
+    t.near(p45.x, Math.SQRT1_2, 1e-9, 'หมุน 45 x')
+    t.near(p45.y, Math.SQRT1_2, 1e-9, 'หมุน 45 y')
+    const room = { w: 56, d: 66 }
+    const exp = {
+      0: [{ x: 10, y: 5 }, { w: 56, d: 66 }],
+      90: [{ x: 61, y: 10 }, { w: 66, d: 56 }],
+      180: [{ x: 46, y: 61 }, { w: 56, d: 66 }],
+      270: [{ x: 5, y: 46 }, { w: 66, d: 56 }],
+    }
+    for (const rot of [0, 90, 180, 270]) {
+      const v = G.viewTransform({ room, view_rot: rot })
+      t.eq(v.toView({ x: 10, y: 5 }), exp[rot][0], `toView ที่ ${rot}°`)
+      t.eq(v.viewRoom, exp[rot][1], `ขนาดห้องในมุมมอง ${rot}°`)
+      t.eq(v.fromView(v.toView({ x: 7.5, y: 33 })), { x: 7.5, y: 33 }, `fromView กลับได้ค่าเดิม ${rot}°`)
+      const corners = [{ x: 0, y: 0 }, { x: 56, y: 0 }, { x: 56, y: 66 }, { x: 0, y: 66 }].map(v.toView)
+      t.ok(corners.every(c => c.x >= 0 && c.y >= 0 && c.x <= v.viewRoom.w && c.y <= v.viewRoom.d), `มุมห้องอยู่ในมุมมอง ${rot}°`)
+    }
+  })
+
+  t.test('เรขาคณิต: กรอบ / แตะโดน / โฟกัส / ดูดกริด', () => {
+    const rect = { id: uuidN(1), type: 'stage', x: 5, y: 5, w: 4, h: 2, rot: 90 }
+    const bb = G.itemBBox(rect)
+    t.eq([bb.x, bb.y, bb.w, bb.h].map(n => Math.round(n * 1000) / 1000), [4, 3, 2, 4], 'กรอบของชิ้นที่หมุน 90°')
+    t.ok(G.pointInItem(rect, { x: 5, y: 6.8 }), 'จุดในชิ้นที่หมุนแล้ว')
+    t.ok(!G.pointInItem(rect, { x: 6.8, y: 5 }), 'จุดนอกชิ้นที่หมุนแล้ว')
+    const round = { id: uuidN(2), type: 'table', shape: 'round', x: 0, y: 0, w: 2, h: 2, rot: 0 }
+    t.ok(!G.pointInItem(round, { x: 0.95, y: 0.95 }), 'โต๊ะกลม: มุมกรอบไม่นับ')
+    const zone = { id: uuidN(3), type: 'zone', x: 10, y: 10, w: 20, h: 20, rot: 0 }
+    const table = { id: uuidN(4), type: 'table', shape: 'round', x: 10, y: 10, w: 1.8, h: 1.8, rot: 0 }
+    const plant = { id: uuidN(5), type: 'plant', x: 10, y: 10.5, w: 0.6, h: 0.6, rot: 0 }
+    t.eq(G.hitTest([table, zone, plant], { x: 10, y: 10.4 })?.id, table.id, 'โต๊ะมาก่อน แม้วาดก่อน')
+    t.eq(G.hitTest([zone, plant], { x: 10, y: 10.5 })?.id, plant.id, 'ของทั่วไปมาก่อนโซน')
+    t.eq(G.hitTest([zone], { x: 15, y: 15 })?.id, zone.id, 'เหลือแต่โซน')
+    t.eq(G.hitTest([zone], { x: 50, y: 50 }), null, 'ไม่โดนอะไร')
+    t.eq(G.focusViewBox({ x: 10, y: 20 }, 10), { x: 0, y: 10, w: 20, h: 20 }, 'โฟกัสรัศมี 10 ม.')
+    const v180 = G.viewTransform({ room: { w: 56, d: 66 }, view_rot: 180 })
+    t.eq(G.focusViewBox({ x: 10, y: 20 }, 5, v180), { x: 41, y: 41, w: 10, h: 10 }, 'โฟกัสในมุมมองที่หมุน 180°')
+    const fv = G.fitViewBox({ x: 0, y: 0, w: 10, h: 10 }, 2, 0)
+    t.eq(fv, { x: -5, y: 0, w: 20, h: 10 }, 'fit ตามสัดส่วน 2:1 คงจุดกึ่งกลาง')
+    t.eq(G.snap(1.26, 0.5), 1.5, 'ดูดกริด 0.5')
+    t.eq(G.snap(1.26, 0), 1.26, 'กริด 0 = ไม่ดูด')
+  })
+
+  // -------------------------------------------------------------------------
+  t.test('ตรวจผัง normalizeLayout: เกณฑ์เดียวกับฐานข้อมูล', () => {
+    const tbl = (n, extra = {}) => ({ id: uuidN(n), type: 'table', x: 5, y: 5, w: 1.8, h: 1.8, rot: 0, shape: 'round', role: 'guest', seats: 10, ...extra })
+    const base = { v: 1, room: { w: 30, d: 20 }, grid: 0.5, view_rot: 0, bg: null }
+    const ok = S.normalizeLayout({ ...base, items: [tbl(1, { prefix: 'A', num: 1, rot: 370, x: 1.23456, junk: 'x' })] })
+    t.eq(ok.errors, [], 'ผังถูกต้อง = ไม่มีข้อผิดพลาด')
+    t.eq(ok.doc.items[0].rot, 10, 'มุม mod 360')
+    t.eq(ok.doc.items[0].x, 1.235, 'ปัด 3 ตำแหน่ง')
+    t.ok(!('junk' in ok.doc.items[0]), 'ทิ้งช่องที่ไม่รู้จัก')
+    const has = (r, re) => r.errors.some(e => re.test(e))
+    t.ok(has(S.normalizeLayout({ ...base, items: [tbl(1, { seats: 0 })] }), /รายการที่ 1 \(table\): จำนวนที่นั่งต้องเป็น 1–60/), 'ที่นั่ง 0')
+    t.ok(has(S.normalizeLayout({ ...base, items: [tbl(1, { seats: 61 })] }), /จำนวนที่นั่งต้องเป็น 1–60/), 'ที่นั่ง 61')
+    t.ok(has(S.normalizeLayout({ ...base, items: [{ ...tbl(1), type: 'sofa' }] }), /ชนิดของไม่รู้จัก/), 'ชนิดไม่รู้จัก')
+    t.ok(has(S.normalizeLayout({ ...base, items: [tbl(1), tbl(1)] }), /รหัสซ้ำ/), 'id ซ้ำ')
+    t.ok(has(S.normalizeLayout({ ...base, items: [tbl(1, { x: NaN })] }), /ต้องเป็นตัวเลข/), 'NaN')
+    t.ok(has(S.normalizeLayout({ ...base, items: [tbl(1, { x: 51 })] }), /นอกห้องเกิน 20 เมตร/), 'นอกห้องเกิน 20 ม.')
+    t.ok(!has(S.normalizeLayout({ ...base, items: [tbl(1, { x: 50 })] }), /นอกห้อง/), 'นอกห้องพอดี 20 ม. ได้')
+    t.ok(has(S.normalizeLayout({ ...base, items: [tbl(1, { w: 0.05 })] }), /กว้าง\/ยาวต้องเป็น 0.1–300/), 'ขนาดเล็กเกิน')
+    t.ok(has(S.normalizeLayout({ ...base, items: [tbl(1, { prefix: 'A', num: 1 }), tbl(2, { prefix: 'A', num: 1 })] }), /เลขโต๊ะ A1 ซ้ำกัน/), 'เลขโต๊ะซ้ำ')
+    t.ok(has(S.normalizeLayout({ ...base, room: { w: 1, d: 20 }, items: [] }), /ความกว้างห้อง/), 'ห้องแคบเกิน')
+    t.ok(has(S.normalizeLayout({ ...base, view_rot: 45, items: [] }), /ทิศของแผนที่แขก/), 'ทิศแผนที่ผิด')
+    t.ok(has(S.normalizeLayout({ ...base, items: [tbl(1, { color: 'red' })] }), /#RRGGBB/), 'สีผิดรูปแบบ')
+    t.ok(has(S.normalizeLayout({ ...base, items: [tbl(1, { label: 'ก'.repeat(81) })] }), /ยาวเกิน 80/), 'ป้ายยาวเกิน 80')
+    const many = Array.from({ length: 1501 }, (_, i) => ({ id: uuidN(i + 1), type: 'plant', x: 1, y: 1, w: 0.6, h: 0.6, rot: 0 }))
+    t.ok(has(S.normalizeLayout({ ...base, items: many }), /มากเกินไป \(สูงสุด 1500 ชิ้น\)/), 'เกิน 1500 ชิ้น')
+    t.ok(has(S.normalizeLayout(null), /ข้อมูลผังไม่ถูกต้อง/), 'ไม่ใช่ object')
+    // ข้อความตัดช่องว่างหัวท้ายแบบเดียวกับ product_clean_text (ไม่งั้นผังที่ส่งไม่ตรงกับที่ฐานข้อมูลเก็บ → ชนกับตัวเองหลังเน็ตหลุด)
+    const trimmed = S.normalizeLayout({ ...base, items: [{ id: uuidN(1), type: 'stage', x: 5, y: 5, w: 4, h: 2, rot: 0, label: 'เวที ' }, tbl(2, { hint: ' ใกล้ประตู', name: 'โต๊ะ ', num: 1 }), tbl(3, { label: ' ​ ' })] })
+    t.eq(trimmed.errors, [], 'ช่องว่างหัวท้ายไม่ใช่ข้อผิดพลาด')
+    t.eq([trimmed.doc.items[0].label, trimmed.doc.items[1].hint, trimmed.doc.items[1].name, 'label' in trimmed.doc.items[2]], ['เวที', 'ใกล้ประตู', 'โต๊ะ', false], 'ตัดช่องว่างหัวท้าย (รวม U+00A0 / U+200B) ข้อความว่าง = ไม่มีช่องนี้')
+    t.eq(S.normalizeLayout({ ...base, items: [tbl(1, { label: ' ' + 'ก'.repeat(80) + ' ' })] }).errors, [], 'นับความยาวหลังตัดช่องว่าง (80 ตัว + ช่องว่างหัวท้าย = ได้)')
+    const empty = S.emptyLayout()
+    t.eq(empty, { v: 1, room: { w: 30, d: 20 }, grid: 0.5, view_rot: 0, bg: null, items: [] }, 'ผังเปล่าค่าเริ่มต้น')
+  })
+
+  t.test('ที่นั่งที่ใช้ partyNeed / partySize / ความเต็มโต๊ะ (§6)', () => {
+    const p = (o = {}) => ({ rsvp: 'pending', needs_review: false, adults: 2, kids: 1, rsvp_adults: null, rsvp_kids: null, arrived_adults: null, arrived_kids: null, checked_in_at: null, table_id: null, ...o })
+    t.eq(S.partyNeed(p(), true), 3, 'ยังไม่ตอบ = จำนวนที่เชิญ')
+    t.eq(S.partyNeed(p(), false), 2, 'เด็กไม่นับที่นั่ง')
+    t.eq(S.partyNeed(p({ rsvp: 'no' }), true), 0, 'ไม่มา = 0')
+    t.eq(S.partyNeed(p({ needs_review: true }), true), 0, 'รอตรวจ = 0')
+    t.eq(S.partyNeed(p({ rsvp: 'yes', rsvp_adults: 4, rsvp_kids: 0 }), true), 4, 'ตอบมา = จำนวนที่ตอบ')
+    t.eq(S.partyNeed(p({ rsvp: 'maybe', rsvp_adults: 4, rsvp_kids: 0 }), true), 3, 'ยังไม่แน่ใจ = จำนวนที่เชิญ')
+    t.eq(S.partyNeed(p({ rsvp: 'yes', rsvp_adults: 4, arrived_adults: 5, arrived_kids: 2, checked_in_at: '2026-12-06T10:00:00Z' }), true), 7, 'เช็คอินแล้ว = มาจริง')
+    t.eq(S.partyNeed(p({ rsvp: 'no', arrived_adults: 5, arrived_kids: 0, checked_in_at: '2026-12-06T10:00:00Z' }), true), 5, 'ตอบไม่มาแต่มาจริง (เช็คอินแล้ว) = นั่งจริงตามที่มา')
+    t.eq(S.partyNeed(p({ needs_review: true, arrived_adults: 2, arrived_kids: 1, checked_in_at: '2026-12-06T10:00:00Z' }), false), 2, 'รอตรวจแต่เช็คอินแล้ว = นับที่มาจริง')
+    t.eq(S.partySize(p({ rsvp: 'no' })), 3, 'partySize ไม่สนใจไม่มา')
+    t.eq(S.fillState(8, 10), 'free', '8/10 ว่าง')
+    t.eq(S.fillState(9, 10), 'near', '9/10 ใกล้เต็ม')
+    t.eq(S.fillState(10, 10), 'full', 'เต็ม')
+    t.eq(S.fillState(11, 10), 'over', 'เกิน')
+    t.eq(S.fillState(2, 4), 'free', '2/4 ว่าง (≤ seats − 2)')
+    t.eq(S.fillState(3, 4), 'free', '3/4 = 75% < 80% ยังนับว่าง (ตามกติกา §6)')
+    t.eq(S.fillState(5, 6), 'near', '5/6 ใกล้เต็ม')
+    const doc = { items: [{ id: uuidN(1), type: 'table', x: 0, y: 0, w: 1, h: 1, rot: 0, seats: 10 }, { id: uuidN(2), type: 'table', x: 0, y: 0, w: 1, h: 1, rot: 0, seats: 4 }] }
+    const fills = S.tableFills(doc, [p({ table_id: uuidN(1) }), p({ table_id: uuidN(1), adults: 6, kids: 0 }), p({ table_id: uuidN(9) })], true)
+    t.eq(fills.get(uuidN(1)), { seats: 10, fill: 9, free: 1, state: 'near' }, 'รวมที่นั่งต่อโต๊ะ')
+    t.eq(fills.get(uuidN(2)), { seats: 4, fill: 0, free: 4, state: 'free' }, 'โต๊ะว่าง')
+    t.eq(fills.size, 2, 'แขกที่โต๊ะไม่อยู่ในผังไม่นับ')
+  })
+
+  // -------------------------------------------------------------------------
+  // หมายเหตุ: สเปก §4.10 เขียนว่า "45 ชนิด" แต่รายการที่ระบุจริง (และชนิด SeatItemType) มี 42 ชนิด
+  // ยึดรายการจริง (ฐานข้อมูลต้องตรงกับรายการนี้ทุกตัว — db-test 92) จึงตรวจ 42
+  t.test('แคตตาล็อก 42 ชนิด (รายการ §4.10) + ข้อมูลที่ต้องตรงกันระหว่างไฟล์', () => {
+    t.eq(I.SEAT_ITEM_TYPES.length, 42, 'SEAT_ITEM_TYPES 42 ชนิดตามรายการ §4.10')
+    t.eq(new Set(I.SEAT_ITEM_TYPES).size, 42, 'ไม่ซ้ำ')
+    t.eq([...I.SEAT_ITEM_TYPES], [...S.SEAT_ITEM_TYPE_LIST], 'lib/seating.ts มีรายการชนิดชุดเดียวกัน (ลำดับเดียวกัน)')
+    for (const type of I.SEAT_ITEM_TYPES) {
+      const d = I.ITEM_CATALOG[type]
+      t.ok(d && d.type === type, `แคตตาล็อกมี ${type}`)
+      t.ok(d && d.th && d.en && d.glyph && /^M/.test(d.glyph), `${type} มีชื่อไทย/อังกฤษ/ไอคอน`)
+      t.ok(d && d.w > 0 && d.h > 0, `${type} มีขนาดเริ่มต้น`)
+      t.eq(G.GEO_LANDMARK_OF[type] ?? null, d.landmark, `จุดหมายตาของ ${type} ตรงกับ lib/seatingGeo.ts`)
+    }
+    t.eq(Object.keys(I.ITEM_CATALOG).length, 42, 'แคตตาล็อกไม่มีชนิดเกิน')
+    t.eq(I.ITEM_CATALOG.speaker.pub, false, 'ลำโพงไม่แสดงให้แขก')
+    t.eq(I.ITEM_CATALOG.kitchen.pub, false, 'ครัวไม่แสดงให้แขก')
+    for (const b of I.LANDMARK_BUTTONS) t.eq({ th: b.th, en: b.en }, G.GEO_LANDMARK_NAME[b.key], `ชื่อปุ่ม ${b.key} ตรงกับ lib/seatingGeo.ts`)
+    t.eq(I.LANDMARK_BUTTONS.map(b => b.key), ['restroom', 'food', 'drinks', 'photo', 'stage', 'registration', 'parking', 'exit'], 'ลำดับปุ่มอยู่ตรงไหน')
+    t.eq(I.PALETTE_SECTIONS.map(s => s.title), ['โต๊ะ', 'เวทีและพิธี', 'แสงสีเสียง', 'อาหารและเครื่องดื่ม', 'จุดต้อนรับ', 'สิ่งอำนวยความสะดวก', 'โครงสร้าง', 'อื่นๆ'], 'หัวข้อแผงเลือกของ')
+    const inPalette = new Set(I.PALETTE_SECTIONS.flatMap(s => s.entries.map(e => e.type)))
+    t.eq(inPalette.size, 42, 'แผงเลือกของมีครบทุกชนิด')
+    t.eq(I.TABLE_PRESETS.find(p => p.key === 'grill8'), { key: 'grill8', th: 'โต๊ะหมูกระทะ', en: 'Grill table (8)', shape: 'rect', role: 'guest', w: 1.6, h: 1.4, seats: 8, stoves: 2 }, 'โต๊ะหมูกระทะ')
+    const existing = [
+      { id: uuidN(1), type: 'table', x: 0, y: 0, w: 1, h: 1, rot: 0, num: 1 },
+      { id: uuidN(2), type: 'table', x: 0, y: 0, w: 1, h: 1, rot: 0, num: 2 },
+      { id: uuidN(3), type: 'table', x: 0, y: 0, w: 1, h: 1, rot: 0, prefix: 'A', num: 3 },
+    ]
+    const nt = I.newItem('grill8', { x: 3, y: 4 }, existing)
+    t.ok(S.SEAT_ITEM_ID_RE.test(nt.id), 'รหัสใหม่เป็น uuid')
+    t.eq([nt.type, nt.num, nt.seats, nt.stoves, nt.x, nt.y], ['table', 3, 8, 2, 3, 4], 'โต๊ะใหม่ได้เลขว่างถัดไป')
+    t.ok(I.newItem('table', { x: 0, y: 0 }, []).id !== I.newItem('table', { x: 0, y: 0 }, []).id, 'รหัสไม่ซ้ำ')
+    const ent = I.newItem('entrance', { x: 1, y: 1 }, [])
+    t.eq([ent.label, ent.main], ['ทางเข้า', true], 'ทางเข้าแรก = ทางเข้าหลัก')
+    t.eq(S.normalizeLayout({ v: 1, room: { w: 30, d: 20 }, grid: 0.5, view_rot: 0, bg: null, items: [nt, ent] }).errors, [], 'ของใหม่ผ่านการตรวจผัง')
+  })
+
+  // -------------------------------------------------------------------------
+  t.test('ผังร้านตั้งต้น ในวันสุข อยุธยา: 102 ชิ้น 59 โต๊ะ 490 ที่นั่ง', () => {
+    let raw = null
+    if (process.env.SEAT_SEED_LAYOUT && fs.existsSync(process.env.SEAT_SEED_LAYOUT)) {
+      raw = JSON.parse(fs.readFileSync(process.env.SEAT_SEED_LAYOUT, 'utf8'))
+    } else if (t.exists('supabase-fix-12-seating.sql')) {
+      const sql = t.readText('supabase-fix-12-seating.sql')
+      const m = /\$seed\$([\s\S]*?)\$seed\$/.exec(sql)
+      if (m) raw = JSON.parse(m[1])
+    }
+    t.ok(raw, 'ไม่พบผังร้านตั้งต้น (env SEAT_SEED_LAYOUT หรือ $seed$ ใน supabase-fix-12-seating.sql)')
+    if (!raw) return
+    const doc = S.parseLayoutDoc(raw)
+    const tables = S.tablesOf(doc)
+    t.eq(doc.items.length, 102, '102 ชิ้น')
+    t.eq(tables.length, 59, '59 โต๊ะ (รวมโต๊ะบ่าวสาว)')
+    t.eq(tables.reduce((s, x) => s + x.seats, 0), 490, '490 ที่นั่ง')
+    t.eq(doc.view_rot, 180, 'แผนที่แขกหมุน 180° (ทางเข้าอยู่ล่าง)')
+    t.eq(S.normalizeLayout(raw).errors, [], 'ผ่านการตรวจผังทุกข้อ')
+    t.ok(G.mainEntrance(doc.items)?.main === true, 'มีทางเข้าหลัก')
+    const a1 = tables.find(x => S.tableCode(x) === 'A1')
+    t.ok(!!a1, 'มีโต๊ะ A1')
+    if (a1) {
+      const th = G.directionText(a1, doc.items, 'th')
+      const en = G.directionText(a1, doc.items, 'en')
+      t.ok(/เดินจากทางเข้าประมาณ \d+ เมตร/.test(th), `คำบอกทาง TH: ${th}`)
+      t.ok(/about \d+ m from the entrance/.test(en), `คำบอกทาง EN: ${en}`)
+    }
+    const order = G.renumberOrder(tables.filter(x => x.prefix === 'A'), 'rows', doc.items, G.viewTransform(doc))
+    t.eq(order.length, tables.filter(x => x.prefix === 'A').length, 'เรียงเลขใหม่ได้ครบทุกโต๊ะ')
+    t.eq(SEED_VENUE_ID.length, 36, 'รหัสผังร้านตั้งต้น')
+  })
+
+  // -------------------------------------------------------------------------
+  t.test('ตัวอ่านข้อมูล + ลิงก์ + QR', () => {
+    t.eq(S.parseSeatEvent(null), null, 'event ว่าง = null')
+    const ev = S.parseSeatEvent({ id: 'e1', name1: 'ปลา', name2: 'ต้น', event_date: '2026-12-13T00:00:00', start_time: '18:00:00', status: 'published', layout: null, public_state: 'ok' })
+    t.eq([ev.event_date, ev.start_time, ev.status, ev.layout.room], ['2026-12-13', '18:00', 'published', { w: 30, d: 20 }], 'อ่านวันที่/เวลา/สถานะ/ผัง')
+    t.eq(S.coupleTitle(ev), 'ปลา & ต้น', 'ชื่อคู่บ่าวสาว')
+    const party = S.parseSeatParty({ id: 'p1', name: 'นุ่น', table_id: '', rsvp: 'weird', adults: '3' })
+    t.eq([party.table_id, party.rsvp, party.adults, party.side], [null, 'pending', 3, 'both'], 'ค่าผิด/ว่างได้ค่าเริ่มต้น')
+    t.eq(S.parseSeatSettings('xx').shop_name, 'ผังงานแต่ง', 'ตั้งค่าอ่านไม่ได้ = ค่าเริ่มต้น')
+    const ch = S.parseSeatChanges({ server_now: '2026-12-06T10:00:00Z', event: null, groups: null, parties: [{ id: 'p1' }], deleted_party_ids: ['x'] })
+    t.eq([ch.event, ch.groups, ch.parties.length, ch.deleted_party_ids], [null, null, 1, ['x']], 'อ่านผลการเปลี่ยนแปลง')
+    const slug = 'a'.repeat(32)
+    const tok = 'b'.repeat(32)
+    t.eq(S.seatEventPath(slug), `/seat/${slug}`, 'path หน้าแขก')
+    t.eq(S.seatPartyPath(slug, tok), `/seat/${slug}/p/${tok}`, 'path ลิงก์ส่วนตัว')
+    t.eq(S.seatTablePath(slug, uuidN(1)), `/seat/${slug}/t/${uuidN(1)}`, 'path QR โต๊ะ')
+    t.eq(S.seatRsvpPath(slug), `/seat/${slug}/rsvp`, 'path ตอบรับแบบเปิด')
+    t.eq(S.seatAbsUrl('https://x.app/', '/seat/1'), 'https://x.app/seat/1', 'ต่อ URL')
+    t.eq(S.parseSeatQrText(`https://newcutestock.vercel.app/seat/${slug}/p/${tok}`, slug), { token: tok }, 'QR ลิงก์ส่วนตัว')
+    t.eq(S.parseSeatQrText(tok.toUpperCase(), slug), { token: tok }, 'QR โทเคนเปล่า')
+    t.eq(S.parseSeatQrText(`https://x/seat/${'c'.repeat(32)}/p/${tok}`, slug), { error: 'QR นี้เป็นของงานอื่น' }, 'QR งานอื่น')
+    t.ok('error' in S.parseSeatQrText('hello', slug), 'ข้อความอื่น = error')
+    t.eq(S.seatBaseUrlWarning('https://newcutestock.vercel.app', 'https://newcutestock.vercel.app'), null, 'ที่อยู่ที่ตั้งไว้ = ไม่เตือน')
+    t.ok(!!S.seatBaseUrlWarning('https://newcutestock-git-main-team.vercel.app', 'https://newcutestock.vercel.app'), 'ที่อยู่ -git- = เตือน')
+    t.ok(!!S.seatBaseUrlWarning('https://newcutestock.vercel.app', null), '.vercel.app ที่ยังไม่ได้ตั้ง = เตือน')
+    t.eq(S.seatBaseUrlWarning('https://seat.example.com', null), null, 'โดเมนของร้านเอง = ไม่เตือน')
+    t.eq(S.tableCode({ type: 'table', prefix: 'A', num: 1 }), 'A1', 'รหัสโต๊ะ')
+    t.eq(S.tableTitle({ type: 'table', prefix: 'A', num: 1 }, 'en'), 'Table A1', 'ชื่อโต๊ะ EN')
+    t.eq(S.tableTitle({ type: 'table', num: 3, name: 'โต๊ะครอบครัว' }), 'โต๊ะครอบครัว', 'ชื่อโต๊ะที่ตั้งเอง')
+  })
+
+  // -------------------------------------------------------------------------
+  const EG = await t.load('lib/auth/entry-gate.ts')
+  const TH = await t.load('lib/shopTheme.ts')
+  const mw = t.readText('middleware.ts')
+  const lit = /matcher:\s*\[\s*('(?:[^'\\]|\\.)*')/.exec(mw)
+  t.test('กติกา path: isPublicPath / สคริปต์ประตู / matcher / ธีม', () => {
+    t.ok(!!lit, 'อ่าน matcher ใน middleware.ts ได้')
+    const matcher = lit ? new RegExp(`^${Function(`return ${lit[1]}`)()}$`) : null
+    const runGate = p => {
+      const attrs = {}
+      const fn = Function('location', 'window', 'document', EG.ENTRY_GATE_BOOT_SCRIPT)
+      fn({ pathname: p }, { sessionStorage: { getItem: () => null } }, { documentElement: { setAttribute: (k, v) => { attrs[k] = v } } })
+      return attrs['data-gate'] !== 'locked'
+    }
+    const runTheme = p => {
+      const attrs = {}
+      Function('location', 'document', TH.SHOP_THEME_BOOT_SCRIPT)({ pathname: p }, { documentElement: { setAttribute: (k, v) => { attrs[k] = v } } })
+      return attrs['data-shop']
+    }
+    const cases = [
+      // path, สาธารณะ?, ผ่าน middleware?, ธีม
+      ['/seat', true, false, 'seating'],
+      ['/seat/x', true, false, 'seating'],
+      ['/seat/0123456789abcdef0123456789abcdef/p/fedcba9876543210fedcba9876543210', true, false, 'seating'],
+      ['/api/seat/x', true, false, 'newcute'],
+      ['/api/seat/search', true, false, 'newcute'],
+      ['/api/seat', false, true, 'newcute'],
+      ['/seating', false, true, 'seating'],
+      ['/seating/events/new', false, true, 'seating'],
+      ['/seats', false, true, 'newcute'],
+      ['/seatx', false, true, 'newcute'],
+      ['/book', true, false, 'rental'],
+      ['/wedding', false, true, 'wedding'],
+      ['/wedding-status/x', true, false, 'wedding'],
+      ['/dashboard', false, true, 'newcute'],
+    ]
+    for (const [p, pub, viaMw, theme] of cases) {
+      t.eq(EG.isPublicPath(p), pub, `isPublicPath(${p})`)
+      t.eq(runGate(p), pub, `ENTRY_GATE_BOOT_SCRIPT ไม่ล็อก ${p} = ${pub}`)
+      if (matcher) t.eq(matcher.test(p), viaMw, `middleware matcher ${p} = ${viaMw ? 'ตรวจ login' : 'ข้าม'}`)
+      t.eq(TH.shopThemeForPath(p), theme, `shopThemeForPath(${p})`)
+      t.eq(runTheme(p), theme, `SHOP_THEME_BOOT_SCRIPT(${p})`)
+    }
+  })
+}

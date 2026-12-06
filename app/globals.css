@@ -187,6 +187,91 @@
   --c-select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24' fill='none' stroke='%23625C54' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
 }
 
+/*
+  ร้านผังงานแต่ง (หลังร้าน /seating/*, หน้าแขกหาโต๊ะ /seat/*) = ธีม "ไม้สักกับทองเหลือง (Teak & Brass)" แถบเมนูน้ำตาลเข้ม (06/12/2569)
+  - ชุดสีออกแบบใหม่ ไม่ซ้ำ NEWCUTE (โรสโกลด์) / ร้านเช่า (ฟ้าใส) / b.oncloud (ทองแชมเปญ แถบเมนูครีมอ่อน) — ร้านนี้แถบเมนูเข้ม ปุ่มหลักน้ำตาลทองเหลือง
+  - ตัวแปรครบชุดเดียวกับร้านอื่น (43 ตัว) — บล็อกของร้านอื่นด้านบนไม่แตะ
+  - brand-400 #CC9A5C = พื้นปุ่มหลัก (ตัวอักษรเข้ม on-primary #26170C) · 600 #6E4520 = ไอคอน/วงโฟกัส · 700 #5A3719 = ลิงก์/ตัวอักษรเน้น
+  - คอนทราสต์ (ตรวจด้วยสคริปต์ 06/12/2569 คู่เดียวกับหัวบล็อกร้าน b.oncloud):
+    หมึก/พื้น 15.6 · gray-400 บนขาว 5.8 / บนพื้นหน้า 5.5 · gray-500 บนขาว 7.1 · brand-700 บนขาว 10.5 / บน brand-100 8.9
+    on-primary บน brand-400 6.9 / บน brand-500 5.2 · ขาวบน brand-600 8.3 · วงโฟกัส brand-600 บนปุ่มหลัก brand-400 3.3
+    แถบเมนู: ชื่อร้าน 14.0 · ตัวอักษรเมนู 12.2 (ตอนชี้ 10.5) · คำอธิบาย 7.0 · เมนูที่เลือก 6.9 · ตัวเลขแจ้งเตือน (ขาวบนแดง) 5.8
+    gray-500 บนพื้นตัวเลือกที่เลือก (brand-400) 2.8 ไม่ถึง → กฎชิปของร้านนี้ใช้ gray-900 (6.6) แทน (ใน @layer components ข้างกฎร้าน b.oncloud)
+  - แถบเมนูเข้ม: ของในเมนูที่ใช้สีเทา/แบรนด์ตายตัว (ชื่อในกล่องผู้ใช้ text-gray-900, บทบาท text-gray-500, หัวข้อ "ตั้งค่า",
+    ปุ่มปิดลิ้นชัก, ไอคอนบทบาท text-brand-600, วงโฟกัส) จะมองไม่เห็นบนพื้นเข้ม → กฎด้านล่างบล็อกนี้แทนค่าตัวแปรเฉพาะในแถบเมนูของร้านนี้
+    (ตัวอักษรในกล่องผู้ใช้ 12.7 · คำอธิบาย 6.4 · วงโฟกัส/ไอคอน brand-400 บนแถบเมนู 6.5 · ปุ่มออกจากระบบแดงอ่อน 8.6)
+*/
+[data-shop='seating'] {
+  /* brand */
+  --c-brand-50: 251 246 240; /* #FBF6F0 */
+  --c-brand-100: 246 234 220; /* #F6EADC */
+  --c-brand-200: 236 211 182; /* #ECD3B6 */
+  --c-brand-300: 223 185 140; /* #DFB98C */
+  --c-brand-400: 204 154 92; /* #CC9A5C */
+  --c-brand-500: 185 130 63; /* #B9823F */
+  --c-brand-600: 110 69 32; /* #6E4520 */
+  --c-brand-700: 90 55 25; /* #5A3719 */
+  --c-brand-800: 69 42 19; /* #452A13 */
+  --c-brand-900: 48 29 14; /* #301D0E */
+  --c-brand-950: 30 18 8; /* #1E1208 */
+  /* gray (เทาอุ่นอมไม้) + พื้น/หมึก */
+  --c-gray-50: 251 249 247; /* #FBF9F7 */
+  --c-gray-100: 245 241 236; /* #F5F1EC */
+  --c-gray-150: 238 232 225; /* #EEE8E1 */
+  --c-gray-200: 230 222 212; /* #E6DED4 */
+  --c-gray-300: 211 200 187; /* #D3C8BB */
+  --c-gray-350: 184 171 156; /* #B8AB9C */
+  --c-gray-400: 111 99 88; /* #6F6358 */
+  --c-gray-500: 98 86 73; /* #625649 */
+  --c-gray-600: 82 71 60; /* #52473C */
+  --c-gray-700: 65 55 46; /* #41372E */
+  --c-gray-800: 45 37 31; /* #2D251F */
+  --c-gray-900: 36 29 23; /* #241D17 */
+  --c-gray-950: 18 14 11; /* #120E0B */
+  --c-canvas: 250 247 243; /* #FAF7F3 */
+  --c-ink: 36 29 23; /* #241D17 */
+  /* แถบเมนู (น้ำตาลเข้ม espresso) */
+  --c-side: 43 29 20; /* #2B1D14 */
+  --c-side-ink: 247 236 223; /* #F7ECDF */
+  --c-side-nav: 235 221 204; /* #EBDDCC */
+  --c-side-muted: 191 166 140; /* #BFA68C */
+  --c-side-hover: 58 40 28; /* #3A281C */
+  --c-side-press: 70 49 36; /* #463124 */
+  --c-side-active: 204 154 92; /* #CC9A5C */
+  --c-side-active-ink: 38 23 12; /* #26170C */
+  --c-side-line: 63 44 32; /* #3F2C20 */
+  --c-side-sep: 63 44 32; /* #3F2C20 */
+  --c-side-pill: 53 36 25; /* #352419 */
+  --c-side-avatar: 107 75 51; /* #6B4B33 ต่างจากกล่องผู้ใช้ (#352419) ให้เห็นฟอง */
+  --c-side-badge: 191 43 43; /* #BF2B2B แดง แบบเดียวกับร้านเช่า/b.oncloud · ตัวอักษรขาว 5.8:1 */
+  --c-on-primary: 38 23 12; /* #26170C · บน brand-400 6.9:1 */
+  /* เทากลางไม่อมสี (สถานะหยุด/จบแล้ว) — ค่าเดียวกับร้านเช่า/b.oncloud */
+  --c-off: 227 227 227; /* #E3E3E3 */
+  --c-off-line: 189 189 189; /* #BDBDBD */
+  --c-select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24' fill='none' stroke='%23625649' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+}
+/* แถบเมนูเข้มของร้านผังงานแต่ง (เมนูข้าง + ลิ้นชักมือถือ — .surface-sidebar): แทนค่าเทา/แบรนด์เฉพาะข้างในแถบเมนู
+   ให้คลาสสีตายตัวที่คอมโพเนนต์เมนูใช้ร่วมกันทุกร้าน (text-gray-900/700/500, text-brand-600, วงโฟกัส brand-600) อ่านออกบนพื้นเข้ม
+   — ไม่แก้คอมโพเนนต์ (ร้านอื่นใช้ร่วม) และไม่แตะแถบบนมือถือ (.surface-topbar พื้นขาว) */
+[data-shop='seating'] .surface-sidebar {
+  --c-gray-900: 247 236 223; /* = side-ink : ชื่อในกล่องผู้ใช้ / ตัวอักษรในฟอง */
+  --c-gray-700: 235 221 204; /* = side-nav : ปุ่มไอคอน (ปิดลิ้นชัก) */
+  --c-gray-500: 191 166 140; /* = side-muted : บทบาท / หัวข้อ "ตั้งค่า" */
+  --c-gray-400: 191 166 140;
+  --c-brand-600: 204 154 92; /* = brand-400 : วงโฟกัส / ไอคอนบทบาทพนักงาน */
+}
+/* ไอคอนมงกุฎผู้ดูแลระบบ (text-amber-600 #9C5B0F = 2.7:1 บนกล่องผู้ใช้เข้ม) → amber-300 (#F2BA62) */
+[data-shop='seating'] .surface-sidebar .text-amber-600 { color: #F2BA62; }
+/* ประกายตอนชี้เมนู: ขาวเกือบทึบของร้านอื่นกลบตัวอักษรสีอ่อนบนพื้นเข้ม → ทองเหลืองโปร่ง */
+[data-shop='seating'] .nav-item { --lift-sheen: rgb(204 154 92 / 0.35); }
+[data-shop='seating'] .nav-item[aria-current='page'] { --lift-sheen: rgb(255 255 255 / 0.45); }
+/* ปุ่มออกจากระบบ (text-red-700) บนแถบเมนูเข้ม → แดงอ่อน (8.6) ; ชี้/กด = พื้นแดงเข้ม (ตัวอักษร 9.7) */
+[data-shop='seating'] .surface-sidebar .nav-item.text-red-700 { color: #FCA5A5; --lift-sheen: rgb(252 165 165 / 0.3); }
+@media (hover: hover) {
+  [data-shop='seating'] .surface-sidebar .nav-item.text-red-700:not([aria-current='page']):hover { color: #FECACA; background-color: #4A1F1C; }
+}
+[data-shop='seating'] .surface-sidebar .nav-item.text-red-700:not([aria-current='page']):active { background-color: #5A2622; }
+
 @layer base {
   * { box-sizing: border-box; }
   html {
@@ -785,6 +870,10 @@
   /* ร้าน b.oncloud (ทองแชมเปญ): ปัญหาเดียวกัน — gray-500 บนทอง brand-400 = 3.8:1 → gray-700 (6.2:1) · แยกกฎ ไม่แตะกฎร้านเช่าด้านบน */
   [data-shop='wedding'] :is(.choice, .chip-toggle):is([aria-pressed='true'], [aria-checked='true']) :is(.text-gray-500, .text-gray-400) {
     color: rgb(var(--c-gray-700));
+  }
+  /* ร้านผังงานแต่ง (ไม้สักกับทองเหลือง): gray-500 บนทองเหลือง brand-400 = 2.8:1, gray-700 = 4.6 (เฉียดเกณฑ์) → gray-900 (6.6:1) · แยกกฎ ไม่แตะร้านอื่น */
+  [data-shop='seating'] :is(.choice, .chip-toggle):is([aria-pressed='true'], [aria-checked='true']) :is(.text-gray-500, .text-gray-400) {
+    color: rgb(var(--c-gray-900));
   }
 
   /* ================= แถบแท็บในหน้า ลอยตอนชี้เมาส์ (.lift-tab / .lift-seg) =================

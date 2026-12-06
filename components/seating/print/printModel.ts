@@ -1,0 +1,64 @@
+// ===== ร้านผังงานแต่ง: ข้อมูลสำหรับเอกสารพิมพ์ (ฟังก์ชันล้วน) =====
+import { tableCode, tableTitle, type LayoutItem, type SeatEvent, type SeatGroup, type SeatParty, type SeatSide } from '@/lib/seating'
+import { seatClean, thaiCollator } from '@/lib/seatingSearch'
+import { zoneOf } from '@/lib/seatingGeo'
+import { codeCollator, sortedTables } from '@/components/seating/onsite/onsiteModel'
+
+export type SideFilter = 'all' | SeatSide
+
+export const SIDE_FILTER_LABEL: Record<SideFilter, string> = {
+  all: 'ทุกฝ่าย', groom: 'ฝ่ายเจ้าบ่าว', bride: 'ฝ่ายเจ้าสาว', both: 'ทั้งสองฝ่าย',
+}
+
+/** ชื่อสำหรับเรียง ก–ฮ (ตัดคำนำหน้า เช่น คุณ/นาย ออก) */
+export function sortKey(p: Pick<SeatParty, 'name'>): string {
+  return seatClean(p.name) || p.name.toLowerCase()
+}
+
+export function byThaiName(a: SeatParty, b: SeatParty): number {
+  return thaiCollator.compare(sortKey(a), sortKey(b)) || thaiCollator.compare(a.name, b.name)
+}
+
+const LEAD_VOWEL = /^[เแโใไ]/
+/** ตัวอักษรหัวหมวดของบอร์ด ก–ฮ: พยัญชนะตัวแรก (ข้ามสระหน้า เ แ โ ใ ไ) ; ภาษาอังกฤษ = ตัวพิมพ์ใหญ่ ; อื่นๆ = # */
+export function letterOf(p: Pick<SeatParty, 'name'>): string {
+  const k = sortKey(p).replace(LEAD_VOWEL, '')
+  const ch = Array.from(k)[0] ?? ''
+  if (/[ก-ฮ]/.test(ch)) return ch
+  if (/[a-z]/i.test(ch)) return ch.toUpperCase()
+  return '#'
+}
+
+export function sideOk(p: SeatParty, f: SideFilter): boolean {
+  return f === 'all' || p.side === f
+}
+
+/** แขกที่จะมา (ไม่รวม ไม่มา/รอตรวจ) */
+export function comingParties(parties: readonly SeatParty[]): SeatParty[] {
+  return parties.filter(p => !p.needs_review && p.rsvp !== 'no')
+}
+
+export interface TableInfo { table: LayoutItem; code: string; title: string; zone: string }
+
+/** โต๊ะทั้งหมดเรียงรหัส + โซน (ชื่อโซน/อาคารที่ครอบโต๊ะ) */
+export function tableInfos(event: SeatEvent): TableInfo[] {
+  const items = event.layout.items
+  return sortedTables(event.layout).map(t => {
+    const z = zoneOf(t, items)
+    return { table: t, code: tableCode(t), title: tableTitle(t), zone: z ? (z.label || z.name || '').trim() : '' }
+  })
+}
+
+/** ชื่อกลุ่มจาก id */
+export function groupNameMap(groups: readonly SeatGroup[]): Map<string, string> {
+  return new Map(groups.map(g => [g.id, g.name]))
+}
+
+/** ชื่อสั้นสำหรับใต้โต๊ะในแปลน: ชื่อเล่น หรือคำแรกของชื่อ (ตัดคำนำหน้า) */
+export function shortName(p: Pick<SeatParty, 'name' | 'nickname'>): string {
+  if (p.nickname && p.nickname.trim()) return p.nickname.trim()
+  const t = p.name.trim().replace(/^(นางสาว|นาง|นาย|น\.ส\.|นส\.|คุณ|ดร\.|mrs\.?|mr\.?|ms\.?|miss)\s*/i, '')
+  return (t.split(/\s+/)[0] ?? '') || p.name.trim()
+}
+
+export { codeCollator }

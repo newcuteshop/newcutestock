@@ -12,8 +12,10 @@ export const ENTRY_FLAG_KEY = 'newcute-entered'
 // /book (ลูกค้าเปิดจาก LINE/โซเชียล ไม่มีบัญชี) — เทียบทั้งท่อน: '/book' หรือขึ้นต้น '/book/' เท่านั้น (/booking, /bookx ยังถูกล็อก)
 // + หน้าติดตามงานของคู่บ่าวสาว ร้าน b.oncloud: '/wedding-status' หรือขึ้นต้น '/wedding-status/' เท่านั้น
 //   (หลังร้าน '/wedding', '/wedding/...' และ '/wedding-statusx' ยังถูกล็อก)
+// + หน้าแขกหาโต๊ะ ร้านผังงานแต่ง: '/seat' หรือขึ้นต้น '/seat/' และ API '/api/seat/...'
+//   (หลังร้าน '/seating', '/seating/...', '/seats', '/seatx' ยังถูกล็อก)
 // ต้องตรงกับ isPublicPath ด้านล่าง และ matcher ใน middleware.ts
-export const ENTRY_GATE_BOOT_SCRIPT = `(function(){var p=location.pathname,ok=false;if(p==='/login'||p.indexOf('/login/')===0||p==='/book'||p.indexOf('/book/')===0||p==='/wedding-status'||p.indexOf('/wedding-status/')===0)return;try{ok=window.sessionStorage.getItem('${ENTRY_FLAG_KEY}')==='1'}catch(e){}if(!ok)document.documentElement.setAttribute('data-gate','locked')})()`
+export const ENTRY_GATE_BOOT_SCRIPT = `(function(){var p=location.pathname,ok=false;if(p==='/login'||p.indexOf('/login/')===0||p==='/book'||p.indexOf('/book/')===0||p==='/wedding-status'||p.indexOf('/wedding-status/')===0||p==='/seat'||p.indexOf('/seat/')===0||p.indexOf('/api/seat/')===0)return;try{ok=window.sessionStorage.getItem('${ENTRY_FLAG_KEY}')==='1'}catch(e){}if(!ok)document.documentElement.setAttribute('data-gate','locked')})()`
 
 // เบราว์เซอร์ปิด JavaScript = สคริปต์ประตูเข้าระบบไม่ทำงาน (ไม่ล็อกหน้าจอ ไม่พาไปหน้าเข้าสู่ระบบ)
 // → ซ่อนหน้าระบบทั้งหมดแทน (fail closed) แล้วบอกให้เปิด JavaScript — ใช้ใน <noscript> ของ layout หน้าที่ต้องเข้าสู่ระบบ
@@ -30,13 +32,16 @@ export const NOSCRIPT_LOCK_HTML =
  * เทียบทั้งท่อนของ path — '/booking', '/bookx', '/api/book' (ไม่มี / ท้าย) ไม่นับเป็นสาธารณะ
  * + หน้าติดตามงานของคู่บ่าวสาว (ร้าน b.oncloud): '/wedding-status', '/wedding-status/<token>'
  *   ('/wedding', '/wedding/...', '/wedding-statusx' ไม่ใช่สาธารณะ — หลังร้านต้องเข้าสู่ระบบเสมอ)
+ * + หน้าแขกหาโต๊ะ (ร้านผังงานแต่ง): '/seat', '/seat/...' และ API '/api/seat/...'
+ *   ('/seating', '/seating/...', '/seats', '/seatx', '/api/seat' ไม่ใช่สาธารณะ)
  * ใช้ได้ทั้ง middleware (edge), server และ client (ไม่มีโค้ดเบราว์เซอร์)
  */
 export function isPublicPath(pathname: string | null | undefined): boolean {
   if (typeof pathname !== 'string') return false
   return (
     pathname === '/book' || pathname.startsWith('/book/') || pathname.startsWith('/api/book/') ||
-    pathname === '/wedding-status' || pathname.startsWith('/wedding-status/')
+    pathname === '/wedding-status' || pathname.startsWith('/wedding-status/') ||
+    pathname === '/seat' || pathname.startsWith('/seat/') || pathname.startsWith('/api/seat/')
   )
 }
 

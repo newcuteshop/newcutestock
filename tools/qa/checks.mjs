@@ -2,7 +2,8 @@
 // tools/qa/checks.mjs — ตรวจหน้าเว็บอัตโนมัติ (รันในหน้าผ่าน page.eval) + ตรวจสีจากภาพหน้าจอ
 //
 //   const r = await pageChecks(page, { foreign })   → { overflowX, wide:[…], clipped:[…], foreignColors:[…], smallTargets:[…], dialogs:[…] }
-//   foreignPalette()                                 → สีของ NEWCUTE + ร้านเช่าที่ "ไม่มี" ในธีม b.oncloud (อ่านจาก app/globals.css)
+//   foreignPalette(css?, shop?)                      → สีของร้านอื่นที่ "ไม่มี" ในธีมของร้าน shop (ค่าเริ่มต้น 'wedding' = NEWCUTE + ร้านเช่า ;
+//                                                     'seating' = NEWCUTE + ร้านเช่า + b.oncloud) (อ่านจาก app/globals.css)
 //   pixelScan(pngPath, colors)                       → จำนวนพิกเซลที่ตรงสีต้องห้ามในภาพ (จับกราฟ Chart.js/รูปใน canvas)
 // =========================================================================
 import { readFileSync } from 'node:fs';
@@ -23,18 +24,20 @@ function blockColors(css, selector) {
   return out;
 }
 
-/** สีของร้านอื่นที่ห้ามโผล่ในหน้า b.oncloud: { 'r,g,b': 'newcute brand-400' } */
-export function foreignPalette(cssFile = path.join(REPO, 'app', 'globals.css')) {
+/** สีของร้านอื่นที่ห้ามโผล่ในหน้าร้าน shop: { 'r,g,b': 'newcute brand-400' } — wedding (เดิม) เทียบกับ NEWCUTE + ร้านเช่า ; seating เทียบกับ 3 ร้าน */
+export function foreignPalette(cssFile = path.join(REPO, 'app', 'globals.css'), shop = 'wedding') {
   const css = readFileSync(cssFile, 'utf8');
   const nc = blockColors(css, "[data-shop='newcute']");
   const rt = blockColors(css, "[data-shop='rental']");
   const wd = blockColors(css, "[data-shop='wedding']");
-  const wedSet = new Set(wd.values());
+  const own = shop === 'seating' ? blockColors(css, "[data-shop='seating']") : wd;
+  const others = shop === 'seating' ? [['newcute', nc], ['rental', rt], ['wedding', wd]] : [['newcute', nc], ['rental', rt]];
+  const ownSet = new Set(own.values());
   const out = {};
-  for (const [shop, m] of [['newcute', nc], ['rental', rt]]) {
+  for (const [name, m] of others) {
     for (const [k, v] of m) {
-      if (wedSet.has(v) || v === '255,255,255' || v === '0,0,0') continue;
-      out[v] = out[v] ? `${out[v]} / ${shop} ${k}` : `${shop} ${k}`;
+      if (ownSet.has(v) || v === '255,255,255' || v === '0,0,0') continue;
+      out[v] = out[v] ? `${out[v]} / ${name} ${k}` : `${name} ${k}`;
     }
   }
   return out;

@@ -1,0 +1,502 @@
+'use client'
+// ===== ร้านผังงานแต่ง: หน้าแขกทั้งหมด /seat/<slug>/** (ไม่ต้องเข้าสู่ระบบ — เปิดจาก QR/LINE) =====
+// โหมด:
+// - event  /seat/<slug>             ค้นชื่อ → แตะชื่อ → การ์ด "โต๊ะของคุณ" + แผนที่เน้นโต๊ะ ; ใต้ช่องค้นหา = อยู่ตรงไหน + ผังทั้งหมด + กำหนดการ
+// - party  /seat/<slug>/p/<token>   ลิงก์ส่วนตัว: เห็นโต๊ะทันที + QR ให้โต๊ะลงทะเบียน + ฟอร์มตอบรับ (ถ้าเปิด)
+// - table  /seat/<slug>/t/<tableId> QR บนโต๊ะ: "คุณอยู่ที่โต๊ะ X" + แผนที่ + ค้นชื่อถ้าไม่ใช่โต๊ะตัวเอง
+// - rsvp   /seat/<slug>/rsvp        ฟอร์มตอบรับแบบเปิดสำหรับคนที่ยังไม่มีชื่อ
+// ข้อมูลสด: หน้าแรกมาจากเซิร์ฟเวอร์ ; กด "รีเฟรช" หรือกลับมาที่แท็บหลัง ≥ 15 วินาที → โหลดงานใหม่ + ผลของแขกใหม่ (ย้ายโต๊ะแล้วเห็นทันที)
+// สัญญาณอ่อน: ใช้ข้อมูลล่าสุดที่จำไว้ในเครื่อง (useGuestCache) พร้อมบอกเวลา ; ไม่มีเลย → ปุ่มลองใหม่
+// ไม่มี target=_blank / confirm / alert / ป็อปอัป (เบราว์เซอร์ใน LINE)
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import type { SeatLandmark, SeatPublicEvent, SeatPublicParty, SeatPublicSearch } from '@/lib/seating'
+import { fetchPubEvent, fetchPubParty, searchPub } from './api'
+import GuestHeader, { coupleOf } from './GuestHeader'
+import { bkkTime, englishDate, partyForText, rsvpWord, sideWord, t, thaiDate, type GuestKey } from './i18n'
+import MyQrButton from './MyQrButton'
+import Notice from './Notice'
+import type { GuestResult } from './parse'
+import { guestEventPath as seatEventPath, guestPartyPath as seatPartyPath, guestRsvpPath as seatRsvpPath } from './paths'
+import ResultCard from './ResultCard'
+import SchedulePanel from './SchedulePanel'
+import SearchBox, { searchKey } from './SearchBox'
+import { BTN_PRIMARY, BTN_SECONDARY, CARD, Icon } from './ui'
+import useGuestCache from './useGuestCache'
+import usePrefs from './usePrefs'
+
+// ฟอร์มตอบรับโหลดแยก (React.lazy — ไม่ใช้ next/dynamic เพื่อประหยัดขนาดหน้าแรก) ; หน้าที่ไม่มีฟอร์มไม่ต้องโหลดเลย
+const RsvpForm = lazy(() => import('./RsvpForm'))
+// แผนที่ (ตัววาดผัง + lib ผัง) = ก้อนใหญ่สุด → โหลดแยก เริ่มโหลดทันทีตอนหน้าเปิด (เซิร์ฟเวอร์วาด SVG ใน HTML มาแล้ว)
+const MapBlock = lazy(() => import('./MapBlock'))
+const OpenRsvpForm = lazy(() => import('./OpenRsvpForm'))
+const formSkeleton = <div className="skeleton mt-4 h-48 w-full rounded-xl" />
+
+const REFRESH_GAP_MS = 15000
+
+export type GuestMode = 'event' | 'party' | 'table' | 'rsvp'
+
+interface SearchState {
+  busy: boolean
+  res: SeatPublicSearch | null
+  err: string | null
+}
+
+function matchKey(m: GuestResult): string {
+  return `${m.name}|${m.nickname ?? ''}|${m.side}|${m.group ?? ''}`
+}
+
+function timeOf(ms: number | null): string {
+  return ms ? bkkTime(ms) : ''
+}
+
+export default function GuestApp({
+  slug,
+  mode,
+  initial,
+  logoUrl,
+  token = null,
+  initialParty = null,
+  tableId = null,
+  partyFailed = false,
+}: {
+  slug: string
+  mode: GuestMode
+  /** ข้อมูลงานจากเซิร์ฟเวอร์ (null = เซิร์ฟเวอร์ต่อฐานข้อมูลไม่ได้ตอนเปิดหน้า) */
+  initial: SeatPublicEvent | null
+  logoUrl: string | null
+  token?: string | null
+  initialParty?: SeatPublicParty | null
+  tableId?: string | null
+  /** เซิร์ฟเวอร์อ่านข้อมูลลิงก์ส่วนตัวไม่ได้ตอนเปิดหน้า (ไม่ใช่ลิงก์เสีย) → ลองใหม่จากเบราว์เซอร์ */
+  partyFailed?: boolean
+}) {
+  const [ev, setEv] = useState<SeatPublicEvent | null>(initial)
+  const [evAt, setEvAt] = useState<number | null>(null)
+  const [offline, setOffline] = useState<'none' | 'stale' | 'rate'>(initial ? 'none' : 'stale')
+  const [refreshing, setRefreshing] = useState(false)
+  const [party, setParty] = useState<SeatPublicParty | null>(initialParty)
+  const [selected, setSelected] = useState<GuestResult | null>(null)
+  const [search, setSearch] = useState<SearchState>({ busy: false, res: null, err: null })
+  const [landmark, setLandmark] = useState<SeatLandmark | null>(null)
+  const [partyLost, setPartyLost] = useState(partyFailed)
+
+  const enAllowed = !!ev?.flags?.en
+  const { lang, size, setLang, setSize } = usePrefs(enAllowed)
+  const cache = useGuestCache(slug)
+
+  const lastFetch = useRef(0)
+  const inflight = useRef(false)
+  const lastQuery = useRef<string>('')
+  const lastKey = useRef<string>('')
+  const searchSeq = useRef(0)
+  const resultRef = useRef<HTMLDivElement | null>(null)
+  const selectedRef = useRef<GuestResult | null>(null)
+  selectedRef.current = selected
+
+  const ok = ev?.state === 'ok'
+  const items = useMemo(() => (ev?.map?.items ?? []), [ev])
+  const hasRegistration = useMemo(() => items.some(i => i.type === 'registration'), [items])
+
+  const showResult = useCallback((m: GuestResult | null, scroll: boolean) => {
+    setSelected(m)
+    cache.saveResult(m)
+    setLandmark(m && !m.table && hasRegistration ? 'registration' : null)
+    if (m && scroll) window.requestAnimationFrame(() => resultRef.current?.scrollIntoView({ block: 'start' }))
+  }, [cache, hasRegistration])
+
+  // ลิงก์ส่วนตัวที่ยังไม่มีโต๊ะ → เน้นจุดลงทะเบียนในแผนที่ให้เลย (มีโต๊ะแล้ว → ปิดการเน้น)
+  const partyHasTable = party ? !!party.table : null
+  useEffect(() => {
+    if (mode !== 'party' || partyHasTable === null) return
+    setLandmark(!partyHasTable && hasRegistration ? 'registration' : null)
+  }, [mode, partyHasTable, hasRegistration])
+
+  // ----- โหลดใหม่ (ปุ่มรีเฟรช / กลับมาที่แท็บ) -----
+  const refresh = useCallback(async () => {
+    if (inflight.current) return
+    inflight.current = true
+    lastFetch.current = Date.now()
+    setRefreshing(true)
+    try {
+      const r = await fetchPubEvent(slug)
+      if (!r.ok) {
+        setOffline(r.rateLimited ? 'rate' : 'stale')
+        return
+      }
+      setEv(r.data)
+      setEvAt(Date.now())
+      setOffline('none')
+      cache.saveEvent(r.data)
+      if (r.data.state !== 'ok') return
+      if (mode === 'party' && token) {
+        const p = await fetchPubParty(slug, token)
+        if (p.ok) {
+          setParty(p.data.state === 'ok' ? p.data.party : null)
+          setPartyLost(false)
+          if (p.data.party) cache.saveResult(p.data.party)
+        } else {
+          setOffline(p.rateLimited ? 'rate' : 'stale')
+        }
+      } else if (selectedRef.current && lastQuery.current) {
+        // ค้นคำเดิมซ้ำเพื่อดูโต๊ะล่าสุดของคนที่เลือกไว้ (ผลค้นหาไม่มีรหัสคน → จับคู่ด้วยชื่อ/ชื่อเล่น/ฝ่าย/กลุ่ม)
+        const want = matchKey(selectedRef.current)
+        const s = await searchPub(slug, lastQuery.current)
+        if (s.ok) {
+          setSearch({ busy: false, res: s.data, err: null })
+          const again = s.data.results.find(m => matchKey(m) === want)
+          if (again) showResult(again, false)
+        } else {
+          setOffline(s.rateLimited ? 'rate' : 'stale')
+        }
+      }
+    } finally {
+      inflight.current = false
+      setRefreshing(false)
+    }
+  }, [slug, mode, token, cache, showResult])
+
+  // เปิดหน้า: มีข้อมูลจากเซิร์ฟเวอร์ = จดเวลา + จำไว้ในเครื่อง ; ไม่มี = ใช้ข้อมูลที่จำไว้ (ถ้ามี) แล้วลองโหลดใหม่ทันที
+  useEffect(() => {
+    if (initial) {
+      setEvAt(Date.now())
+      lastFetch.current = Date.now()
+      cache.saveEvent(initial)
+      if (initialParty) cache.saveResult(initialParty)
+      if (!partyFailed) return
+    }
+    const c = cache.load()
+    if (!initial && c.event) {
+      setEv(c.event)
+      setEvAt(c.eventAt)
+    }
+    if (c.result && (c.event || initial)) setSelected(c.result)
+    void refresh()
+    // ครั้งเดียวตอนเปิดหน้า
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  useEffect(() => {
+    const onVis = () => {
+      if (document.visibilityState === 'visible' && Date.now() - lastFetch.current >= REFRESH_GAP_MS) void refresh()
+    }
+    document.addEventListener('visibilitychange', onVis)
+    return () => document.removeEventListener('visibilitychange', onVis)
+  }, [refresh])
+
+  // ----- ค้นหา -----
+  const doSearch = useCallback(async (q: string, explicit: boolean) => {
+    const key = searchKey(q)
+    if (key.length < 2) return
+    if (!explicit && key === lastKey.current) return
+    lastKey.current = key
+    lastQuery.current = q.trim()
+    const seq = ++searchSeq.current
+    setSearch(s => ({ ...s, busy: true }))
+    const r = await searchPub(slug, q.trim())
+    if (seq !== searchSeq.current) return
+    if (!r.ok) {
+      lastKey.current = ''
+      setSearch({ busy: false, res: null, err: r.rateLimited ? 'rate_limited' : r.network || r.unsure ? 'offline' : r.message || 'send_failed' })
+      return
+    }
+    setSearch({ busy: false, res: r.data, err: null })
+    const st = r.data.state
+    if (st === 'draft' || st === 'closed' || st === 'not_found') {
+      void refresh()
+      return
+    }
+    if (st === 'ok' && !r.data.too_many && r.data.results.length === 0 && hasRegistration) setLandmark('registration')
+    else if (st === 'ok') setLandmark(null)
+    if (explicit && st === 'ok' && r.data.results.length === 1 && !r.data.more) showResult(r.data.results[0], true)
+  }, [slug, refresh, hasRegistration, showResult])
+
+  // ----- ส่วนประกอบ -----
+  const couple = ev ? coupleOf(ev, lang) : ''
+  const updatedText = evAt ? t('updated_at', lang, { time: timeOf(evAt) }) : ''
+  const origin = typeof window !== 'undefined' ? window.location.origin : ''
+
+  function mapBlock(highlightId: string | null, highlightLabel?: string, showTableButton = true): ReactNode {
+    if (!ev?.map) return null
+    const code = highlightId ? items.find(i => i.id === highlightId)?.code ?? '' : ''
+    return (
+      <Suspense fallback={<div className="skeleton h-[min(56dvh,560px)] min-h-[300px] w-full rounded-xl" role="status" aria-label={t('loading', lang)} />}>
+        <MapBlock
+          map={ev.map}
+          lang={lang}
+          highlightId={highlightId}
+          highlightLabel={highlightLabel}
+          landmark={landmark}
+          onLandmark={setLandmark}
+          showTableButton={showTableButton}
+          ariaLabel={code ? t('map_label_table', lang, { code }) : t('map_label', lang)}
+        />
+      </Suspense>
+    )
+  }
+
+  function resultCard(r: GuestResult, opts: { onBack?: () => void; backHref?: string; shareUrl: string; children?: ReactNode }) {
+    return (
+      <div ref={resultRef} className="scroll-mt-4">
+        <ResultCard
+          result={r}
+          lang={lang}
+          items={items}
+          shareUrl={opts.shareUrl}
+          shareTitle={t('share_title', lang, { couple })}
+          onRefresh={() => void refresh()}
+          refreshing={refreshing}
+          updatedText={updatedText}
+          onBack={opts.onBack}
+          backHref={opts.backHref}
+          map={mapBlock(r.table?.id ?? null)}
+        >
+          {opts.children}
+        </ResultCard>
+      </div>
+    )
+  }
+
+  function searchArea(label?: string): ReactNode {
+    if (!ev?.flags?.lookup) {
+      return (
+        <p className={`${CARD} px-4 py-4 text-center text-[15px] text-gray-700`} role="status">
+          {t('lookup_off', lang)}
+        </p>
+      )
+    }
+    const res = search.res
+    let msg: GuestKey | null = null
+    let raw = ''
+    if (search.err) {
+      if (search.err === 'rate_limited' || search.err === 'offline' || search.err === 'send_failed') msg = search.err === 'offline' ? 'offline_none' : (search.err as GuestKey)
+      else raw = search.err
+    } else if (res) {
+      if (res.state === 'too_short') msg = 'search_min'
+      else if (res.state === 'lookup_off') msg = 'lookup_off'
+      else if (res.state === 'busy') msg = 'busy'
+      else if (res.state === 'ok' && res.too_many) msg = 'too_many'
+      else if (res.state === 'ok' && res.results.length === 0) msg = 'no_match'
+    }
+    return (
+      <section className={`${CARD} p-4 sm:p-5`} aria-label={t('search_label', lang)}>
+        <SearchBox lang={lang} busy={search.busy} onSearch={(q, ex) => void doSearch(q, ex)} label={label} />
+        <div aria-live="polite" className="mt-3 empty:hidden">
+          {(msg || raw) && (
+            <p className={`rounded-lg px-3 py-2.5 text-[15px] ${msg === 'no_match' || msg === 'too_many' || msg === 'search_min' ? 'bg-amber-50 text-amber-800' : 'bg-red-50 text-red-700'}`}>
+              {msg ? t(msg, lang) : t('server_msg', lang, { message: raw })}
+            </p>
+          )}
+          {res && res.state === 'ok' && res.results.length > 0 && (
+            <div>
+              <h2 className="mb-2 text-sm text-gray-600">{t('results_title', lang)}</h2>
+              <ul className="space-y-2">
+                {res.results.map((m, i) => (
+                  <li key={`${matchKey(m)}#${i}`}>
+                    <button
+                      type="button"
+                      onClick={() => showResult(m, true)}
+                      className="flex min-h-[64px] w-full items-center gap-3 rounded-xl border border-gray-200 bg-white px-4 py-3 text-left hover:border-brand-400 hover:bg-brand-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600"
+                    >
+                      <span className="min-w-0 flex-1">
+                        <span className="block break-words text-base font-extrabold text-gray-900">
+                          {m.name}
+                          {m.nickname && m.nickname !== m.name ? <span className="font-normal text-gray-600"> ({m.nickname})</span> : null}
+                        </span>
+                        <span className="block text-sm text-gray-600">
+                          {sideWord(m.side, lang)}
+                          {m.group ? ` · ${m.group}` : ''} · {partyForText(m.size, lang)}
+                        </span>
+                      </span>
+                      <span className="shrink-0 text-right">
+                        {m.table ? (
+                          <>
+                            <span className="block text-xs text-gray-500">{t('table_word', lang)}</span>
+                            <span className="block text-2xl font-extrabold leading-none text-brand-700">{m.table.code}</span>
+                          </>
+                        ) : (
+                          <span className="text-sm text-amber-800">{t('no_table_short', lang)}</span>
+                        )}
+                      </span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+              {res.more && <p className="mt-2 text-sm text-gray-600">{t('more_results', lang)}</p>}
+            </div>
+          )}
+        </div>
+      </section>
+    )
+  }
+
+  const offlineBar =
+    offline !== 'none' && ev ? (
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800" role="status">
+        <span>{offline === 'rate' ? t('rate_limited', lang) : t('offline_cached', lang, { time: timeOf(evAt) || '-' })}</span>
+        <button type="button" className="inline-flex min-h-[44px] items-center gap-1.5 px-2 text-brand-800 underline underline-offset-4" onClick={() => void refresh()} disabled={refreshing}>
+          <Icon name="refresh" size={18} />
+          {refreshing ? t('loading', lang) : t('retry', lang)}
+        </button>
+      </div>
+    ) : null
+
+  // ----- เนื้อหาตามสถานะ/โหมด -----
+  let body: ReactNode
+  if (!ev) {
+    body = (
+      <Notice tone="error" title={t('offline_none', lang)} role="alert">
+        <button type="button" className={BTN_PRIMARY} onClick={() => void refresh()} disabled={refreshing}>
+          <Icon name="refresh" />
+          {refreshing ? t('loading', lang) : t('retry', lang)}
+        </button>
+      </Notice>
+    )
+  } else if (ev.state === 'not_found') {
+    body = <Notice tone="warn" title={t('state_not_found', lang)} />
+  } else if (ev.state === 'draft') {
+    body = <Notice tone="info" title={t('state_draft', lang)} message={t('state_draft_hint', lang)} />
+  } else if (ev.state === 'closed') {
+    const names = couple
+    const date = ev.event_date ? (lang === 'en' ? englishDate(ev.event_date) : thaiDate(ev.event_date)) : ''
+    body = <Notice tone="ok" title={t('state_closed', lang)} message={names ? <>{names}{date ? <><br />{date}</> : null}</> : date || undefined} />
+  } else if (mode === 'rsvp') {
+    body = ev.flags?.rsvp_open ? (
+      <>
+        <Suspense fallback={formSkeleton}>
+          <OpenRsvpForm slug={slug} lang={lang} />
+        </Suspense>
+        <p className="text-center">
+          <a href={seatEventPath(slug)} className="inline-flex min-h-[44px] items-center gap-1.5 text-brand-700 underline underline-offset-4">
+            <Icon name="back" size={18} />
+            {t('back_event', lang)}
+          </a>
+        </p>
+      </>
+    ) : (
+      <Notice tone="info" title={t('open_closed', lang)}>
+        <a href={seatEventPath(slug)} className={BTN_PRIMARY}>{t('back_event', lang)}</a>
+      </Notice>
+    )
+  } else if (mode === 'party') {
+    if (!party && partyLost && token) {
+      body = selected ? resultCard(selected, { backHref: seatEventPath(slug), shareUrl: `${origin}${seatPartyPath(slug, token)}` }) : (
+        <Notice tone="error" title={t('offline_none', lang)} role="alert">
+          <button type="button" className={BTN_PRIMARY} onClick={() => void refresh()} disabled={refreshing}>
+            <Icon name="refresh" />
+            {refreshing ? t('loading', lang) : t('retry', lang)}
+          </button>
+        </Notice>
+      )
+    } else if (!party || !token) {
+      body = (
+        <Notice tone="warn" title={t('party_invalid', lang)}>
+          <a href={seatEventPath(slug)} className={BTN_PRIMARY}>
+            <Icon name="search" />
+            {t('go_search', lang)}
+          </a>
+        </Notice>
+      )
+    } else {
+      const flags = ev.flags
+      let rsvpPart: ReactNode = null
+      if (flags?.rsvp) {
+        if (party.rsvp_editable) {
+          rsvpPart = (
+            <Suspense fallback={formSkeleton}>
+              <RsvpForm slug={slug} token={token} party={party} deadline={flags.rsvp_deadline} lang={lang} onSaved={setParty} />
+            </Suspense>
+          )
+        } else {
+          rsvpPart = (
+            <p className="mt-4 rounded-lg bg-gray-50 px-3 py-2.5 text-center text-sm text-gray-700">
+              {party.rsvp.status !== 'pending' ? t('rsvp_current', lang, { answer: rsvpWord(party.rsvp.status, lang) }) + ' · ' : ''}
+              {t('rsvp_closed', lang)}
+            </p>
+          )
+        }
+      }
+      body = resultCard(party, {
+        backHref: seatEventPath(slug),
+        shareUrl: `${origin}${seatPartyPath(slug, token)}`,
+        children: (
+          <>
+            <MyQrButton slug={slug} token={token} name={party.nickname || party.name} lang={lang} />
+            {rsvpPart}
+          </>
+        ),
+      })
+    }
+  } else {
+    // event / table
+    const tableItem = mode === 'table' && tableId ? items.find(i => i.id === tableId && i.type === 'table') ?? null : null
+    if (selected) {
+      body = resultCard(selected, { onBack: () => showResult(null, false), shareUrl: `${origin}${seatEventPath(slug)}` })
+    } else if (tableItem) {
+      const code = tableItem.code ?? ''
+      const named = (lang === 'en' ? tableItem.name_en || tableItem.name : tableItem.name) ?? ''
+      // โต๊ะที่ไม่มีเลข (เช่น "โต๊ะบ่าวสาว") รหัส = ชื่อ → หัวข้อ "คุณอยู่ที่โต๊ะบ่าวสาว" ไม่ใช่ "คุณอยู่ที่โต๊ะ โต๊ะบ่าวสาว"
+      const codeIsName = !!tableItem.name && code === tableItem.name
+      const heading = codeIsName ? t('table_here_named', lang, { name: named || code }) : t('table_here', lang, { code })
+      const badge = codeIsName ? named || code : `${t('table_word', lang)} ${code}`
+      body = (
+        <>
+          <section className={`${CARD} p-4 text-center sm:p-6`} aria-labelledby="seat-here-title">
+            <h2 id="seat-here-title" className="break-words text-3xl font-extrabold leading-tight text-brand-700 sm:text-4xl">
+              {heading}
+            </h2>
+            {named && !codeIsName && named !== code && <p className="mt-1 text-lg font-extrabold text-gray-900">{named}</p>}
+            <div className="mt-4 text-left">{mapBlock(tableItem.id, badge, true)}</div>
+          </section>
+          {searchArea(t('table_not_yours', lang))}
+        </>
+      )
+    } else {
+      body = (
+        <>
+          {mode === 'table' && (
+            <p className="rounded-lg bg-amber-50 px-3 py-2.5 text-sm text-amber-800" role="status">{t('table_unknown', lang)}</p>
+          )}
+          {searchArea()}
+          {ev.flags?.rsvp_open && (
+            <p className="text-center">
+              <a href={seatRsvpPath(slug)} className="inline-flex min-h-[44px] items-center text-brand-700 underline underline-offset-4">
+                {t('rsvp_open_link', lang)}
+              </a>
+            </p>
+          )}
+          <section className={`${CARD} p-4 sm:p-5`}>{mapBlock(null)}</section>
+        </>
+      )
+    }
+  }
+
+  const welcome = ok ? (lang === 'en' ? ev?.welcome?.en || ev?.welcome?.th : ev?.welcome?.th) : null
+  const announce = ok ? (lang === 'en' ? ev?.announcement?.en || ev?.announcement?.th : ev?.announcement?.th) : null
+
+  return (
+    <div lang={lang} className="flex flex-1 flex-col">
+      <GuestHeader ev={ev} logoUrl={logoUrl} lang={lang} size={size} enAllowed={enAllowed} onLang={setLang} onSize={setSize} />
+      <main id="seat-main" className="mx-auto w-full max-w-3xl flex-1 space-y-5 px-4 pb-[calc(2.5rem+env(safe-area-inset-bottom))] pt-4 sm:px-6">
+        {offlineBar}
+        {welcome && <p className="whitespace-pre-line break-words text-center text-[15px] leading-relaxed text-gray-700">{welcome}</p>}
+        {announce && (
+          <div className="rounded-xl border border-brand-300 bg-brand-50 px-4 py-3 text-[15px] text-gray-900" role="note">
+            <p className="font-extrabold text-brand-800">{t('announcement', lang)}</p>
+            <p className="mt-0.5 whitespace-pre-line break-words">{announce}</p>
+          </div>
+        )}
+        {body}
+        {ok && ev && mode !== 'rsvp' && <SchedulePanel ev={ev} lang={lang} />}
+        {ok && mode !== 'party' && !selected && updatedText && (
+          <p className="flex flex-wrap items-center justify-center gap-2 text-xs text-gray-500">
+            <span>{updatedText}</span>
+            <button type="button" className={`${BTN_SECONDARY} px-3 text-sm`} onClick={() => void refresh()} disabled={refreshing}>
+              <Icon name="refresh" size={16} />
+              {refreshing ? t('loading', lang) : t('refresh', lang)}
+            </button>
+          </p>
+        )}
+      </main>
+    </div>
+  )
+}

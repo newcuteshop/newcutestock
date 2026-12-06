@@ -1,0 +1,116 @@
+// ใบสรุปต่อโต๊ะสำหรับทีมงาน/ครัว (A4): ยอดรวมด้านบน (ผู้ใหญ่/เด็ก ไม่ทานหมู มังสวิรัติ แพ้อาหาร เก้าอี้เด็ก แยกตามโซน)
+// แล้วทีละโต๊ะ: รหัส · ชื่อ · โซน · ที่นั่ง · เตา · กลุ่มแขกพร้อมจำนวนและป้าย (VIP ฯลฯ) — กล่องโต๊ะไม่ถูกตัดข้ามหน้า
+import { coupleTitle, partyNeed, type SeatEvent, type SeatParty } from '@/lib/seating'
+import { formatThaiDateTime, formatThaiDayLong } from '@/lib/format'
+import { expectedCounts, partyFlags, sizeText } from '@/components/seating/onsite/onsiteModel'
+import { DocHead, SeatDocFrame, u } from './SeatDocKit'
+import { byThaiName, type TableInfo } from './printModel'
+
+interface Tot { parties: number; adults: number; kids: number; noPork: number; noPorkPeople: number; veg: number; vegPeople: number; allergy: number; chairs: number }
+const zero = (): Tot => ({ parties: 0, adults: 0, kids: 0, noPork: 0, noPorkPeople: 0, veg: 0, vegPeople: 0, allergy: 0, chairs: 0 })
+
+function add(t: Tot, p: SeatParty) {
+  const e = p.checked_in_at ? { adults: p.arrived_adults ?? 0, kids: p.arrived_kids ?? 0 } : expectedCounts(p)
+  const n = e.adults + e.kids
+  t.parties += 1
+  t.adults += e.adults
+  t.kids += e.kids
+  if (p.no_pork) { t.noPork += 1; t.noPorkPeople += n }
+  if (p.vegetarian) { t.veg += 1; t.vegPeople += n }
+  if (p.allergy) t.allergy += 1
+  t.chairs += p.high_chair
+}
+
+function TotLine({ t }: { t: Tot }) {
+  return (
+    <span>
+      {t.adults + t.kids} คน (ผู้ใหญ่ {t.adults} · เด็ก {t.kids}) · ไม่ทานหมู {t.noPork} กลุ่ม ({t.noPorkPeople} คน) · มังสวิรัติ {t.veg} กลุ่ม ({t.vegPeople} คน)
+      {' '}· แพ้อาหาร {t.allergy} กลุ่ม · เก้าอี้เด็ก {t.chairs}
+    </span>
+  )
+}
+
+export default function TableSheetDoc({
+  event, parties, tables, printedAt,
+}: {
+  event: SeatEvent
+  parties: readonly SeatParty[]
+  tables: readonly TableInfo[]
+  printedAt: Date
+}) {
+  const coming = parties.filter(p => partyNeed(p, true) > 0 || !!p.checked_in_at)
+  const all = zero()
+  const byZone = new Map<string, Tot & { tables: number }>()
+  const blocks = tables.map(t => {
+    const ps = coming.filter(p => p.table_id === t.table.id).sort(byThaiName)
+    const tot = zero()
+    for (const p of ps) add(tot, p)
+    const key = (t.table.prefix ?? '').trim() || t.zone || 'อื่นๆ'
+    const z = byZone.get(key) ?? { ...zero(), tables: 0 }
+    z.tables += 1
+    for (const p of ps) add(z, p)
+    byZone.set(key, z)
+    return { t, ps, tot }
+  })
+  for (const p of coming) add(all, p)
+  const ids = new Set(tables.map(t => t.table.id))
+  const unassigned = coming.filter(p => !p.table_id || !ids.has(p.table_id)).sort(byThaiName)
+
+  return (
+    <SeatDocFrame paper="A4" orientation="portrait" label="ใบสรุปต่อโต๊ะ">
+      <DocHead
+        title="ใบสรุปต่อโต๊ะ (ทีมงาน/ครัว)"
+        sub={`${coupleTitle(event)} · ${formatThaiDayLong(event.event_date)}`}
+        meta={<>พิมพ์เมื่อ {formatThaiDateTime(printedAt)}</>}
+      />
+      <div className="sdoc-keep" style={{ border: `${u(0.4)} solid #333333`, borderRadius: u(2), padding: u(3) }}>
+        <p style={{ fontWeight: 700 }}>รวมทั้งงาน: <TotLine t={all} /></p>
+        <ul style={{ marginTop: u(1.5) }} className="sdoc-small">
+          {Array.from(byZone.entries()).map(([k, z]) => (
+            <li key={k}>โซน {k}: {z.tables} โต๊ะ · <TotLine t={z} /></li>
+          ))}
+        </ul>
+      </div>
+      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: u(3), marginTop: u(4) }}>
+        {blocks.map(({ t, ps, tot }) => (
+          <section key={t.table.id} className="sdoc-keep" style={{ border: `${u(0.3)} solid #777777`, borderRadius: u(1.5), padding: u(2.4) }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', gap: u(2), alignItems: 'baseline' }}>
+              <h2 style={{ fontSize: u(6), fontWeight: 800 }}>{t.code || '-'}</h2>
+              <span className="sdoc-small">
+                {[t.table.name ? t.title : '', t.zone, `${t.table.seats ?? 0} ที่`, t.table.stoves ? `เตา ${t.table.stoves}` : ''].filter(Boolean).join(' · ')}
+              </span>
+            </div>
+            <p className="sdoc-small" style={{ fontWeight: 700, color: '#111111' }}>
+              {tot.adults + tot.kids} คน{tot.kids ? ` (เด็ก ${tot.kids})` : ''}
+              {tot.noPork ? ` · ไม่ทานหมู ${tot.noPorkPeople}` : ''}{tot.veg ? ` · มังฯ ${tot.vegPeople}` : ''}{tot.chairs ? ` · เก้าอี้เด็ก ${tot.chairs}` : ''}
+            </p>
+            <ul style={{ marginTop: u(1), fontSize: u(3) }}>
+              {ps.length === 0 && <li style={{ color: '#666666' }}>ว่าง</li>}
+              {ps.map(p => {
+                const e = p.checked_in_at ? { adults: p.arrived_adults ?? 0, kids: p.arrived_kids ?? 0 } : expectedCounts(p)
+                const f = partyFlags(p)
+                return (
+                  <li key={p.id} style={{ borderTop: `${u(0.15)} dotted #AAAAAA`, padding: `${u(0.5)} 0` }}>
+                    {p.vip && <b>[VIP] </b>}{p.name}{p.nickname ? ` (${p.nickname})` : ''} · {sizeText(e.adults, e.kids)}
+                    {f.filter(x => x !== 'VIP').length > 0 && <span> · {f.filter(x => x !== 'VIP').join(', ')}</span>}
+                  </li>
+                )
+              })}
+            </ul>
+          </section>
+        ))}
+      </div>
+      {unassigned.length > 0 && (
+        <section className="sdoc-keep" style={{ marginTop: u(4) }}>
+          <h2 className="sdoc-h2">ยังไม่มีโต๊ะ ({unassigned.length} กลุ่ม)</h2>
+          <p style={{ fontSize: u(3) }}>
+            {unassigned.map(p => {
+              const e = expectedCounts(p)
+              return `${p.name} (${sizeText(e.adults, e.kids)})`
+            }).join(' · ')}
+          </p>
+        </section>
+      )}
+    </SeatDocFrame>
+  )
+}

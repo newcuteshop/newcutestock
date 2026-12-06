@@ -1,0 +1,354 @@
+'use client'
+// ===== ตัวแก้ผัง: แผงรายละเอียดของที่เลือก (1 ชิ้น / หลายชิ้น) =====
+// จอใหญ่ = แถบขวา ; แท็บเล็ต/มือถือ = ชีตล่าง (Editor เปิดจากปุ่ม "รายละเอียด")
+// ทุกการแก้ = commit ใหม่ (ย้อนกลับได้) ; เลขโต๊ะซ้ำ/อักษรนำหน้าผิดรูปแบบ = ไม่บันทึก แสดงข้อความแทน
+import clsx from 'clsx'
+import {
+  AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignHorizontalDistributeCenter,
+  AlignStartHorizontal, AlignStartVertical, AlignVerticalDistributeCenter, Copy, Crosshair, Lock, Trash2, Unlock,
+} from 'lucide-react'
+import { ICON_SM } from '@/components/theme/icons'
+import {
+  FILL_STATE_LABEL, fillText, LAYOUT_LIMITS, partySize, tableCode,
+  type LayoutDoc, type LayoutItem, type SeatParty, type SeatTableFill, type SeatTableRole, type SeatTableShape,
+} from '@/lib/seating'
+import { ITEM_CATALOG, TABLE_PRESETS, TABLE_ROLE_LABEL, TABLE_SHAPE_LABEL, type TablePresetKey } from '@/lib/seatingItems'
+import { alignItems, applyTablePreset, distributeItems, patchItems, patchTables, type AlignMode } from './ops'
+import { NumField, SwitchRow, TextField } from './fields'
+import { GlyphIcon } from './Palette'
+
+const PREFIX_RE = /^[A-Za-zก-ฮ0-9]{0,4}$/
+const COLOR_RE = /^#[0-9A-Fa-f]{6}$/
+
+export const FILL_TONE: Record<SeatTableFill['state'], string> = {
+  free: 'bg-green-50 text-green-700',
+  near: 'bg-amber-50 text-amber-800',
+  full: 'bg-brand-100 text-brand-700',
+  over: 'bg-red-50 text-red-700',
+}
+
+export function FillChip({ f }: { f: SeatTableFill }) {
+  return (
+    <span className={clsx('chip border-transparent', FILL_TONE[f.state])}>
+      {f.state === 'free' || f.state === 'near' ? `${FILL_STATE_LABEL[f.state]} ${fillText(f)}` : fillText(f)}
+    </span>
+  )
+}
+
+function codeClash(doc: LayoutDoc, self: LayoutItem, prefix: string | undefined, num: number | undefined): string | null {
+  if (num === undefined) return null
+  const code = `${prefix ?? ''}${num}`.toLowerCase()
+  const other = doc.items.find(i => i.type === 'table' && i.id !== self.id && typeof i.num === 'number' && tableCode(i).toLowerCase() === code)
+  return other ? `เลขโต๊ะ ${prefix ?? ''}${num} มีอยู่แล้ว` : null
+}
+
+export interface PanelCtx {
+  doc: LayoutDoc
+  sel: string[]
+  commit: (doc: LayoutDoc, sel?: string[]) => void
+  stretchRound: boolean
+  setStretchRound: (v: boolean) => void
+  fills: ReadonlyMap<string, SeatTableFill> | null
+  partiesByTable: ReadonlyMap<string, readonly SeatParty[]> | null
+  onDuplicate: () => void
+  onDelete: () => void
+  onFocus: (id: string) => void
+}
+
+export default function PropertiesPanel(ctx: PanelCtx) {
+  const { doc, sel } = ctx
+  const items = doc.items.filter(i => sel.includes(i.id))
+  if (items.length === 0) return null
+  if (items.length === 1) return <SingleItem ctx={ctx} item={items[0]} />
+  return <MultiItems ctx={ctx} items={items} />
+}
+
+function SingleItem({ ctx, item }: { ctx: PanelCtx; item: LayoutItem }) {
+  const { doc, commit } = ctx
+  const def = ITEM_CATALOG[item.type]
+  const isT = item.type === 'table'
+  const set = (patch: Partial<LayoutItem>, removeKeys: (keyof LayoutItem)[] = []) => {
+    commit(patchItems(doc, new Set([item.id]), it => {
+      const next: LayoutItem = { ...it, ...patch }
+      for (const k of removeKeys) delete next[k]
+      return next
+    }))
+  }
+  const text = (key: 'label' | 'label_en' | 'name' | 'name_en' | 'hint' | 'hint_en') => (v: string) => (v ? set({ [key]: v }) : set({}, [key]))
+  const fill = isT ? ctx.fills?.get(item.id) ?? null : null
+  const parties = isT ? ctx.partiesByTable?.get(item.id) ?? [] : []
+  const round = isT && item.shape === 'round'
+  const lockedNote = item.fixed ? 'ของจริงในร้าน (ตำแหน่งจากผังร้าน)' : undefined
+
+  return (
+    <div className="space-y-4">
+      <div className="flex items-center gap-2.5">
+        <span className="icon-bubble shrink-0" aria-hidden="true"><GlyphIcon glyph={def.glyph} size={20} /></span>
+        <div className="min-w-0">
+          <p className="font-semibold text-gray-900 break-words">{isT ? `โต๊ะ ${tableCode(item) || '(ไม่มีเลข)'}` : item.label || def.th}</p>
+          <p className="text-xs text-gray-600">{isT ? `${TABLE_ROLE_LABEL[item.role ?? 'guest']} · ${TABLE_SHAPE_LABEL[item.shape ?? 'round']}` : def.th}</p>
+        </div>
+      </div>
+
+      {item.locked && (
+        <p className="alert-info text-sm"><Lock {...ICON_SM} /><span>ล็อกอยู่ — ลากย้ายไม่ได้ ปิด &quot;ล็อกตำแหน่ง&quot; ด้านล่างเพื่อแก้</span></p>
+      )}
+
+      {fill && (
+        <section className="panel space-y-2 p-3" aria-label="แขกที่โต๊ะนี้">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-sm font-semibold text-gray-900">แขกที่โต๊ะนี้</span>
+            <FillChip f={fill} />
+          </div>
+          {parties.length === 0 ? (
+            <p className="text-sm text-gray-600">ยังไม่มีแขก</p>
+          ) : (
+            <ul className="space-y-0.5 text-sm text-gray-800">
+              {parties.slice(0, 8).map(p => (
+                <li key={p.id} className="break-words">{p.nickname ? `${p.name} (${p.nickname})` : p.name} · {partySize(p)} คน</li>
+              ))}
+              {parties.length > 8 && <li className="text-gray-600">และอีก {parties.length - 8} กลุ่ม</li>}
+            </ul>
+          )}
+        </section>
+      )}
+
+      {isT ? (
+        <div className="space-y-3">
+          <div>
+            <label className="field-label" htmlFor={`preset-${item.id}`}>เปลี่ยนเป็น…</label>
+            <select
+              id={`preset-${item.id}`}
+              className="input"
+              value=""
+              onChange={e => {
+                const k = e.target.value as TablePresetKey
+                if (k) commit(patchItems(doc, new Set([item.id]), it => applyTablePreset(it, k)))
+              }}
+            >
+              <option value="">เลือกแบบโต๊ะ (เลขโต๊ะและแขกคงเดิม)</option>
+              {TABLE_PRESETS.map(p => <option key={p.key} value={p.key}>{p.th}</option>)}
+            </select>
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <TextField label="อักษรนำหน้า" value={item.prefix} max={4} placeholder="เช่น A"
+              validate={v => (PREFIX_RE.test(v) ? codeClash(doc, item, v || undefined, item.num) : 'ตัวอักษร/ตัวเลข ไม่เกิน 4 ตัว')}
+              onCommit={v => (v ? set({ prefix: v }) : set({}, ['prefix']))} />
+            <NumField label="เลขโต๊ะ" value={item.num ?? null} integer min={0} max={9999} allowEmpty
+              hint={item.num === undefined ? 'ไม่มีเลข = ใช้ชื่อโต๊ะเป็นรหัส' : undefined}
+              onCommit={n => {
+                const num = n === null ? undefined : n
+                if (codeClash(doc, item, item.prefix, num)) return
+                if (num === undefined) set({}, ['num'])
+                else set({ num })
+              }} />
+          </div>
+          {item.num !== undefined && codeClash(doc, item, item.prefix, item.num) && (
+            <p className="alert-err text-sm">{codeClash(doc, item, item.prefix, item.num)}</p>
+          )}
+          <div className="grid grid-cols-2 gap-3">
+            <TextField label="ชื่อโต๊ะ" value={item.name} max={LAYOUT_LIMITS.nameMax} placeholder="ไม่บังคับ" onCommit={text('name')} />
+            <TextField label="ชื่อ (อังกฤษ)" value={item.name_en} max={LAYOUT_LIMITS.nameMax} placeholder="ไม่บังคับ" onCommit={text('name_en')} />
+            <NumField label="ที่นั่ง" value={item.seats ?? 10} integer min={1} max={LAYOUT_LIMITS.seatsMax} onCommit={n => n !== null && set({ seats: n })} />
+            <NumField label="เตาหมูกระทะ" value={item.stoves ?? 0} integer min={0} max={10}
+              onCommit={n => (n ? set({ stoves: n }) : set({}, ['stoves']))} />
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="field-label" htmlFor={`shape-${item.id}`}>รูปทรง</label>
+              <select id={`shape-${item.id}`} className="input" value={item.shape ?? 'round'}
+                onChange={e => {
+                  const shape = e.target.value as SeatTableShape
+                  set(shape === 'round' && !ctx.stretchRound ? { shape, h: item.w } : { shape })
+                }}>
+                {(Object.keys(TABLE_SHAPE_LABEL) as SeatTableShape[]).map(s => <option key={s} value={s}>{TABLE_SHAPE_LABEL[s]}</option>)}
+              </select>
+            </div>
+            <div>
+              <label className="field-label" htmlFor={`role-${item.id}`}>ประเภท</label>
+              <select id={`role-${item.id}`} className="input" value={item.role ?? 'guest'}
+                onChange={e => set({ role: e.target.value as SeatTableRole })}>
+                {(Object.keys(TABLE_ROLE_LABEL) as SeatTableRole[]).map(r => <option key={r} value={r}>{TABLE_ROLE_LABEL[r]}</option>)}
+              </select>
+            </div>
+          </div>
+          <TextField label="คำบอกทางให้แขก" value={item.hint} max={LAYOUT_LIMITS.hintMax} placeholder="เช่น ใต้เต็นท์ ใกล้เวที" onCommit={text('hint')} />
+          <TextField label="คำบอกทาง (อังกฤษ)" value={item.hint_en} max={LAYOUT_LIMITS.hintMax} placeholder="ไม่บังคับ" onCommit={text('hint_en')} />
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-1">
+          <TextField label="ชื่อที่แสดง" value={item.label} max={LAYOUT_LIMITS.labelMax} placeholder={def.th} onCommit={text('label')} />
+          <TextField label="ชื่อ (อังกฤษ)" value={item.label_en} max={LAYOUT_LIMITS.labelMax} placeholder={def.en} onCommit={text('label_en')} />
+        </div>
+      )}
+
+      <fieldset className="space-y-3">
+        <legend className="field-label">ตำแหน่งและขนาด (เมตร)</legend>
+        <div className="grid grid-cols-2 gap-3">
+          <NumField label="X" value={item.x} min={-LAYOUT_LIMITS.margin} max={doc.room.w + LAYOUT_LIMITS.margin} onCommit={n => n !== null && set({ x: n })} />
+          <NumField label="Y" value={item.y} min={-LAYOUT_LIMITS.margin} max={doc.room.d + LAYOUT_LIMITS.margin} onCommit={n => n !== null && set({ y: n })} />
+          {round && !ctx.stretchRound ? (
+            <NumField label="เส้นผ่านศูนย์กลาง" value={item.w} min={0.1} max={300} onCommit={n => n !== null && set({ w: n, h: n })} />
+          ) : (
+            <>
+              <NumField label="กว้าง" value={item.w} min={0.1} max={300} onCommit={n => n !== null && set({ w: n })} />
+              <NumField label="ยาว" value={item.h} min={0.1} max={300} onCommit={n => n !== null && set({ h: n })} />
+            </>
+          )}
+          <NumField label="หมุน" suffix="องศา" value={item.rot} min={-360} max={720} onCommit={n => n !== null && set({ rot: Math.round((((n % 360) + 360) % 360) * 1000) / 1000 })} />
+        </div>
+        {round && (
+          <SwitchRow label="ยืดโต๊ะกลมเป็นวงรีได้" on={ctx.stretchRound} onToggle={() => ctx.setStretchRound(!ctx.stretchRound)} />
+        )}
+      </fieldset>
+
+      {(item.type === 'zone' || item.type === 'label' || !isT) && (
+        <ColorField value={item.color} onChange={c => (c ? set({ color: c }) : set({}, ['color']))} />
+      )}
+
+      <div className="space-y-1">
+        <SwitchRow label="ล็อกตำแหน่ง (ลากไม่ได้)" on={!!item.locked} onToggle={() => (item.locked ? set({}, ['locked']) : set({ locked: true }))} />
+        <SwitchRow
+          label="แสดงในแผนที่ของแขก"
+          on={item.pub ?? def.pub}
+          onToggle={() => set({ pub: !(item.pub ?? def.pub) })}
+          note={!(item.pub ?? def.pub) ? 'แขกจะไม่เห็นชิ้นนี้ในแผนที่' : undefined}
+        />
+        <SwitchRow label="ของจริงในร้าน (จดไว้ดูเอง)" on={!!item.fixed} onToggle={() => (item.fixed ? set({}, ['fixed']) : set({ fixed: true }))} note={lockedNote} />
+        {item.type === 'entrance' && (
+          <SwitchRow
+            label="ทางเข้าหลัก (หมุด &quot;ทางเข้า&quot; ของแขก)"
+            on={!!item.main}
+            onToggle={() => {
+              if (item.main) set({}, ['main'])
+              else commit(patchItems(doc, new Set(doc.items.filter(i => i.type === 'entrance').map(i => i.id)), it => {
+                const next = { ...it }
+                if (it.id === item.id) next.main = true
+                else delete next.main
+                return next
+              }))
+            }}
+          />
+        )}
+      </div>
+
+      <div className="grid grid-cols-3 gap-2">
+        <button type="button" className="btn-secondary px-2" onClick={() => ctx.onFocus(item.id)}><Crosshair {...ICON_SM} />ไปที่</button>
+        <button type="button" className="btn-secondary px-2" onClick={ctx.onDuplicate}><Copy {...ICON_SM} />ทำซ้ำ</button>
+        <button type="button" className="btn-danger-soft px-2" onClick={ctx.onDelete} disabled={!!item.locked}><Trash2 {...ICON_SM} />ลบ</button>
+      </div>
+    </div>
+  )
+}
+
+function ColorField({ value, onChange }: { value: string | undefined; onChange: (c: string | null) => void }) {
+  return (
+    <div>
+      <span className="field-label">สี</span>
+      <div className="flex items-center gap-2">
+        <input
+          type="color"
+          aria-label="เลือกสี"
+          className="h-11 w-14 cursor-pointer rounded-lg border border-gray-300 bg-white p-1"
+          value={value && COLOR_RE.test(value) ? value : '#B9823F'}
+          onChange={e => onChange(e.target.value.toUpperCase())}
+        />
+        <span className="text-sm text-gray-700">{value ?? 'สีตามชนิด'}</span>
+        {value && <button type="button" className="btn-ghost ml-auto" onClick={() => onChange(null)}>ใช้สีตามชนิด</button>}
+      </div>
+    </div>
+  )
+}
+
+const ALIGN: readonly { mode: AlignMode; label: string; Icon: typeof AlignStartVertical }[] = [
+  { mode: 'left', label: 'ชิดซ้าย', Icon: AlignStartVertical },
+  { mode: 'hcenter', label: 'กึ่งกลางแนวนอน', Icon: AlignCenterVertical },
+  { mode: 'right', label: 'ชิดขวา', Icon: AlignEndVertical },
+  { mode: 'top', label: 'ชิดบน', Icon: AlignStartHorizontal },
+  { mode: 'vmiddle', label: 'กึ่งกลางแนวตั้ง', Icon: AlignCenterHorizontal },
+  { mode: 'bottom', label: 'ชิดล่าง', Icon: AlignEndHorizontal },
+]
+
+function MultiItems({ ctx, items }: { ctx: PanelCtx; items: LayoutItem[] }) {
+  const { doc, sel, commit } = ctx
+  const tables = items.filter(i => i.type === 'table')
+  const ids = items.map(i => i.id)
+  const allLocked = items.every(i => i.locked)
+  const tIds = tables.map(t => t.id)
+
+  function prefixClash(prefix: string): string | null {
+    const mine = new Set(tIds)
+    const codes = new Set<string>()
+    for (const t of doc.items) {
+      if (t.type !== 'table' || typeof t.num !== 'number') continue
+      const code = (mine.has(t.id) ? `${prefix}${t.num}` : tableCode(t)).toLowerCase()
+      if (codes.has(code)) return `ตั้งแล้วเลขโต๊ะจะซ้ำ (${mine.has(t.id) ? prefix + t.num : tableCode(t)}) — ใช้ "เรียงเลขโต๊ะใหม่" แทน`
+      codes.add(code)
+    }
+    return null
+  }
+
+  return (
+    <div className="space-y-4">
+      <p className="font-semibold text-gray-900">เลือก {items.length} ชิ้น{tables.length ? ` (โต๊ะ ${tables.length})` : ''}</p>
+      <fieldset>
+        <legend className="field-label">จัดแนว</legend>
+        <div className="flex flex-wrap gap-1.5">
+          {ALIGN.map(a => (
+            <button key={a.mode} type="button" className="btn-icon" aria-label={a.label} title={a.label}
+              onClick={() => commit(alignItems(doc, ids, a.mode))}>
+              <a.Icon {...ICON_SM} />
+            </button>
+          ))}
+          <button type="button" className="btn-icon" aria-label="กระจายแนวนอนเท่ากัน" title="กระจายแนวนอนเท่ากัน" disabled={items.length < 3}
+            onClick={() => commit(distributeItems(doc, ids, 'h'))}>
+            <AlignHorizontalDistributeCenter {...ICON_SM} />
+          </button>
+          <button type="button" className="btn-icon" aria-label="กระจายแนวตั้งเท่ากัน" title="กระจายแนวตั้งเท่ากัน" disabled={items.length < 3}
+            onClick={() => commit(distributeItems(doc, ids, 'v'))}>
+            <AlignVerticalDistributeCenter {...ICON_SM} />
+          </button>
+        </div>
+      </fieldset>
+
+      {tables.length > 0 && (
+        <fieldset className="space-y-3">
+          <legend className="field-label">ตั้งค่าโต๊ะที่เลือกทั้งหมด</legend>
+          <div className="grid grid-cols-2 gap-3">
+            <NumField label="ที่นั่งทุกโต๊ะ" value={tables.every(t => t.seats === tables[0].seats) ? tables[0].seats ?? null : null}
+              allowEmpty integer min={1} max={LAYOUT_LIMITS.seatsMax}
+              onCommit={n => n !== null && commit(patchTables(doc, tIds, { seats: n }), sel)} />
+            <TextField label="อักษรนำหน้า" value={tables.every(t => (t.prefix ?? '') === (tables[0].prefix ?? '')) ? tables[0].prefix : ''}
+              max={4} placeholder="เช่น B"
+              validate={v => (PREFIX_RE.test(v) ? prefixClash(v) : 'ตัวอักษร/ตัวเลข ไม่เกิน 4 ตัว')}
+              onCommit={v => commit(patchTables(doc, tIds, { prefix: v || null }), sel)} />
+          </div>
+          <div>
+            <label className="field-label" htmlFor="multi-role">ประเภทโต๊ะ</label>
+            <select id="multi-role" className="input" value={tables.every(t => t.role === tables[0].role) ? tables[0].role ?? 'guest' : ''}
+              onChange={e => e.target.value && commit(patchTables(doc, tIds, { role: e.target.value as SeatTableRole }), sel)}>
+              <option value="">(หลายแบบ)</option>
+              {(Object.keys(TABLE_ROLE_LABEL) as SeatTableRole[]).map(r => <option key={r} value={r}>{TABLE_ROLE_LABEL[r]}</option>)}
+            </select>
+          </div>
+        </fieldset>
+      )}
+
+      <div className="grid grid-cols-3 gap-2">
+        <button type="button" className="btn-secondary px-2"
+          onClick={() => commit(patchItems(doc, new Set(ids), it => {
+            if (allLocked) {
+              const next = { ...it }
+              delete next.locked
+              return next
+            }
+            return { ...it, locked: true }
+          }), sel)}>
+          {allLocked ? <Unlock {...ICON_SM} /> : <Lock {...ICON_SM} />}{allLocked ? 'ปลดล็อก' : 'ล็อก'}
+        </button>
+        <button type="button" className="btn-secondary px-2" onClick={ctx.onDuplicate}><Copy {...ICON_SM} />ทำซ้ำ</button>
+        <button type="button" className="btn-danger-soft px-2" onClick={ctx.onDelete}><Trash2 {...ICON_SM} />ลบ</button>
+      </div>
+    </div>
+  )
+}

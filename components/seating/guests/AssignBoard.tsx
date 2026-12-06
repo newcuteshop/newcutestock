@@ -1,0 +1,289 @@
+'use client'
+// ===== ร้านผังงานแต่ง: จัดที่นั่ง — รายชื่อ (ซ้าย/บน) + โต๊ะ (การ์ด หรือ ผัง) =====
+// สองวิธี (ใช้ได้ทั้งคู่): (ก) ลากชิปชื่อไปวางที่โต๊ะ (มือถือ: กดค้างแล้วลาก) (ข) แตะชื่อเพื่อเลือก (หลายคนได้) แล้วแตะโต๊ะ
+// วางกลับที่รายชื่อ / กด × = เอาออกจากโต๊ะ ; ทุกการย้ายผ่าน seat_assign (โต๊ะจะเกิน = ถามก่อน) แสดงผลหลังเซิร์ฟเวอร์ยืนยัน
+import { useCallback, useMemo, useState } from 'react'
+import clsx from 'clsx'
+import { FolderInput, LayoutGrid, Map as MapIcon, Search, Sparkles, X } from 'lucide-react'
+import { ICON_SM, ICON_XS } from '@/components/theme/icons'
+import type { SeatParty } from '@/lib/seating'
+import { partyNeed, tablesOf } from '@/lib/seating'
+import { searchParties, thaiCollator } from '@/lib/seatingSearch'
+import { useSeatEvent } from '@/components/seating/store/EventStore'
+import AssignMap from './AssignMap'
+import AssignGroupDialog from './AssignGroupDialog'
+import AutoSeatDialog from './AutoSeatDialog'
+import PartyChip from './PartyChip'
+import TableCards, { type TableCardData } from './TableCards'
+import { useTableOptions } from './TableSelect'
+import { FillChip, partyWords } from './partyBits'
+import { useDragParty, type DropTarget } from './useDragParty'
+import type { AssignMove, AssignOutcome } from './useAssign'
+
+type ListMode = 'unassigned' | 'all'
+
+export default function AssignBoard({
+  assign, pending, locked,
+}: {
+  assign: (moves: AssignMove[], successText?: string) => Promise<AssignOutcome>
+  pending: ReadonlySet<string>
+  locked: boolean
+}) {
+  const { event, parties, groups, fills, partiesById } = useSeatEvent()
+  const [view, setView] = useState<'cards' | 'map'>('cards')
+  const [listMode, setListMode] = useState<ListMode>('unassigned')
+  const [query, setQuery] = useState('')
+  const [selected, setSelected] = useState<ReadonlySet<string>>(() => new Set())
+  const [focusTable, setFocusTable] = useState<string | null>(null)
+  const [dialog, setDialog] = useState<'group' | 'auto' | null>(null)
+  const groupsById = useMemo(() => new Map(groups.map(g => [g.id, g])), [groups])
+  const options = useTableOptions(event?.layout, fills)
+  const kts = event?.kids_take_seat ?? true
+
+  const active = useMemo(() => parties.filter(p => !p.needs_review), [parties])
+  const words = useMemo(() => new Map(active.map(p => [p.id, partyWords(p)])), [active])
+
+  const listRows = useMemo(() => {
+    const base = active.filter(p => (listMode === 'unassigned' ? !p.table_id && p.rsvp !== 'no' : true))
+    if (query.trim()) {
+      const hits = searchParties(base, p => words.get(p.id) ?? [], query)
+      if (hits.length > 0 || query.trim().length >= 2) return hits.map(h => h.row)
+    }
+    return base.slice().sort((a, b) => thaiCollator.compare(a.name, b.name))
+  }, [active, listMode, query, words])
+
+  const byTable = useMemo(() => {
+    const m = new Map<string, SeatParty[]>()
+    for (const p of active) {
+      if (!p.table_id) continue
+      const list = m.get(p.table_id) ?? []
+      list.push(p)
+      m.set(p.table_id, list)
+    }
+    for (const list of Array.from(m.values())) list.sort((a, b) => thaiCollator.compare(a.name, b.name))
+    return m
+  }, [active])
+
+  const roles = useMemo(() => new Map(tablesOf(event?.layout).map(t => [t.id, t.role])), [event?.layout])
+  const cards: TableCardData[] = useMemo(
+    () => options.map(o => ({ ...o, role: roles.get(o.id), parties: byTable.get(o.id) ?? [] })),
+    [options, roles, byTable],
+  )
+
+  const selectedList = useMemo(() => Array.from(selected).map(id => partiesById.get(id)).filter((p): p is SeatParty => !!p), [selected, partiesById])
+  const selectedSeats = selectedList.reduce((s, p) => s + partyNeed(p, kts), 0)
+
+  const toggle = useCallback((id: string) => {
+    setSelected(cur => {
+      const next = new Set(cur)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+  }, [])
+  const clear = useCallback(() => setSelected(new Set()), [])
+
+  const move = useCallback(async (ids: string[], tableId: string | null) => {
+    const code = tableId ? options.find(o => o.id === tableId)?.code ?? '' : ''
+    const out = await assign(ids.map(id => ({ party_id: id, table_id: tableId })), tableId ? `จัดลงโต๊ะ ${code} แล้ว` : 'เอาออกจากโต๊ะแล้ว')
+    if (out === 'applied') setSelected(cur => {
+      const next = new Set(cur)
+      for (const id of ids) next.delete(id)
+      return next
+    })
+  }, [assign, options])
+
+  const drag = useDragParty({
+    disabled: locked,
+    idsFor: id => (selected.has(id) ? Array.from(selected) : [id]),
+    labelFor: ids => {
+      const first = partiesById.get(ids[0])
+      return ids.length > 1 ? `${first?.name ?? ''} และอีก ${ids.length - 1}` : first?.name ?? ''
+    },
+    onDrop: (ids, t: DropTarget) => { void move(ids, t.kind === 'table' ? t.tableId : null) },
+  })
+
+  const onChipTap = useCallback((id: string) => {
+    if (drag.consumeDragClick()) return
+    toggle(id)
+  }, [drag, toggle])
+
+  const onTableTap = useCallback((tableId: string) => {
+    if (selected.size > 0 && !locked) void move(Array.from(selected), tableId)
+    else setFocusTable(tableId)
+  }, [selected, locked, move])
+
+  if (!event) return null
+  const focus = focusTable ? cards.find(c => c.id === focusTable) ?? null : null
+  const unassignedCount = active.filter(p => !p.table_id && p.rsvp !== 'no').length
+
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <div role="group" aria-label="มุมมองโต๊ะ" className="grid grid-cols-2 gap-1 rounded-xl border border-gray-200 bg-white p-1">
+          {([['cards', 'การ์ดโต๊ะ', LayoutGrid], ['map', 'ผัง', MapIcon]] as const).map(([k, label, Icon]) => (
+            <button
+              key={k}
+              type="button"
+              aria-pressed={view === k}
+              onClick={() => setView(k)}
+              className={clsx(
+                'lift-hover lift-seg flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg px-4 text-sm whitespace-nowrap',
+                view === k ? 'bg-brand-100 font-semibold text-brand-700' : 'font-medium text-gray-700 active:bg-gray-150 [@media(hover:hover)]:hover:bg-gray-100',
+              )}
+            >
+              <Icon {...ICON_XS} />
+              {label}
+            </button>
+          ))}
+        </div>
+        <span className="flex-1" />
+        <button type="button" className="btn-secondary" onClick={() => setDialog('group')} disabled={locked}>
+          <FolderInput {...ICON_SM} />
+          จัดทั้งกลุ่ม…
+        </button>
+        <button type="button" className="btn-secondary" onClick={() => setDialog('auto')} disabled={locked}>
+          <Sparkles {...ICON_SM} />
+          ให้ระบบจัดให้…
+        </button>
+      </div>
+
+      <p className="text-sm text-gray-600">
+        แตะชื่อเพื่อเลือก (หลายคนได้) แล้วแตะโต๊ะ · หรือลากชื่อไปวางที่โต๊ะ (มือถือ: กดค้างแล้วลาก) · ลากกลับมาที่รายชื่อ = เอาออกจากโต๊ะ
+      </p>
+
+      <div className="grid gap-4 lg:grid-cols-[20rem_minmax(0,1fr)]">
+        {/* รายชื่อ (วางที่นี่ = เอาออกจากโต๊ะ) */}
+        <section
+          data-drop-unassign=""
+          aria-label="รายชื่อแขก"
+          className={clsx(
+            'card p-3 space-y-2 lg:sticky lg:top-2 lg:self-start',
+            drag.over === 'unassign' && 'border-brand-600 bg-brand-50 ring-2 ring-brand-600',
+          )}
+        >
+          <div className="grid grid-cols-2 gap-1 rounded-lg border border-gray-200 p-1" role="group" aria-label="รายชื่อที่แสดง">
+            <button type="button" aria-pressed={listMode === 'unassigned'} onClick={() => setListMode('unassigned')}
+              className={clsx('min-h-[44px] rounded-md px-2 text-sm', listMode === 'unassigned' ? 'bg-brand-100 font-semibold text-brand-700' : 'text-gray-700')}>
+              ยังไม่มีโต๊ะ ({unassignedCount})
+            </button>
+            <button type="button" aria-pressed={listMode === 'all'} onClick={() => setListMode('all')}
+              className={clsx('min-h-[44px] rounded-md px-2 text-sm', listMode === 'all' ? 'bg-brand-100 font-semibold text-brand-700' : 'text-gray-700')}>
+              ทั้งหมด ({active.length})
+            </button>
+          </div>
+          <div className="relative">
+            <Search {...ICON_SM} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-gray-500" />
+            <input type="search" className="input pl-10" placeholder="ค้นหาชื่อ" aria-label="ค้นหาแขกเพื่อจัดโต๊ะ" autoComplete="off"
+              value={query} onChange={e => setQuery(e.target.value)} />
+          </div>
+          <ul className="max-h-[40dvh] space-y-1.5 overflow-y-auto overscroll-contain pr-1 lg:max-h-[calc(100dvh-16rem)]">
+            {listRows.length === 0 && (
+              <li className="px-2 py-6 text-center text-sm text-gray-500">
+                {listMode === 'unassigned' && !query ? 'จัดโต๊ะครบทุกคนแล้ว' : 'ไม่พบชื่อ'}
+              </li>
+            )}
+            {listRows.slice(0, 400).map(p => (
+              <li key={p.id}>
+                <PartyChip
+                  p={p}
+                  selected={selected.has(p.id)}
+                  pending={pending.has(p.id)}
+                  onClick={() => onChipTap(p.id)}
+                  drag={drag.bind(p.id)}
+                  groupColor={p.group_id ? groupsById.get(p.group_id)?.color : undefined}
+                  disabled={locked}
+                />
+                {listMode === 'all' && p.table_id && (
+                  <p className="px-2 pt-0.5 text-xs text-gray-600">อยู่โต๊ะ {options.find(o => o.id === p.table_id)?.code ?? '?'}</p>
+                )}
+              </li>
+            ))}
+            {listRows.length > 400 && <li className="px-2 py-2 text-xs text-gray-600">แสดง 400 รายการแรก — ค้นหาชื่อเพื่อหาคนที่เหลือ</li>}
+          </ul>
+        </section>
+
+        {/* โต๊ะ */}
+        <section aria-label="โต๊ะ" className="min-w-0 space-y-3">
+          {view === 'cards' ? (
+            <TableCards
+              tables={cards}
+              selectedCount={selected.size}
+              selected={selected}
+              pending={pending}
+              over={drag.over}
+              groupsById={groupsById}
+              onTableTap={onTableTap}
+              onChipTap={onChipTap}
+              onRemove={p => void move([p.id], null)}
+              dragBind={drag.bind}
+              locked={locked}
+            />
+          ) : (
+            <>
+              <AssignMap
+                doc={event.layout}
+                fills={fills}
+                highlightId={drag.over && drag.over !== 'unassign' ? drag.over : focusTable}
+                onTableTap={onTableTap}
+              />
+              {focus && (
+                <div className="card p-3 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-lg font-extrabold text-gray-900">โต๊ะ {focus.code}{focus.title ? ` · ${focus.title}` : ''}</p>
+                    <FillChip fill={focus.fill} />
+                  </div>
+                  {focus.parties.length === 0 ? (
+                    <p className="text-sm text-gray-500">ยังไม่มีแขก</p>
+                  ) : (
+                    <ul className="space-y-1.5">
+                      {focus.parties.map(p => (
+                        <li key={p.id}>
+                          <PartyChip p={p} selected={selected.has(p.id)} pending={pending.has(p.id)} onClick={() => onChipTap(p.id)}
+                            drag={drag.bind(p.id)} onRemove={() => void move([p.id], null)}
+                            groupColor={p.group_id ? groupsById.get(p.group_id)?.color : undefined} disabled={locked} />
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              )}
+            </>
+          )}
+        </section>
+      </div>
+
+      {/* แถบล่าง: เลือกอยู่ */}
+      {selected.size > 0 && (
+        <div className="bottom-bar sticky bottom-0 z-20 -mx-3 flex flex-wrap items-center gap-2 px-3 pt-2 sm:-mx-4 sm:px-4 md:mx-0 md:rounded-xl md:border"
+          style={{ paddingBottom: 'max(0.5rem, env(safe-area-inset-bottom))' }}>
+          <p className="min-w-0 flex-1 text-sm font-semibold text-gray-900">
+            เลือก {selected.size} กลุ่ม ({selectedSeats} ที่) — แตะโต๊ะเพื่อจัด
+          </p>
+          <button type="button" className="btn-secondary" disabled={locked || selectedList.every(p => !p.table_id)}
+            onClick={() => void move(Array.from(selected), null)}>
+            เอาออกจากโต๊ะ
+          </button>
+          <button type="button" className="btn-ghost" onClick={clear}>
+            <X {...ICON_SM} />
+            เลิกเลือก
+          </button>
+        </div>
+      )}
+
+      {/* ชิปที่กำลังลาก */}
+      {drag.drag && (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none fixed z-[70] max-w-[16rem] truncate rounded-lg border border-brand-600 bg-white px-3 py-2 text-sm font-semibold text-gray-900"
+          style={{ left: drag.drag.x + 12, top: drag.drag.y + 12 }}
+        >
+          {drag.drag.label}
+        </div>
+      )}
+
+      {dialog === 'group' && <AssignGroupDialog onClose={() => setDialog(null)} assign={assign} locked={locked} />}
+      {dialog === 'auto' && <AutoSeatDialog onClose={() => setDialog(null)} assign={assign} locked={locked} />}
+    </div>
+  )
+}

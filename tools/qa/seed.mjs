@@ -3,8 +3,11 @@
 //
 // seedAll(mock) → { users, summary, today, bookings: { key → booking json }, tokens }
 // ผู้ใช้ (หน้า /login: ชื่อผู้ใช้ = รหัสผ่าน):
-//   boss   แอดมิน (เห็น 3 ร้าน)          wmgr  ผู้จัดการ b.oncloud (wedding_manage)
+//   boss   แอดมิน (เห็นทุกร้าน)          wmgr  ผู้จัดการ b.oncloud (wedding_manage)
 //   wstaff พนักงาน b.oncloud (wedding)    ncute พนักงาน NEWCUTE            rent  พนักงานร้านเช่า
+//   smgr   ผู้จัดการผังงานแต่ง (seating_manage)   sstaff พนักงานผังงานแต่ง/โต๊ะลงทะเบียน (seating)
+// ผังงานแต่ง (seedSeating): งาน "ปลา & ต้น" จากผังร้านในวันสุข เผยแพร่แล้ว วันนี้ + 7, แขก 150 กลุ่ม (นุ่น 2 คนต่างฝ่าย/กลุ่ม,
+//   มีเด็ก 10, ไม่ทานหมู 12, VIP 5, ตอบรับแบบเปิดรอตรวจ 3), 6 กลุ่ม, จัดโต๊ะแล้ว 120 (โต๊ะเกิน 1 โต๊ะแบบบังคับ), เช็คอินแล้ว 20 + งานที่ผ่านไปแล้ว (ปิด)
 // b.oncloud: ตั้งค่าร้าน + พร้อมเพย์ + บัญชี 2 บัญชี, แพ็กเกจ 3, บริการเสริม 4, ทีมงาน 6, ลูกค้า 8,
 //   งานทุกสถานะในเดือนนี้และเดือนหน้า: 2 งานวันเดียวกัน (คิวเต็ม) + ทีมชนคิว, งวดเลยกำหนด, งานส่งเลยกำหนด,
 //   ล็อกคิวใกล้หมดเวลา, เลื่อน, ยกเลิก (คืนเงินบางส่วน), รับเงินมีสลิป, รายการเงินที่ยกเลิก (void), ค่าล่วงเวลา
@@ -36,6 +39,8 @@ export async function seedAll(mock) {
     wstaff: await mock.createUser({ email: 'wstaff@newcute.com', password: 'newcute:wstaff', name: 'พนักงานบีออนคลาวด์', perms: { wedding: true } }),
     ncute: await mock.createUser({ email: 'ncute@newcute.com', password: 'newcute:ncute', name: 'พนักงานนิวคิวท์', perms: { products: true, stock: true, sales: true, labels: true, reports: true } }),
     rent: await mock.createUser({ email: 'rent@newcute.com', password: 'newcute:rent', name: 'พนักงานร้านเช่า', perms: { rental: true, rental_manage: true } }),
+    smgr: await mock.createUser({ email: 'smgr@newcute.com', password: 'newcute:smgr', name: 'ผู้จัดการผังงาน', perms: { seating_manage: true } }),
+    sstaff: await mock.createUser({ email: 'sstaff@newcute.com', password: 'newcute:sstaff', name: 'โต๊ะลงทะเบียน 1', perms: { seating: true } }),
   };
   const today = (await mock.asOwnerQuery(`select public.pos_bkk_today()::text as d`))[0].d;
   const T = (n) => addDays(today, n);
@@ -189,5 +194,85 @@ export async function seedAll(mock) {
   for (const k of Object.keys(B)) await get(k);
   const tokens = Object.fromEntries(Object.entries(B).map(([k, b]) => [k, b.public_token]));
   const summary = Object.fromEntries(Object.entries(B).map(([k, b]) => [k, `${b.booking_no} ${b.status}`]));
-  return { users: U, today, bookings: B, tokens, summary, customers: cu, crew: cr, packages: pk, addons: ad, capDay };
+  const seating = await seedSeating(mock, U, today);
+  return { users: U, today, bookings: B, tokens, summary, customers: cu, crew: cr, packages: pk, addons: ad, capDay, seating };
+}
+
+// ---------- ผังงานแต่ง (ผ่าน RPC จริงทั้งหมด) ----------
+export const SEAT_SEED_VENUE_ID = '0c6f1d2e-5a7b-4c3d-9e8f-a1b2c3d4e5f6';
+export async function seedSeating(mock, U, today) {
+  const T = (n) => addDays(today, n);
+  const id = () => randomUUID();
+  const M = U.smgr;
+  await M.rpc('seat_save_settings', { p_settings: { phone: '0812223344', public_base_url: 'https://newcutestock.vercel.app' } });
+  let ev = await M.rpc('seat_create_event', { p: { client_id: id(), name1: 'ปลา', name2: 'ต้น', name1_en: 'Pla', name2_en: 'Ton', event_date: T(7), start_time: '17:30', venue_id: SEAT_SEED_VENUE_ID } });
+  ev = await M.rpc('seat_update_event', { p: { id: ev.id, updated_at: ev.updated_at, rsvp_enabled: true, rsvp_open_enabled: true, rsvp_deadline: T(5),
+    welcome_text: 'ขอบคุณที่มาร่วมงานแต่งของเรา หาโต๊ะของคุณได้เลย', welcome_text_en: 'Thank you for coming. Find your table below.',
+    announcement: 'ที่จอดรถเต็ม จอดริมถนนหน้าร้านได้', wifi_name: 'NaiwansookGuest', wifi_pass: 'happy2026',
+    schedule: [{ time: '17:30', label: 'ลงทะเบียน รับของที่ระลึก', label_en: 'Registration' }, { time: '18:30', label: 'บ่าวสาวขึ้นเวที', label_en: 'Couple on stage' }, { time: '19:00', label: 'เปิดเตาหมูกระทะ', label_en: 'Dinner' }] } });
+  const groupDefs = [['เพื่อนเจ้าสาว', 'bride'], ['ญาติเจ้าสาว', 'bride'], ['เพื่อนที่ทำงานเจ้าบ่าว', 'groom'], ['ญาติเจ้าบ่าว', 'groom'], ['เพื่อนมหาวิทยาลัย', 'both'], ['แขกผู้ใหญ่', 'both']];
+  const first = ['สมชาย', 'สมหญิง', 'วิชัย', 'มาลี', 'ประยุทธ', 'สุดา', 'ธนา', 'กมล', 'อารี', 'ปรีชา', 'วันเพ็ญ', 'ศักดิ์ชัย', 'จันทร์เพ็ญ', 'บุญมี', 'รัตนา', 'อนุชา', 'พรทิพย์', 'สุรเชษฐ์', 'นภา', 'ไพโรจน์', 'ศิริพร', 'เกียรติ', 'ลำดวน', 'ชูชาติ', 'ดวงใจ'];
+  const last = ['ใจดี', 'รักไทย', 'ทองคำ', 'ศรีสุข', 'มีสุข', 'บุญมา'];
+  const nick = ['ต่าย', 'แป้ง', 'บอย', 'ปุ๊ก', 'เอก', 'ฝน', 'กุ้ง', 'โอ๊ต', 'จ๋า', 'หนิง', 'เบียร์', 'มด', 'ตูน', 'แจน', 'บิว'];
+  const rows = [
+    { row: 1, name: 'นุ่น สมใจ', nickname: 'นุ่น', side: 'bride', group_name: 'เพื่อนเจ้าสาว', adults: 2, kids: 0, phone: '0891110001', note: 'QA-NOTE-1' },
+    { row: 2, name: 'นุ่น ศรีวงศ์', nickname: 'นุ่น', side: 'groom', group_name: 'เพื่อนที่ทำงานเจ้าบ่าว', adults: 1, kids: 0, phone: '0891110002' },
+  ];
+  for (let i = 0; rows.length < 147; i++) {
+    const g = groupDefs[i % 6];
+    const r = rows.length + 1;
+    rows.push({ row: r, name: `${first[i % first.length]} ${last[Math.floor(i / first.length) % last.length]}`, nickname: i % 3 === 0 ? nick[i % nick.length] : undefined,
+      side: g[1], group_name: g[0], adults: 1 + (i % 3), kids: i < 10 ? 1 : 0, no_pork: i % 12 === 5, vip: i >= 140 && i < 145 });
+  }
+  ev = await M.rpc('seat_set_event_status', { p_id: ev.id, p_status: 'published', p_updated_at: ev.updated_at });
+  const imp = await M.rpc('seat_import_parties', { p_event_id: ev.id, p_rows: rows.map((r) => Object.fromEntries(Object.entries(r).filter(([, v]) => v !== undefined))), p_client_id: id(), p_dry_run: false });
+  if (!(imp.created === 147)) throw new Error('seed ผังงานแต่ง: นำเข้าไม่ครบ ' + JSON.stringify(imp).slice(0, 300));
+  // ตอบรับแบบเปิด 3 ราย (รอตรวจ) ผ่านฟังก์ชันหน้าแขก
+  for (const [n, ph] of [['ป้าแดง มาเอง', null], ['สมชาย ใจดี', null], ['น้องเมย์ เพื่อนเก่า', '0891119999']]) {
+    const r = await mock.callRpc({ role: 'service_role', uid: null }, 'seat_pub_rsvp_open', { p_slug: ev.slug, p: { client_id: id(), name: n, status: 'yes', adults: 1, kids: 0, phone: ph, consent: !!ph } });
+    if (!r || r.received !== true) throw new Error('seed ผังงานแต่ง: ตอบรับแบบเปิดไม่สำเร็จ ' + JSON.stringify(r));
+  }
+  let bundle = await M.rpc('seat_get_event', { p_id: ev.id });
+  const tables = bundle.event.layout.items.filter((x) => x.type === 'table' && (x.role || 'guest') === 'guest');
+  const code = (t) => (t.prefix || '') + (t.num ?? '');
+  tables.sort((a, b) => code(a).localeCompare(code(b), 'en', { numeric: true }));
+  const parties = bundle.parties.filter((p) => !p.needs_review).sort((a, b) => a.name.localeCompare(b.name, 'th'));
+  // จัดโต๊ะ 119 กลุ่มแบบไม่เกิน แล้วบังคับอีก 1 กลุ่มให้โต๊ะแรกเกิน
+  const fill = new Map(tables.map((t) => [t.id, 0]));
+  const moves = [];
+  let ti = 0;
+  for (const p of parties) {
+    if (moves.length >= 119) break;
+    const need = p.adults + p.kids;
+    while (ti < tables.length && fill.get(tables[ti].id) + need > tables[ti].seats) ti++;
+    if (ti >= tables.length) break;
+    fill.set(tables[ti].id, fill.get(tables[ti].id) + need);
+    moves.push({ party_id: p.id, table_id: tables[ti].id });
+  }
+  const r1 = await M.rpc('seat_assign', { p_event_id: ev.id, p_moves: moves });
+  if (!r1.applied) throw new Error('seed ผังงานแต่ง: จัดโต๊ะไม่สำเร็จ ' + JSON.stringify(r1.over).slice(0, 200));
+  const extra = parties.find((p) => !moves.some((m) => m.party_id === p.id));
+  const r2 = await M.rpc('seat_assign', { p_event_id: ev.id, p_moves: [{ party_id: extra.id, table_id: tables[0].id }], p_force: true });
+  if (!r2.applied) throw new Error('seed ผังงานแต่ง: บังคับโต๊ะเกินไม่สำเร็จ');
+  // เช็คอิน 20 กลุ่ม (โต๊ะลงทะเบียน)
+  for (const m of moves.slice(0, 20)) {
+    const p = parties.find((x) => x.id === m.party_id);
+    await U.sstaff.rpc('seat_checkin', { p_event_id: ev.id, p_party_id: p.id, p_adults: p.adults, p_kids: p.kids, p_desk: 'โต๊ะ 1' });
+  }
+  bundle = await M.rpc('seat_get_event', { p_id: ev.id });
+  // งานที่ผ่านไปแล้ว (ปิด)
+  let past = await M.rpc('seat_create_event', { p: { client_id: id(), name1: 'มุก', name2: 'ภูมิ', event_date: T(-20), start_time: '18:00', room_w: 24, room_d: 16 } });
+  past = await M.rpc('seat_set_event_status', { p_id: past.id, p_status: 'published', p_updated_at: past.updated_at });
+  past = await M.rpc('seat_set_event_status', { p_id: past.id, p_status: 'closed', p_updated_at: past.updated_at });
+  const byName = (n) => bundle.parties.find((p) => p.name === n);
+  const tableOf = (p) => tables.find((t) => t.id === p.table_id) || null;
+  const nun1 = byName('นุ่น สมใจ');
+  return {
+    eventId: ev.id, slug: ev.slug, pastId: past.id, pastSlug: past.slug, venueId: SEAT_SEED_VENUE_ID,
+    tokens: { nun1: nun1.token, nun2: byName('นุ่น ศรีวงศ์').token },
+    nun1Table: tableOf(nun1) && { id: nun1.table_id, code: code(tableOf(nun1)) },
+    tableA1: { id: tables[0].id, code: code(tables[0]) },
+    parties: bundle.parties.length, assigned: bundle.parties.filter((p) => p.table_id).length,
+    checkedIn: bundle.parties.filter((p) => p.checked_in_at).length, review: bundle.parties.filter((p) => p.needs_review).length,
+  };
 }

@@ -1,0 +1,233 @@
+// ===== ตัวแก้ผัง: การแก้เอกสารผังแบบ pure (ไม่มี state/React) — ทุกฟังก์ชันคืนเอกสารใหม่ ไม่แก้ของเดิม =====
+// ใช้กับ useEditorState (ทุกการเปลี่ยน = 1 ขั้นของย้อนกลับ) ; ตัวเลขปัด 3 ตำแหน่งแบบเดียวกับฐานข้อมูล
+import type { LayoutBg, LayoutDoc, LayoutItem, SeatItemType, SeatTableRole } from '@/lib/seating'
+import { normalizeLayout, tableCode } from '@/lib/seating'
+import { itemBBox, renumberOrder, snap, unionBBox, type BBox, type Pt } from '@/lib/seatingGeo'
+import { newItem, nextTableNum, TABLE_PRESETS, type TablePresetKey } from '@/lib/seatingItems'
+import { newUuid } from '@/lib/products'
+
+export const r3 = (n: number) => Math.round(n * 1000) / 1000
+
+export type LayoutRev = number | string
+
+const BACK_TYPES = new Set(['zone', 'building', 'water', 'label'])
+
+/** แทนของบางชิ้นด้วยผลของ fn (ชิ้นที่ไม่อยู่ใน ids คงเดิม — อ้างอิงเดิม เพื่อให้ ItemShape ไม่วาดใหม่) */
+export function patchItems(doc: LayoutDoc, ids: ReadonlySet<string>, fn: (it: LayoutItem) => LayoutItem): LayoutDoc {
+  let changed = false
+  const items = doc.items.map(it => {
+    if (!ids.has(it.id)) return it
+    const next = fn(it)
+    if (next !== it) changed = true
+    return next
+  })
+  return changed ? { ...doc, items } : doc
+}
+
+export function moveItems(doc: LayoutDoc, ids: readonly string[], dx: number, dy: number): LayoutDoc {
+  if (!dx && !dy) return doc
+  return patchItems(doc, new Set(ids), it => (it.locked ? it : { ...it, x: r3(it.x + dx), y: r3(it.y + dy) }))
+}
+
+export function deleteItems(doc: LayoutDoc, ids: readonly string[]): LayoutDoc {
+  const set = new Set(ids)
+  const items = doc.items.filter(it => !set.has(it.id))
+  return items.length === doc.items.length ? doc : { ...doc, items }
+}
+
+function boxesOverlap(a: BBox, b: BBox): boolean {
+  return a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h
+}
+
+/** ที่ว่างใกล้จุด at สำหรับของชิ้นใหม่ (ไม่ทับของอื่นที่ไม่ใช่โซน/อาคาร) — หาไม่ได้ = at เดิม */
+function freeSpot(doc: LayoutDoc, proto: LayoutItem, at: Pt, grid: number): Pt {
+  const others = doc.items.filter(o => !BACK_TYPES.has(o.type)).map(itemBBox)
+  const step = Math.max(grid, Math.max(proto.w, proto.h) * 0.6, 0.5)
+  const tries: Pt[] = [{ x: 0, y: 0 }]
+  for (let ring = 1; ring <= 6; ring++) {
+    for (let i = -ring; i <= ring; i++) {
+      tries.push({ x: i, y: -ring }, { x: i, y: ring })
+      if (i !== -ring && i !== ring) tries.push({ x: -ring, y: i }, { x: ring, y: i })
+    }
+  }
+  for (const t of tries) {
+    const p = { x: snap(at.x + t.x * step, grid), y: snap(at.y + t.y * step, grid) }
+    const b = itemBBox({ ...proto, x: p.x, y: p.y })
+    if (!others.some(o => boxesOverlap(o, b))) return p
+  }
+  return { x: snap(at.x, grid), y: snap(at.y, grid) }
+}
+
+/** เพิ่มของชิ้นใหม่ที่จุด at (ดูดเข้ากริด + เลื่อนหาที่ว่าง) → เอกสารใหม่ + id ของชิ้นใหม่ */
+export function addItemAt(doc: LayoutDoc, kind: SeatItemType | TablePresetKey, at: Pt, grid: number): { doc: LayoutDoc; id: string } {
+  const proto = newItem(kind, at, doc.items)
+  const p = freeSpot(doc, proto, at, grid)
+  const it = { ...proto, x: r3(p.x), y: r3(p.y) }
+  return { doc: { ...doc, items: [...doc.items, it] }, id: it.id }
+}
+
+/** ทำซ้ำของที่เลือก (เลื่อนไปทางขวาล่าง 1 ช่องกริด/อย่างน้อย 0.5 ม.) — โต๊ะได้เลขถัดไปที่ว่าง ; ทางเข้าหลักไม่ซ้ำ */
+export function duplicateItems(doc: LayoutDoc, ids: readonly string[], grid: number): { doc: LayoutDoc; newIds: string[] } {
+  const set = new Set(ids)
+  const off = Math.max(grid, 0.5)
+  const all = doc.items.slice()
+  const newIds: string[] = []
+  for (const it of doc.items) {
+    if (!set.has(it.id)) continue
+    const copy: LayoutItem = { ...it, id: newUuid(), x: r3(it.x + off), y: r3(it.y + off) }
+    delete copy.locked
+    delete copy.fixed
+    delete copy.main
+    if (copy.type === 'table' && typeof copy.num === 'number') copy.num = nextTableNum(all, copy.prefix ?? '')
+    all.push(copy)
+    newIds.push(copy.id)
+  }
+  return { doc: { ...doc, items: all }, newIds }
+}
+
+/** เปลี่ยนโต๊ะเป็นแบบสำเร็จรูปอื่น (คง id/ตำแหน่ง/มุม/เลข/ชื่อ — แขกที่นั่งอยู่ยังอยู่โต๊ะเดิม) */
+export function applyTablePreset(it: LayoutItem, key: TablePresetKey): LayoutItem {
+  const p = TABLE_PRESETS.find(x => x.key === key)
+  if (!p || it.type !== 'table') return it
+  const next: LayoutItem = { ...it, shape: p.shape, role: p.role, w: p.w, h: p.h, seats: p.seats }
+  if (p.stoves) next.stoves = p.stoves
+  else delete next.stoves
+  return next
+}
+
+export type AlignMode = 'left' | 'hcenter' | 'right' | 'top' | 'vmiddle' | 'bottom'
+
+/** จัดแนวของที่เลือก (ตามกรอบรวม) — ของที่ล็อกไม่ขยับ */
+export function alignItems(doc: LayoutDoc, ids: readonly string[], mode: AlignMode): LayoutDoc {
+  const sel = doc.items.filter(it => ids.includes(it.id) && !it.locked)
+  if (sel.length < 2) return doc
+  const all = unionBBox(sel.map(itemBBox))
+  const moves = new Map<string, Pt>()
+  for (const it of sel) {
+    const b = itemBBox(it)
+    let dx = 0
+    let dy = 0
+    if (mode === 'left') dx = all.x - b.x
+    if (mode === 'right') dx = all.x + all.w - (b.x + b.w)
+    if (mode === 'hcenter') dx = all.x + all.w / 2 - (b.x + b.w / 2)
+    if (mode === 'top') dy = all.y - b.y
+    if (mode === 'bottom') dy = all.y + all.h - (b.y + b.h)
+    if (mode === 'vmiddle') dy = all.y + all.h / 2 - (b.y + b.h / 2)
+    moves.set(it.id, { x: dx, y: dy })
+  }
+  return patchItems(doc, new Set(moves.keys()), it => {
+    const m = moves.get(it.id) as Pt
+    return { ...it, x: r3(it.x + m.x), y: r3(it.y + m.y) }
+  })
+}
+
+/** กระจายระยะเท่ากัน (ตามจุดกึ่งกลาง) แนวนอน 'h' / แนวตั้ง 'v' — ต้องเลือกอย่างน้อย 3 ชิ้น */
+export function distributeItems(doc: LayoutDoc, ids: readonly string[], axis: 'h' | 'v'): LayoutDoc {
+  const sel = doc.items.filter(it => ids.includes(it.id) && !it.locked)
+  if (sel.length < 3) return doc
+  const key = axis === 'h' ? 'x' : 'y'
+  const sorted = sel.slice().sort((a, b) => a[key] - b[key])
+  const first = sorted[0][key]
+  const last = sorted[sorted.length - 1][key]
+  const step = (last - first) / (sorted.length - 1)
+  const target = new Map(sorted.map((it, i) => [it.id, r3(first + step * i)]))
+  return patchItems(doc, new Set(target.keys()), it => ({ ...it, [key]: target.get(it.id) as number }))
+}
+
+/** ตั้งค่าเดียวกันให้โต๊ะที่เลือกทุกตัว */
+export function patchTables(doc: LayoutDoc, ids: readonly string[], patch: { seats?: number; role?: SeatTableRole; prefix?: string | null }): LayoutDoc {
+  return patchItems(doc, new Set(ids), it => {
+    if (it.type !== 'table') return it
+    const next: LayoutItem = { ...it }
+    if (patch.seats !== undefined) next.seats = patch.seats
+    if (patch.role !== undefined) next.role = patch.role
+    if (patch.prefix !== undefined) {
+      if (patch.prefix) next.prefix = patch.prefix
+      else delete next.prefix
+    }
+    return next
+  })
+}
+
+export type RenumberMode = 'rows' | 'stage'
+
+/**
+ * เรียงเลขโต๊ะใหม่ (id เดิมทุกตัว → แขกที่จัดไว้ไม่หลุด)
+ * tables = โต๊ะที่จะเรียง ; prefix: null = คงอักษรนำหน้าเดิมของแต่ละโต๊ะ ; ข้อความ = ตั้งใหม่ ('' = ไม่มีอักษรนำหน้า)
+ * คืนรายการ เดิม→ใหม่ สำหรับตัวอย่าง
+ */
+export function planRenumber(
+  doc: LayoutDoc, tableIds: readonly string[], mode: RenumberMode, start: number, prefix: string | null,
+): { id: string; from: string; to: string; num: number; prefix: string }[] {
+  const set = new Set(tableIds)
+  const tables = doc.items.filter(it => it.type === 'table' && set.has(it.id))
+  const ordered = renumberOrder(tables, mode, doc.items)
+  // เลขที่ต้องการต่ออักษรนำหน้า (เรียงต่อกันแยกตามอักษรนำหน้า เมื่อคงอักษรเดิม)
+  const counters = new Map<string, number>()
+  return ordered.map(t => {
+    const p = prefix === null ? t.prefix ?? '' : prefix
+    const n = counters.get(p) ?? start
+    counters.set(p, n + 1)
+    return { id: t.id, from: tableCode(t) || '(ไม่มีเลข)', to: `${p}${n}`, num: n, prefix: p }
+  })
+}
+
+export function applyRenumber(doc: LayoutDoc, plan: readonly { id: string; num: number; prefix: string }[]): LayoutDoc {
+  const by = new Map(plan.map(p => [p.id, p]))
+  return patchItems(doc, new Set(by.keys()), it => {
+    const p = by.get(it.id)
+    if (!p) return it
+    const next: LayoutItem = { ...it, num: p.num }
+    if (p.prefix) next.prefix = p.prefix
+    else delete next.prefix
+    return next
+  })
+}
+
+/** เลขโต๊ะซ้ำ (ระหว่างโต๊ะที่ไม่ได้อยู่ใน plan กับเลขใหม่) — ใช้เตือนในหน้าต่างเรียงเลข */
+export function renumberClashes(doc: LayoutDoc, plan: readonly { id: string; to: string }[]): string[] {
+  const inPlan = new Set(plan.map(p => p.id))
+  const others = new Set(
+    doc.items.filter(it => it.type === 'table' && !inPlan.has(it.id) && typeof it.num === 'number').map(it => tableCode(it).toLowerCase()),
+  )
+  return plan.filter(p => others.has(p.to.toLowerCase())).map(p => p.to)
+}
+
+export function setBg(doc: LayoutDoc, bg: LayoutBg | null): LayoutDoc {
+  return { ...doc, bg }
+}
+
+/** เอกสารมาตรฐานแบบเรียงคีย์ (เทียบว่าผังสองชุด "เหมือนกัน" ไหม — ใช้ตรวจผลตอนไม่แน่ใจว่าบันทึกแล้ว) */
+export function layoutHash(doc: unknown): string {
+  const norm = normalizeLayout(doc).doc
+  const canon = (v: unknown): unknown => {
+    if (Array.isArray(v)) return v.map(canon)
+    if (v && typeof v === 'object') {
+      const o = v as Record<string, unknown>
+      const out: Record<string, unknown> = {}
+      for (const k of Object.keys(o).sort()) if (o[k] !== undefined) out[k] = canon(o[k])
+      return out
+    }
+    return v
+  }
+  return JSON.stringify(canon(norm))
+}
+
+const codeCollator = new Intl.Collator('th', { numeric: true, sensitivity: 'base' })
+/** เรียงรหัสโต๊ะแบบธรรมชาติ (A2 ก่อน A10) */
+export function compareCodes(a: string, b: string): number {
+  return codeCollator.compare(a, b)
+}
+
+/** โต๊ะที่อยู่ใน prev แต่ไม่อยู่ใน next (ถูกลบ) */
+export function removedTableIds(prev: LayoutDoc, next: LayoutDoc): string[] {
+  const keep = new Set(next.items.filter(i => i.type === 'table').map(i => i.id))
+  return prev.items.filter(i => i.type === 'table' && !keep.has(i.id)).map(i => i.id)
+}
+
+/** ใส่โต๊ะที่ถูกลบกลับคืน (ยกเลิกการลบโต๊ะที่มีแขก) */
+export function restoreItems(doc: LayoutDoc, from: LayoutDoc, ids: readonly string[]): LayoutDoc {
+  const have = new Set(doc.items.map(i => i.id))
+  const add = from.items.filter(i => ids.includes(i.id) && !have.has(i.id))
+  return add.length ? { ...doc, items: [...doc.items, ...add] } : doc
+}

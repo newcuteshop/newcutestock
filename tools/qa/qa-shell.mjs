@@ -7,10 +7,12 @@
 //
 // คำสั่ง (JSON):
 //   {op:'page', name, w, h, mobile}          สร้าง/เลือกแท็บ (แต่ละแท็บเข้าสู่ระบบด้วย boss อัตโนมัติ, user:'wstaff' เลือกผู้ใช้)
+//   {op:'anon', name, w, h, mobile}          แท็บแยกที่ "ไม่ได้เข้าสู่ระบบ" (โปรไฟล์ชั่วคราว) — หน้าแขก /seat/** และตรวจ /seating → /login
 //   {op:'login', user}                        เข้าสู่ระบบผ่านหน้า /login จริง (ชื่อผู้ใช้ = รหัสผ่าน; ดู seed.mjs)
 //   {op:'goto', url, base?}                   url ขึ้นต้น '/' = ต่อท้าย base ของแอปแรก (หรือ base ที่ระบุ)
 //   {op:'click', target} {op:'fill', target, value} {op:'set', target, value} {op:'key', key}
 //       target = 'css' | {text:'ข้อความปุ่ม', within?:'css', exact?:false} | {label:'aria-label'}
+//   {op:'cdp', seq:[{method, params, wait?}]}  ส่งคำสั่ง DevTools ตรงทีละขั้น (ลากเมาส์/นิ้ว: Input.dispatchMouseEvent / Input.dispatchTouchEvent)
 //   {op:'eval', js}   {op:'wait', js, timeout}   {op:'idle'}   {op:'media', media:'print'|''}
 //   {op:'upload', selector, file}             ใส่ไฟล์ลง <input type=file>
 //   {op:'shot', name, full?}                  ภาพหน้าจอ → <out>/<name>.png (+ ตรวจสีร้านอื่นในภาพ)
@@ -51,8 +53,11 @@ export async function bootQa({ apps, mockPort = MOCK_PORT, out = OUT, chromeDir 
   return { mock, seed, servers, browser, out };
 }
 
-const FOREIGN = foreignPalette();
-const KEY_FOREIGN = Object.keys(FOREIGN).filter((k) => /brand-(300|400|500|600|700)/.test(FOREIGN[k]));
+const keyForeign = (shop) => { const f = foreignPalette(undefined, shop); return Object.keys(f).filter((k) => /brand-(300|400|500|600|700)/.test(f[k])); };
+const KEY_FOREIGN = keyForeign('wedding');
+const KEY_FOREIGN_SEATING = keyForeign('seating');
+// หน้าร้านผังงานแต่ง (data-shop='seating') ตรวจสีของ 3 ร้านอื่น ; หน้าอื่นตรวจแบบเดิม (สีของ NEWCUTE + ร้านเช่า)
+const shopOf = (page) => page.eval(`document.documentElement.getAttribute('data-shop')`);
 
 export async function login(page, base, user = 'boss') {
   // หน้า /login ออกจากระบบเดิมก่อน + hydrate ช้ากว่าโหลดเสร็จ → รอแล้วตรวจค่าที่พิมพ์ ลองซ้ำได้ 3 ครั้ง
@@ -94,27 +99,33 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   await getPage('desktop', { width: 1440, height: 900 });
   const handlers = {
     async page(c) { const p = await getPage(c.name, { width: c.w ?? 1440, height: c.h ?? 900, mobile: !!c.mobile, dpr: c.dpr ?? 1 }, c.user); return { name: p.name, view: p.view }; },
+    async anon(c) {
+      if (!pages.has(c.name)) { const p = await qa.browser.newPage({ width: c.w ?? 375, height: c.h ?? 812, mobile: c.mobile ?? true, dpr: c.dpr ?? 1 }, { isolated: true }); p.name = c.name; pages.set(c.name, p); }
+      cur = pages.get(c.name);
+      return { name: cur.name, view: cur.view };
+    },
     async login(c) { return login(cur, base, c.user || 'boss'); },
     async goto(c) { const u = c.url.startsWith('/') ? (c.base || base) + c.url : c.url; await cur.goto(u); return cur.eval('location.href'); },
     async click(c) { await cur.click(c.target); await cur.idle({ quiet: c.quiet ?? 400 }); return true; },
     async fill(c) { await cur.fill(c.target, c.value); return true; },
     async set(c) { await cur.setValue(c.target, c.value); return true; },
     async key(c) { await cur.key(c.key); return true; },
+    async cdp(c) { const out = []; for (const st of c.seq || []) { out.push(await cur.send(st.method, st.params || {})); if (st.wait) await new Promise((r) => setTimeout(r, st.wait)); } return out; },
     async eval(c) { return cur.eval(c.js); },
     async wait(c) { return cur.waitFor(c.js, c.timeout ?? 15000); },
     async idle() { return cur.idle(); },
     async media(c) { await cur.emulateMedia(c.media); return true; },
     async upload(c) { await cur.uploadFile(c.selector, c.file); return true; },
-    async shot(c) { const f = path.join(qa.out, `${c.name}.png`); await cur.screenshot(f, { fullPage: c.full !== false }); return { file: f, foreignPixels: pixelScan(f, KEY_FOREIGN) }; },
+    async shot(c) { const f = path.join(qa.out, `${c.name}.png`); const shop = await shopOf(cur); await cur.screenshot(f, { fullPage: c.full !== false }); return { file: f, foreignPixels: pixelScan(f, shop === 'seating' ? KEY_FOREIGN_SEATING : KEY_FOREIGN) }; },
     // checks.mjs โหลดใหม่ทุกครั้ง (แก้ตัวตรวจได้โดยไม่ต้องเปิดชุด QA ใหม่)
-    async check() { const m = await import('./checks.mjs?t=' + Date.now()); return m.pageChecks(cur, { foreign: m.foreignPalette() }); },
+    async check() { const m = await import('./checks.mjs?t=' + Date.now()); const shop = await shopOf(cur); return m.pageChecks(cur, { foreign: m.foreignPalette(undefined, shop === 'seating' ? 'seating' : 'wedding') }); },
     async issues(c) { const i = cur.issues.slice(); if (c.clear) cur.issues.length = 0; return i; },
     async mockErrors(c) { const e = qa.mock.stats.errors.slice(); if (c.clear) qa.mock.stats.errors.length = 0; return e; },
     async downloads() { return qa.browser.downloads; },
     async waitDownload(c) { return qa.browser.waitDownload(c.from ?? 0, c.timeout ?? 30000); },
     async rpc(c) { return qa.seed.users[c.user || 'boss'].rpc(c.fn, c.args || {}); },
     async sql(c) { return qa.mock.asOwnerQuery(c.sql, c.params || []); },
-    async seed() { return { today: qa.seed.today, capDay: qa.seed.capDay, summary: qa.seed.summary, ids: Object.fromEntries(Object.entries(qa.seed.bookings).map(([k, b]) => [k, b.id])), tokens: qa.seed.tokens, customers: qa.seed.customers.map((x) => x.id), crew: qa.seed.crew.map((x) => x.id) }; },
+    async seed() { return { today: qa.seed.today, capDay: qa.seed.capDay, summary: qa.seed.summary, ids: Object.fromEntries(Object.entries(qa.seed.bookings).map(([k, b]) => [k, b.id])), tokens: qa.seed.tokens, customers: qa.seed.customers.map((x) => x.id), crew: qa.seed.crew.map((x) => x.id), seating: qa.seed.seating }; },
     async log(c) { const s = qa.servers[c.i ?? 0]; return s.log().slice(-(c.n ?? 3000)); },
   };
   const srv = http.createServer(async (req, res) => {

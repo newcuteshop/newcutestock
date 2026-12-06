@@ -1,5 +1,5 @@
 // =========================================================================
-// tools/qa/regression.mjs — เทียบภาพหน้าจอ "ก่อน/หลัง" แบบพิกเซลต่อพิกเซล (NEWCUTE + ร้านเช่าต้องเหมือนเดิมทุกพิกเซล)
+// tools/qa/regression.mjs — เทียบภาพหน้าจอ "ก่อน/หลัง" แบบพิกเซลต่อพิกเซล (NEWCUTE + ร้านเช่า + b.oncloud ต้องเหมือนเดิมทุกพิกเซล)
 //
 // ขั้นตอน:
 //   1) สร้างชุดก่อนแก้:  git archive HEAD | tar -x -C <base>  แล้ว junction/symlink <base>/node_modules → repo/node_modules
@@ -30,6 +30,7 @@ async function q(cmd) {
 export const ROUTES = [
   ['login', '/login'], ['dashboard', '/dashboard'], ['products', '/products'], ['sales', '/sales'], ['stock', '/stock'], ['users', '/users'],
   ['rental', '/rental'], ['rental-bookings', '/rental/bookings'], ['rental-calendar', '/rental/calendar'], ['book', '/book'],
+  ['wedding', '/wedding'], ['wedding-bookings', '/wedding/bookings'], ['wedding-calendar', '/wedding/calendar'], ['wedding-settings', '/wedding/settings'],
   ['select', '/select'],
 ];
 
@@ -63,7 +64,7 @@ for (const view of VIEWS) {
   }
   // ลิ้นชักเมนูมือถือ
   if (view.mobile) {
-    for (const [name, route] of [['drawer-newcute', '/dashboard'], ['drawer-rental', '/rental']]) {
+    for (const [name, route] of [['drawer-newcute', '/dashboard'], ['drawer-rental', '/rental'], ['drawer-wedding', '/wedding']]) {
       const files = [];
       for (const [tag, base] of [['base', BASE], ['cur', CUR]]) {
         await q({ op: 'page', name: `reg-${view.name}`, w: view.w, h: view.h, mobile: true });
@@ -87,6 +88,7 @@ for (const view of VIEWS) {
   console.log(`${view.name} /login diff=${d.diff}`);
 }
 writeFileSync(path.join(OUT, 'summary.json'), JSON.stringify(results, null, 1));
-const bad = results.filter((r) => r.diff > 0 && r.name !== 'select');
-console.log(bad.length ? `ต่าง ${bad.length} หน้า (ไม่นับ /select)` : 'เหมือนเดิมทุกพิกเซล (ไม่นับ /select)');
+// /select (การ์ดร้านที่ 4) และ /users (กลุ่มสิทธิ์ผังงานแต่ง + ผู้ใช้ seed smgr/sstaff) ต่างโดยตั้งใจ
+const bad = results.filter((r) => r.diff > 0 && r.name !== 'select' && r.name !== 'users');
+console.log(bad.length ? `ต่าง ${bad.length} หน้า (ไม่นับ /select, /users)` : 'เหมือนเดิมทุกพิกเซล (ไม่นับ /select, /users)');
 process.exit(bad.length ? 1 : 0);

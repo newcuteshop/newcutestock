@@ -36,6 +36,7 @@ export const MIGRATIONS = [
   'supabase-fix-09-wedding-pay-on-event-day.sql',
   'supabase-fix-10-wedding-package-detail.sql',
   'supabase-fix-11-wedding-source-detail.sql',
+  'supabase-fix-12-seating.sql',
 ];
 
 // ----- ของ Supabase ที่ไฟล์ SQL พึ่ง (จำลองแบบน้อยที่สุด) -----

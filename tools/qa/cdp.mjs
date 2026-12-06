@@ -58,8 +58,10 @@ export async function launchChrome({ userDataDir, downloadDir, headless = true, 
   conn.on('Browser.downloadProgress', (p) => { const d = downloads.find((x) => x.guid === p.guid); if (d) d.state = p.state; });
   return {
     conn, proc, downloads, timezone,
-    async newPage(view = {}) {
-      const { targetId } = await conn.send('Target.createTarget', { url: 'about:blank' });
+    // isolated = บริบทแยก (คุกกี้/สตอเรจไม่ปนกับแท็บอื่น) — ใช้เป็น "คนที่ไม่ได้เข้าสู่ระบบ"
+    async newPage(view = {}, { isolated = false } = {}) {
+      const ctxId = isolated ? (await conn.send('Target.createBrowserContext', {})).browserContextId : undefined;
+      const { targetId } = await conn.send('Target.createTarget', { url: 'about:blank', ...(ctxId ? { browserContextId: ctxId } : {}) });
       const { sessionId } = await conn.send('Target.attachToTarget', { targetId, flatten: true });
       const page = new Page(conn, sessionId, targetId, this);
       await page.init(view);

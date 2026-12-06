@@ -1,0 +1,60 @@
+'use client'
+// ===== ตัวแก้ผัง: ยืนยันลบโต๊ะที่ยังมีแขกนั่ง — "แขก N กลุ่มจะกลายเป็นยังไม่มีโต๊ะ" =====
+// ยืนยัน = บันทึกผังพร้อม p_unassign_removed=true (แขกของโต๊ะนั้นกลับไปอยู่รายการ "ยังไม่มีโต๊ะ")
+// ยกเลิก = ไม่ลบ (ถ้าลบไปแล้วในเครื่อง → ใส่โต๊ะกลับคืน)
+import { AlertTriangle } from 'lucide-react'
+import DialogShell from '@/components/rental/booking/DialogShell'
+import { ICON } from '@/components/theme/icons'
+import { partySize, type SeatParty } from '@/lib/seating'
+
+export interface RemovedTableInfo {
+  id: string
+  code: string
+  parties: readonly SeatParty[]
+}
+
+export default function RemoveTablesDialog({
+  tables, count, onConfirm, onCancel,
+}: {
+  tables: readonly RemovedTableInfo[]
+  /** จำนวนกลุ่มแขก (จากฐานข้อมูลเมื่อรู้ ; ไม่รู้ = นับจากรายการในเครื่อง) */
+  count: number
+  onConfirm: () => void
+  onCancel: () => void
+}) {
+  const n = count || tables.reduce((s, t) => s + t.parties.length, 0)
+  return (
+    <DialogShell
+      title="ลบโต๊ะที่มีแขกนั่งอยู่"
+      subtitle={`แขก ${n} กลุ่มจะกลายเป็นยังไม่มีโต๊ะ`}
+      icon={<AlertTriangle {...ICON} />}
+      tone="warn"
+      onClose={onCancel}
+      footer={
+        <div className="flex flex-wrap justify-end gap-2">
+          <button type="button" className="btn-secondary" onClick={onCancel}>ไม่ลบ (เก็บโต๊ะไว้)</button>
+          <button type="button" className="btn-danger" onClick={onConfirm}>ลบโต๊ะ และย้ายแขกไป &quot;ยังไม่มีโต๊ะ&quot;</button>
+        </div>
+      }
+    >
+      <p className="text-sm text-gray-700">
+        แขกเหล่านี้จะยังอยู่ในรายชื่อ แต่ต้องจัดโต๊ะให้ใหม่ในแท็บ &quot;แขก&quot; — QR/ลิงก์ของแขกจะบอกว่ายังไม่ได้จัดโต๊ะ
+      </p>
+      {tables.length > 0 ? (
+        <ul className="space-y-2">
+          {tables.map(t => (
+            <li key={t.id} className="panel p-3 text-sm">
+              <p className="font-semibold text-gray-900">โต๊ะ {t.code || '(ไม่มีเลข)'} · {t.parties.length} กลุ่ม</p>
+              <p className="break-words text-gray-700">
+                {t.parties.slice(0, 8).map(p => `${p.nickname || p.name} (${partySize(p)})`).join(', ')}
+                {t.parties.length > 8 ? ` และอีก ${t.parties.length - 8} กลุ่ม` : ''}
+              </p>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="text-sm text-gray-700">ระบบพบว่ามีแขก {n} กลุ่มนั่งโต๊ะที่ถูกลบออกจากผัง (อาจถูกจัดโต๊ะจากอีกเครื่องเมื่อสักครู่)</p>
+      )}
+    </DialogShell>
+  )
+}

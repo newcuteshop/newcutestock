@@ -1,0 +1,121 @@
+'use client'
+// ===== ร้านผังงานแต่ง: จัด/ย้าย/เอาออกจากโต๊ะ (seat_assign) ใช้ร่วมกันทุกจุดของแท็บแขก =====
+// - แสดงผลที่หน้าจอหลังเซิร์ฟเวอร์ยืนยันเท่านั้น (ระหว่างรอ แขกที่กำลังย้ายขึ้นสถานะ "กำลังย้าย")
+// - โต๊ะจะเกิน → ถามก่อน (OverCapacityDialog) → ยืนยัน = ส่งซ้ำแบบ p_force
+// - ไม่รู้ผล (เน็ตหลุด) → แจ้ง + อัปเดตข้อมูลจากเซิร์ฟเวอร์ (การย้ายไปโต๊ะเดิมซ้ำไม่มีผลเสีย กดใหม่ได้)
+import { useCallback, useMemo, useRef, useState } from 'react'
+import { createClient } from '@/lib/supabase/client'
+import { parseSeatList, parseSeatParty } from '@/lib/seating'
+import { UNSURE_MSG, seatErrorText, seatRpc } from '@/components/seating/rpc'
+import { useSeatEvent } from '@/components/seating/store/EventStore'
+import OverCapacityDialog, { type OverRow } from './OverCapacityDialog'
+
+export interface AssignMove { party_id: string; table_id: string | null }
+export type AssignOutcome = 'applied' | 'cancelled' | 'failed'
+export type Notify = (t: { ok: boolean; text: string }) => void
+
+function parseOver(raw: unknown): OverRow[] {
+  if (!Array.isArray(raw)) return []
+  const out: OverRow[] = []
+  for (const r of raw) {
+    if (!r || typeof r !== 'object') continue
+    const o = r as Record<string, unknown>
+    if (typeof o.table_id !== 'string') continue
+    out.push({ table_id: o.table_id, code: typeof o.code === 'string' ? o.code : '', seats: Number(o.seats) || 0, need: Number(o.need) || 0 })
+  }
+  return out
+}
+
+export function useSeatAssign(notify: Notify) {
+  const store = useSeatEvent()
+  const sb = useMemo(() => createClient(), [])
+  const [pending, setPending] = useState<ReadonlySet<string>>(() => new Set())
+  const pendingRef = useRef<Set<string>>(new Set())
+  const [ask, setAsk] = useState<{ rows: OverRow[]; resolve: (force: boolean) => void } | null>(null)
+  const [forcing, setForcing] = useState(false)
+  const storeRef = useRef(store)
+  storeRef.current = store
+  const notifyRef = useRef(notify)
+  notifyRef.current = notify
+
+  const mark = useCallback((ids: string[], on: boolean) => {
+    for (const id of ids) {
+      if (on) pendingRef.current.add(id)
+      else pendingRef.current.delete(id)
+    }
+    setPending(new Set(pendingRef.current))
+  }, [])
+
+  const call = useCallback(async (moves: AssignMove[], force: boolean) => {
+    const ev = storeRef.current.event
+    if (!ev) return { ok: false as const, error: null, answered: true }
+    return seatRpc(sb, 'seat_assign', { p_event_id: ev.id, p_moves: moves, p_force: force })
+  }, [sb])
+
+  /** จัดแขกตาม moves (table_id null = เอาออกจากโต๊ะ) — คืนผลหลังเซิร์ฟเวอร์ตอบ */
+  const assign = useCallback(async (moves: AssignMove[], successText?: string): Promise<AssignOutcome> => {
+    const st = storeRef.current
+    const ids = moves.map(m => m.party_id)
+    if (ids.length === 0) return 'cancelled'
+    if (ids.some(id => pendingRef.current.has(id))) {
+      notifyRef.current({ ok: false, text: 'แขกบางรายการกำลังย้ายอยู่ รอสักครู่แล้วลองใหม่' })
+      return 'cancelled'
+    }
+    // ไม่ส่งรายการที่อยู่โต๊ะนั้นแล้ว
+    const real = moves.filter(m => (st.partiesById.get(m.party_id)?.table_id ?? null) !== m.table_id)
+    if (real.length === 0) return 'applied'
+    const realIds = real.map(m => m.party_id)
+    mark(realIds, true)
+    try {
+      let res = await call(real, false)
+      if (res.ok) {
+        const data = (res.data ?? {}) as Record<string, unknown>
+        if (data.applied !== true) {
+          const rows = parseOver(data.over)
+          const force = await new Promise<boolean>(resolve => setAsk({ rows, resolve }))
+          if (!force) {
+            setAsk(null)
+            return 'cancelled'
+          }
+          setForcing(true)
+          try {
+            res = await call(real, true)
+          } finally {
+            setForcing(false)
+            setAsk(null)
+          }
+        }
+      }
+      if (res.ok) {
+        const data = (res.data ?? {}) as Record<string, unknown>
+        if (data.applied === true) {
+          storeRef.current.applyParties(parseSeatList(data.parties, parseSeatParty))
+          if (successText) notifyRef.current({ ok: true, text: successText })
+          return 'applied'
+        }
+        notifyRef.current({ ok: false, text: 'ยังไม่ได้จัดโต๊ะ — ลองใหม่อีกครั้ง' })
+        return 'failed'
+      }
+      if (res.answered) {
+        notifyRef.current({ ok: false, text: seatErrorText(res.error) })
+      } else {
+        notifyRef.current({ ok: false, text: UNSURE_MSG })
+        void storeRef.current.sync()
+      }
+      return 'failed'
+    } finally {
+      mark(realIds, false)
+    }
+  }, [call, mark])
+
+  const dialog = ask ? (
+    <OverCapacityDialog
+      rows={ask.rows}
+      busy={forcing}
+      onCancel={() => { if (!forcing) ask.resolve(false) }}
+      onConfirm={() => { if (!forcing) ask.resolve(true) }}
+    />
+  ) : null
+
+  return { assign, pending, dialog }
+}

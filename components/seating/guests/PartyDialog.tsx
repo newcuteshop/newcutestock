@@ -1,0 +1,453 @@
+'use client'
+// ===== ร้านผังงานแต่ง: เพิ่ม/แก้แขก 1 กลุ่ม (seat_save_party) + ลิงก์ส่วนตัว (คัดลอก / ข้อความเชิญ LINE / สร้างลิงก์ใหม่) =====
+// - เพิ่มใหม่ส่ง client_id เดิมทุกครั้งที่กดซ้ำ (ไม่สร้างซ้ำ) ; แก้ไขส่ง updated_at ที่โหลดมา + เฉพาะช่องที่เปลี่ยน
+//   (สถานะตอบรับส่งเฉพาะเมื่อเปลี่ยน — ไม่ทับแหล่งที่มาของคำตอบจากแขก)
+// - เครื่องอื่นแก้ก่อน → แจ้ง + ปุ่มโหลดข้อมูลล่าสุด ; ไม่รู้ผล → ตรวจจากเซิร์ฟเวอร์ก่อนบอกว่าบันทึกแล้ว
+import { useMemo, useRef, useState } from 'react'
+import clsx from 'clsx'
+import { Copy, Link2, RefreshCw, UserPlus, UserRound } from 'lucide-react'
+import DialogShell, { DialogMessage } from '@/components/rental/booking/DialogShell'
+import { ICON, ICON_SM } from '@/components/theme/icons'
+import { createClient } from '@/lib/supabase/client'
+import { newUuid } from '@/lib/products'
+import { formatThaiDateTime } from '@/lib/format'
+import {
+  RSVP_LABEL, SIDE_LABEL, parseSeatParty, partyNeed, seatAbsUrl, seatBaseUrl, seatBaseUrlWarning, seatPartyPath,
+  type SeatParty, type SeatRsvp, type SeatSide,
+} from '@/lib/seating'
+import { copyText, saveRecord, seatErrorText, seatRpc } from '@/components/seating/rpc'
+import { useSeatEvent } from '@/components/seating/store/EventStore'
+import { fetchPartyChangedSince, intIn, textOrNull } from './guestRpc'
+import { SwitchRow, invitationText } from './partyBits'
+import TableSelect, { useTableOptions } from './TableSelect'
+import type { Notify } from './useAssign'
+
+const SIDES: SeatSide[] = ['groom', 'bride', 'both']
+const RSVPS: SeatRsvp[] = ['pending', 'yes', 'no', 'maybe']
+
+interface Form {
+  name: string; nickname: string; side: SeatSide; group_id: string | null
+  adults: string; kids: string; members: string; phone: string; line_name: string; note: string
+  vip: boolean; no_pork: boolean; vegetarian: boolean; wheelchair: boolean; allergy: string; high_chair: string
+  rsvp: SeatRsvp; rsvp_adults: string; rsvp_kids: string; rsvp_message: string
+  table_id: string | null; approve: boolean
+}
+
+function formOf(p: SeatParty | null): Form {
+  return {
+    name: p?.name ?? '', nickname: p?.nickname ?? '', side: p?.side ?? 'both', group_id: p?.group_id ?? null,
+    adults: String(p?.adults ?? 1), kids: String(p?.kids ?? 0), members: p?.members ?? '', phone: p?.phone ?? '',
+    line_name: p?.line_name ?? '', note: p?.note ?? '',
+    vip: p?.vip ?? false, no_pork: p?.no_pork ?? false, vegetarian: p?.vegetarian ?? false, wheelchair: p?.wheelchair ?? false,
+    allergy: p?.allergy ?? '', high_chair: String(p?.high_chair ?? 0),
+    rsvp: p?.rsvp ?? 'pending', rsvp_adults: p?.rsvp_adults === null || p?.rsvp_adults === undefined ? '' : String(p.rsvp_adults),
+    rsvp_kids: p?.rsvp_kids === null || p?.rsvp_kids === undefined ? '' : String(p.rsvp_kids), rsvp_message: p?.rsvp_message ?? '',
+    table_id: p?.table_id ?? null, approve: false,
+  }
+}
+
+const optInt = (s: string, max: number): number | null => (s.trim() === '' ? null : intIn(s, 0, max, 0))
+
+/** ค่าของฟอร์มในรูปที่ส่งให้ RPC (ไม่รวม rsvp/table_id/needs_review — ส่งเฉพาะเมื่อเปลี่ยน) */
+function valuesOf(f: Form): Record<string, unknown> {
+  return {
+    name: f.name.trim(), nickname: textOrNull(f.nickname), side: f.side, group_id: f.group_id,
+    adults: intIn(f.adults, 0, 50, 1), kids: intIn(f.kids, 0, 50, 0), members: textOrNull(f.members),
+    phone: textOrNull(f.phone), line_name: textOrNull(f.line_name), note: textOrNull(f.note),
+    vip: f.vip, no_pork: f.no_pork, vegetarian: f.vegetarian, wheelchair: f.wheelchair, allergy: textOrNull(f.allergy),
+    high_chair: intIn(f.high_chair, 0, 10, 0),
+    rsvp_adults: optInt(f.rsvp_adults, 50), rsvp_kids: optInt(f.rsvp_kids, 50), rsvp_message: textOrNull(f.rsvp_message),
+  }
+}
+
+export default function PartyDialog({
+  party, onClose, notify, locked,
+}: {
+  /** null = เพิ่มแขกใหม่ */
+  party: SeatParty | null
+  onClose: () => void
+  notify: Notify
+  locked: boolean
+}) {
+  const store = useSeatEvent()
+  const { event, groups, fills, settings } = store
+  const sb = useMemo(() => createClient(), [])
+  const tableOptions = useTableOptions(event?.layout, fills)
+  const [base, setBase] = useState<SeatParty | null>(party)
+  const [form, setForm] = useState<Form>(() => formOf(party))
+  const [busy, setBusy] = useState(false)
+  const [msg, setMsg] = useState<{ tone: 'err' | 'warn' | 'ok'; text: string } | null>(null)
+  const [conflict, setConflict] = useState(false)
+  const busyRef = useRef(false)
+  const clientId = useRef(newUuid())
+  const wasUnsure = useRef(false)
+  const isNew = party === null
+
+  const set = <K extends keyof Form>(k: K, v: Form[K]) => setForm(f => ({ ...f, [k]: v }))
+
+  // จัดเกินที่นั่ง (เลือกโต๊ะ/แก้จำนวนคน) → ต้องติ๊กยืนยันก่อนบันทึก แบบเดียวกับ "จัดเกินไหม?" ของกระดานจัดโต๊ะ
+  // ยืนยันผูกกับโต๊ะ + จำนวนที่จะมี (เปลี่ยนโต๊ะ/จำนวนหลังติ๊ก = ต้องยืนยันใหม่)
+  const kts = event?.kids_take_seat ?? true
+  const over = useMemo(() => {
+    if (!form.table_id) return null
+    const opt = tableOptions.find(o => o.id === form.table_id)
+    if (!opt || !opt.fill) return null
+    const draft = {
+      rsvp: form.rsvp,
+      needs_review: !!base?.needs_review && !form.approve,
+      adults: intIn(form.adults, 0, 50, 1), kids: intIn(form.kids, 0, 50, 0),
+      rsvp_adults: optInt(form.rsvp_adults, 50), rsvp_kids: optInt(form.rsvp_kids, 50),
+      arrived_adults: base?.arrived_adults ?? null, arrived_kids: base?.arrived_kids ?? null,
+    }
+    const before = opt.fill.fill
+    const after = before - (base && base.table_id === form.table_id ? partyNeed(base, kts) : 0) + partyNeed(draft, kts)
+    if (after <= opt.fill.seats || after <= before) return null
+    return { key: `${form.table_id}:${after}`, code: opt.code, seats: opt.fill.seats, need: after }
+  }, [form, base, tableOptions, kts])
+  const [overOk, setOverOk] = useState<string | null>(null)
+
+  async function reloadLatest() {
+    if (!base || !event) return
+    setBusy(true)
+    try {
+      const fresh = await fetchPartyChangedSince(sb, event.id, base.id, base.updated_at)
+      if (fresh) {
+        store.applyParties([fresh])
+        setBase(fresh)
+        setForm(formOf(fresh))
+        setMsg({ tone: 'ok', text: 'โหลดข้อมูลล่าสุดแล้ว — ตรวจแล้วแก้ใหม่อีกครั้ง' })
+      } else {
+        await store.reload()
+        setMsg({ tone: 'warn', text: 'โหลดใหม่แล้ว — ถ้าแขกรายนี้ยังอยู่ ปิดแล้วเปิดแก้ไขใหม่อีกครั้ง' })
+      }
+      setConflict(false)
+      wasUnsure.current = false
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function save() {
+    if (busyRef.current || !event || locked) return
+    const values = valuesOf(form)
+    if (!values.name) { setMsg({ tone: 'err', text: 'กรุณาใส่ชื่อแขก' }); return }
+    if (over && overOk !== over.key) {
+      setMsg({ tone: 'warn', text: `โต๊ะ ${over.code} จะมี ${over.need} คน (นั่งได้ ${over.seats}) — ติ๊ก "จัดเกิน" ใต้ช่องโต๊ะก่อนบันทึก` })
+      return
+    }
+    let args: Record<string, unknown>
+    let sent: Record<string, unknown>
+    if (isNew || !base) {
+      sent = { ...values }
+      if (form.rsvp !== 'pending') sent.rsvp = form.rsvp
+      if (form.table_id) sent.table_id = form.table_id
+      args = { event_id: event.id, client_id: clientId.current, ...sent }
+    } else {
+      const old = valuesOf(formOf(base))
+      sent = {}
+      for (const k of Object.keys(values)) if (values[k] !== old[k]) sent[k] = values[k]
+      if (form.rsvp !== base.rsvp) sent.rsvp = form.rsvp
+      if (form.table_id !== base.table_id) sent.table_id = form.table_id
+      if (form.approve && base.needs_review) sent.needs_review = false
+      if (Object.keys(sent).length === 0) { onClose(); return }
+      args = { id: base.id, updated_at: base.updated_at, ...sent }
+    }
+    busyRef.current = true
+    setBusy(true)
+    setMsg(null)
+    try {
+      const baseNow = base
+      const out = await saveRecord({
+        sb, fn: 'seat_save_party', args: { p: args }, parse: parseSeatParty, wasUnsure: wasUnsure.current,
+        reload: baseNow ? () => fetchPartyChangedSince(sb, event.id, baseNow.id, baseNow.updated_at) : undefined,
+        matches: baseNow ? fresh => Object.keys(sent).every(k => (fresh as unknown as Record<string, unknown>)[k] === sent[k]) : undefined,
+      })
+      if (out.status === 'ok') {
+        wasUnsure.current = false
+        store.applyParties([out.value])
+        notify({ ok: true, text: isNew ? `เพิ่ม ${out.value.name} แล้ว` : `บันทึก ${out.value.name} แล้ว` })
+        onClose()
+        return
+      }
+      if (out.status === 'unsure') {
+        wasUnsure.current = true
+        setMsg({ tone: 'warn', text: out.message })
+        return
+      }
+      wasUnsure.current = false
+      if (out.conflict) setConflict(true)
+      setMsg({ tone: 'err', text: out.gone ? 'แขกรายนี้ถูกลบไปแล้วจากเครื่องอื่น' : out.message })
+    } finally {
+      busyRef.current = false
+      setBusy(false)
+    }
+  }
+
+  const groupOptions = groups
+  const showRsvpCounts = form.rsvp === 'yes' || form.rsvp === 'maybe' || form.rsvp_adults !== '' || form.rsvp_kids !== ''
+
+  return (
+    <DialogShell
+      title={isNew ? 'เพิ่มแขก' : 'แก้ไขแขก'}
+      subtitle={isNew ? 'แขก 1 รายการ = 1 กลุ่มที่มาด้วยกัน (เช่น ครอบครัว)' : base?.name}
+      icon={isNew ? <UserPlus {...ICON} /> : <UserRound {...ICON} />}
+      busy={busy}
+      wide
+      onClose={onClose}
+      footer={
+        <>
+          {msg && <DialogMessage tone={msg.tone} text={msg.text} />}
+          {conflict && (
+            <button type="button" className="btn-secondary w-full" onClick={() => void reloadLatest()} disabled={busy}>
+              <RefreshCw {...ICON_SM} />
+              โหลดข้อมูลล่าสุด (ทิ้งที่แก้ในเครื่องนี้)
+            </button>
+          )}
+          <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+            <button type="button" className="btn-secondary" onClick={onClose} disabled={busy}>ยกเลิก</button>
+            <button type="button" className="btn-primary" onClick={() => void save()} disabled={busy || locked}>
+              {busy ? 'กำลังบันทึก...' : isNew ? 'เพิ่มแขก' : 'บันทึก'}
+            </button>
+          </div>
+        </>
+      }
+    >
+      {locked && <DialogMessage tone="warn" text="งานนี้แก้ไขไม่ได้ (เก็บถาวรหรือลบข้อมูลส่วนตัวแล้ว)" />}
+      {base?.needs_review && (
+        <div className="alert-warn flex-col items-stretch">
+          <p>แขกส่งชื่อมาเองจากหน้าตอบรับ — ตรวจก่อนจัดโต๊ะ</p>
+          <SwitchRow label="อนุมัติเป็นแขก (เลิกรอตรวจ)" checked={form.approve} onChange={v => set('approve', v)} />
+        </div>
+      )}
+
+      <section className="space-y-3">
+        <h4 className="section-title">ข้อมูลหลัก</h4>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <div className="sm:col-span-2">
+            <label className="field-label" htmlFor="pd-name">ชื่อ (แสดงในรายชื่อ)*</label>
+            <input id="pd-name" className="input" value={form.name} maxLength={120} autoComplete="off"
+              placeholder="เช่น ลุงสมชายและครอบครัว" onChange={e => set('name', e.target.value)} />
+          </div>
+          <div>
+            <label className="field-label" htmlFor="pd-nick">ชื่อเล่น</label>
+            <input id="pd-nick" className="input" value={form.nickname} maxLength={60} autoComplete="off" onChange={e => set('nickname', e.target.value)} />
+          </div>
+          <div>
+            <label className="field-label" htmlFor="pd-group">กลุ่ม</label>
+            <select id="pd-group" className="input" value={form.group_id ?? ''} onChange={e => set('group_id', e.target.value || null)}>
+              <option value="">ไม่มีกลุ่ม</option>
+              {groupOptions.map(g => <option key={g.id} value={g.id}>{g.name}</option>)}
+            </select>
+          </div>
+        </div>
+        <div>
+          <span className="field-label">ฝ่าย</span>
+          <div className="grid grid-cols-3 gap-2">
+            {SIDES.map(s => (
+              <button key={s} type="button" className="choice" aria-pressed={form.side === s} onClick={() => set('side', s)}>
+                {SIDE_LABEL[s]}
+              </button>
+            ))}
+          </div>
+        </div>
+        <div className="grid grid-cols-2 gap-3">
+          <div>
+            <label className="field-label" htmlFor="pd-adults">ผู้ใหญ่ (คน)</label>
+            <input id="pd-adults" className="input" type="number" inputMode="numeric" min={0} max={50} value={form.adults} onChange={e => set('adults', e.target.value)} />
+          </div>
+          <div>
+            <label className="field-label" htmlFor="pd-kids">เด็ก (คน)</label>
+            <input id="pd-kids" className="input" type="number" inputMode="numeric" min={0} max={50} value={form.kids} onChange={e => set('kids', e.target.value)} />
+          </div>
+        </div>
+        <div>
+          <label className="field-label" htmlFor="pd-members">ชื่อคนที่มาด้วย</label>
+          <textarea id="pd-members" className="input min-h-[72px]" rows={2} maxLength={1000} value={form.members}
+            placeholder="คั่นด้วยจุลภาค เช่น ป้าศรี, น้องเอ — ใช้ค้นหาได้ด้วย" onChange={e => set('members', e.target.value)} />
+        </div>
+        <div>
+          <label className="field-label" htmlFor="pd-table">โต๊ะ</label>
+          <TableSelect id="pd-table" value={form.table_id} onChange={v => set('table_id', v)} options={tableOptions} />
+          {over && (
+            <div className="alert-warn mt-2 flex-col items-stretch">
+              <p className="min-w-0 break-words">โต๊ะ {over.code} จะมี {over.need} คน (นั่งได้ {over.seats}) — จัดเกินไหม?</p>
+              <label className="flex min-h-[44px] items-center gap-2 text-sm">
+                <input type="checkbox" className="h-5 w-5" checked={overOk === over.key}
+                  onChange={e => setOverOk(e.target.checked ? over.key : null)} />
+                จัดเกิน (เตรียมเก้าอี้เสริมไว้แล้ว)
+              </label>
+            </div>
+          )}
+        </div>
+      </section>
+
+      <section className="space-y-3">
+        <h4 className="section-title">ตอบรับ</h4>
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+          {RSVPS.map(r => (
+            <button key={r} type="button" className="choice" aria-pressed={form.rsvp === r} onClick={() => set('rsvp', r)}>
+              {RSVP_LABEL[r]}
+            </button>
+          ))}
+        </div>
+        {base?.rsvp_at && (
+          <p className="text-xs text-gray-500">
+            ตอบล่าสุด {formatThaiDateTime(base.rsvp_at)} {base.rsvp_source === 'guest' ? '(แขกตอบเอง)' : '(ทีมงานบันทึก)'}
+          </p>
+        )}
+        {showRsvpCounts && (
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="field-label" htmlFor="pd-radults">ผู้ใหญ่ที่ตอบว่ามา</label>
+              <input id="pd-radults" className="input" type="number" inputMode="numeric" min={0} max={50} value={form.rsvp_adults}
+                placeholder="ว่าง = ตามที่เชิญ" onChange={e => set('rsvp_adults', e.target.value)} />
+            </div>
+            <div>
+              <label className="field-label" htmlFor="pd-rkids">เด็กที่ตอบว่ามา</label>
+              <input id="pd-rkids" className="input" type="number" inputMode="numeric" min={0} max={50} value={form.rsvp_kids}
+                placeholder="ว่าง = ตามที่เชิญ" onChange={e => set('rsvp_kids', e.target.value)} />
+            </div>
+          </div>
+        )}
+        <div>
+          <label className="field-label" htmlFor="pd-rmsg">ข้อความจากแขก</label>
+          <textarea id="pd-rmsg" className="input min-h-[60px]" rows={2} maxLength={500} value={form.rsvp_message} onChange={e => set('rsvp_message', e.target.value)} />
+        </div>
+      </section>
+
+      <section className="space-y-1">
+        <h4 className="section-title mb-2">อาหารและความต้องการ</h4>
+        <SwitchRow label="VIP" hint="ให้ระบบจัดโต๊ะใกล้เวทีก่อน" checked={form.vip} onChange={v => set('vip', v)} />
+        <SwitchRow label="ไม่ทานหมู" checked={form.no_pork} onChange={v => set('no_pork', v)} />
+        <SwitchRow label="มังสวิรัติ" checked={form.vegetarian} onChange={v => set('vegetarian', v)} />
+        <SwitchRow label="ใช้วีลแชร์" checked={form.wheelchair} onChange={v => set('wheelchair', v)} />
+        <div className="grid gap-3 pt-2 sm:grid-cols-[1fr_10rem]">
+          <div>
+            <label className="field-label" htmlFor="pd-allergy">แพ้อาหาร</label>
+            <input id="pd-allergy" className="input" maxLength={200} value={form.allergy} placeholder="เช่น กุ้ง ถั่ว" onChange={e => set('allergy', e.target.value)} />
+          </div>
+          <div>
+            <label className="field-label" htmlFor="pd-chair">เก้าอี้เด็ก (ตัว)</label>
+            <input id="pd-chair" className="input" type="number" inputMode="numeric" min={0} max={10} value={form.high_chair} onChange={e => set('high_chair', e.target.value)} />
+          </div>
+        </div>
+      </section>
+
+      <section className="space-y-3">
+        <h4 className="section-title">ภายใน (แขกไม่เห็น)</h4>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <div>
+            <label className="field-label" htmlFor="pd-phone">เบอร์โทร</label>
+            <input id="pd-phone" className="input" type="tel" inputMode="tel" maxLength={30} value={form.phone} onChange={e => set('phone', e.target.value)} />
+          </div>
+          <div>
+            <label className="field-label" htmlFor="pd-line">ชื่อ LINE</label>
+            <input id="pd-line" className="input" maxLength={60} value={form.line_name} onChange={e => set('line_name', e.target.value)} />
+          </div>
+        </div>
+        <div>
+          <label className="field-label" htmlFor="pd-note">หมายเหตุ</label>
+          <textarea id="pd-note" className="input min-h-[60px]" rows={2} maxLength={1000} value={form.note} onChange={e => set('note', e.target.value)} />
+        </div>
+      </section>
+
+      {base && event && (
+        <PersonalLink party={base} locked={locked} onRotated={fresh => { setBase(fresh); store.applyParties([fresh]) }} settingsBase={seatBaseUrl(settings)} configured={settings?.public_base_url ?? null} />
+      )}
+    </DialogShell>
+  )
+}
+
+function PersonalLink({
+  party, locked, onRotated, settingsBase, configured,
+}: {
+  party: SeatParty
+  locked: boolean
+  onRotated: (p: SeatParty) => void
+  settingsBase: string
+  configured: string | null
+}) {
+  const { event } = useSeatEvent()
+  const sb = useMemo(() => createClient(), [])
+  const link = event ? seatAbsUrl(settingsBase, seatPartyPath(event.slug, party.token)) : ''
+  const warn = seatBaseUrlWarning(settingsBase, configured)
+  const [text, setText] = useState(() => (event ? invitationText(event, party, link) : ''))
+  const [textFor, setTextFor] = useState(party.token)
+  const [copied, setCopied] = useState<string | null>(null)
+  const [confirm, setConfirm] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState<string | null>(null)
+  if (textFor !== party.token && event) {
+    // ลิงก์ใหม่ → ข้อความเชิญใหม่
+    setTextFor(party.token)
+    setText(invitationText(event, party, link))
+  }
+
+  async function copy(v: string, what: string) {
+    const ok = await copyText(v)
+    setCopied(ok ? `คัดลอก${what}แล้ว` : 'คัดลอกไม่สำเร็จ — กดค้างที่ข้อความเพื่อคัดลอกเอง')
+    window.setTimeout(() => setCopied(null), 4000)
+  }
+
+  async function rotate() {
+    if (busy) return
+    setBusy(true)
+    setErr(null)
+    try {
+      const res = await seatRpc(sb, 'seat_rotate_party_token', { p_party_id: party.id })
+      const fresh = res.ok ? parseSeatParty(res.data) : null
+      if (fresh) {
+        onRotated(fresh)
+        setConfirm(false)
+        setCopied('สร้างลิงก์ใหม่แล้ว — ลิงก์เดิมใช้ไม่ได้แล้ว')
+      } else if (!res.ok && res.answered) {
+        setErr(seatErrorText(res.error))
+      } else {
+        setErr('ไม่แน่ใจว่าสร้างลิงก์ใหม่แล้วหรือยัง — ปิดแล้วเปิดแขกรายนี้ใหม่เพื่อดูลิงก์ล่าสุด')
+      }
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <section className="space-y-3">
+      <h4 className="section-title flex items-center gap-2"><Link2 {...ICON_SM} />ลิงก์ส่วนตัวของแขก</h4>
+      <p className="text-sm text-gray-600">เปิดแล้วเห็นโต๊ะทันทีและตอบรับได้ — ส่งให้แขกทาง LINE</p>
+      {warn && <DialogMessage tone="warn" text={warn} />}
+      <div className="rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-sm break-all text-gray-800">{link}</div>
+      <div className="flex flex-wrap gap-2">
+        <button type="button" className="btn-secondary" onClick={() => void copy(link, 'ลิงก์')}>
+          <Copy {...ICON_SM} />
+          คัดลอกลิงก์
+        </button>
+        <button type="button" className="btn-secondary" onClick={() => void copy(text, 'ข้อความเชิญ')}>
+          <Copy {...ICON_SM} />
+          คัดลอกข้อความเชิญ
+        </button>
+      </div>
+      <div>
+        <label className="field-label" htmlFor="pd-invite">ข้อความเชิญ (แก้ได้ก่อนคัดลอก)</label>
+        <textarea id="pd-invite" className="input min-h-[96px]" rows={4} value={text} onChange={e => setText(e.target.value)} />
+      </div>
+      <p aria-live="polite" className={clsx('text-sm', copied ? 'text-gray-700' : 'sr-only')}>{copied ?? ''}</p>
+      {!confirm ? (
+        <button type="button" className="btn-ghost" onClick={() => setConfirm(true)} disabled={locked}>
+          <RefreshCw {...ICON_SM} />
+          สร้างลิงก์ใหม่
+        </button>
+      ) : (
+        <div className="alert-warn flex-col items-stretch gap-2">
+          <p>ลิงก์เดิม (และ QR ส่วนตัวที่ส่งไปแล้ว) จะใช้ไม่ได้ทันที ต้องส่งลิงก์ใหม่ให้แขกอีกครั้ง</p>
+          <div className="flex flex-wrap gap-2">
+            <button type="button" className="btn-secondary" onClick={() => setConfirm(false)} disabled={busy}>ไม่สร้าง</button>
+            <button type="button" className="btn-danger-soft" onClick={() => void rotate()} disabled={busy}>
+              {busy ? 'กำลังสร้าง...' : 'สร้างลิงก์ใหม่'}
+            </button>
+          </div>
+        </div>
+      )}
+      {err && <DialogMessage tone="err" text={err} />}
+    </section>
+  )
+}

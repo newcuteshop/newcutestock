@@ -85,10 +85,11 @@ export async function getAdminSessionOrError(): Promise<AppSession | null> {
   }
 }
 
-// ===== ร้านเช่าชุด + ร้าน b.oncloud + ตัวเลือกร้าน (/select) =====
-// ระบบมี 3 ร้านในฐานข้อมูล/ผู้ใช้ชุดเดียวกัน — สิทธิ์แยกตามร้าน (types/index.ts PERMISSION_GROUPS)
+// ===== ร้านเช่าชุด + ร้าน b.oncloud + ร้านผังงานแต่ง + ตัวเลือกร้าน (/select) =====
+// ระบบมี 4 ร้านในฐานข้อมูล/ผู้ใช้ชุดเดียวกัน — สิทธิ์แยกตามร้าน (types/index.ts PERMISSION_GROUPS)
 // rental_manage ครอบ rental เสมอ (ตรงกับ rental_staff() ในฐานข้อมูล = has_perm('rental') หรือ has_perm('rental_manage'))
 // wedding_manage ครอบ wedding เสมอ (ตรงกับ wed_staff() ในฐานข้อมูล = has_perm('wedding') หรือ has_perm('wedding_manage'))
+// seating_manage ครอบ seating เสมอ (ตรงกับ seat_staff() ในฐานข้อมูล = has_perm('seating') หรือ has_perm('seating_manage'))
 
 type PermSource = Pick<AppSession, 'role' | 'permissions'>
 
@@ -120,23 +121,36 @@ export function isWeddingManager(s: PermSource | null | undefined): boolean {
   return s.role === 'admin' || s.permissions.wedding_manage === true
 }
 
+/** พนักงานร้านผังงานแต่ง (งาน/จัดผัง/แขก/เช็คอิน/พิมพ์) — admin หรือ seating หรือ seating_manage */
+export function isSeatingStaff(s: PermSource | null | undefined): boolean {
+  if (!s) return false
+  return s.role === 'admin' || s.permissions.seating === true || s.permissions.seating_manage === true
+}
+
+/** ผู้จัดการร้านผังงานแต่ง (ผังสถานที่/ตั้งค่า/เก็บ-ลบงาน/เปลี่ยนลิงก์/ลบข้อมูลส่วนตัว) — admin หรือ seating_manage */
+export function isSeatingManager(s: PermSource | null | undefined): boolean {
+  if (!s) return false
+  return s.role === 'admin' || s.permissions.seating_manage === true
+}
+
 /** ร้านที่ผู้ใช้เข้าได้ (ผลของ shopAccess) */
-export type ShopAccess = { newcute: boolean; rental: boolean; wedding: boolean }
+export type ShopAccess = { newcute: boolean; rental: boolean; wedding: boolean; seating: boolean }
 
 /** ผู้ใช้นี้เข้าร้านไหนได้บ้าง — ใช้ตัดสินใจหน้า /select และการแสดงลิงก์ "เปลี่ยนร้าน" */
 export function shopAccess(s: PermSource | null | undefined): ShopAccess {
-  if (!s) return { newcute: false, rental: false, wedding: false }
+  if (!s) return { newcute: false, rental: false, wedding: false, seating: false }
   const admin = s.role === 'admin'
   return {
     newcute: admin || NEWCUTE_KEYS.some(k => s.permissions[k] === true),
     rental: isRentalStaff(s),
     wedding: isWeddingStaff(s),
+    seating: isSeatingStaff(s),
   }
 }
 
-/** จำนวนร้านที่เข้าได้ (0–3) */
+/** จำนวนร้านที่เข้าได้ (0–4) */
 export function shopCount(access: ShopAccess): number {
-  return (access.newcute ? 1 : 0) + (access.rental ? 1 : 0) + (access.wedding ? 1 : 0)
+  return (access.newcute ? 1 : 0) + (access.rental ? 1 : 0) + (access.wedding ? 1 : 0) + (access.seating ? 1 : 0)
 }
 
 /** แสดงลิงก์ "เปลี่ยนร้าน" (/select) ในเมนูไหม — เข้าได้ตั้งแต่ 2 ร้านขึ้นไป */
@@ -145,14 +159,15 @@ export function canSwitchShop(access: ShopAccess): boolean {
 }
 
 /**
- * หน้าแรกของร้านเดียวที่เข้าได้ ('/dashboard' | '/rental' | '/wedding') — เข้าได้ 0 หรือหลายร้าน → null
+ * หน้าแรกของร้านเดียวที่เข้าได้ ('/dashboard' | '/rental' | '/wedding' | '/seating') — เข้าได้ 0 หรือหลายร้าน → null
  * ใช้ในหน้า /select (ร้านเดียว = พาเข้าร้านนั้นทันที) และ layout ของร้านที่ผู้ใช้ไม่มีสิทธิ์ (พาไปร้านที่เป็นของเขา)
  */
-export function singleShopHome(access: ShopAccess): '/dashboard' | '/rental' | '/wedding' | null {
+export function singleShopHome(access: ShopAccess): '/dashboard' | '/rental' | '/wedding' | '/seating' | null {
   if (shopCount(access) !== 1) return null
   if (access.newcute) return '/dashboard'
   if (access.rental) return '/rental'
-  return '/wedding'
+  if (access.wedding) return '/wedding'
+  return '/seating'
 }
 
 // ใช้บนหน้า server component ของร้านเช่าชุด: ไม่ได้ login → /login, ไม่มีสิทธิ์ร้านเช่าชุด → /select
@@ -184,5 +199,21 @@ export async function requireWedding(): Promise<AppSession> {
 export async function requireWeddingManager(): Promise<AppSession> {
   const session = await requireWedding()
   if (!isWeddingManager(session)) redirect('/wedding')
+  return session
+}
+
+// ใช้บนหน้า server component ของร้านผังงานแต่ง: ไม่ได้ login → /login, ไม่มีสิทธิ์ร้านผังงานแต่ง → /select
+export async function requireSeating(): Promise<AppSession> {
+  const session = await getSession()
+  if (!session) redirect('/login')
+  if (!isSeatingStaff(session)) redirect('/select')
+  return session
+}
+
+// หน้าเฉพาะผู้จัดการร้านผังงานแต่ง (ผังสถานที่/ตั้งค่า): ไม่ได้ login → /login,
+// ไม่มีสิทธิ์ร้านผังงานแต่ง → /select, เป็นพนักงานแต่ไม่ใช่ผู้จัดการ → /seating (รายการงาน)
+export async function requireSeatingManager(): Promise<AppSession> {
+  const session = await requireSeating()
+  if (!isSeatingManager(session)) redirect('/seating')
   return session
 }

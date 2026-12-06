@@ -9,10 +9,13 @@ import { displayLogin } from '@/lib/auth/credentials'
 import { loadRentalShopName } from '@/lib/rental'
 import { WEDDING_SHOP_KIND } from '@/lib/wedding'
 import { loadWeddingBrand } from '@/lib/weddingServer'
+import { SEATING_SHOP_KIND } from '@/lib/seating'
+import { loadSeatingBrand } from '@/lib/seatingServer'
 import BrandMark from '@/components/theme/BrandMark'
 import RentalMark from '@/components/theme/RentalMark'
 import WeddingMark from '@/components/theme/WeddingMark'
 import WeddingLogo from '@/components/theme/WeddingLogo'
+import SeatingMark from '@/components/seating/SeatingMark'
 import { ICON, ICON_SM } from '@/components/theme/icons'
 import LogoutButton from './LogoutButton'
 
@@ -36,12 +39,19 @@ const LOGO_CLS =
 // กล่องจองที่ให้โลโก้ (มือถือ/แท็บเล็ต วางข้างชื่อ → ชื่อไม่กระโดดตอนรูปโหลดเสร็จ) · จอใหญ่ ความสูงแถวมาจากการ์ดอื่นอยู่แล้ว → กล่องตามรูป อยู่กลางแถว
 const LOGO_SLOT = 'h-[72px] w-24 sm:h-24 sm:w-[168px] wide:h-auto wide:w-auto wide:self-center'
 
+// 4 ร้าน (จอใหญ่ 2×2): การ์ดสูงครึ่งจอ → โลโก้เล็กลงตามความสูงจอ (900px ≈ 77 · 1080px ≈ 100 · 1440px ≈ 147)
+// ใช้เฉพาะตอนมี 4 การ์ด — 2/3 ร้านใช้ MARK_CLS / LOGO_CLS / LOGO_SLOT เดิมทุกพิกเซล
+const MARK_CLS_4 =
+  '!h-[72px] !w-[72px] sm:!h-24 sm:!w-24 wide:!h-[clamp(3.5rem,calc(13dvh_-_2.5rem),10rem)] wide:!w-[clamp(3.5rem,calc(13dvh_-_2.5rem),10rem)]'
+const LOGO_CLS_4 =
+  'max-h-[72px] max-w-[96px] rounded-xl sm:max-h-24 sm:max-w-[168px] wide:max-h-[clamp(3.5rem,calc(13dvh_-_2.5rem),10rem)] wide:max-w-[calc(clamp(3.5rem,calc(13dvh_-_2.5rem),10rem)*1.4)] wide:rounded-2xl'
+
 // ช่องของการ์ดแต่ละใบ: มือถือ = flex (การ์ดยืดเต็มช่อง) · จอใหญ่ = subgrid กิน 4 แถวร่วมของ <ul>
 const SHOP_LI = 'flex min-w-0 wide:row-span-4 wide:grid wide:grid-rows-subgrid'
 
-// หน้าเลือกร้านหลังเข้าสู่ระบบ (ระบบมี 3 ร้าน: NEWCUTE / ร้านเช่าชุด / ร้าน b.oncloud คอนเทนต์งานแต่ง):
-// - เข้าได้ตั้งแต่ 2 ร้าน → การ์ดเฉพาะร้านที่เข้าได้ (ชื่อร้านเช่า/b.oncloud จากการตั้งค่าของร้านนั้น ห้าม hardcode)
-// - เข้าได้ร้านเดียว → พาเข้าร้านนั้นทันที (/dashboard, /rental หรือ /wedding)
+// หน้าเลือกร้านหลังเข้าสู่ระบบ (ระบบมี 4 ร้าน: NEWCUTE / ร้านเช่าชุด / ร้าน b.oncloud คอนเทนต์งานแต่ง / ร้านผังงานแต่ง):
+// - เข้าได้ตั้งแต่ 2 ร้าน → การ์ดเฉพาะร้านที่เข้าได้ (ชื่อร้านเช่า/b.oncloud/ผังงานแต่ง จากการตั้งค่าของร้านนั้น ห้าม hardcode)
+// - เข้าได้ร้านเดียว → พาเข้าร้านนั้นทันที (/dashboard, /rental, /wedding หรือ /seating)
 // - ยังไม่มีสิทธิ์ร้านไหนเลย → การ์ดแจ้ง "ยังไม่ได้รับสิทธิ์" + ปุ่มออกจากระบบ
 export default async function SelectShopPage() {
   const session = await getSession()
@@ -58,9 +68,11 @@ export default async function SelectShopPage() {
     // โหลดชื่อเฉพาะร้านที่เข้าได้ (อ่านไม่ได้ = ชื่อเริ่มต้น ไม่ทำให้หน้านี้พัง)
     const supabase = createClient()
     // ร้าน b.oncloud: ชื่อ + โลโก้ร้านในคำขอเดียว (ไม่มีสิทธิ์ร้านนี้ = ไม่อ่าน ไม่เห็นโลโก้)
-    const [rentalName, wedding] = await Promise.all([
+    // ร้านผังงานแต่ง: ชื่อ + โลโก้เช่นกัน (ไม่มีสิทธิ์ = ไม่อ่าน)
+    const [rentalName, wedding, seating] = await Promise.all([
       access.rental ? loadRentalShopName(supabase) : Promise.resolve(''),
       access.wedding ? loadWeddingBrand(supabase) : Promise.resolve({ shopName: '', logoUrl: '' }),
+      access.seating ? loadSeatingBrand(supabase) : Promise.resolve({ shopName: '', logoUrl: '' }),
     ])
     picker = (
       <ShopPicker
@@ -69,6 +81,8 @@ export default async function SelectShopPage() {
         rentalName={rentalName}
         weddingName={wedding.shopName}
         weddingLogoUrl={wedding.logoUrl}
+        seatingName={seating.shopName}
+        seatingLogoUrl={seating.logoUrl}
       />
     )
   }
@@ -90,16 +104,21 @@ export default async function SelectShopPage() {
 //   ที่ว่างที่เหลืออยู่ใต้รายการงานหลัก (ปุ่ม "เข้าสู่ร้าน" ชิดล่างการ์ด)
 // - แท็บเล็ต/มือถือ และจอแนวตั้ง (เช่น iPad Pro แนวตั้ง): การ์ดเรียงลงคอลัมน์เดียว ใหญ่ตามธรรมชาติ เลื่อนหน้าได้ตามปกติ
 function ShopPicker({
-  who, access, rentalName, weddingName, weddingLogoUrl,
+  who, access, rentalName, weddingName, weddingLogoUrl, seatingName, seatingLogoUrl,
 }: {
   who: string
   access: ShopAccess
   rentalName: string
   weddingName: string
   weddingLogoUrl: string
+  seatingName: string
+  seatingLogoUrl: string
 }) {
-  // 3 ร้าน → จอใหญ่ 3 คอลัมน์ ; 2 ร้าน → 2 คอลัมน์ (กว้างรวม 92vw เท่ากัน)
-  const cols = shopCount(access) >= 3 ? 3 : 2
+  // 4 ร้าน → จอใหญ่ 2×2 ; 3 ร้าน → 3 คอลัมน์ ; 2 ร้าน → 2 คอลัมน์ (กว้างรวม 92vw เท่ากัน)
+  const count = shopCount(access)
+  const cols: 2 | 3 | 4 = count >= 4 ? 4 : count >= 3 ? 3 : 2
+  const markCls = cols === 4 ? MARK_CLS_4 : MARK_CLS
+  const logoCls = cols === 4 ? LOGO_CLS_4 : LOGO_CLS
   return (
     // จอกว้างพิเศษ (เช่น 3440×1440) กว้างไม่เกิน 2 เท่าของความสูงจอ — การ์ดไม่แบนเกินไป
     <div className="flex w-full max-w-2xl flex-col wide:w-[92vw] wide:max-w-[200dvh] wide:self-stretch">
@@ -116,20 +135,22 @@ function ShopPicker({
           <ul> เป็น container (cqi = 1% ของความกว้างแถวการ์ด) ให้ชื่อร้านย่อตามความกว้างการ์ด — ใส่ที่การ์ดเองไม่ได้ (ทำให้ subgrid ใช้ไม่ได้) */}
       <ul
         className={clsx(
-          'grid grid-cols-1 gap-4 sm:gap-5 wide:flex-1 wide:grid-rows-[auto_auto_1fr_auto] wide:gap-x-[clamp(1rem,1.8vw,2rem)] wide:gap-y-[clamp(0.5rem,calc(3.2dvh_-_0.5rem),2.5rem)] wide:[container-type:inline-size]',
+          'grid grid-cols-1 gap-4 sm:gap-5 wide:flex-1 wide:gap-x-[clamp(1rem,1.8vw,2rem)] wide:gap-y-[clamp(0.5rem,calc(3.2dvh_-_0.5rem),2.5rem)] wide:[container-type:inline-size]',
+          // 4 ร้าน = 2 แถวการ์ด → 8 แถวร่วม (การ์ดละ 4 แถว subgrid)
+          cols === 4 ? 'wide:grid-rows-[auto_auto_1fr_auto_auto_auto_1fr_auto]' : 'wide:grid-rows-[auto_auto_1fr_auto]',
           cols === 3 ? 'wide:grid-cols-3' : 'wide:grid-cols-2',
         )}
         aria-label="ร้านที่เข้าได้"
       >
         {/* li เป็น flex → การ์ด (ลิงก์) ยืดสูงเต็มแถว การ์ดทุกใบสูงเท่ากัน (จอใหญ่: li/การ์ดเป็น subgrid กิน 4 แถวร่วม)
             data-shop บน li = การ์ดใบนั้นใช้สีของร้านตัวเองทั้งใบ (แถบบน/โลโก้/ปุ่ม/เส้น/เงา/แถบแสง):
-            NEWCUTE โรสโกลด์ · ร้านเช่าฟ้าใส (ธีม #18) · b.oncloud ทองแชมเปญ (ธีม #13) — เห็นทันทีว่าคนละร้าน */}
+            NEWCUTE โรสโกลด์ · ร้านเช่าฟ้าใส (ธีม #18) · b.oncloud ทองแชมเปญ (ธีม #13) · ผังงานแต่ง ไม้สักกับทองเหลือง — เห็นทันทีว่าคนละร้าน */}
         {access.newcute && (
           <li className={SHOP_LI} data-shop="newcute">
             <ShopCard
               href="/dashboard"
               cols={cols}
-              mark={<BrandMark size="lg" className={MARK_CLS} />}
+              mark={<BrandMark size="lg" className={markCls} />}
               name="NEWCUTE"
               kind="ร้านขายเสื้อผ้า"
               detail="สต๊อกสินค้า · บันทึกการขาย · รายงาน"
@@ -142,7 +163,7 @@ function ShopPicker({
             <ShopCard
               href="/rental"
               cols={cols}
-              mark={<RentalMark size="lg" className={MARK_CLS} />}
+              mark={<RentalMark size="lg" className={markCls} />}
               name={rentalName}
               kind="ร้านเช่าชุด"
               detail="การจอง · รับ-คืนชุด · ปฏิทินชุด · การเงิน"
@@ -158,14 +179,34 @@ function ShopPicker({
                 // มีโลโก้ร้าน = โลโก้จริง ; ไม่มี/โหลดไม่ได้ = สัญลักษณ์ก้อนเมฆเดิม
                 <WeddingLogo
                   src={weddingLogoUrl}
-                  className={LOGO_CLS}
+                  className={logoCls}
                   slot={LOGO_SLOT}
-                  fallback={<WeddingMark size="lg" className={MARK_CLS} />}
+                  fallback={<WeddingMark size="lg" className={markCls} />}
                 />
               }
               name={weddingName}
               kind={WEDDING_SHOP_KIND}
               detail="ปฏิทินงาน · การจอง · ทีมงาน · ส่งงาน"
+            />
+          </li>
+        )}
+        {access.seating && (
+          <li className={SHOP_LI} data-shop="seating">
+            <ShopCard
+              href="/seating"
+              cols={cols}
+              mark={
+                // มีโลโก้ร้าน = โลโก้จริง ; ไม่มี/โหลดไม่ได้ = สัญลักษณ์โต๊ะ + หมุด
+                <WeddingLogo
+                  src={seatingLogoUrl}
+                  className={logoCls}
+                  slot={LOGO_SLOT}
+                  fallback={<SeatingMark size="lg" className={markCls} />}
+                />
+              }
+              name={seatingName}
+              kind={SEATING_SHOP_KIND}
+              detail="จัดผังโต๊ะ · รายชื่อแขก · QR หาโต๊ะ · เช็คอินหน้างาน · พิมพ์ป้าย"
             />
           </li>
         )}
@@ -180,8 +221,8 @@ function ShopPicker({
 }
 
 // ขนาดชื่อร้านบนจอใหญ่: ค่าที่เล็กกว่าระหว่าง "ตามความสูงจอ (dvh)" กับ "ตามความกว้างการ์ด"
-// ความกว้างการ์ด = ~32% (3 คอลัมน์) / ~49% (2 คอลัมน์) ของ <ul> → 11% ของการ์ด ≈ 3.52cqi / 5.39cqi · 8% ≈ 2.56cqi / 3.92cqi
-const NAME_SIZE = {
+// ความกว้างการ์ด = ~32% (3 คอลัมน์) / ~49% (2 คอลัมน์ และ 4 ร้านแบบ 2×2) ของ <ul> → 11% ของการ์ด ≈ 3.52cqi / 5.39cqi · 8% ≈ 2.56cqi / 3.92cqi
+const NAME_SIZE_BASE = {
   3: {
     short: 'text-[26px] sm:text-[34px] wide:text-[length:clamp(1.75rem,min(5.4dvh,3.52cqi),5rem)]',
     long: 'text-[20px] sm:text-[28px] wide:text-[length:clamp(1.5rem,min(4.4dvh,2.56cqi),4.25rem)]',
@@ -191,12 +232,13 @@ const NAME_SIZE = {
     long: 'text-[20px] sm:text-[28px] wide:text-[length:clamp(1.5rem,min(4.4dvh,3.92cqi),4.25rem)]',
   },
 } as const
+const NAME_SIZE = { ...NAME_SIZE_BASE, 4: NAME_SIZE_BASE[2] } as const
 
 function ShopCard({
   href, cols, mark, name, kind, detail, latin = false,
 }: {
   href: string
-  cols: 2 | 3
+  cols: 2 | 3 | 4
   mark: React.ReactNode
   name: string
   kind: string

@@ -1,0 +1,535 @@
+'use client'
+// ===== ตัวแก้ผัง (ใช้ได้ทั้งผังของงานและผังสถานที่ต้นแบบ) =====
+// <Editor doc rev onSave onLoadLatest mode parties? canManage .../>
+// - เอกสาร + ย้อนกลับ/ทำซ้ำ: useEditorState ; บันทึกอัตโนมัติ: useAutosave (ผู้เรียกส่ง onSave ที่คุยกับฐานข้อมูล)
+// - จอกว้าง (≥ xl): แผงของซ้าย · ผืนผ้าใบกลาง · แผงรายละเอียดขวา ; ≥ lg: ผืนผ้าใบ + แผงขวา (ปุ่ม "เพิ่ม" เปิดแผงของ) ; แท็บเล็ต/มือถือ: ชีตล่าง
+// - ผังถูกบันทึกจากเครื่องอื่นระหว่างที่เครื่องนี้ไม่มีที่แก้ค้าง → ใช้ผังใหม่ให้เลย (ล้างประวัติย้อนกลับ) ; มีที่แก้ค้าง → ชนตอนบันทึก → ConflictDialog
+// - คีย์ลัด (เฉพาะตอนแท็บนี้แสดง และไม่ได้พิมพ์ในช่องกรอก): Ctrl/⌘+Z, Ctrl/⌘+Shift+Z, Ctrl+Y, Ctrl/⌘+D, Delete/Backspace, Esc, ลูกศร (Shift = 1 ม.)
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Copy, Download, ImageDown, ListOrdered, Loader2, LogOut, Map as MapIcon, Plus, Save, SlidersHorizontal, Trash2 } from 'lucide-react'
+import DialogShell from '@/components/rental/booking/DialogShell'
+import PageToast, { useToast } from '@/components/wedding/settings/PageToast'
+import { ICON, ICON_SM } from '@/components/theme/icons'
+import { downloadBlob } from '@/lib/exportImage'
+import {
+  fillState, fillText, partyNeed, tableCode, tablesOf,
+  type LayoutDoc, type SeatItemType, type SeatParty, type SeatTableFill, type SeatVenue,
+} from '@/lib/seating'
+import { ITEM_CATALOG, TABLE_PRESETS, type TablePresetKey } from '@/lib/seatingItems'
+import type { Pt } from '@/lib/seatingGeo'
+import { seatPublicUrl } from '@/components/seating/storage'
+import useEditorState from './useEditorState'
+import useAutosave, { type LayoutSaveFn } from './useAutosave'
+import { addItemAt, deleteItems, duplicateItems, layoutHash, moveItems, removedTableIds, restoreItems, type LayoutRev } from './ops'
+import EditorCanvas, { type CalibrateState, type CanvasApi } from './EditorCanvas'
+import Palette from './Palette'
+import PropertiesPanel from './PropertiesPanel'
+import RoomPanel from './RoomPanel'
+import TableListPanel from './TableListPanel'
+import Toolbar from './Toolbar'
+import RenumberDialog from './RenumberDialog'
+import BgImageDialog from './BgImageDialog'
+import CalibrateOverlay, { calibrateBg } from './CalibrateOverlay'
+import RemoveTablesDialog, { type RemovedTableInfo } from './RemoveTablesDialog'
+import ConflictDialog from './ConflictDialog'
+import ExportPngDialog from './ExportPngDialog'
+import ApplyVenueDialog from './ApplyVenueDialog'
+import SaveAsVenueDialog from './SaveAsVenueDialog'
+
+export type { LayoutSaveFn, LayoutSaveResult } from './useAutosave'
+export type { LayoutRev } from './ops'
+
+export interface EditorParties {
+  byTable: ReadonlyMap<string, readonly SeatParty[]>
+  kidsTakeSeat: boolean
+}
+
+export interface EditorProps {
+  doc: LayoutDoc
+  rev: LayoutRev
+  /** เวลาบันทึกผังล่าสุดที่โหลดมา (แสดง "บันทึกแล้ว HH:MM") */
+  savedAt?: string | null
+  mode: 'event' | 'venue'
+  /** แท็บนี้กำลังแสดง (คีย์ลัดทำงานเฉพาะตอนนี้) */
+  active?: boolean
+  onSave: LayoutSaveFn
+  /** อ่านผังล่าสุดจากฐานข้อมูล (ใช้ตอนชนกับเครื่องอื่น) */
+  onLoadLatest: () => Promise<{ doc: LayoutDoc; rev: LayoutRev } | { error: string }>
+  onSaved?: (doc: LayoutDoc, rev: LayoutRev, savedAt: string) => void
+  /** แขกตามโต๊ะ (เฉพาะผังของงาน) — ใช้แสดงความเต็มของโต๊ะ + เตือนก่อนลบโต๊ะที่มีแขก */
+  parties?: EditorParties | null
+  canManage: boolean
+  /** งาน (เฉพาะโหมดงาน) — ใช้ใช้ผังต้นแบบ/เก็บเป็นผังต้นแบบ */
+  eventId?: string | null
+  /** ไม่รู้ผลของการใช้ผังต้นแบบ → โหลดข้อมูลงานใหม่ */
+  onRecheck?: () => void
+  exportTitle: string
+  exportSubtitle: string
+  exportFileBase: string
+  saveAsVenueName?: string
+}
+
+type Dialog = 'renumber' | 'bg' | 'apply' | 'saveas' | 'export' | 'conflict' | 'remove' | null
+type Sheet = 'palette' | 'details' | null
+
+export default function Editor(props: EditorProps) {
+  const { mode, canManage, parties } = props
+  const ed = useEditorState(props.doc)
+  const auto = useAutosave({ doc: ed.doc, rev: props.rev, save: props.onSave, onSaved: props.onSaved, savedAtInitial: props.savedAt ?? null })
+  const [toast, setToast] = useToast()
+  const canvasApi = useRef<CanvasApi | null>(null)
+
+  const [snapOn, setSnapOn] = useState(true)
+  const [boxMode, setBoxMode] = useState(false)
+  const [freeRotate, setFreeRotate] = useState(false)
+  const [stretchRound, setStretchRound] = useState(false)
+  const [listView, setListView] = useState(false)
+  const [sheet, setSheet] = useState<Sheet>(null)
+  const [dialog, setDialog] = useState<Dialog>(null)
+  const [calibrate, setCalibrate] = useState<CalibrateState | null>(null)
+  const [removeInfo, setRemoveInfo] = useState<{ tables: RemovedTableInfo[]; count: number; pending: string[] | null } | null>(null)
+  const [announce, setAnnounce] = useState('')
+
+  const { doc, sel } = ed
+  const eventMode = mode === 'event'
+
+  // ----- ผังจากภายนอกเปลี่ยน (บันทึกจากเครื่องอื่น / แก้ข้อมูลผังสถานที่) -----
+  const autoRef = useRef(auto)
+  autoRef.current = auto
+  const edRef = useRef(ed)
+  edRef.current = ed
+  useEffect(() => {
+    const a = autoRef.current
+    if (props.rev === a.rev()) return
+    if (layoutHash(props.doc) === layoutHash(a.savedDoc())) { a.setRev(props.rev); return }
+    if (a.isClean() && a.status === 'saved') {
+      edRef.current.reset(props.doc)
+      a.adopt(props.doc, props.rev)
+      setAnnounce('โหลดผังล่าสุดจากอีกเครื่องแล้ว')
+    }
+  }, [props.rev, props.doc])
+
+  // ----- ความเต็มของโต๊ะ (จากผังในเครื่อง + แขก) -----
+  const fills = useMemo(() => {
+    if (!parties) return null
+    const m = new Map<string, SeatTableFill>()
+    for (const t of tablesOf(doc)) {
+      const seats = t.seats ?? 0
+      const fill = (parties.byTable.get(t.id) ?? []).reduce((s, p) => s + partyNeed(p, parties.kidsTakeSeat), 0)
+      m.set(t.id, { seats, fill, free: Math.max(0, seats - fill), state: fillState(fill, seats) })
+    }
+    return m
+  }, [doc, parties])
+
+  const bgUrl = doc.bg ? seatPublicUrl(doc.bg.path) || null : null
+
+  // ----- การกระทำ -----
+  const addKind = useCallback((kind: string, at?: Pt) => {
+    const valid = kind in ITEM_CATALOG || TABLE_PRESETS.some(p => p.key === kind)
+    if (!valid) return
+    const pt = at ?? canvasApi.current?.center() ?? { x: doc.room.w / 2, y: doc.room.d / 2 }
+    const r = addItemAt(doc, kind as SeatItemType | TablePresetKey, pt, snapOn ? doc.grid : 0.1)
+    ed.commit(r.doc, [r.id])
+    setSheet(null)
+    const it = r.doc.items.find(i => i.id === r.id)
+    if (it) setAnnounce(`เพิ่ม ${it.type === 'table' ? `โต๊ะ ${tableCode(it)}` : ITEM_CATALOG[it.type].th} แล้ว`)
+  }, [doc, ed, snapOn])
+
+  const tablesWithGuests = useCallback((ids: readonly string[]): RemovedTableInfo[] => {
+    if (!parties) return []
+    const out: RemovedTableInfo[] = []
+    for (const it of doc.items) {
+      if (it.type !== 'table' || !ids.includes(it.id)) continue
+      const ps = parties.byTable.get(it.id) ?? []
+      if (ps.length > 0) out.push({ id: it.id, code: tableCode(it), parties: ps })
+    }
+    return out
+  }, [doc, parties])
+
+  const deleteSel = useCallback(() => {
+    const ids = doc.items.filter(i => sel.includes(i.id) && !i.locked).map(i => i.id)
+    if (ids.length === 0) return
+    const withGuests = tablesWithGuests(ids)
+    if (withGuests.length > 0) {
+      setRemoveInfo({ tables: withGuests, count: 0, pending: ids })
+      setSheet(null)
+      setDialog('remove')
+      return
+    }
+    ed.commit(deleteItems(doc, ids), [])
+    setSheet(null)
+    setAnnounce(`ลบ ${ids.length} ชิ้นแล้ว (กดย้อนกลับได้)`)
+  }, [doc, sel, ed, tablesWithGuests])
+
+  const duplicateSel = useCallback(() => {
+    if (sel.length === 0) return
+    const r = duplicateItems(doc, sel, doc.grid)
+    if (r.newIds.length) ed.commit(r.doc, r.newIds)
+  }, [doc, sel, ed])
+
+  const focusItem = useCallback((id: string) => {
+    setListView(false)
+    ed.select([id])
+    setSheet(null)
+    window.setTimeout(() => canvasApi.current?.focusItem(id), 0)
+  }, [ed])
+
+  // ฐานข้อมูลบอกว่ามีแขกนั่งโต๊ะที่ถูกลบ → แสดงรายการ (เทียบกับผังที่บันทึกล่าสุด)
+  const prevStatus = useRef(auto.status)
+  useEffect(() => {
+    const was = prevStatus.current
+    prevStatus.current = auto.status
+    if (was === auto.status) return
+    // กำลังจะออกจากหน้าแต่บันทึกแล้วชน/ต้องยืนยัน → ยกเลิกการออก แสดงกล่องของเรื่องนั้นแทน
+    if ((auto.status === 'unassign' || auto.status === 'conflict') && auto.leaveTo) auto.cancelLeave()
+    if (auto.status === 'unassign') {
+      const removed = removedTableIds(auto.savedDoc(), doc)
+      const saved = auto.savedDoc()
+      const tables: RemovedTableInfo[] = []
+      for (const id of removed) {
+        const ps = parties?.byTable.get(id) ?? []
+        const it = saved.items.find(i => i.id === id)
+        if (it && ps.length) tables.push({ id, code: tableCode(it), parties: ps })
+      }
+      setRemoveInfo({ tables, count: auto.unassignCount, pending: null })
+      setDialog('remove')
+    }
+    if (auto.status === 'conflict') setDialog('conflict')
+  }, [auto, doc, parties])
+
+  // ----- คีย์ลัด -----
+  const active = props.active !== false
+  useEffect(() => {
+    if (!active) return
+    const onKey = (e: KeyboardEvent) => {
+      if (dialog || sheet || calibrate) {
+        if (calibrate && e.key === 'Escape') setCalibrate(null)
+        return
+      }
+      const t = e.target as HTMLElement | null
+      if (t && t.closest && t.closest('input, textarea, select, [contenteditable="true"], [role="dialog"]')) return
+      const mod = e.ctrlKey || e.metaKey
+      const k = e.key.toLowerCase()
+      if (mod && k === 'z') { e.preventDefault(); if (e.shiftKey) ed.redo(); else ed.undo(); return }
+      if (mod && k === 'y') { e.preventDefault(); ed.redo(); return }
+      if (mod && k === 'd') { e.preventDefault(); duplicateSel(); return }
+      if (mod) return
+      if ((e.key === 'Delete' || e.key === 'Backspace') && sel.length) { e.preventDefault(); deleteSel(); return }
+      if (e.key === 'Escape') { if (sel.length) ed.select([]); return }
+      const step = e.shiftKey ? 1 : 0.1
+      const dir: Record<string, [number, number]> = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }
+      const d = dir[e.key]
+      if (d && sel.length) {
+        e.preventDefault()
+        ed.commit(moveItems(doc, sel, d[0], d[1]))
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [active, dialog, sheet, calibrate, sel, doc, ed, duplicateSel, deleteSel])
+
+  // ----- ประกาศสิ่งที่เลือก (โปรแกรมอ่านจอ) -----
+  useEffect(() => {
+    if (sel.length === 0) return
+    if (sel.length > 1) { setAnnounce(`เลือก ${sel.length} ชิ้น`); return }
+    const it = doc.items.find(i => i.id === sel[0])
+    if (it) setAnnounce(`เลือก ${it.type === 'table' ? `โต๊ะ ${tableCode(it)}` : it.label || ITEM_CATALOG[it.type].th}`)
+    // ประกาศเฉพาะตอนการเลือกเปลี่ยน
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sel])
+
+  // ----- ผังชนกับเครื่องอื่น -----
+  async function loadLatest(): Promise<string | null> {
+    const r = await props.onLoadLatest()
+    if ('error' in r) return r.error
+    ed.reset(r.doc)
+    auto.adopt(r.doc, r.rev)
+    setDialog(null)
+    setToast({ ok: true, text: 'โหลดผังล่าสุดแล้ว' })
+    return null
+  }
+  async function overwrite(): Promise<string | null> {
+    const r = await props.onLoadLatest()
+    if ('error' in r) return r.error
+    auto.setRev(r.rev)
+    auto.resume()
+    setDialog(null)
+    return null
+  }
+  function downloadJson() {
+    const blob = new Blob([JSON.stringify(doc, null, 1)], { type: 'application/json' })
+    downloadBlob(blob, `${props.exportFileBase.replace(/[\\/:*?"<>|]+/g, '-')}-สำรอง.json`)
+  }
+
+  function onStatusClick() {
+    if (auto.status === 'error' || auto.status === 'unsure') auto.saveNow()
+    else if (auto.status === 'conflict') setDialog('conflict')
+    else if (auto.status === 'unassign') setDialog('remove')
+  }
+
+  // ----- เทียบสเกลรูปพื้นหลัง -----
+  function onCalibratePoint(pt: Pt) {
+    setCalibrate(c => (!c ? c : !c.a ? { a: pt, b: null } : !c.b ? { ...c, b: pt } : c))
+  }
+  function applyCalibrate(realM: number) {
+    if (doc.bg && calibrate?.a && calibrate.b) {
+      const bg = calibrateBg(doc.bg, calibrate.a, calibrate.b, realM)
+      if (bg) {
+        ed.commit({ ...doc, bg })
+        setToast({ ok: true, text: 'ปรับขนาดรูปพื้นหลังแล้ว (กดย้อนกลับได้)' })
+      }
+    }
+    setCalibrate(null)
+  }
+
+  const clean = auto.status === 'saved'
+  const tools = (
+    <>
+      <button type="button" className="btn-secondary justify-start" onClick={() => { setSheet(null); setDialog('renumber') }}>
+        <ListOrdered {...ICON_SM} />เรียงเลขโต๊ะใหม่
+      </button>
+      {eventMode && props.eventId && (
+        <button type="button" className="btn-secondary justify-start" onClick={() => { setSheet(null); setDialog('apply') }}>
+          <MapIcon {...ICON_SM} />ใช้ผังสถานที่
+        </button>
+      )}
+      {eventMode && props.eventId && canManage && (
+        <button type="button" className="btn-secondary justify-start" onClick={() => { setSheet(null); setDialog('saveas') }}>
+          <Save {...ICON_SM} />เก็บเป็นผังสถานที่
+        </button>
+      )}
+      <button type="button" className="btn-secondary justify-start" onClick={() => { setSheet(null); setDialog('export') }}>
+        <ImageDown {...ICON_SM} />บันทึกรูปผัง (PNG)
+      </button>
+      <button type="button" className="btn-ghost justify-start" onClick={downloadJson}>
+        <Download {...ICON_SM} />ดาวน์โหลดไฟล์ผัง (.json)
+      </button>
+    </>
+  )
+
+  const panel = sel.length > 0 ? (
+    <PropertiesPanel
+      doc={doc} sel={sel} commit={ed.commit} stretchRound={stretchRound} setStretchRound={setStretchRound}
+      fills={fills} partiesByTable={parties?.byTable ?? null}
+      onDuplicate={duplicateSel} onDelete={deleteSel} onFocus={focusItem}
+    />
+  ) : (
+    <RoomPanel doc={doc} commit={ed.commit} fills={fills} eventMode={eventMode}
+      onBg={() => { setSheet(null); setDialog('bg') }} tools={tools} />
+  )
+
+  const single = sel.length === 1 ? doc.items.find(i => i.id === sel[0]) ?? null : null
+  const singleFill = single && single.type === 'table' && fills ? fills.get(single.id) ?? null : null
+  const singleParties = single && parties ? parties.byTable.get(single.id) ?? [] : []
+  const selLabel = sel.length > 1 ? `${sel.length} ชิ้น`
+    : single ? (single.type === 'table' ? `โต๊ะ ${tableCode(single)}` : single.label || ITEM_CATALOG[single.type].th) : ''
+
+  return (
+    <div className="space-y-3">
+      <Toolbar
+        status={auto.status} savedAt={auto.savedAt} onStatusClick={onStatusClick}
+        canUndo={ed.canUndo} canRedo={ed.canRedo} onUndo={ed.undo} onRedo={ed.redo}
+        onZoomIn={() => canvasApi.current?.zoomBy(0.7)} onZoomOut={() => canvasApi.current?.zoomBy(1 / 0.7)} onFit={() => canvasApi.current?.fit()}
+        snapOn={snapOn} onSnap={() => setSnapOn(v => !v)}
+        boxMode={boxMode} onBox={() => setBoxMode(v => !v)}
+        freeRotate={freeRotate} onFreeRotate={() => setFreeRotate(v => !v)}
+        listView={listView} onList={() => setListView(v => !v)}
+        onAdd={() => setSheet('palette')}
+      />
+
+      {auto.status === 'invalid' && auto.errors.length > 0 && (
+        <div className="alert-err" role="alert">
+          <div className="min-w-0 text-sm">
+            <p className="font-semibold">ยังบันทึกไม่ได้ — แก้จุดเหล่านี้ก่อน</p>
+            <ul className="list-disc pl-5">
+              {auto.errors.slice(0, 4).map(e => <li key={e} className="break-words">{e}</li>)}
+            </ul>
+          </div>
+        </div>
+      )}
+      {(auto.status === 'error' || auto.status === 'unsure') && auto.message && (
+        <button type="button" className="alert-warn w-full text-left text-sm" onClick={() => auto.saveNow()}>
+          <span className="min-w-0 break-words">{auto.message}</span>
+        </button>
+      )}
+
+      <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_18rem] xl:grid-cols-[12rem_minmax(0,1fr)_18rem]">
+        <aside className="card hidden max-h-[calc(100dvh-13rem)] min-h-[480px] overflow-y-auto overscroll-contain p-3 xl:block" aria-label="เพิ่มของในผัง">
+          <Palette onAdd={k => addKind(k)} />
+        </aside>
+
+        <div className="min-w-0 space-y-2">
+          <div className={listView ? 'hidden' : 'relative h-[60dvh] min-h-[320px] overflow-hidden rounded-xl border border-gray-200 bg-gray-100 lg:h-[calc(100dvh-13rem)] lg:min-h-[480px]'}>
+            <EditorCanvas
+              doc={doc} sel={sel} onSelect={ed.select} onCommit={ed.commit}
+              snapOn={snapOn} boxMode={boxMode} freeRotate={freeRotate} stretchRound={stretchRound}
+              fills={fills} bgUrl={bgUrl} calibrate={calibrate} onCalibratePoint={onCalibratePoint}
+              onDropKind={(k, pt) => addKind(k, pt)} apiRef={canvasApi}
+              className="absolute inset-0"
+              ariaLabel={mode === 'event' ? 'ผังของงาน (แตะเพื่อเลือก ลากเพื่อย้าย)' : 'ผังสถานที่ (แตะเพื่อเลือก ลากเพื่อย้าย)'}
+            />
+            {calibrate && <CalibrateOverlay state={calibrate} onCancel={() => setCalibrate(null)} onApply={applyCalibrate} />}
+            {!calibrate && single && single.type === 'table' && singleFill && (
+              <div className="pointer-events-none absolute inset-x-2 bottom-2 rounded-lg border border-gray-200 bg-white/95 px-3 py-2 text-sm text-gray-800">
+                <p className="font-semibold text-gray-900">{`โต๊ะ ${tableCode(single)} · ${fillText(singleFill)}`}</p>
+                {singleParties.length > 0 ? (
+                  <p className="break-words">
+                    {singleParties.slice(0, 8).map(p => p.nickname || p.name).join(', ')}
+                    {singleParties.length > 8 ? ` และอีก ${singleParties.length - 8}` : ''}
+                  </p>
+                ) : <p className="text-gray-600">ยังไม่มีแขก</p>}
+              </div>
+            )}
+          </div>
+          {listView && (
+            <div className="card max-h-[70dvh] overflow-y-auto overscroll-contain lg:max-h-[calc(100dvh-13rem)]">
+              <TableListPanel doc={doc} sel={sel} fills={fills} onPick={focusItem} />
+            </div>
+          )}
+
+          {/* แท็บเล็ต/มือถือ: แถบของที่เลือก */}
+          <div className="flex flex-wrap items-center gap-2 lg:hidden">
+            {sel.length > 0 ? (
+              <>
+                <span className="min-w-0 flex-1 break-words text-sm font-semibold text-gray-900">เลือก: {selLabel}</span>
+                <button type="button" className="btn-icon" aria-label="ทำซ้ำของที่เลือก" onClick={duplicateSel}><Copy {...ICON_SM} /></button>
+                <button type="button" className="btn-icon btn-icon-danger" aria-label="ลบของที่เลือก" onClick={deleteSel}><Trash2 {...ICON_SM} /></button>
+                <button type="button" className="btn-secondary" onClick={() => setSheet('details')}><SlidersHorizontal {...ICON_SM} />รายละเอียด</button>
+              </>
+            ) : (
+              <button type="button" className="btn-secondary w-full sm:w-auto" onClick={() => setSheet('details')}>
+                <SlidersHorizontal {...ICON_SM} />ห้อง พื้นหลัง และเครื่องมือ
+              </button>
+            )}
+          </div>
+        </div>
+
+        <aside className="card hidden max-h-[calc(100dvh-13rem)] min-h-[480px] overflow-y-auto overscroll-contain p-4 lg:block" aria-label={sel.length ? 'รายละเอียดของที่เลือก' : 'ห้องและเครื่องมือ'}>
+          {panel}
+        </aside>
+      </div>
+
+      <p className="sr-only" aria-live="polite">{announce}</p>
+
+      {sheet === 'palette' && (
+        <DialogShell title="เพิ่มของในผัง" subtitle="แตะเพื่อวางกลางจอ แล้วลากไปตำแหน่งที่ต้องการ" icon={<Plus {...ICON} />} wide onClose={() => setSheet(null)}>
+          <Palette onAdd={k => addKind(k)} compact />
+        </DialogShell>
+      )}
+      {sheet === 'details' && (
+        <DialogShell title={sel.length ? `รายละเอียด: ${selLabel}` : 'ห้องและเครื่องมือ'} icon={<SlidersHorizontal {...ICON} />} onClose={() => setSheet(null)}>
+          {panel}
+        </DialogShell>
+      )}
+
+      {dialog === 'renumber' && <RenumberDialog doc={doc} sel={sel} onApply={d => ed.commit(d)} onClose={() => setDialog(null)} />}
+      {dialog === 'bg' && (
+        <BgImageDialog doc={doc} commit={d => ed.commit(d)} onClose={() => setDialog(null)}
+          onCalibrate={() => { setDialog(null); setListView(false); setCalibrate({ a: null, b: null }) }} />
+      )}
+      {dialog === 'remove' && removeInfo && (
+        <RemoveTablesDialog
+          tables={removeInfo.tables}
+          count={removeInfo.count}
+          onConfirm={() => {
+            auto.allowUnassign()
+            if (removeInfo.pending) ed.commit(deleteItems(doc, removeInfo.pending), [])
+            else auto.resume()
+            setRemoveInfo(null)
+            setDialog(null)
+          }}
+          onCancel={() => {
+            if (!removeInfo.pending) {
+              const ids = removedTableIds(auto.savedDoc(), doc)
+              ed.commit(restoreItems(doc, auto.savedDoc(), ids))
+              auto.resume()
+              setToast({ ok: true, text: 'ใส่โต๊ะที่ลบกลับคืนแล้ว' })
+            }
+            setRemoveInfo(null)
+            setDialog(null)
+          }}
+        />
+      )}
+      {dialog === 'conflict' && (
+        <ConflictDialog onLoadLatest={loadLatest} onOverwrite={overwrite} onDownload={downloadJson} onClose={() => setDialog(null)} />
+      )}
+      {auto.leaveTo && (() => {
+        const waiting = auto.status === 'dirty' || auto.status === 'saving'
+        const why = auto.status === 'conflict' ? 'ผังนี้ถูกแก้ไขจากเครื่องอื่น บันทึกอัตโนมัติหยุดอยู่'
+          : auto.status === 'unassign' ? 'รอยืนยันการลบโต๊ะที่ยังมีแขกนั่ง'
+          : auto.status === 'invalid' ? 'ผังมีข้อผิดพลาด ยังบันทึกไม่ได้'
+          : auto.message ?? 'บันทึกผังไม่สำเร็จ'
+        return (
+          <DialogShell
+            title={waiting ? 'กำลังบันทึกผังก่อนออกจากหน้านี้' : 'ผังยังไม่ได้บันทึก'}
+            subtitle={waiting ? 'บันทึกเสร็จแล้วจะไปหน้าที่เลือกให้เอง' : 'ถ้าออกตอนนี้ สิ่งที่แก้หลังการบันทึกครั้งล่าสุดจะหายไป'}
+            icon={waiting ? <Loader2 {...ICON} className="animate-spin" /> : <LogOut {...ICON} />}
+            tone={waiting ? 'brand' : 'warn'}
+            onClose={auto.cancelLeave}
+            footer={
+              <div className="grid gap-2">
+                {!waiting && (auto.status === 'error' || auto.status === 'unsure') && (
+                  <button type="button" className="btn-primary" onClick={() => auto.saveNow()}>
+                    <Save {...ICON_SM} />
+                    ลองบันทึกอีกครั้ง
+                  </button>
+                )}
+                <button type="button" className="btn-secondary" onClick={auto.cancelLeave}>อยู่หน้านี้ต่อ</button>
+                {!waiting && (
+                  <button type="button" className="btn-danger" onClick={auto.forceLeave}>
+                    <LogOut {...ICON_SM} />
+                    ออกโดยไม่บันทึก
+                  </button>
+                )}
+              </div>
+            }
+          >
+            {waiting
+              ? <p className="text-sm text-gray-700" role="status">กำลังบันทึกผัง…</p>
+              : (
+                <>
+                  <p className="text-sm text-gray-700 break-words">{why}</p>
+                  <button type="button" className="btn-ghost w-full justify-start" onClick={downloadJson}>
+                    <Download {...ICON_SM} />
+                    ดาวน์โหลดผังของเครื่องนี้ (.json) เก็บไว้ก่อน
+                  </button>
+                </>
+              )}
+          </DialogShell>
+        )
+      })()}
+      {dialog === 'export' && (
+        <ExportPngDialog doc={doc} title={props.exportTitle} subtitle={props.exportSubtitle} fileBase={props.exportFileBase}
+          partiesByTable={parties?.byTable ?? null} fills={fills} onClose={() => setDialog(null)} />
+      )}
+      {dialog === 'apply' && props.eventId && (
+        <ApplyVenueDialog
+          eventId={props.eventId}
+          getRev={() => Number(auto.rev())}
+          clean={clean}
+          partiesByTable={parties?.byTable ?? new Map()}
+          onApplied={(d, rev, savedAt) => {
+            ed.commit(d, [])
+            auto.adopt(d, rev)
+            props.onSaved?.(d, rev, savedAt)
+            props.onRecheck?.()
+            setToast({ ok: true, text: 'ใช้ผังสถานที่แล้ว (กดย้อนกลับเพื่อกลับไปผังเดิมได้)' })
+          }}
+          onRecheck={() => props.onRecheck?.()}
+          onClose={() => setDialog(null)}
+        />
+      )}
+      {dialog === 'saveas' && props.eventId && (
+        <SaveAsVenueDialog
+          eventId={props.eventId}
+          defaultName={props.saveAsVenueName ?? props.exportTitle}
+          clean={clean}
+          onSaved={(v: SeatVenue) => setToast({ ok: true, text: `เก็บเป็นผังสถานที่ "${v.name}" แล้ว` })}
+          onClose={() => setDialog(null)}
+        />
+      )}
+
+      <PageToast toast={toast} onClose={() => setToast(null)} />
+    </div>
+  )
+}
