@@ -44,6 +44,8 @@ export interface PanZoom {
   viewBoxAttr: string
   /** พิกเซลบนจอต่อ 1 เมตร (ส่งให้ LayoutSvg.pxPerM) */
   pxPerM: number
+  /** ขนาดจริงของ <svg> บนจอ (พิกเซล) — ยังไม่รู้ = 0 × 0 */
+  size: { w: number; h: number }
   /** props ที่ต้องกระจายใส่ <svg> (รวม ref) */
   bind: PanZoomBind
   fit: () => void
@@ -326,6 +328,7 @@ export default function usePanZoom(opts: PanZoomOptions): PanZoom {
     viewBox: vb,
     viewBoxAttr,
     pxPerM,
+    size,
     bind,
     fit: () => { touched.current = false; fit() },
     focus,

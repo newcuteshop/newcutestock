@@ -5,12 +5,10 @@
 import type { PublicMap } from '@/components/seating/map/LayoutSvg'
 import type { SeatLandmark } from '@/lib/seating'
 import GuestMap from './GuestMap'
-import type { GuestLang } from './i18n'
 import WhereIsBar from './WhereIsBar'
 
 export default function MapBlock({
   map,
-  lang,
   highlightId,
   highlightLabel,
   landmark,
@@ -19,7 +17,6 @@ export default function MapBlock({
   showTableButton = true,
 }: {
   map: PublicMap
-  lang: GuestLang
   highlightId: string | null
   highlightLabel?: string
   landmark: SeatLandmark | null
@@ -29,10 +26,9 @@ export default function MapBlock({
 }) {
   return (
     <div className="space-y-3">
-      <WhereIsBar items={map.items} lang={lang} value={landmark} onChange={onLandmark} />
+      <WhereIsBar items={map.items} value={landmark} onChange={onLandmark} />
       <GuestMap
         map={map}
-        lang={lang}
         highlightId={highlightId}
         highlightLabel={highlightLabel}
         landmark={landmark}

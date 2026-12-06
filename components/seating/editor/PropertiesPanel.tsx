@@ -74,7 +74,7 @@ function SingleItem({ ctx, item }: { ctx: PanelCtx; item: LayoutItem }) {
       return next
     }))
   }
-  const text = (key: 'label' | 'label_en' | 'name' | 'name_en' | 'hint' | 'hint_en') => (v: string) => (v ? set({ [key]: v }) : set({}, [key]))
+  const text = (key: 'label' | 'name' | 'hint') => (v: string) => (v ? set({ [key]: v }) : set({}, [key]))
   const fill = isT ? ctx.fills?.get(item.id) ?? null : null
   const parties = isT ? ctx.partiesByTable?.get(item.id) ?? [] : []
   const round = isT && item.shape === 'round'
@@ -148,7 +148,6 @@ function SingleItem({ ctx, item }: { ctx: PanelCtx; item: LayoutItem }) {
           )}
           <div className="grid grid-cols-2 gap-3">
             <TextField label="ชื่อโต๊ะ" value={item.name} max={LAYOUT_LIMITS.nameMax} placeholder="ไม่บังคับ" onCommit={text('name')} />
-            <TextField label="ชื่อ (อังกฤษ)" value={item.name_en} max={LAYOUT_LIMITS.nameMax} placeholder="ไม่บังคับ" onCommit={text('name_en')} />
             <NumField label="ที่นั่ง" value={item.seats ?? 10} integer min={1} max={LAYOUT_LIMITS.seatsMax} onCommit={n => n !== null && set({ seats: n })} />
             <NumField label="เตาหมูกระทะ" value={item.stoves ?? 0} integer min={0} max={10}
               onCommit={n => (n ? set({ stoves: n }) : set({}, ['stoves']))} />
@@ -173,12 +172,10 @@ function SingleItem({ ctx, item }: { ctx: PanelCtx; item: LayoutItem }) {
             </div>
           </div>
           <TextField label="คำบอกทางให้แขก" value={item.hint} max={LAYOUT_LIMITS.hintMax} placeholder="เช่น ใต้เต็นท์ ใกล้เวที" onCommit={text('hint')} />
-          <TextField label="คำบอกทาง (อังกฤษ)" value={item.hint_en} max={LAYOUT_LIMITS.hintMax} placeholder="ไม่บังคับ" onCommit={text('hint_en')} />
         </div>
       ) : (
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-1">
           <TextField label="ชื่อที่แสดง" value={item.label} max={LAYOUT_LIMITS.labelMax} placeholder={def.th} onCommit={text('label')} />
-          <TextField label="ชื่อ (อังกฤษ)" value={item.label_en} max={LAYOUT_LIMITS.labelMax} placeholder={def.en} onCommit={text('label_en')} />
         </div>
       )}
 

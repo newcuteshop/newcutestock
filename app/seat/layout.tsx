@@ -7,11 +7,14 @@ import ShopThemeSync from '@/components/theme/ShopThemeSync'
 // - ไม่ให้ search engine เก็บ และไม่ส่งที่อยู่หน้านี้ (มีรหัสลิงก์) เป็น referrer ให้เว็บอื่น
 // - ชื่อแท็บตั้งเต็มในแต่ละหน้า (absolute — ไม่มีคำว่า NEWCUTE)
 // - data-shop="seating" ใน HTML จากเซิร์ฟเวอร์ → ธีมไม้สักกับทองเหลืองแม้ปิด JavaScript ; ปิด JavaScript เห็นหัวหน้า + คำแนะนำให้เปิด
-// - lang ของเนื้อหาตั้งที่กล่องในหน้า (ตามปุ่มสลับภาษา) ; กล่องนี้เริ่มต้นเป็นไทย
+// - ภาษาไทยเท่านั้น (บอสสั่ง 06/12/2569 "ลิ้งค์หาโต๊ะ คำต่างๆให้มีเฉพาะภาษาไทยเท่านั้น") — ไม่มีปุ่มสลับภาษา ไม่มีข้อความอังกฤษ
 export const metadata: Metadata = {
   title: { absolute: 'หาโต๊ะของคุณ', template: '%s' },
   robots: { index: false, follow: false, nocache: true },
   referrer: 'no-referrer',
+  // ชื่อตอน "เพิ่มลงหน้าจอโฮม" เป็นภาษาไทย (แทน NEWCUTE ของแอปหลังร้าน)
+  applicationName: 'หาโต๊ะ',
+  appleWebApp: { capable: true, title: 'หาโต๊ะ', statusBarStyle: 'default' },
 }
 
 export default function SeatLayout({ children }: { children: React.ReactNode }) {
@@ -22,11 +25,11 @@ export default function SeatLayout({ children }: { children: React.ReactNode }) 
         href="#seat-main"
         className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-50 focus:rounded-lg focus:bg-white focus:px-4 focus:py-2 focus:text-sm"
       >
-        ข้ามไปเนื้อหา / Skip to content
+        ข้ามไปเนื้อหา
       </a>
       <noscript>
         <p className="mx-4 mt-3 rounded-lg bg-amber-50 px-4 py-3 text-center text-[15px] text-amber-800">
-          เปิด JavaScript เพื่อค้นหาโต๊ะ · Turn on JavaScript to find your table
+          กรุณาเปิดจาวาสคริปต์ในเบราว์เซอร์เพื่อค้นหาโต๊ะ
         </p>
       </noscript>
       {children}

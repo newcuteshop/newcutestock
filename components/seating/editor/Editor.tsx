@@ -80,6 +80,8 @@ export default function Editor(props: EditorProps) {
   const canvasApi = useRef<CanvasApi | null>(null)
 
   const [snapOn, setSnapOn] = useState(true)
+  // ชื่อโซน/วัตถุบนผัง: ปิดไว้ก่อน (บอสสั่ง 06/12/2569) — ดูชื่อที่แผงขวาตอนคลิก หรือชี้เมาส์
+  const [showNames, setShowNames] = useState(false)
   const [boxMode, setBoxMode] = useState(false)
   const [freeRotate, setFreeRotate] = useState(false)
   const [stretchRound, setStretchRound] = useState(false)
@@ -331,6 +333,7 @@ export default function Editor(props: EditorProps) {
         canUndo={ed.canUndo} canRedo={ed.canRedo} onUndo={ed.undo} onRedo={ed.redo}
         onZoomIn={() => canvasApi.current?.zoomBy(0.7)} onZoomOut={() => canvasApi.current?.zoomBy(1 / 0.7)} onFit={() => canvasApi.current?.fit()}
         snapOn={snapOn} onSnap={() => setSnapOn(v => !v)}
+        showNames={showNames} onNames={() => setShowNames(v => !v)}
         boxMode={boxMode} onBox={() => setBoxMode(v => !v)}
         freeRotate={freeRotate} onFreeRotate={() => setFreeRotate(v => !v)}
         listView={listView} onList={() => setListView(v => !v)}
@@ -362,7 +365,7 @@ export default function Editor(props: EditorProps) {
           <div className={listView ? 'hidden' : 'relative h-[60dvh] min-h-[320px] overflow-hidden rounded-xl border border-gray-200 bg-gray-100 lg:h-[calc(100dvh-13rem)] lg:min-h-[480px]'}>
             <EditorCanvas
               doc={doc} sel={sel} onSelect={ed.select} onCommit={ed.commit}
-              snapOn={snapOn} boxMode={boxMode} freeRotate={freeRotate} stretchRound={stretchRound}
+              snapOn={snapOn} showNames={showNames} boxMode={boxMode} freeRotate={freeRotate} stretchRound={stretchRound}
               fills={fills} bgUrl={bgUrl} calibrate={calibrate} onCalibratePoint={onCalibratePoint}
               onDropKind={(k, pt) => addKind(k, pt)} apiRef={canvasApi}
               className="absolute inset-0"

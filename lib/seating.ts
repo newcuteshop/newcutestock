@@ -96,11 +96,11 @@ export interface SeatPublicEvent {
   map?: { room: { w: number; d: number }; view_rot: 0 | 90 | 180 | 270; items: SeatPublicItem[] }
   updated_at?: string
 }
-export interface SeatPublicMatch { name: string; nickname: string | null; side: SeatSide; group: string | null; size: number; table: SeatPublicTable | null; tablemates?: string[] }
+export interface SeatPublicMatch { name: string; nickname: string | null; side: SeatSide; group: string | null; size: number; table: SeatPublicTable | null; tablemates?: string[]; tablemates_total?: number }
 export interface SeatPublicSearch { state: 'ok' | 'lookup_off' | 'too_short' | 'busy' | 'draft' | 'closed' | 'not_found'; results: SeatPublicMatch[]; more: boolean; too_many: boolean }
 export interface SeatPublicParty {
   name: string; nickname: string | null; side: SeatSide; invited: { adults: number; kids: number }; size: number
-  table: SeatPublicTable | null; tablemates?: string[]; checked_in: boolean
+  table: SeatPublicTable | null; tablemates?: string[]; tablemates_total?: number; checked_in: boolean
   rsvp: { status: SeatRsvp; adults: number | null; kids: number | null; no_pork: boolean; vegetarian: boolean; allergy: string | null; message: string | null; answered_at: string | null }
   rsvp_editable: boolean; rsvp_allow_more: boolean
 }
@@ -713,7 +713,7 @@ export function parseSeatEvent(raw: unknown): SeatEvent | null {
     rsvp_open_enabled: bool(o.rsvp_open_enabled),
     rsvp_deadline: dateKeyN(o.rsvp_deadline),
     rsvp_allow_more: bool(o.rsvp_allow_more),
-    show_tablemates: bool(o.show_tablemates),
+    show_tablemates: bool(o.show_tablemates, true),
     en_enabled: bool(o.en_enabled, true),
     welcome_text: strN(o.welcome_text),
     welcome_text_en: strN(o.welcome_text_en),

@@ -15,6 +15,11 @@ export async function setup(ctx, st) {
   st.t = s.t;
   const s2 = await seedEvent(st.u.sstaff, { name1: 'อีก', name2: 'งาน', event_date: addDays(st.today, 7) });
   st.ev2 = s2.event;
+  // fix-13 เปิดเพื่อนร่วมโต๊ะเป็นค่าเริ่มต้น — ไฟล์นี้ตรวจคำตอบแบบ "ปิด" เป็นหลัก (ทดสอบตอนเปิดในข้อของมันเอง + 97-seat-tablemates)
+  for (const ev of [st.ev, st.ev2]) {
+    const cur = await reloadEvent(st.u.sstaff, ev.id);
+    await st.u.sstaff.rpc('seat_update_event', { p: { id: ev.id, updated_at: cur.updated_at, show_tablemates: false } });
+  }
   st.gWork = await st.u.sstaff.rpc('seat_save_group', { p: { event_id: st.ev.id, client_id: uuid(), name: 'เพื่อนที่ทำงาน', color: '#123456' } });
   st.gHidden = await st.u.sstaff.rpc('seat_save_group', { p: { event_id: st.ev.id, client_id: uuid(), name: 'ญาติลับ', show_public: false } });
   st.A = await party(st.u.sstaff, st.ev.id, { name: 'คุณนุ่น ใจดี', nickname: 'นุ่น', phone: '0811110001', note: 'NOTE-A-SECRET',
@@ -186,9 +191,9 @@ export function register(test) {
     const extra = await party(st.u.sstaff, st.ev.id, { name: 'Mr. John Smith', table_id: st.t.a1.id });
     const gone = await party(st.u.sstaff, st.ev.id, { name: 'ไม่มา ร่วมโต๊ะ', table_id: st.t.a1.id, rsvp: 'no' });
     const r = await pub(ctx, st, 'seat_pub_search', { p_slug: st.ev.slug, p_q: 'สายลม' });
-    eq(r.results[0].tablemates, ['John', 'นุ่น']);
+    eq([r.results[0].tablemates, r.results[0].tablemates_total], [['John', 'นุ่น'], 2]);
     const p = await pub(ctx, st, 'seat_pub_party', { p_slug: st.ev.slug, p_token: st.A.token });
-    eq(p.party.tablemates, ['John', 'นุ่น']);
+    eq([p.party.tablemates, p.party.tablemates_total], [['John', 'นุ่น'], 2]);
     await st.u.sstaff.rpc('seat_delete_parties', { p_event_id: st.ev.id, p_ids: `{${extra.id},${gone.id}}`, p_reason: 'ล้างทดสอบ' });
     e = await st.u.sstaff.rpc('seat_update_event', { p: { id: e.id, updated_at: e.updated_at, show_tablemates: false } });
   });

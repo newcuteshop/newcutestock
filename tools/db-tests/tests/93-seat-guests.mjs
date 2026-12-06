@@ -329,11 +329,12 @@ export function register(test) {
 
   test('แก้ข้อมูลงาน: กำหนดการ/ตั้งค่าหน้าแขก ตรวจค่า + ประวัติ', async (ctx, st) => {
     const e = await reloadEvent(st.u.sstaff, st.ev.id);
+    eq(e.show_tablemates, true, 'fix-13: งานใหม่เปิดเพื่อนร่วมโต๊ะเป็นค่าเริ่มต้น');
     const r = await st.u.sstaff.rpc('seat_update_event', { p: { id: e.id, updated_at: e.updated_at,
       schedule: [{ time: '18:00', label: 'เปิดงาน', label_en: 'Opening' }, { time: '19:30:00', label: 'รดน้ำสังข์' }],
-      rsvp_enabled: true, rsvp_deadline: '2098-12-01', show_tablemates: true, wifi_name: 'NWS', wifi_pass: '1234', guest_window_days: 7 } });
+      rsvp_enabled: true, rsvp_deadline: '2098-12-01', show_tablemates: false, wifi_name: 'NWS', wifi_pass: '1234', guest_window_days: 7 } });
     eq(r.schedule, [{ time: '18:00', label: 'เปิดงาน', label_en: 'Opening' }, { time: '19:30', label: 'รดน้ำสังข์', label_en: null }]);
-    eq([r.rsvp_enabled, r.rsvp_deadline, r.show_tablemates, r.wifi_name, r.guest_window_days], [true, '2098-12-01', true, 'NWS', 7]);
+    eq([r.rsvp_enabled, r.rsvp_deadline, r.show_tablemates, r.wifi_name, r.guest_window_days], [true, '2098-12-01', false, 'NWS', 7]);
     for (const [patch, msg] of [
       [{ schedule: [{ time: '25:00', label: 'x' }] }, 'ชั่วโมง:นาที'],
       [{ schedule: Array.from({ length: 21 }, () => ({ time: '10:00', label: 'x' })) }, 'กำหนดการได้ไม่เกิน 20 แถว'],

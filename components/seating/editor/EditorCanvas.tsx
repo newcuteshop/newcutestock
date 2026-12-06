@@ -48,7 +48,7 @@ function quantize(px: number): number {
 }
 
 export default function EditorCanvas({
-  doc, sel, onSelect, onCommit, snapOn, boxMode, freeRotate, stretchRound, fills, bgUrl,
+  doc, sel, onSelect, onCommit, snapOn, boxMode, freeRotate, stretchRound, showNames = false, fills, bgUrl,
   calibrate, onCalibratePoint, onDropKind, apiRef, className, ariaLabel,
 }: {
   doc: LayoutDoc
@@ -56,6 +56,8 @@ export default function EditorCanvas({
   onSelect: (ids: string[]) => void
   onCommit: (doc: LayoutDoc, sel?: string[]) => void
   snapOn: boolean
+  /** ชื่อโซน/วัตถุบนผัง (ค่าเริ่มต้นปิด — บอสสั่ง 06/12/2569 รกตา ; ชื่อดูที่แผงขวาตอนคลิก / ชี้เมาส์) */
+  showNames?: boolean
   boxMode: boolean
   freeRotate: boolean
   stretchRound: boolean
@@ -405,6 +407,7 @@ export default function EditorCanvas({
         bgUrl={bgUrl}
         showGrid
         showEntrance
+        objectLabels={showNames}
         viewBox={pz.viewBox}
         pxPerM={detail}
         ariaLabel={ariaLabel}

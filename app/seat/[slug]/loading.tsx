@@ -2,7 +2,7 @@
 export default function SeatLoading() {
   return (
     <div className="flex flex-1 flex-col pt-safe" role="status" aria-busy="true">
-      <span className="sr-only">กำลังโหลด… / Loading…</span>
+      <span className="sr-only">กำลังโหลด…</span>
       <div className="mx-auto flex w-full max-w-3xl items-center gap-2.5 px-4 pt-3 sm:px-6">
         <div className="skeleton h-9 w-9 rounded-lg" />
         <div className="skeleton h-4 w-32" />

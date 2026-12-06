@@ -31,7 +31,6 @@ export default function AssignMap({
         viewBox={pz.viewBox}
         pxPerM={pz.pxPerM}
         doc={doc}
-        lang="th"
         fills={fills}
         highlightId={highlightId}
         highlightLabel=""

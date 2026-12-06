@@ -31,14 +31,8 @@ export function notReadyNotice(r: ServerLoad<SeatPublicEvent>) {
     <GuestPlainShell>
       <Notice
         tone="warn"
-        title="ระบบหาโต๊ะยังไม่พร้อมใช้งาน · Not available yet"
-        message={
-          <>
-            กรุณาสอบถามที่โต๊ะลงทะเบียน
-            <br />
-            Please ask at the registration desk.
-          </>
-        }
+        title="ระบบหาโต๊ะยังไม่พร้อมใช้งาน"
+        message="กรุณาสอบถามที่โต๊ะลงทะเบียน"
       />
     </GuestPlainShell>
   )

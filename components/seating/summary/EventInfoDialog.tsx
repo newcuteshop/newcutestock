@@ -195,14 +195,6 @@ export default function EventInfoDialog({ onClose, onSaved }: { onClose(): void;
 
       <div {...tabPanelProps('seat-info', 'info')} hidden={tab !== 'info'} className="space-y-3">
         <CoupleNamesField name1={form.name1} name2={form.name2} onChange={(a, b) => setForm(f => ({ ...f, name1: a, name2: b }))} disabled={busy} />
-        <CoupleNamesField
-          label="ชื่อภาษาอังกฤษ (หน้าแขกแบบอังกฤษ)"
-          name1={form.name1_en}
-          name2={form.name2_en}
-          placeholders={['e.g. Pla', 'e.g. Ton']}
-          onChange={(a, b) => setForm(f => ({ ...f, name1_en: a, name2_en: b }))}
-          disabled={busy}
-        />
         <div className="grid gap-3 sm:grid-cols-2">
           <TextField id="ei-date" label="วันงาน *" type="date" value={form.event_date} onChange={v => set('event_date', v)} disabled={busy}
             hint={isDayKey(form.event_date) ? formatThaiDayLong(form.event_date) : undefined} />
@@ -216,18 +208,15 @@ export default function EventInfoDialog({ onClose, onSaved }: { onClose(): void;
 
       <div {...tabPanelProps('seat-info', 'guest')} hidden={tab !== 'guest'} className="space-y-3">
         <SwitchRow label="เปิดให้แขกค้นหาโต๊ะด้วยชื่อ" on={form.lookup_enabled} onToggle={() => set('lookup_enabled', !form.lookup_enabled)} disabled={busy} />
-        <SwitchRow label="มีปุ่มภาษาอังกฤษบนหน้าแขก" on={form.en_enabled} onToggle={() => set('en_enabled', !form.en_enabled)} disabled={busy} />
         <SwitchRow
           label="แสดงชื่อเล่นเพื่อนร่วมโต๊ะ"
-          note="แขกเห็นเฉพาะชื่อเล่น/ชื่อต้นของคนโต๊ะเดียวกัน ไม่เห็นเบอร์หรือข้อมูลอื่น"
+          note={'เปิดเป็นค่าเริ่มต้น — แขกเห็น "เพื่อนร่วมโต๊ะ (N)" เฉพาะชื่อเล่น/ชื่อต้นของคนโต๊ะเดียวกัน ไม่เห็นเบอร์หรือข้อมูลอื่น'}
           on={form.show_tablemates}
           onToggle={() => set('show_tablemates', !form.show_tablemates)}
           disabled={busy}
         />
         <TextArea id="ei-wel" label="ข้อความต้อนรับ" value={form.welcome_text} max={300} onChange={v => set('welcome_text', v)} disabled={busy} />
-        <TextArea id="ei-wel-en" label="ข้อความต้อนรับ (อังกฤษ)" value={form.welcome_text_en} max={300} onChange={v => set('welcome_text_en', v)} disabled={busy} />
         <TextArea id="ei-ann" label="ประกาศบนหน้าแขก" value={form.announcement} max={300} onChange={v => set('announcement', v)} disabled={busy} />
-        <TextArea id="ei-ann-en" label="ประกาศ (อังกฤษ)" value={form.announcement_en} max={300} onChange={v => set('announcement_en', v)} disabled={busy} />
         <div className="grid gap-3 sm:grid-cols-2">
           <TextField id="ei-wifi" label="ชื่อ Wi-Fi" value={form.wifi_name} max={64} onChange={v => set('wifi_name', v)} disabled={busy} />
           <TextField id="ei-wifi-p" label="รหัส Wi-Fi" value={form.wifi_pass} max={64} onChange={v => set('wifi_pass', v)} disabled={busy} />
@@ -280,11 +269,9 @@ export default function EventInfoDialog({ onClose, onSaved }: { onClose(): void;
                     onClick={() => setForm(f => ({ ...f, schedule: f.schedule.filter(x => x.key !== r.key) }))}><Trash2 {...ICON_SM} /></button>
                 </div>
               </div>
-              <div className="grid gap-2 sm:grid-cols-2">
+              <div>
                 <input className="input" aria-label={`รายการแถวที่ ${i + 1}`} placeholder="เช่น พิธีหลั่งน้ำพระพุทธมนต์" value={r.label} maxLength={80} disabled={busy}
                   onChange={e => setForm(f => ({ ...f, schedule: f.schedule.map(x => (x.key === r.key ? { ...x, label: e.target.value } : x)) }))} />
-                <input className="input" aria-label={`รายการภาษาอังกฤษแถวที่ ${i + 1}`} placeholder="English (ไม่บังคับ)" value={r.label_en} maxLength={80} disabled={busy}
-                  onChange={e => setForm(f => ({ ...f, schedule: f.schedule.map(x => (x.key === r.key ? { ...x, label_en: e.target.value } : x)) }))} />
               </div>
             </li>
           ))}

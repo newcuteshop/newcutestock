@@ -1,6 +1,7 @@
 // ===== ร้านผังงานแต่ง: อ่านคำตอบของฟังก์ชันหน้าแขก seat_pub_* (ไม่ throw) =====
 // ใช้ทั้งฝั่งเซิร์ฟเวอร์ (หน้า SSR) และเบราว์เซอร์ (ผลจาก /api/seat/*) — รูปร่างตาม SeatPublic* ใน lib/seating.ts (§10.2)
 // ค่าที่ผิดรูปแบบถูกทิ้ง/ใช้ค่าเริ่มต้น ; ลิงก์โลโก้รับเฉพาะ http(s) (เซิร์ฟเวอร์แปลงเป็นลิงก์เต็มก่อนส่งแล้ว)
+// หน้าแขกเป็นภาษาไทยเท่านั้น (บอสสั่ง 06/12/2569): ช่องภาษาอังกฤษ (*_en / welcome.en / announcement.en) ถูกทิ้งที่นี่ — ไม่ถึงหน้าจอ
 // ไม่มี import ตอนรัน (หน้าแขกครั้งแรกไม่โหลด lib/seating.ts ทั้งก้อน — งบขนาดหน้า §13.1)
 import type {
   SeatItemType, SeatPublicEvent, SeatPublicItem, SeatPublicMatch, SeatPublicParty,
@@ -55,9 +56,9 @@ function httpUrl(v: unknown): string | null {
   const x = s(v).trim()
   return /^https?:\/\/\S+$/i.test(x) ? x : null
 }
-function thEn(v: unknown): { th: string | null; en: string | null } | undefined {
+function thOnly(v: unknown): { th: string | null; en: string | null } | undefined {
   const o = obj(v)
-  return o ? { th: sN(o.th), en: sN(o.en) } : undefined
+  return o ? { th: sN(o.th), en: null } : undefined
 }
 
 function parseItem(v: unknown): SeatPublicItem | null {
@@ -74,7 +75,7 @@ function parseItem(v: unknown): SeatPublicItem | null {
   if (shape === 'round' || shape === 'rect' || shape === 'square') it.shape = shape
   const role = s(o.role)
   if (['guest', 'head', 'vip', 'kids', 'cocktail', 'lounge'].includes(role)) it.role = role as SeatPublicItem['role']
-  for (const k of ['label', 'label_en', 'code', 'name', 'name_en', 'hint', 'hint_en'] as const) {
+  for (const k of ['label', 'code', 'name', 'hint'] as const) {
     const x = sN(o[k])
     if (x) it[k] = x
   }
@@ -92,7 +93,7 @@ function parseSchedule(v: unknown): SeatScheduleRow[] {
     if (!o) continue
     const label = s(o.label).trim()
     if (!label) continue
-    out.push({ time: hhmm(o.time) ?? '', label, label_en: sN(o.label_en) })
+    out.push({ time: hhmm(o.time) ?? '', label, label_en: null })
   }
   return out
 }
@@ -108,16 +109,16 @@ export function parsePubEvent(raw: unknown): SeatPublicEvent | null {
     shop: { name: s(shopO?.name).trim(), logo_url: httpUrl(shopO?.logo_url) },
   }
   const names = obj(o.names)
-  if (names) ev.names = { name1: s(names.name1), name2: s(names.name2), name1_en: sN(names.name1_en), name2_en: sN(names.name2_en) }
+  if (names) ev.names = { name1: s(names.name1), name2: s(names.name2), name1_en: null, name2_en: null }
   const date = day(o.event_date)
   if (date) ev.event_date = date
   if (state !== 'ok') return ev
   ev.start_time = hhmm(o.start_time)
   const venue = obj(o.venue)
   if (venue) ev.venue = { name: sN(venue.name), address: sN(venue.address), map_url: httpUrl(venue.map_url) }
-  ev.welcome = thEn(o.welcome)
+  ev.welcome = thOnly(o.welcome)
   ev.schedule = parseSchedule(o.schedule)
-  ev.announcement = thEn(o.announcement)
+  ev.announcement = thOnly(o.announcement)
   const wifi = obj(o.wifi)
   ev.wifi = wifi && s(wifi.name).trim() ? { name: s(wifi.name), pass: sN(wifi.pass) } : null
   const f = obj(o.flags)
@@ -126,7 +127,7 @@ export function parsePubEvent(raw: unknown): SeatPublicEvent | null {
     rsvp: f ? b(f.rsvp) : false,
     rsvp_open: f ? b(f.rsvp_open) : false,
     rsvp_deadline: f ? day(f.rsvp_deadline) : null,
-    en: f ? b(f.en) : true,
+    en: false,
     tablemates: f ? b(f.tablemates) : false,
   }
   const map = obj(o.map)
@@ -149,9 +150,9 @@ function parseTable(v: unknown): SeatPublicTable | null {
     id: s(o.id),
     code: s(o.code),
     title: s(o.title),
-    title_en: sN(o.title_en),
+    title_en: null,
     hint: sN(o.hint),
-    hint_en: sN(o.hint_en),
+    hint_en: null,
     seats: Math.max(0, Math.trunc(n(o.seats))),
     free: Math.max(0, Math.trunc(n(o.free))),
   }
@@ -166,7 +167,12 @@ function parseMatchInto(o: Obj): SeatPublicMatch {
     size: Math.max(0, Math.trunc(n(o.size))),
     table: parseTable(o.table),
   }
-  if (Array.isArray(o.tablemates)) m.tablemates = o.tablemates.map(s).filter(Boolean).slice(0, 12)
+  if (Array.isArray(o.tablemates)) {
+    m.tablemates = o.tablemates.map(s).filter(Boolean).slice(0, 12)
+    // จำนวนเพื่อนร่วมโต๊ะทั้งหมด (fix-13) — ไม่มี/ผิดรูปแบบ = เท่าจำนวนรายชื่อ
+    const total = nN(o.tablemates_total)
+    m.tablemates_total = total !== null && total >= m.tablemates.length ? total : m.tablemates.length
+  }
   return m
 }
 

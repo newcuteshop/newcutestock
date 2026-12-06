@@ -6,7 +6,7 @@
 // - "ส่งคำตอบแล้ว" แสดงเฉพาะเมื่อเซิร์ฟเวอร์ยืนยัน (received) เท่านั้น
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { guestUuid, sendOpenRsvp } from './api'
-import { t, type GuestLang } from './i18n'
+import { t } from './i18n'
 import { tf } from './i18nForms'
 import Notice from './Notice'
 import { guestEventPath } from './paths'
@@ -15,7 +15,7 @@ import { BTN_CHOICE, BTN_PRIMARY, BTN_SECONDARY, CARD, LABEL } from './ui'
 
 const PHONE_RE = /^[0-9+ -]*$/
 
-export default function OpenRsvpForm({ slug, lang }: { slug: string; lang: GuestLang }) {
+export default function OpenRsvpForm({ slug }: { slug: string }) {
   const storeKey = `seat-rsvp-cid:${slug}`
   const [name, setName] = useState('')
   const [nickname, setNickname] = useState('')
@@ -78,11 +78,11 @@ export default function OpenRsvpForm({ slug, lang }: { slug: string; lang: Guest
     setErr('')
     const n = name.trim()
     const ph = phone.trim()
-    if (n.length < 2) return setErr(tf('name_needed', lang))
-    if (!status) return setErr(tf('rsvp_pick', lang))
-    if (status === 'yes' && adults + kids < 1) return setErr(tf('need_one', lang))
-    if (!PHONE_RE.test(ph)) return setErr(tf('phone_bad', lang))
-    if (ph && !consent) return setErr(tf('consent_needed', lang))
+    if (n.length < 2) return setErr(tf('name_needed'))
+    if (!status) return setErr(tf('rsvp_pick'))
+    if (status === 'yes' && adults + kids < 1) return setErr(tf('need_one'))
+    if (!PHONE_RE.test(ph)) return setErr(tf('phone_bad'))
+    if (ph && !consent) return setErr(tf('consent_needed'))
     busyRef.current = true
     setBusy(true)
     const res = await sendOpenRsvp(slug, {
@@ -108,21 +108,21 @@ export default function OpenRsvpForm({ slug, lang }: { slug: string; lang: Guest
         cid.current = ''
         setDone(true)
       } else {
-        setErr(t('open_closed', lang))
+        setErr(t('open_closed'))
       }
       return
     }
-    if (res.network || res.unsure) setErr(tf('unsure', lang))
-    else if (res.rateLimited) setErr(tf('send_rate_limited', lang))
-    else if (res.message) setErr(t('server_msg', lang, { message: res.message }))
-    else setErr(tf('send_failed', lang))
+    if (res.network || res.unsure) setErr(tf('unsure'))
+    else if (res.rateLimited) setErr(tf('send_rate_limited'))
+    else if (res.message) setErr(res.message)
+    else setErr(tf('send_failed'))
   }
 
   if (done) {
     return (
-      <Notice tone="ok" title={tf('open_done', lang)} role="status">
-        <a href={guestEventPath(slug)} className={BTN_PRIMARY}>{t('back_event', lang)}</a>
-        <button type="button" className={BTN_SECONDARY} onClick={resetForAnother}>{tf('open_another', lang)}</button>
+      <Notice tone="ok" title={tf('open_done')} role="status">
+        <a href={guestEventPath(slug)} className={BTN_PRIMARY}>{t('back_event')}</a>
+        <button type="button" className={BTN_SECONDARY} onClick={resetForAnother}>{tf('open_another')}</button>
       </Notice>
     )
   }
@@ -130,62 +130,62 @@ export default function OpenRsvpForm({ slug, lang }: { slug: string; lang: Guest
   const req = <span className="text-red-700" aria-hidden="true"> *</span>
   return (
     <form onSubmit={submit} className={`${CARD} p-4 sm:p-6`} aria-labelledby="seat-open-title" noValidate>
-      <h2 id="seat-open-title" className="text-xl font-extrabold text-gray-900">{tf('open_title', lang)}</h2>
-      <p className="mt-1 text-[15px] text-gray-600">{tf('open_intro', lang)}</p>
+      <h2 id="seat-open-title" className="text-xl font-extrabold text-gray-900">{tf('open_title')}</h2>
+      <p className="mt-1 text-[15px] text-gray-600">{tf('open_intro')}</p>
 
-      <label className={`${LABEL} mt-4`} htmlFor="seat-o-name">{tf('name_label', lang)}{req}</label>
+      <label className={`${LABEL} mt-4`} htmlFor="seat-o-name">{tf('name_label')}{req}</label>
       <input id="seat-o-name" className="input !text-base" value={name} maxLength={120} onChange={e => setName(e.target.value)} autoComplete="name" required aria-required="true" />
 
-      <label className={`${LABEL} mt-4`} htmlFor="seat-o-nick">{tf('nickname_label', lang)}</label>
+      <label className={`${LABEL} mt-4`} htmlFor="seat-o-nick">{tf('nickname_label')}</label>
       <input id="seat-o-nick" className="input !text-base" value={nickname} maxLength={60} onChange={e => setNickname(e.target.value)} autoComplete="nickname" />
 
-      <p className={`${LABEL} mt-4`} id="seat-o-side">{tf('side_label', lang)}</p>
+      <p className={`${LABEL} mt-4`} id="seat-o-side">{tf('side_label')}</p>
       <div className="grid grid-cols-1 gap-2 sm:grid-cols-3" role="group" aria-labelledby="seat-o-side">
         {(['groom', 'bride', 'both'] as const).map(s => (
           <button key={s} type="button" className={BTN_CHOICE} aria-pressed={side === s} onClick={() => setSide(s)}>
-            {t(s === 'groom' ? 'side_groom' : s === 'bride' ? 'side_bride' : 'side_both', lang)}
+            {t(s === 'groom' ? 'side_groom' : s === 'bride' ? 'side_bride' : 'side_both')}
           </button>
         ))}
       </div>
 
-      <p className={`${LABEL} mt-4`} id="seat-o-coming">{tf('coming_label', lang)}{req}</p>
+      <p className={`${LABEL} mt-4`} id="seat-o-coming">{tf('coming_label')}{req}</p>
       <div className="grid grid-cols-1 gap-2 sm:grid-cols-2" role="group" aria-labelledby="seat-o-coming">
-        <button type="button" className={BTN_CHOICE} aria-pressed={status === 'yes'} onClick={() => setStatus('yes')}>{tf('open_yes', lang)}</button>
-        <button type="button" className={BTN_CHOICE} aria-pressed={status === 'no'} onClick={() => setStatus('no')}>{tf('open_no', lang)}</button>
+        <button type="button" className={BTN_CHOICE} aria-pressed={status === 'yes'} onClick={() => setStatus('yes')}>{tf('open_yes')}</button>
+        <button type="button" className={BTN_CHOICE} aria-pressed={status === 'no'} onClick={() => setStatus('no')}>{tf('open_no')}</button>
       </div>
 
       {status !== 'no' && (
         <>
           <div className="mt-4 flex flex-wrap gap-6">
-            <Stepper id="seat-o-a" label={tf('adults', lang)} value={adults} min={0} max={20} onChange={setAdults} lang={lang} />
-            <Stepper id="seat-o-k" label={tf('kids', lang)} value={kids} min={0} max={20} onChange={setKids} lang={lang} />
+            <Stepper id="seat-o-a" label={tf('adults')} value={adults} min={0} max={20} onChange={setAdults} />
+            <Stepper id="seat-o-k" label={tf('kids')} value={kids} min={0} max={20} onChange={setKids} />
           </div>
           <div className="mt-4 flex flex-wrap gap-2">
-            <button type="button" className={BTN_CHOICE} aria-pressed={noPork} onClick={() => setNoPork(v => !v)}>{tf('no_pork', lang)}</button>
-            <button type="button" className={BTN_CHOICE} aria-pressed={veg} onClick={() => setVeg(v => !v)}>{tf('vegetarian', lang)}</button>
+            <button type="button" className={BTN_CHOICE} aria-pressed={noPork} onClick={() => setNoPork(v => !v)}>{tf('no_pork')}</button>
+            <button type="button" className={BTN_CHOICE} aria-pressed={veg} onClick={() => setVeg(v => !v)}>{tf('vegetarian')}</button>
           </div>
-          <label className={`${LABEL} mt-4`} htmlFor="seat-o-allergy">{tf('allergy', lang)}</label>
+          <label className={`${LABEL} mt-4`} htmlFor="seat-o-allergy">{tf('allergy')}</label>
           <input id="seat-o-allergy" className="input !text-base" value={allergy} maxLength={200} onChange={e => setAllergy(e.target.value)} autoComplete="off" />
         </>
       )}
 
-      <label className={`${LABEL} mt-4`} htmlFor="seat-o-msg">{tf('message', lang)}</label>
+      <label className={`${LABEL} mt-4`} htmlFor="seat-o-msg">{tf('message')}</label>
       <textarea id="seat-o-msg" className="input min-h-[88px] !text-base" value={message} maxLength={500} rows={3} onChange={e => setMessage(e.target.value)} />
 
-      <label className={`${LABEL} mt-4`} htmlFor="seat-o-phone">{tf('phone_label', lang)}</label>
+      <label className={`${LABEL} mt-4`} htmlFor="seat-o-phone">{tf('phone_label')}</label>
       <input id="seat-o-phone" className="input !text-base" type="tel" inputMode="tel" value={phone} maxLength={30} onChange={e => setPhone(e.target.value)} autoComplete="tel" />
       {phone.trim() && (
         <label className="mt-2 flex min-h-[44px] cursor-pointer items-start gap-3 text-[15px] text-gray-800">
           <input type="checkbox" className="mt-1 h-5 w-5 shrink-0 accent-[rgb(var(--c-brand-600))]" checked={consent} onChange={e => setConsent(e.target.checked)} />
-          <span>{tf('consent', lang)}</span>
+          <span>{tf('consent')}</span>
         </label>
       )}
 
-      <p className="mt-4 rounded-lg bg-gray-50 px-3 py-2.5 text-sm leading-relaxed text-gray-700">{tf('privacy', lang)}</p>
+      <p className="mt-4 rounded-lg bg-gray-50 px-3 py-2.5 text-sm leading-relaxed text-gray-700">{tf('privacy')}</p>
 
       {err && <p className="mt-3 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700" role="alert">{err}</p>}
       <button type="submit" className={`${BTN_PRIMARY} mt-4 w-full`} disabled={busy}>
-        {busy ? tf('sending', lang) : tf('submit', lang)}
+        {busy ? tf('sending') : tf('submit')}
       </button>
     </form>
   )

@@ -11,14 +11,8 @@ export default function SeatIndex() {
     <GuestPlainShell>
       <Notice
         tone="info"
-        title="ลิงก์ไม่ครบ · Incomplete link"
-        message={
-          <>
-            สแกน QR ที่หน้างาน หรือเปิดลิงก์ที่เจ้าภาพส่งให้ทาง LINE (ลิงก์จะมีรหัสยาวต่อท้าย)
-            <br />
-            Please scan the QR code at the venue or open the link the hosts sent you.
-          </>
-        }
+        title="ลิงก์ไม่ครบ"
+        message="สแกนคิวอาร์โค้ดที่หน้างาน หรือเปิดลิงก์ที่เจ้าภาพส่งให้ทางไลน์ (ลิงก์จะมีรหัสยาวต่อท้าย)"
       />
     </GuestPlainShell>
   )

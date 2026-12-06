@@ -3,7 +3,7 @@
 // ปุ่มไอคอนทุกปุ่มมี aria-label ภาษาไทย ; ปุ่มเปิด/ปิดใช้ aria-pressed
 import clsx from 'clsx'
 import {
-  AlertTriangle, BoxSelect, Check, CloudOff, Grid3x3, List, Loader2, Magnet, Maximize, Plus, Redo2, RotateCw, Undo2, ZoomIn, ZoomOut,
+  AlertTriangle, BoxSelect, Check, CloudOff, Grid3x3, List, Loader2, Magnet, Type, Maximize, Plus, Redo2, RotateCw, Undo2, ZoomIn, ZoomOut,
 } from 'lucide-react'
 import { ICON_SM } from '@/components/theme/icons'
 import { formatThaiTime } from '@/lib/format'
@@ -43,6 +43,8 @@ export default function Toolbar(p: {
   onFit: () => void
   snapOn: boolean
   onSnap: () => void
+  showNames: boolean
+  onNames: () => void
   boxMode: boolean
   onBox: () => void
   freeRotate: boolean
@@ -73,6 +75,7 @@ export default function Toolbar(p: {
       <button type="button" className="btn-icon" aria-label="ดูทั้งผัง" title="ดูทั้งผัง" onClick={p.onFit}><Maximize {...ICON_SM} /></button>
       <span className="mx-0.5 hidden h-6 w-px bg-gray-200 sm:block" aria-hidden="true" />
       <Toggle on={p.snapOn} onClick={p.onSnap} label="ดูดเข้ากริด"><Magnet {...ICON_SM} /></Toggle>
+      <Toggle on={p.showNames} onClick={p.onNames} label="แสดงชื่อโซน/วัตถุบนผัง"><Type {...ICON_SM} /></Toggle>
       <Toggle on={p.boxMode} onClick={p.onBox} label="เลือกหลายชิ้น (ลากกรอบ)"><BoxSelect {...ICON_SM} /></Toggle>
       <Toggle on={p.freeRotate} onClick={p.onFreeRotate} label="หมุนอิสระ (ไม่ล็อกทีละ 15°)"><RotateCw {...ICON_SM} /></Toggle>
       <Toggle on={p.listView} onClick={p.onList} label="มุมมองรายการโต๊ะ">{p.listView ? <Grid3x3 {...ICON_SM} /> : <List {...ICON_SM} />}</Toggle>

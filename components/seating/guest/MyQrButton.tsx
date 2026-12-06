@@ -4,10 +4,10 @@
 // โต๊ะลงทะเบียนสแกนด้วยหน้าหน้างาน (parseSeatQrText อ่าน /seat/<slug>/p/<token>) → เช็คอินได้ทันทีไม่ต้องพิมพ์ชื่อ
 import { useState } from 'react'
 import { guestPartyPath } from './paths'
-import { t, type GuestLang } from './i18n'
+import { t } from './i18n'
 import { BTN_SECONDARY, Icon } from './ui'
 
-export default function MyQrButton({ slug, token, name, lang }: { slug: string; token: string; name: string; lang: GuestLang }) {
+export default function MyQrButton({ slug, token, name }: { slug: string; token: string; name: string }) {
   const [url, setUrl] = useState<string | null>(null)
   const [open, setOpen] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -36,16 +36,16 @@ export default function MyQrButton({ slug, token, name, lang }: { slug: string; 
     <div className="mt-4 text-center">
       <button type="button" className={BTN_SECONDARY} aria-expanded={open} aria-controls="seat-my-qr" onClick={toggle}>
         <Icon name="qr" />
-        {open ? t('my_qr_hide', lang) : t('my_qr', lang)}
+        {open ? t('my_qr_hide') : t('my_qr')}
       </button>
       <div id="seat-my-qr" hidden={!open} className="mt-3">
-        {busy && <div className="skeleton mx-auto h-60 w-60 rounded-lg" role="status" aria-label={t('loading', lang)} />}
-        {failed && !busy && <p className="text-sm text-red-700" role="alert">{t('my_qr_fail', lang)}</p>}
+        {busy && <div className="skeleton mx-auto h-60 w-60 rounded-lg" role="status" aria-label={t('loading')} />}
+        {failed && !busy && <p className="text-sm text-red-700" role="alert">{t('my_qr_fail')}</p>}
         {url && !busy && (
           <>
             {/* eslint-disable-next-line @next/next/no-img-element -- QR เป็น data URL ที่สร้างในเครื่อง */}
-            <img src={url} alt={t('my_qr_alt', lang, { name })} width={240} height={240} className="mx-auto h-60 w-60 rounded-lg border border-gray-200 bg-white" />
-            <p className="mt-2 text-sm text-gray-600">{t('my_qr_hint', lang)}</p>
+            <img src={url} alt={t('my_qr_alt', { name })} width={240} height={240} className="mx-auto h-60 w-60 rounded-lg border border-gray-200 bg-white" />
+            <p className="mt-2 text-sm text-gray-600">{t('my_qr_hint')}</p>
           </>
         )}
       </div>

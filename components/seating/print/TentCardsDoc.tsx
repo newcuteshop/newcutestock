@@ -16,7 +16,7 @@ function Face({ t, couple, qr, flip }: { t: TableInfo; couple: string; qr: strin
       }}
     >
       <div style={{ flex: '1 1 auto', minWidth: 0, textAlign: qr ? 'left' : 'center' }}>
-        <p style={{ fontSize: u(6), fontWeight: 600, color: 'rgb(var(--c-brand-700))' }}>โต๊ะ · Table</p>
+        <p style={{ fontSize: u(6), fontWeight: 600, color: 'rgb(var(--c-brand-700))' }}>โต๊ะ</p>
         <p style={{ fontSize: u(30), fontWeight: 800, lineHeight: 1.05, color: '#111111' }}>{t.code || '-'}</p>
         {t.table.name && <p style={{ fontSize: u(5.5), fontWeight: 600 }}>{t.title}</p>}
         <p style={{ fontSize: u(3.6), marginTop: u(1.5), color: '#444444' }}>{couple}</p>

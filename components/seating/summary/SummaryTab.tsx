@@ -53,7 +53,6 @@ export default function SummaryTab({ active }: { active: boolean }): JSX.Element
     event.rsvp_enabled ? `รับตอบรับผ่านลิงก์ส่วนตัว${event.rsvp_deadline ? ` ถึง ${formatThaiDate(event.rsvp_deadline)}` : ''}` : 'ไม่รับตอบรับ',
     event.rsvp_open_enabled ? 'เปิดตอบรับแบบเปิด' : null,
     event.show_tablemates ? 'แสดงเพื่อนร่วมโต๊ะ' : null,
-    event.en_enabled ? 'มีภาษาอังกฤษ' : null,
     `เปิดหน้าแขกถึง ${event.guest_window_days} วันหลังงาน`,
     `เผื่อที่ว่าง ${event.spare_seats} ที่/โต๊ะ`,
     event.kids_take_seat ? 'เด็กนับที่นั่ง' : 'เด็กไม่นับที่นั่ง',
@@ -77,7 +76,6 @@ export default function SummaryTab({ active }: { active: boolean }): JSX.Element
             <dt className="text-gray-600">บ่าวสาว</dt>
             <dd className="font-semibold text-gray-900 break-words">
               {coupleTitle(event)}
-              {(event.name1_en || event.name2_en) && <span className="block font-normal text-gray-600">{coupleTitle({ name1: event.name1_en, name2: event.name2_en })}</span>}
             </dd>
             <dt className="text-gray-600">วันเวลา</dt>
             <dd className="text-gray-900">{formatThaiDayLong(event.event_date)}{event.start_time ? ` · ${event.start_time} น.` : ''}</dd>

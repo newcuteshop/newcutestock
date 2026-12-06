@@ -6,7 +6,7 @@
 import { useMemo, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import clsx from 'clsx'
-import { AlertTriangle, CalendarPlus, ChevronDown, ChevronUp, Loader2 } from 'lucide-react'
+import { AlertTriangle, CalendarPlus, Loader2 } from 'lucide-react'
 import { ICON_SM } from '@/components/theme/icons'
 import { DialogMessage } from '@/components/rental/booking/DialogShell'
 import { createClient } from '@/lib/supabase/client'
@@ -36,9 +36,6 @@ export default function NewEventForm({
 
   const [name1, setName1] = useState('')
   const [name2, setName2] = useState('')
-  const [showEn, setShowEn] = useState(false)
-  const [name1En, setName1En] = useState('')
-  const [name2En, setName2En] = useState('')
   const [date, setDate] = useState('')
   const [time, setTime] = useState('')
   const [source, setSource] = useState<Source>(copyOk ? 'copy' : firstVenue ? 'venue' : 'blank')
@@ -90,7 +87,6 @@ export default function NewEventForm({
     const p: Record<string, unknown> = {
       client_id: clientId.current,
       name1: name1.trim(), name2: name2.trim(),
-      name1_en: name1En.trim() || null, name2_en: name2En.trim() || null,
       event_date: date, start_time: time || null,
     }
     if (source === 'venue') {
@@ -164,26 +160,6 @@ export default function NewEventForm({
         disabled={busy}
         idBase="new-couple"
       />
-
-      <div>
-        <button type="button" className="btn-ghost -ml-2" aria-expanded={showEn} onClick={() => setShowEn(v => !v)}>
-          {showEn ? <ChevronUp {...ICON_SM} /> : <ChevronDown {...ICON_SM} />}
-          ชื่อภาษาอังกฤษ (ไม่บังคับ)
-        </button>
-        {showEn && (
-          <div className="mt-2">
-            <CoupleNamesField
-              label="ชื่อภาษาอังกฤษ"
-              name1={name1En}
-              name2={name2En}
-              placeholders={['e.g. Pla', 'e.g. Ton']}
-              onChange={(a, b) => { setName1En(a); setName2En(b) }}
-              disabled={busy}
-              idBase="new-couple-en"
-            />
-          </div>
-        )}
-      </div>
 
       <div className="grid gap-4 sm:grid-cols-2">
         <div>

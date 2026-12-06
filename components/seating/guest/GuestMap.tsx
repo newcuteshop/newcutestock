@@ -1,22 +1,112 @@
 'use client'
 // ===== ร้านผังงานแต่ง: แผนที่ของแขก (LayoutSvg แบบสาธารณะ + เลื่อน/ถ่างซูมด้วยนิ้ว) =====
-// - หมุนตาม view_rot ของผัง (ผังร้านตั้งต้น: ทางเข้าอยู่ล่างจอ) · หมุด "ทางเข้า / Enter here" มาจาก LayoutSvg
-// - มีโต๊ะที่ต้องเน้น → เปิดมาที่โต๊ะนั้นพร้อมหมุดทางเข้า (ไกลเกิน 50 ม. = รอบโต๊ะ 20 ม.) + วงหนา + ป้าย "โต๊ะของคุณ" (ป้ายเปลี่ยนได้ เช่น QR โต๊ะ)
+// - หมุนตาม view_rot ของผัง (ผังร้านตั้งต้น: ทางเข้าอยู่ล่างจอ) · หมุด "ทางเข้า" มาจาก LayoutSvg
+// - มีโต๊ะที่ต้องเน้น → เปิดมาที่โต๊ะนั้นพร้อมหมุดทางเข้า (ไกลเกิน 50 ม. = รอบโต๊ะ 20 ม.) + กรอบสีแดงหนารอบโต๊ะ + ป้ายแดง "โต๊ะของคุณ"
+//   (highlightTone="red" — บอสสั่ง 06/12/2569 ; ป้ายเปลี่ยนได้ เช่น QR โต๊ะ) ; โต๊ะอื่นจางลงเหมือนเดิม ; ภาษาไทยเท่านั้น
+// - ปุ่มซูม +/− ซูมรอบโต๊ะที่เน้น (ถ้าโต๊ะอยู่ในจอ) แล้วขยับให้กรอบแดง + ป้ายยังอยู่ในจอและไม่อยู่ใต้ปุ่ม ; ไม่มีโต๊ะ/โต๊ะอยู่นอกจอ = ซูมรอบกลางจอ
+//   มุมมองที่เปิดมา / "กลับไปที่โต๊ะ" ถอยออกพอให้กรอบ + ป้ายไม่ชนขอบและไม่อยู่ใต้ปุ่มซูม (มุมขวาบน)
+// - ดูทั้งห้อง: กรอบที่พอดีจอรวมหมุด + คำว่า "ทางเข้า" ด้วย (ทางเข้าอยู่ริมห้อง ป้ายอยู่นอกห้อง — จอกว้างเคยตัดคำ)
 // - ปุ่ม "อยู่ตรงไหน" (landmark) → เน้นทุกจุดของประเภทนั้นและขยับมุมมองให้เห็นครบ
 // - ไม่มีรูปพื้นหลัง/ของที่ร้านซ่อนไว้ (ข้อมูลจาก seat_pub_event คัดมาแล้ว)
 // - ตัวอักษรในแผนที่บังคับน้ำหนัก 800 (หน้าแขกใช้ Prompt แค่ 400/800)
-import { useEffect, useMemo, useRef } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { LayoutItem, SeatLandmark } from '@/lib/seating'
 import { itemLandmark } from '@/lib/seatingItems'
-import { docBBox, fitViewBox, focusViewBox, itemBBox, mainEntrance, unionBBox, viewBBox, viewTransform, type BBox } from '@/lib/seatingGeo'
-import LayoutSvg, { type PublicMap } from '@/components/seating/map/LayoutSvg'
+import { docBBox, fitViewBox, focusViewBox, itemBBox, mainEntrance, unionBBox, viewBBox, viewTransform, type BBox, type Pt } from '@/lib/seatingGeo'
+import LayoutSvg, { DEFAULT_HIGHLIGHT_LABEL, highlightGeometry, mapMarkFs, type PublicMap } from '@/components/seating/map/LayoutSvg'
 import usePanZoom from '@/components/seating/map/usePanZoom'
-import { t, type GuestLang } from './i18n'
+import { t } from './i18n'
 import { BTN_SECONDARY, Icon, ICON_BTN } from './ui'
+
+type Size = { w: number; h: number }
+
+const MIN_W = 4
+const FIT_PAD = 1
+// คอลัมน์ปุ่มซูมมุมขวาบน (right-2 top-2 · ปุ่ม 44px สองปุ่ม ห่าง 6px) + ระยะเผื่อ 6px — พิกเซลบนจอ
+const BTN_COL_W = 8 + 44 + 6
+const BTN_COL_H = 8 + 44 + 6 + 44 + 6
+const EDGE = 6
+
+const boxKey = (b: BBox) => `${b.x}|${b.y}|${b.w}|${b.h}`
+
+/** พื้นที่ที่เห็นจริงบนจอ (preserveAspectRatio meet — กว้าง/สูงกว่า viewBox ด้านใดด้านหนึ่ง) */
+function visibleBox(vb: BBox, size: Size): { box: BBox; s: number } {
+  const s = Math.min(size.w / vb.w, size.h / vb.h)
+  const ox = (size.w - vb.w * s) / 2
+  const oy = (size.h - vb.h * s) / 2
+  return { box: { x: vb.x - ox / s, y: vb.y - oy / s, w: size.w / s, h: size.h / s }, s }
+}
+
+/** กล่องของกรอบแดง + ป้ายเหนือโต๊ะ ที่มุมมองกว้าง vbW (ตรงกับที่ LayoutSvg วาด) */
+function markBox(table: BBox, vbW: number, label: string): BBox {
+  const g = highlightGeometry(table, mapMarkFs(vbW), label, true)
+  return g.badge ? unionBBox([g.frame, g.badge]) : g.frame
+}
+
+/** ช่วง [a, b] ต้องเลื่อนเท่าไรให้อยู่ใน [lo, hi] (ยาวกว่าช่วง = ไม่เลื่อน) */
+function fitShift(lo: number, hi: number, a: number, b: number): number {
+  if (b - a >= hi - lo) return 0
+  if (a < lo) return a - lo
+  if (b > hi) return b - hi
+  return 0
+}
+
+/** ต้องเลื่อนกรอบ/ป้ายไปเท่าไร (เมตร, ทิศ +x = เลื่อนมุมมองไปขวา) ให้อยู่ในจอ ไม่ชิดขอบ และไม่อยู่ใต้คอลัมน์ปุ่มซูม ; ใหญ่กว่าจอ = 0 */
+function markShift(vb: BBox, size: Size, table: BBox, label: string): { dx: number; dy: number } {
+  const { box: vis, s } = visibleBox(vb, size)
+  const k = markBox(table, vb.w, label)
+  const m = EDGE / s
+  let dx = fitShift(vis.x + m, vis.x + vis.w - m, k.x, k.x + k.w)
+  let dy = fitShift(vis.y + m, vis.y + vis.h - m, k.y, k.y + k.h)
+  // คอลัมน์ปุ่มซูม (มุมขวาบนของจอ) หลังเลื่อนแล้ว
+  const colL = vis.x + dx + vis.w - BTN_COL_W / s
+  const colB = vis.y + dy + BTN_COL_H / s
+  if (k.x + k.w > colL && k.y < colB) {
+    const moveX = k.x + k.w - colL // เลื่อนมุมมองไปขวา = กรอบไปทางซ้าย
+    const okX = k.x - (dx + moveX) >= vis.x + m
+    const moveY = colB - k.y // เลื่อนมุมมองขึ้น = กรอบลงล่าง
+    const okY = k.y + k.h + moveY - dy <= vis.y + vis.h - m
+    if (okX && (!okY || moveX <= moveY)) dx += moveX
+    else if (okY) dy -= moveY
+  }
+  return { dx, dy }
+}
+
+/** มุมมองที่เปิดมา/กลับไปที่โต๊ะ: ถอยออก (ไม่เลื่อน — ทางเข้ายังอยู่ในจอ) จนกรอบ + ป้ายไม่ชนขอบและไม่อยู่ใต้ปุ่มซูม */
+function roomForMark(b0: BBox, size: Size, table: BBox, label: string): BBox {
+  if (!(size.w > 0 && size.h > 0)) return b0
+  let b = b0
+  for (let i = 0; i < 6; i++) {
+    const { dx, dy } = markShift(b, size, table, label)
+    if (Math.abs(dx) < 0.01 && Math.abs(dy) < 0.01) return b
+    const ax = Math.abs(dx)
+    const ay = Math.abs(dy)
+    // ขยายฝั่งที่ต้องการ (ดึงขอบด้านนั้นออกไป) — กึ่งกลางเลื่อนตาม กรอบจึงขยับเข้ามาในจอ
+    b = {
+      x: dx < 0 ? b.x - ax * 2 : b.x,
+      y: dy < 0 ? b.y - ay * 2 : b.y,
+      w: b.w + ax * 2,
+      h: b.h + ay * 2,
+    }
+  }
+  return b
+}
+
+/** กรอบของทั้งห้อง + หมุด/คำว่า "ทางเข้า" (หมุดอยู่เหนือจุด ป้ายอยู่ใต้จุด — ขนาดตามความกว้างมุมมอง) */
+function withEntranceMark(c: BBox, p: Pt | null, aspect: number): BBox {
+  if (!p) return c
+  let out = c
+  for (let i = 0; i < 3; i++) {
+    const w = Math.max(out.w + FIT_PAD * 2, aspect > 0 ? (out.h + FIT_PAD * 2) * aspect : 0)
+    const fs = mapMarkFs(w)
+    const pin = fs * 1.5 * 1.95
+    out = unionBBox([c, { x: p.x - fs * 2.6, y: p.y - pin, w: fs * 5.2, h: pin + fs * 1.75 }])
+  }
+  return out
+}
 
 export default function GuestMap({
   map,
-  lang,
   highlightId,
   highlightLabel,
   landmark,
@@ -24,7 +114,6 @@ export default function GuestMap({
   showTableButton = true,
 }: {
   map: PublicMap
-  lang: GuestLang
   highlightId: string | null
   /** ป้ายเหนือโต๊ะที่เน้น (ไม่ส่ง = "โต๊ะของคุณ") */
   highlightLabel?: string
@@ -33,8 +122,16 @@ export default function GuestMap({
   showTableButton?: boolean
 }) {
   const view = useMemo(() => viewTransform(map), [map])
-  const content = useMemo(() => viewBBox(docBBox({ room: map.room, items: map.items as LayoutItem[] }), view), [map, view])
+  // สัดส่วนจอของแผนที่ (รู้หลังวาดครั้งแรก) — ใช้คำนวณขนาดป้าย "ทางเข้า" ตอนดูทั้งห้อง
+  const [aspect, setAspect] = useState(0)
+  const content = useMemo(() => {
+    const ent = mainEntrance(map.items)
+    const room = viewBBox(docBBox({ room: map.room, items: map.items as LayoutItem[] }), view)
+    return withEntranceMark(room, ent ? view.toView({ x: ent.x, y: ent.y }) : null, aspect)
+  }, [map, view, aspect])
   const target = highlightId ? map.items.find(i => i.id === highlightId && i.type === 'table') ?? null : null
+  const targetBox = useMemo(() => (target ? viewBBox(itemBBox(target), view) : null), [target, view])
+  const label = highlightLabel ?? DEFAULT_HIGHLIGHT_LABEL
   // เปิดมาให้เห็นทั้งโต๊ะและหมุดทางเข้า (แขกเห็นทางเดินจากทางเข้า) ; ทางเข้าไกลเกิน 50 ม. → เฉพาะรอบโต๊ะ (โต๊ะเล็กเกินบนมือถือ)
   const tableBox = useMemo<BBox | null>(() => {
     if (!target) return null
@@ -46,7 +143,37 @@ export default function GuestMap({
     return fitViewBox(u, 0, 2)
   }, [target, view, map.items])
 
-  const pz = usePanZoom({ content, pad: 1, initial: tableBox, minWidth: 4, wheel: 'ctrl' })
+  const pz = usePanZoom({ content, pad: FIT_PAD, initial: tableBox, minWidth: MIN_W, wheel: 'ctrl' })
+  const size = pz.size
+
+  useEffect(() => {
+    const a = size.w > 0 && size.h > 0 ? Math.round((size.w / size.h) * 100) / 100 : 0
+    if (a > 0) setAspect(prev => (prev === a ? prev : a))
+  }, [size.w, size.h])
+
+  /** มุมมองรอบโต๊ะที่กรอบ + ป้ายเห็นครบ (ยังไม่รู้ขนาดจอ = กรอบเดิม) */
+  const tableView = (b: BBox): BBox => (targetBox ? roomForMark(b, size, targetBox, label) : b)
+
+  // มุมมองรอบโต๊ะที่ตั้งให้เอง (เปิดมา / กลับไปที่โต๊ะ / เปลี่ยนโต๊ะ) — ขนาดแผนที่เปลี่ยน (หมุนจอ, แถบของ LINE ยุบ/ขยาย ฯลฯ)
+  // และผู้ใช้ยังไม่ได้เลื่อน/ซูมเอง → คำนวณใหม่ให้กรอบ + ป้ายยังไม่อยู่ใต้ปุ่มซูม ; เลื่อน/ซูมเองแล้ว = ไม่ยุ่ง
+  const autoView = useRef<string | null>(tableBox ? boxKey(tableBox) : null)
+  const autoPending = useRef(false)
+  const focusTable = (b: BBox) => {
+    autoPending.current = true
+    pz.focus(tableView(b))
+  }
+  useEffect(() => {
+    if (autoPending.current) {
+      autoPending.current = false
+      autoView.current = boxKey(pz.viewBox)
+    }
+  }, [pz.viewBox])
+  useEffect(() => {
+    if (!tableBox || !(size.w > 0 && size.h > 0)) return
+    if (autoView.current !== boxKey(pz.viewBox)) return
+    focusTable(tableBox)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [size.w, size.h])
 
   // เปลี่ยนโต๊ะที่เน้น (ผลค้นหาใหม่/รีเฟรชแล้วย้ายโต๊ะ) → ไปที่โต๊ะนั้น
   const tableKey = tableBox ? `${tableBox.x}|${tableBox.y}` : ''
@@ -54,11 +181,31 @@ export default function GuestMap({
   useEffect(() => {
     if (tableKey === lastTable.current) return
     lastTable.current = tableKey
-    if (tableBox) pz.focus(tableBox)
-    else pz.fit()
+    if (tableBox) focusTable(tableBox)
+    else {
+      autoView.current = null
+      pz.fit()
+    }
     // pz.focus/fit คงที่ (useCallback) — ขึ้นกับตำแหน่งโต๊ะเท่านั้น
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tableKey])
+
+  // ปุ่มซูม: โต๊ะที่เน้นอยู่ในจอ → ซูมรอบโต๊ะ (โต๊ะอยู่กับที่) แล้วเลื่อนให้กรอบ + ป้ายยังเห็นครบถ้าพอดีจอ
+  //   ไม่มีโต๊ะ / โต๊ะอยู่นอกจอ / ยังไม่รู้ขนาดจอ → ซูมรอบกลางจอเหมือนเดิม
+  function zoomButton(factor: number) {
+    const cur = pz.viewBox
+    if (!targetBox || !(size.w > 0 && size.h > 0)) { pz.zoomBy(factor); return }
+    const vis = visibleBox(cur, size).box
+    const c = { x: targetBox.x + targetBox.w / 2, y: targetBox.y + targetBox.h / 2 }
+    if (c.x < vis.x || c.x > vis.x + vis.w || c.y < vis.y || c.y > vis.y + vis.h) { pz.zoomBy(factor); return }
+    const maxW = Math.max(content.w, content.h, 10) * 3
+    const w = Math.min(Math.max(cur.w * factor, MIN_W), maxW)
+    const f = w / cur.w
+    if (Math.abs(f - 1) < 1e-6) return
+    const next = { x: c.x - (c.x - cur.x) * f, y: c.y - (c.y - cur.y) * f, w, h: cur.h * f }
+    const { dx, dy } = markShift(next, size, targetBox, label)
+    pz.focus({ x: next.x + dx, y: next.y + dy, w: next.w, h: next.h })
+  }
 
   // ปุ่ม "อยู่ตรงไหน" → ขยับให้เห็นทุกจุดของประเภทนั้น (+ โต๊ะของแขกถ้ามี ให้เห็นทางระหว่างกัน)
   useEffect(() => {
@@ -83,7 +230,7 @@ export default function GuestMap({
           style={style}
           svgProps={handlers}
           publicMap={map}
-          lang={lang}
+          highlightTone="red"
           viewBox={pz.viewBox}
           pxPerM={pz.pxPerM}
           highlightId={target ? target.id : null}
@@ -93,24 +240,24 @@ export default function GuestMap({
           className="block h-[min(56dvh,560px)] min-h-[300px] w-full select-none [&_text]:font-extrabold"
         />
         <div className="absolute right-2 top-2 flex flex-col gap-1.5">
-          <button type="button" className={ICON_BTN} aria-label={t('zoom_in', lang)} onClick={() => pz.zoomBy(0.7)}>
+          <button type="button" className={ICON_BTN} aria-label={t('zoom_in')} onClick={() => zoomButton(0.7)}>
             <Icon name="plus" />
           </button>
-          <button type="button" className={ICON_BTN} aria-label={t('zoom_out', lang)} onClick={() => pz.zoomBy(1 / 0.7)}>
+          <button type="button" className={ICON_BTN} aria-label={t('zoom_out')} onClick={() => zoomButton(1 / 0.7)}>
             <Icon name="minus" />
           </button>
         </div>
       </div>
-      <p className="mt-1.5 text-center text-xs text-gray-500">{t('map_hint', lang)}</p>
+      <p className="mt-1.5 text-center text-xs text-gray-500">{t('map_hint')}</p>
       <div className="mt-2 flex flex-wrap justify-center gap-2">
         <button type="button" className={BTN_SECONDARY} onClick={() => pz.fit()}>
           <Icon name="fit" />
-          {t('view_all', lang)}
+          {t('view_all')}
         </button>
         {target && tableBox && showTableButton && (
-          <button type="button" className={BTN_SECONDARY} onClick={() => pz.focus(tableBox)}>
+          <button type="button" className={BTN_SECONDARY} onClick={() => focusTable(tableBox)}>
             <Icon name="target" />
-            {t('back_to_table', lang)}
+            {t('back_to_table')}
           </button>
         )}
       </div>

@@ -162,7 +162,7 @@ create table if not exists public.seat_events (
   rsvp_open_enabled boolean not null default false,
   rsvp_deadline date,
   rsvp_allow_more boolean not null default false,
-  show_tablemates boolean not null default false,
+  show_tablemates boolean not null default true, -- fix-13 (06/12/2569): ค่าเริ่มต้น = เปิด (ฐานข้อมูลเดิมเปลี่ยนด้วย fix-13)
   en_enabled boolean not null default true,
   welcome_text text check (welcome_text is null or char_length(welcome_text) <= 300),
   welcome_text_en text check (welcome_text_en is null or char_length(welcome_text_en) <= 300),

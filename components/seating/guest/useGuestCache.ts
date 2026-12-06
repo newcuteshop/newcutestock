@@ -39,6 +39,17 @@ function writeRaw(slug: string, v: Partial<GuestCacheData>) {
   }
 }
 
+/** ผลโต๊ะที่เก็บไว้ → ใช้ได้ไหม (ของเก่า/ผิดรูปแบบ = ตัดช่องนั้นทิ้ง ไม่ให้หน้าพังตอนสัญญาณอ่อน) */
+function cachedResult(v: unknown): GuestResult | null {
+  if (!v || typeof v !== 'object') return null
+  const r = v as GuestResult
+  if (typeof r.name !== 'string') return null
+  const out: GuestResult = { ...r }
+  if (r.tablemates !== undefined && !(Array.isArray(r.tablemates) && r.tablemates.every(x => typeof x === 'string'))) delete out.tablemates
+  if (r.tablemates_total !== undefined && !(typeof r.tablemates_total === 'number' && Number.isFinite(r.tablemates_total))) delete out.tablemates_total
+  return out
+}
+
 export default function useGuestCache(slug: string) {
   const load = useCallback((): GuestCacheData => {
     const o = readRaw(slug)
@@ -46,7 +57,7 @@ export default function useGuestCache(slug: string) {
     return {
       event: ev && ev.state === 'ok' ? ev : null,
       eventAt: typeof o.eventAt === 'number' ? o.eventAt : null,
-      result: o.result && typeof o.result === 'object' && typeof o.result.name === 'string' ? o.result : null,
+      result: cachedResult(o.result),
       resultAt: typeof o.resultAt === 'number' ? o.resultAt : null,
     }
   }, [slug])
@@ -69,7 +80,10 @@ export default function useGuestCache(slug: string) {
     const cur = readRaw(slug)
     // เก็บเฉพาะช่องที่หน้าจอใช้ (ผลจากฐานข้อมูลไม่มีโทเคนอยู่แล้ว)
     const clean: GuestResult | null = r
-      ? { name: r.name, nickname: r.nickname, side: r.side, group: r.group, size: r.size, table: r.table, tablemates: r.tablemates, checked_in: r.checked_in }
+      ? {
+          name: r.name, nickname: r.nickname, side: r.side, group: r.group, size: r.size, table: r.table,
+          tablemates: r.tablemates, tablemates_total: r.tablemates_total, checked_in: r.checked_in,
+        }
       : null
     writeRaw(slug, { ...cur, result: clean, resultAt: clean ? Date.now() : null })
   }, [slug])

@@ -1,13 +1,16 @@
 // ===== ร้านผังงานแต่ง: วาดผังทั้งห้องเป็น SVG (หน่วยเมตร) — ตัวแก้ผัง / จัดที่นั่ง / หน้างาน / พิมพ์ / แผนที่ของแขก =====
 // - viewBox อยู่ใน "พิกัดมุมมอง" (ห้องหมุนตาม view_rot แล้ว — ผังร้านตั้งต้น 180° = ทางเข้าอยู่ล่างจอ) ; ของวาดในพิกัดผังภายใน <g> ที่หมุน
 // - แบบสาธารณะ (publicMap) ไม่มีรูปพื้นหลังเลย ; รูปพื้นหลังวาดเฉพาะเมื่อส่ง bgUrl (ตัวแก้ผัง/พิมพ์ — ห้ามส่งในหน้าแขก)
-// - เน้นโต๊ะ (highlightId): วงหนา 0.25 ม. สี brand-600 + ป้าย "โต๊ะของคุณ / Your table" + โต๊ะอื่นจางลง 45% — ไม่มีแอนิเมชัน
+// - เน้นโต๊ะ (highlightId): วงหนา 0.25 ม. สี brand-600 + ป้าย "โต๊ะของคุณ" + โต๊ะอื่นจางลง 45% — ไม่มีแอนิเมชัน
+//   highlightTone='red' (หน้าแขกเท่านั้น): กรอบสี่เหลี่ยมสีแดง #DC2626 หนา 4px บนจอ (ไม่ย่อตามซูม) รอบกล่องโต๊ะ + ป้ายสีแดง
+//   เห็นชัดแม้ดูทั้งห้องบนมือถือ 375px ; เรียบ ไม่มีเงา/เรืองแสง/แอนิเมชัน — หน้าหลังร้านไม่ส่ง = หน้าตาเดิม
 // - เน้นจุดหมายตา (landmark): วงหนารอบทุกชิ้นของจุดนั้น (ห้องน้ำทุกจุด ฯลฯ)
-// - หมุด "ทางเข้า / Enter here" ที่ทางเข้าหลัก (main) หรือทางเข้าแรก
+// - หมุด "ทางเข้า" ที่ทางเข้าหลัก (main) หรือทางเข้าแรก
+// - ตัวอักษรในผังเป็นภาษาไทยเท่านั้น (บอสสั่ง 06/12/2569: หน้าหาโต๊ะมีเฉพาะภาษาไทย)
 // - เข้าถึงได้: role="img" + <title> ; แตะชิ้นไหน → onItemClick(item) (หาจาก data-item-id ของจุดที่แตะ)
 // ไม่มี hook — ใช้ได้ทั้ง server และ client component (ตัวจัดการคลิกต้องส่งมาจาก client)
 import { forwardRef, type MouseEvent, type ReactNode, type SVGProps } from 'react'
-import type { LayoutDoc, LayoutItem, SeatLandmark, SeatLang, SeatPublicItem, SeatTableFill } from '@/lib/seating'
+import type { LayoutDoc, LayoutItem, SeatLandmark, SeatPublicItem, SeatTableFill } from '@/lib/seating'
 import { tableTitle } from '@/lib/seating'
 import { itemLandmark, itemPub } from '@/lib/seatingItems'
 import { docBBox, fitViewBox, itemBBox, mainEntrance, viewBBox, viewTransform, type BBox } from '@/lib/seatingGeo'
@@ -16,6 +19,9 @@ import ItemShape from './ItemShape'
 export type MapItem = LayoutItem | SeatPublicItem
 export type PublicMap = { room: { w: number; d: number }; view_rot: 0 | 90 | 180 | 270; items: SeatPublicItem[] }
 
+/** สีกรอบโต๊ะของแขก (แดงเข้ม — คอนทราสต์กับพื้นขาว/เทาอ่อน 4.8:1 และตัวอักษรขาวบนป้าย 4.8:1) */
+export const GUEST_TABLE_RED = '#DC2626'
+
 export interface LayoutSvgProps {
   /** ผังเต็ม (หลังร้าน) — ส่ง doc หรือ publicMap อย่างใดอย่างหนึ่ง */
   doc?: LayoutDoc | null
@@ -23,7 +29,6 @@ export interface LayoutSvgProps {
   publicMap?: PublicMap | null
   /** ใช้รายการของชุดนี้แทนของใน doc/publicMap (เช่น กรองแล้ว / กำลังลาก) */
   items?: readonly MapItem[] | null
-  lang?: SeatLang
   /** ทิศของแผนที่ (ไม่ส่ง = view_rot ของผัง) */
   viewRotation?: 0 | 90 | 180 | 270
   /** ความเต็มของโต๊ะ (EventStore.fills) — มี = สีพื้นโต๊ะตามสถานะ + ข้อความ "8/10" */
@@ -31,8 +36,10 @@ export interface LayoutSvgProps {
   /** แสดงข้อความ "8/10" ใต้รหัสโต๊ะ (ค่าเริ่มต้น = มี fills) */
   showFillText?: boolean
   highlightId?: string | null
-  /** ป้ายเหนือโต๊ะที่เน้น (ค่าเริ่มต้น "โต๊ะของคุณ" / "Your table") ; '' = ไม่แสดงป้าย */
+  /** ป้ายเหนือโต๊ะที่เน้น (ค่าเริ่มต้น "โต๊ะของคุณ") ; '' = ไม่แสดงป้าย */
   highlightLabel?: string
+  /** สีการเน้นโต๊ะ: 'brand' (ค่าเริ่มต้น หน้าหลังร้าน) / 'red' = กรอบแดงหนา + ป้ายแดง (หน้าแขก) */
+  highlightTone?: 'brand' | 'red'
   landmark?: SeatLandmark | null
   onItemClick?: (item: MapItem, e: MouseEvent<SVGSVGElement>) => void
   /** กรอบมุมมอง (พิกัดมุมมอง) ; ไม่ส่ง = ทั้งห้อง + ของทุกชิ้น */
@@ -46,6 +53,8 @@ export interface LayoutSvgProps {
   showDimensions?: boolean
   showEntrance?: boolean
   showLabels?: boolean
+  /** ชื่อโซน/วัตถุที่ไม่ใช่โต๊ะ (ตัวแก้ผังปิดได้ — ดู ItemShape.objectLabels) ; ค่าเริ่มต้น true */
+  objectLabels?: boolean
   /** รูปพื้นหลังของผัง (doc.bg) — ตัวแก้ผัง/พิมพ์เท่านั้น */
   bgUrl?: string | null
   /** พิกเซลบนจอต่อ 1 เมตร (usePanZoom.pxPerM) — ใช้ซ่อนตัวอักษร/เก้าอี้ที่เล็กเกินไป ; ค่าเริ่มต้น 12 */
@@ -58,6 +67,27 @@ export interface LayoutSvgProps {
   svgProps?: Omit<SVGProps<SVGSVGElement>, 'ref' | 'viewBox' | 'className' | 'role' | 'aria-label' | 'onClick'>
   style?: React.CSSProperties
 }
+
+/** ขนาดตัวอักษรป้าย/หมุดในแผนที่ (เมตร) ที่ความกว้างมุมมอง vbW — อ่านได้ทั้งตอนดูทั้งห้องและตอนซูมใกล้ (อย่างน้อย ~1/32 ของความกว้างมุมมอง) */
+export function mapMarkFs(vbW: number): number {
+  return Math.max(0.7, vbW / 32)
+}
+
+/** ตำแหน่งกรอบ (โทนแดง) + ป้ายเหนือโต๊ะที่เน้น ในพิกัดมุมมอง — ใช้ทั้งตอนวาดและตอนแผนที่ของแขกขยับให้เห็นครบ
+ *  b = กล่องโต๊ะ (viewBBox) ; label '' = ไม่มีป้าย ; โทน brand = ไม่มีกรอบ (frame = กล่องโต๊ะ) */
+export function highlightGeometry(b: BBox, fs: number, label: string, red: boolean): { frame: BBox; badge: BBox | null } {
+  // กรอบ: ห่างขอบโต๊ะ ≥ 0.4 ม. และกว้างอย่างน้อย 2.2 เท่าตัวอักษรป้าย (ดูทั้งห้องบนมือถือยังเห็นเป็นกรอบ ไม่ใช่จุด)
+  const pad = red ? Math.max(0.4, fs * 0.45, (fs * 2.2 - Math.min(b.w, b.h)) / 2) : 0
+  const frame = { x: b.x - pad, y: b.y - pad, w: b.w + pad * 2, h: b.h + pad * 2 }
+  if (!label) return { frame, badge: null }
+  const wBadge = Math.max(Array.from(label).length * fs * 0.6 + fs * 1.2, fs * 4)
+  const hBadge = fs * 1.6
+  const cx = b.x + b.w / 2
+  return { frame, badge: { x: cx - wBadge / 2, y: frame.y - fs * 0.6 - hBadge, w: wBadge, h: hBadge } }
+}
+
+/** ป้ายเหนือโต๊ะที่เน้นเมื่อไม่ส่ง highlightLabel */
+export const DEFAULT_HIGHLIGHT_LABEL = 'โต๊ะของคุณ'
 
 function boxAttr(b: BBox): string {
   const r = (n: number) => Math.round(n * 1000) / 1000
@@ -85,9 +115,9 @@ function gridPath(w: number, d: number, step: number, every = 1): string {
 
 const LayoutSvg = forwardRef<SVGSVGElement, LayoutSvgProps>(function LayoutSvg(
   {
-    doc = null, publicMap = null, items: itemsOverride = null, lang = 'th', viewRotation, fills = null, showFillText,
-    highlightId = null, highlightLabel, landmark = null, onItemClick, viewBox = null, className, ariaLabel,
-    pubOnly = false, showGrid = false, showDimensions = false, showEntrance = true, showLabels = true,
+    doc = null, publicMap = null, items: itemsOverride = null, viewRotation, fills = null, showFillText,
+    highlightId = null, highlightLabel, highlightTone = 'brand', landmark = null, onItemClick, viewBox = null, className, ariaLabel,
+    pubOnly = false, showGrid = false, showDimensions = false, showEntrance = true, showLabels = true, objectLabels = true,
     bgUrl = null, pxPerM = 12, roomChildren, children, svgProps, style,
   },
   ref,
@@ -106,7 +136,7 @@ const LayoutSvg = forwardRef<SVGSVGElement, LayoutSvgProps>(function LayoutSvg(
     : fitViewBox(viewBBox(docBBox({ room, items: items as LayoutItem[] }), view), 0, 1)
 
   // ขนาดป้าย/หมุด: อ่านได้ทั้งตอนดูทั้งห้องและตอนซูมใกล้ (อย่างน้อย ~1/32 ของความกว้างมุมมอง)
-  const markFs = Math.max(0.7, vb.w / 32)
+  const markFs = mapMarkFs(vb.w)
   const showFill = showFillText ?? !!fills
   const grid = doc?.grid ?? 0.5
 
@@ -122,21 +152,29 @@ const LayoutSvg = forwardRef<SVGSVGElement, LayoutSvgProps>(function LayoutSvg(
     if (it) onItemClick(it, e)
   }
 
-  // ป้ายเหนือโต๊ะที่เน้น (พิกัดมุมมอง)
+  // ป้ายเหนือโต๊ะที่เน้น (พิกัดมุมมอง) ; โทนแดง = กรอบแดงรอบกล่องโต๊ะ + ป้ายแดงเหนือกรอบ
+  const red = highlightTone === 'red'
   let badge: ReactNode = null
+  let frame: ReactNode = null
   if (highlighted) {
-    const label = highlightLabel ?? (lang === 'en' ? 'Your table' : 'โต๊ะของคุณ')
-    if (label) {
-      const b = viewBBox(itemBBox(highlighted), view)
-      const fs = markFs
-      const wBadge = Math.max(Array.from(label).length * fs * 0.6 + fs * 1.2, fs * 4)
-      const hBadge = fs * 1.6
-      const cx = b.x + b.w / 2
-      const top = b.y - fs * 0.6 - hBadge
+    const b = viewBBox(itemBBox(highlighted), view)
+    const fs = markFs
+    const label = highlightLabel ?? DEFAULT_HIGHLIGHT_LABEL
+    const g = highlightGeometry(b, fs, label, red)
+    const fr = g.frame
+    if (red) {
+      frame = (
+        <rect x={fr.x} y={fr.y} width={fr.w} height={fr.h} rx={Math.min(fr.w, fr.h) * 0.08} aria-hidden="true"
+          data-guest-frame="" style={{ fill: 'none', stroke: GUEST_TABLE_RED }} strokeWidth={4} vectorEffect="non-scaling-stroke" />
+      )
+    }
+    if (g.badge) {
+      const bd = g.badge
       badge = (
         <g aria-hidden="true">
-          <rect x={cx - wBadge / 2} y={top} width={wBadge} height={hBadge} rx={hBadge / 2} style={{ fill: 'rgb(var(--c-brand-600))' }} />
-          <text x={cx} y={top + hBadge * 0.68} textAnchor="middle" fontSize={fs} fontWeight={700} style={{ fill: '#FFFFFF' }}>{label}</text>
+          <rect x={bd.x} y={bd.y} width={bd.w} height={bd.h} rx={bd.h / 2}
+            style={{ fill: red ? GUEST_TABLE_RED : 'rgb(var(--c-brand-600))' }} />
+          <text x={b.x + b.w / 2} y={bd.y + bd.h * 0.68} textAnchor="middle" fontSize={fs} fontWeight={700} style={{ fill: '#FFFFFF' }}>{label}</text>
         </g>
       )
     }
@@ -147,7 +185,7 @@ const LayoutSvg = forwardRef<SVGSVGElement, LayoutSvgProps>(function LayoutSvg(
   if (entrance) {
     const p = view.toView({ x: entrance.x, y: entrance.y })
     const s = markFs * 1.5
-    const label = lang === 'en' ? 'Enter here' : 'ทางเข้า'
+    const label = 'ทางเข้า'
     entranceMark = (
       <g aria-hidden="true">
         <path
@@ -214,12 +252,12 @@ const LayoutSvg = forwardRef<SVGSVGElement, LayoutSvgProps>(function LayoutSvg(
             <ItemShape
               key={it.id}
               item={it}
-              lang={lang}
               state={f ? f.state : null}
               fill={f && showFill ? { fill: f.fill, seats: f.seats } : null}
-              highlight={it.id === highlightId || lmHit}
+              highlight={(it.id === highlightId && !red) || lmHit}
               dim={!!highlightId && isT && it.id !== highlightId}
               showLabel={showLabels}
+              objectLabels={objectLabels}
               detail={pxPerM}
               viewRot={view.rot}
             />
@@ -227,6 +265,7 @@ const LayoutSvg = forwardRef<SVGSVGElement, LayoutSvgProps>(function LayoutSvg(
         })}
         {roomChildren}
       </g>
+      {frame}
       {entranceMark}
       {badge}
       {children}
@@ -237,6 +276,6 @@ const LayoutSvg = forwardRef<SVGSVGElement, LayoutSvgProps>(function LayoutSvg(
 export default LayoutSvg
 
 /** ชื่อเต็มของโต๊ะสำหรับ aria-label / ป้ายในแผนที่ (ใช้ร่วมกับ LayoutSvg) */
-export function mapTableTitle(item: MapItem, lang: SeatLang = 'th'): string {
-  return tableTitle(item as LayoutItem, lang)
+export function mapTableTitle(item: MapItem): string {
+  return tableTitle(item as LayoutItem)
 }

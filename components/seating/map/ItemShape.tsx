@@ -7,7 +7,7 @@
 // - data-item-id ทุกชิ้น + data-table-id เฉพาะโต๊ะ (ใช้หาชิ้นที่แตะ/ปล่อยลาก: closest('[data-table-id]'))
 // ไม่มี hook — ใช้ได้ทั้ง server และ client component
 import { memo } from 'react'
-import type { LayoutItem, SeatFillState, SeatLang, SeatPublicItem } from '@/lib/seating'
+import type { LayoutItem, SeatFillState, SeatPublicItem } from '@/lib/seating'
 import { tableCode } from '@/lib/seating'
 import { ITEM_CATALOG, type ItemCategory } from '@/lib/seatingItems'
 
@@ -15,7 +15,6 @@ type AnyItem = LayoutItem | SeatPublicItem
 
 export interface ItemShapeProps {
   item: AnyItem
-  lang?: SeatLang
   /** สถานะความเต็มของโต๊ะ (สีพื้นโต๊ะ) */
   state?: SeatFillState | null
   /** จำนวนคน/ที่นั่ง — แสดงข้อความ "8/10" ใต้รหัสโต๊ะ */
@@ -25,6 +24,11 @@ export interface ItemShapeProps {
   /** จางลง 45% (โต๊ะอื่นตอนเน้นโต๊ะเดียว) */
   dim?: boolean
   showLabel?: boolean
+  /**
+   * ชื่อโซน/วัตถุ (ที่ไม่ใช่โต๊ะ) บนผัง — false = ไม่วาดชื่อ เหลือไอคอน + ชื่อขึ้นตอนชี้เมาส์ (title)
+   * (บอสสั่ง 06/12/2569 ตัวแก้ผังรกตา — ดูชื่อที่แผงขวาตอนคลิกแทน) ; รหัสโต๊ะและป้ายข้อความ (label) ยังแสดงเสมอ
+   */
+  objectLabels?: boolean
   /** พิกเซลบนจอต่อ 1 เมตร (ใช้ซ่อนตัวอักษร/เก้าอี้ที่เล็กเกินมองเห็น) — ค่าเริ่มต้น 20 */
   detail?: number
   /** องศาที่แผนที่หมุนทั้งห้อง (view_rot) — ให้ตัวอักษรตั้งตรง */
@@ -163,7 +167,7 @@ function chairs(item: AnyItem): { x: number; y: number }[] {
 }
 
 function ItemShapeImpl({
-  item, lang = 'th', state = null, fill = null, highlight = false, dim = false, showLabel = true, detail = 20, viewRot = 0,
+  item, state = null, fill = null, highlight = false, dim = false, showLabel = true, objectLabels = true, detail = 20, viewRot = 0,
 }: ItemShapeProps) {
   const isTable = item.type === 'table'
   const hw = item.w / 2
@@ -246,12 +250,11 @@ function ItemShapeImpl({
     }
   } else {
     const def = ITEM_CATALOG[item.type as keyof typeof ITEM_CATALOG]
-    const th = (item.label ?? '').trim()
-    const en = (item.label_en ?? '').trim()
-    const label = lang === 'en' ? en || th : th
+    // ป้ายในผังเป็นภาษาไทยเท่านั้น (label_en ยังเก็บในผังเดิมได้ แต่ไม่แสดง)
+    const label = (item.label ?? '').trim()
     const big = item.type === 'zone' || item.type === 'building'
     const fs = big ? clamp(minSide * 0.12, 0.5, 1.6) : clamp(minSide * 0.42, 0.3, 1.0)
-    const showText = showLabel && !!label && fs * detail >= 6
+    const showText = showLabel && (objectLabels || item.type === 'label') && !!label && fs * detail >= 6
     const gs = clamp(minSide * 0.62, 0.3, 2.2)
     const showGlyph = !!def && !NO_GLYPH.has(item.type) && gs * detail >= 10
     const stacked = showText && showGlyph && viewH >= gs + fs * 1.4 && !big
@@ -286,6 +289,7 @@ function ItemShapeImpl({
       transform={`translate(${item.x} ${item.y})${rot ? ` rotate(${rot})` : ''}`}
       style={dim ? { opacity: 0.45 } : undefined}
     >
+      {!objectLabels && !isTable && item.type !== 'label' && (item.label ?? '').trim() && <title>{(item.label ?? '').trim()}</title>}
       {chairDots.map((p, i) => (
         <circle key={i} cx={p.x} cy={p.y} r={chairR} style={{ fill: C.b200, stroke: C.b600 }} strokeWidth={0.75} vectorEffect="non-scaling-stroke" />
       ))}
