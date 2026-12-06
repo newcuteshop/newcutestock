@@ -891,10 +891,63 @@ export function seatBaseUrl(settings: Pick<SeatSettings, 'public_base_url'> | nu
   return ''
 }
 
-/** ต่อต้นทาง + path */
+// ===== ชื่อเว็บเฉพาะงาน (ร้านผังงานแต่ง) — เปิดชื่อเว็บนี้แล้วเข้าหน้าหาโต๊ะของงานนั้นทันที =====
+// บอสสั่ง 06/12/2569: "เปลี่ยนชื่อลิงค์เฉพาะระบบนี้เป็น maxbewwedding" → https://maxbewwedding.vercel.app
+//   (ชื่อเว็บนี้ต้องเพิ่มในโปรเจกต์ Vercel ของแอปนี้: Settings → Domains → maxbewwedding.vercel.app)
+// ชื่อเว็บเหล่านี้เป็นของแขกเท่านั้น: "/" = หน้าหาโต๊ะของงาน, /p/<โทเคน> = ลิงก์ส่วนตัว, /t/<โต๊ะ> = QR บนโต๊ะ, /rsvp = ตอบรับ
+//   หน้าทีมงาน (/login, /seating, /select ฯลฯ) เปิดจากชื่อเว็บนี้ไม่ได้ — พากลับหน้าหาโต๊ะ
+// สำคัญ: ค่า slug ต้องตรงกับลิงก์แขกของงาน — ถ้ากด "เปลี่ยนลิงก์แขกใหม่" ของงานนี้ ต้องแก้ค่าที่นี่ด้วย ไม่งั้นชื่อเว็บนี้จะขึ้น "ไม่พบงาน"
+// ใช้ได้ทั้ง middleware (edge) และเบราว์เซอร์ (ไม่มี import ตามกติกาของไฟล์นี้)
+
+/** ชื่อเว็บ (ตัวเล็ก ไม่มีพอร์ต) → slug ของงาน (32 ตัวอักษรฐาน 16) */
+export const SEAT_HOST_EVENTS: Readonly<Record<string, string>> = {
+  'maxbewwedding.vercel.app': '2db78aef301b4c0193346daad3501878',
+}
+
+/** slug ของงานตามชื่อเว็บ (host จาก header — ตัดพอร์ต/ตัวพิมพ์ใหญ่) ; ไม่ใช่ชื่อเว็บเฉพาะงาน = null */
+export function seatEventForHost(host: string | null | undefined): string | null {
+  const h = String(host ?? '').trim().toLowerCase().replace(/:\d+$/, '')
+  if (!h) return null
+  return Object.prototype.hasOwnProperty.call(SEAT_HOST_EVENTS, h) ? SEAT_HOST_EVENTS[h] : null
+}
+
+/**
+ * path บนชื่อเว็บเฉพาะงาน → path จริงในแอป (สำหรับ rewrite) ; ไม่ใช่ path ของแขก = null (ให้พากลับหน้าหาโต๊ะ)
+ *   "/" → /seat/<slug> · "/p/<token>" → /seat/<slug>/p/<token> · "/t/<id>" → /seat/<slug>/t/<id> · "/rsvp" → /seat/<slug>/rsvp
+ */
+export function seatHostRewrite(slug: string, pathname: string): string | null {
+  const p = pathname.replace(/\/+$/, '') || '/'
+  if (p === '/') return `/seat/${slug}`
+  if (p === '/rsvp') return `/seat/${slug}/rsvp`
+  const m = /^\/(p|t)\/([^/]+)$/.exec(p)
+  if (m) return `/seat/${slug}/${m[1]}/${m[2]}`
+  return null
+}
+
+/**
+ * ย่อลิงก์แขกเมื่อต้นทาง (base) เป็นชื่อเว็บเฉพาะงานของงานเดียวกัน:
+ *   https://maxbewwedding.vercel.app + /seat/<slug>/p/<token> → https://maxbewwedding.vercel.app/p/<token>
+ * งานอื่น/ชื่อเว็บอื่น → คืน path เดิม
+ */
+export function seatShortPath(base: string, path: string): string {
+  let host = ''
+  try { host = new URL(base).host } catch { return path }
+  const slug = seatEventForHost(host)
+  if (!slug) return path
+  const prefix = `/seat/${slug}`
+  if (path === prefix || path === `${prefix}/`) return '/'
+  if (path.startsWith(`${prefix}/`)) return path.slice(prefix.length)
+  return path
+}
+
+/**
+ * ต่อต้นทาง + path — ต้นทางเป็นชื่อเว็บเฉพาะงาน (SEAT_HOST_EVENTS) ของงานเดียวกัน → ลิงก์สั้นไม่มี /seat/<slug>
+ *   เช่น https://maxbewwedding.vercel.app (หน้าหาโต๊ะ) / https://maxbewwedding.vercel.app/p/<token> (ลิงก์ส่วนตัว)
+ */
 export function seatAbsUrl(base: string, path: string): string {
-  const p = path.startsWith('/') ? path : `/${path}`
-  return `${trimBase(base)}${p}`
+  const raw = path.startsWith('/') ? path : `/${path}`
+  const p = seatShortPath(base, raw)
+  return `${trimBase(base)}${p === '/' ? '' : p}`
 }
 
 /**

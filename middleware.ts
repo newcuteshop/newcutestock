@@ -2,10 +2,27 @@ import { createServerClient, type CookieOptions } from '@supabase/ssr'
 import { NextResponse, type NextRequest } from 'next/server'
 import { sessionCookieOptions } from '@/lib/supabase/cookies'
 import { isPublicPath } from '@/lib/auth/entry-gate'
+import { seatEventForHost, seatHostRewrite } from '@/lib/seating'
 
 type PendingCookie = { name: string; value: string; options: CookieOptions }
 
 export async function middleware(request: NextRequest) {
+  // ชื่อเว็บเฉพาะงาน (เช่น maxbewwedding.vercel.app — SEAT_HOST_EVENTS ใน lib/seating.ts): เป็นของแขกเท่านั้น
+  //   "/", "/p/<โทเคน>", "/t/<โต๊ะ>", "/rsvp" → แสดงหน้าแขกของงานนั้น (rewrite — ที่อยู่บนจอยังสั้นเหมือนเดิม)
+  //   /seat/... และ /api/seat/... ไม่ผ่าน middleware (matcher ข้าม) ทำงานตามปกติ ; path อื่น (หน้าทีมงาน) → พากลับ "/"
+  const hostSlug = seatEventForHost(request.headers.get('host'))
+  if (hostSlug) {
+    const target = seatHostRewrite(hostSlug, request.nextUrl.pathname)
+    const url = request.nextUrl.clone()
+    if (target) {
+      url.pathname = target
+      return NextResponse.rewrite(url)
+    }
+    url.pathname = '/'
+    url.search = ''
+    return NextResponse.redirect(url)
+  }
+
   // หน้าสาธารณะ (/book, /book/..., /api/book/..., /wedding-status/..., /seat/..., /api/seat/...) ไม่ต้อง login — matcher ด้านล่างข้ามอยู่แล้ว
   // กันไว้อีกชั้นเผื่อ matcher ถูกแก้ภายหลัง: ไม่แตะ session ไม่ redirect
   if (isPublicPath(request.nextUrl.pathname)) return NextResponse.next()
