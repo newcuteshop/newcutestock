@@ -127,3 +127,8 @@ export async function reloadEvent(user, id) {
 export function uuids(arr) {
   return '{' + arr.join(',') + '}';
 }
+
+// บันทึกซองช่วยงาน (fix-12 ข้อ 14.5) — แยกจาก STAFF_FNS/TABLES (91 ตรวจ 32 ตัวพอดี / 90 ให้พนักงานอ่านตาราง TABLES ได้ทุกตาราง)
+export const ENV_FNS = ['seat_env_get', 'seat_env_record', 'seat_env_update', 'seat_env_set_void', 'seat_env_save_settings',
+  'seat_env_save_count', 'seat_env_history'];
+export const ENV_TABLES = ['seat_env_books', 'seat_envelopes', 'seat_env_counts', 'seat_env_logs'];

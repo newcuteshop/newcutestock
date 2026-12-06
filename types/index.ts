@@ -108,8 +108,8 @@ export interface Permissions {
   wedding: boolean          // งาน / ปฏิทิน / รับเงิน
   wedding_manage: boolean   // แพ็กเกจ / ทีมงาน / ตั้งค่า / รายงาน (เห็นค่าจ้างทีมและกำไร)
   // ----- ผังงานแต่ง (supabase-fix-12-seating.sql) — seating_manage ครอบ seating เสมอ -----
-  seating: boolean          // งาน / จัดผัง / แขก / ตอบรับ / เช็คอินหน้างาน / พิมพ์
-  seating_manage: boolean   // ผังสถานที่ / ตั้งค่าร้าน / เก็บถาวร-ลบงาน / เปลี่ยนลิงก์ / ลบข้อมูลส่วนตัว
+  seating: boolean          // งาน / จัดผัง / แขก / ตอบรับ / เช็คอินหน้างาน / พิมพ์ / รับซอง (เห็นเฉพาะซองที่ตัวเองบันทึก)
+  seating_manage: boolean   // ผังสถานที่ / ตั้งค่าร้าน / เก็บถาวร-ลบงาน / เปลี่ยนลิงก์ / ลบข้อมูลส่วนตัว / ยอดซองทั้งหมด
 }
 
 export const DEFAULT_PERMISSIONS: Permissions = {
@@ -176,8 +176,8 @@ export const PERMISSION_LABELS: Record<keyof Permissions, string> = {
   rental_manage: 'ร้านเช่าชุด: จัดการชุด/ราคา/ตั้งค่า/รายงาน',
   wedding: 'b.oncloud: งาน/ปฏิทิน/รับเงิน',
   wedding_manage: 'b.oncloud: แพ็กเกจ/ทีม/ตั้งค่า/รายงาน',
-  seating: 'ผังงานแต่ง: จัดผัง/แขก/เช็คอินหน้างาน',
-  seating_manage: 'ผังงานแต่ง: ผังสถานที่/ตั้งค่า/ลบงาน',
+  seating: 'ผังงานแต่ง: จัดผัง/แขก/เช็คอิน/รับซอง',
+  seating_manage: 'ผังงานแต่ง: ผังสถานที่/ตั้งค่า/ลบงาน/ดูยอดซองทั้งหมด',
 }
 
 // กลุ่มสวิตช์สิทธิ์ในหน้าจัดการผู้ใช้ (แยกตามร้าน) — ทุกคีย์ของ Permissions ต้องอยู่ในกลุ่มใดกลุ่มหนึ่งพอดี 1 ครั้ง

@@ -3,7 +3,7 @@
 // กติกาไฟล์นี้ (สำคัญ): ไม่มี import ตอนรันเลย (ใช้ได้แค่ import type) และไม่มีไวยากรณ์เฉพาะ TS ที่ต้องแปลง (enum/namespace)
 //   เพราะ tools/seat-tests/run.mjs โหลดไฟล์นี้ตรงด้วย Node (ตัดชนิดข้อมูลทิ้งเอง) — ห้ามเพิ่ม import ของจริง
 // ตัวอ่าน (parse*) ไม่ throw เด็ดขาด: ข้อมูลเสีย/ขาด → ค่าเริ่มต้น หรือ null (รายการที่ไม่มี id)
-// ไม่มีข้อมูลเงินในร้านนี้ (v1)
+// เงินมีเฉพาะบันทึกซองช่วยงานของบ่าวสาว (lib/seatingEnvelopes.ts) — ไม่ใช่รายได้ร้าน
 
 export const DEFAULT_SEATING_SHOP_NAME = 'ผังงานแต่ง'
 export const SEATING_SHOP_KIND = 'ผังที่นั่งงานแต่ง · QR หาโต๊ะ'

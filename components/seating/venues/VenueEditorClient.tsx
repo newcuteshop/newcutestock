@@ -14,7 +14,7 @@ import { layoutHash } from '@/components/seating/editor/ops'
 import { SEED_CHIP } from './VenueCard'
 import VenueInfoDialog from './VenueInfoDialog'
 
-export const SEED_BANNER = 'ผังนี้ทำจากภาพถ่ายดาวเทียม ตำแหน่งห้องน้ำ/ครัว/สนามเด็กเล่นยังต้องยืนยันกับร้าน'
+export const SEED_BANNER = 'ผังนี้ทำจากภาพถ่ายดาวเทียม ตำแหน่งห้องน้ำ/ครัวยังต้องยืนยันกับร้าน'
 
 export default function VenueEditorClient({ venue: initial }: { venue: SeatVenue }) {
   const sb = useMemo(() => createClient(), [])

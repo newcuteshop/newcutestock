@@ -4,6 +4,7 @@
 // แขกไม่มีชื่อ (walk-in) พร้อมโต๊ะแนะนำ · ย้ายโต๊ะ · กระดานโต๊ะ "A1 7/10" · โหมดเต็มจอ (ไม่เปลี่ยนหน้า)
 // - แท็บนี้แสดงอยู่ = อัปเดตข้อมูลทุก 15 วินาที (เครื่องอื่นเช็คอินแล้วเห็นเร็ว) ; ผลของปุ่มเข้าข้อมูลทันทีไม่ต้องรอรอบ
 // - สองเครื่องเช็คอินกลุ่มเดียวกัน → ฐานข้อมูลนับครั้งเดียว อีกเครื่องเห็น "เช็คอินแล้ว"
+// - โหมด "รับซอง" = ฟอร์มรับซองของแท็บ "ซอง" (โหลดข้อมูลซองเฉพาะตอนเปิดโหมดนี้ — เครื่องที่เช็คอินอย่างเดียวไม่โหลด)
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import dynamic from 'next/dynamic'
 import { Maximize2, Minimize2 } from 'lucide-react'
@@ -20,6 +21,8 @@ import MoveTableDialog from './MoveTableDialog'
 import TableBoard from './TableBoard'
 import UndoCheckinDialog from './UndoCheckinDialog'
 import WalkinDialog from './WalkinDialog'
+import EnvelopeDesk from '@/components/seating/envelopes/EnvelopeDesk'
+import { useEnvelopeBook } from '@/components/seating/envelopes/useEnvelopeBook'
 import { arrivedByTable, onsiteCounts, partyWordsMap, sortedTables } from './onsiteModel'
 
 const BarcodeScanner = dynamic(() => import('@/components/BarcodeScanner'), { ssr: false })
@@ -37,6 +40,8 @@ export default function OnsiteTab({ active }: { active: boolean }): JSX.Element 
   const [walkin, setWalkin] = useState(false)
   const [scanning, setScanning] = useState(false)
   const [full, setFull] = useState(false)
+  const [mode, setMode] = useState<'checkin' | 'envelope'>('checkin')
+  const book = useEnvelopeBook(event?.id ?? '', active && mode === 'envelope')
   const [toast, setToast] = useToast()
 
   useEffect(() => {
@@ -105,13 +110,25 @@ export default function OnsiteTab({ active }: { active: boolean }): JSX.Element 
     <div className={full ? 'fixed inset-0 z-40 overflow-y-auto overscroll-contain bg-canvas px-3 pb-safe pt-safe sm:px-6' : ''}>
       <div className={full ? 'mx-auto max-w-5xl space-y-4 py-3' : 'space-y-4'}>
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="section-title min-w-0 break-words">{full ? `หน้างาน · ${coupleTitle(event)}` : 'เช็คอินหน้างาน'}</h2>
+          <h2 className="section-title min-w-0 break-words">
+            {mode === 'envelope' ? (full ? `รับซอง · ${coupleTitle(event)}` : 'รับซอง') : full ? `หน้างาน · ${coupleTitle(event)}` : 'เช็คอินหน้างาน'}
+          </h2>
           <button type="button" className="btn-secondary" onClick={() => setFull(f => !f)} aria-pressed={full}>
             {full ? <Minimize2 {...ICON_SM} /> : <Maximize2 {...ICON_SM} />}
             {full ? 'ออกจากเต็มจอ' : 'เต็มจอ'}
           </button>
         </div>
 
+        <div role="group" aria-label="โหมดหน้างาน" className="grid grid-cols-2 gap-1 rounded-xl border border-gray-200 bg-white p-1">
+          <button type="button" className="chip-toggle lift-hover lift-seg min-h-[44px]" aria-pressed={mode === 'checkin'} onClick={() => setMode('checkin')}>
+            เช็คอินแขก
+          </button>
+          <button type="button" className="chip-toggle lift-hover lift-seg min-h-[44px]" aria-pressed={mode === 'envelope'} onClick={() => setMode('envelope')}>
+            รับซอง
+          </button>
+        </div>
+
+        {mode === 'envelope' ? <EnvelopeDesk book={book} compact /> : (<>
         {(event.archived || event.purged_at) && (
           <p role="alert" className="alert-warn">
             {event.purged_at ? 'ลบข้อมูลส่วนตัวของงานนี้ไปแล้ว — เช็คอินไม่ได้' : 'งานนี้ถูกเก็บถาวรแล้ว — เปิดกลับในแท็บสรุปก่อนเช็คอิน'}
@@ -136,6 +153,7 @@ export default function OnsiteTab({ active }: { active: boolean }): JSX.Element 
           <h3 className="section-title">โต๊ะ (มาแล้ว/ที่นั่ง)</h3>
           <TableBoard tables={tables} arrived={arrived} selected={tableSel} onSelect={id => { setTableSel(id); if (id) setQuery('') }} />
         </section>
+        </>)}
       </div>
 
       {openParty && (

@@ -1,5 +1,5 @@
 'use client'
-// ===== ร้านผังงานแต่ง: กรอบหน้างาน 1 งาน (/seating/events/[id]) — หัวงาน + แท็บ ผัง/แขก/หน้างาน/พิมพ์/สรุป =====
+// ===== ร้านผังงานแต่ง: กรอบหน้างาน 1 งาน (/seating/events/[id]) — หัวงาน + แท็บ ผัง/แขก/หน้างาน/ซอง/พิมพ์/สรุป =====
 // - ข้อมูลทั้งหมดอยู่ใน SeatEventProvider (แท็บอ่านด้วย useSeatEvent())
 // - เปลี่ยนแท็บ = เปลี่ยน ?tab= ด้วย router.replace (ไม่เลื่อนหน้า ไม่เพิ่มประวัติ) ; แท็บที่เคยเปิดแล้วยังอยู่ (ซ่อนด้วย hidden)
 //   → ตัวแก้ผังไม่เสียประวัติย้อนกลับ/ทำซ้ำเมื่อสลับไปแท็บอื่นแล้วกลับมา
@@ -9,7 +9,7 @@ import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import clsx from 'clsx'
 import {
-  AlertTriangle, ArrowLeft, BarChart3, CalendarDays, Copy, ExternalLink, LayoutGrid, Loader2, MapPin, Printer, RefreshCw, ScanLine, Users,
+  AlertTriangle, ArrowLeft, BarChart3, CalendarDays, Copy, ExternalLink, LayoutGrid, Loader2, Mail, MapPin, Printer, RefreshCw, ScanLine, Users,
 } from 'lucide-react'
 import TabBar, { tabPanelProps, type TabDef } from '@/components/wedding/settings/TabBar'
 import MigrationNotice from '@/components/pos/MigrationNotice'
@@ -23,11 +23,12 @@ import { SeatEventProvider, useSeatEvent } from '@/components/seating/store/Even
 import LayoutTab from '@/components/seating/editor/LayoutTab'
 import GuestsTab from '@/components/seating/guests/GuestsTab'
 import OnsiteTab from '@/components/seating/onsite/OnsiteTab'
+import EnvelopesTab from '@/components/seating/envelopes/EnvelopesTab'
 import PrintTab from '@/components/seating/print/PrintTab'
 import SummaryTab from '@/components/seating/summary/SummaryTab'
 
-export type SeatEventTab = 'layout' | 'guests' | 'onsite' | 'print' | 'summary'
-export const SEAT_EVENT_TABS: readonly SeatEventTab[] = ['layout', 'guests', 'onsite', 'print', 'summary']
+export type SeatEventTab = 'layout' | 'guests' | 'onsite' | 'envelopes' | 'print' | 'summary'
+export const SEAT_EVENT_TABS: readonly SeatEventTab[] = ['layout', 'guests', 'onsite', 'envelopes', 'print', 'summary']
 
 /** ค่า ?tab= → แท็บ (ไม่รู้จัก/ไม่มี = ผัง) */
 export function parseSeatEventTab(v: unknown): SeatEventTab {
@@ -38,6 +39,7 @@ const TABS: readonly TabDef<SeatEventTab>[] = [
   { key: 'layout', label: 'ผัง', icon: LayoutGrid },
   { key: 'guests', label: 'แขก', icon: Users },
   { key: 'onsite', label: 'หน้างาน', icon: ScanLine },
+  { key: 'envelopes', label: 'ซอง', icon: Mail },
   { key: 'print', label: 'พิมพ์/QR', icon: Printer },
   { key: 'summary', label: 'สรุป & ตั้งค่างาน', icon: BarChart3 },
 ]
@@ -46,6 +48,7 @@ const PANELS: Record<SeatEventTab, (p: { active: boolean }) => JSX.Element> = {
   layout: LayoutTab,
   guests: GuestsTab,
   onsite: OnsiteTab,
+  envelopes: EnvelopesTab,
   print: PrintTab,
   summary: SummaryTab,
 }
@@ -200,7 +203,7 @@ function ShellSkeleton() {
         </div>
       </div>
       <div className="flex flex-wrap gap-2">
-        {[...Array(5)].map((_, i) => <div key={i} className="skeleton h-11 w-24 rounded-lg" />)}
+        {[...Array(6)].map((_, i) => <div key={i} className="skeleton h-11 w-24 rounded-lg" />)}
       </div>
       <div className="card p-4 sm:p-5 flex items-center gap-2 text-gray-600">
         <Loader2 {...ICON_SM} className="animate-spin" />

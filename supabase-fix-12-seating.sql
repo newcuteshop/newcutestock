@@ -10,7 +10,7 @@
 --      เก็บถาวร-ลบงาน/เปลี่ยนลิงก์หน้าแขก/ลบข้อมูลส่วนตัวหลังงาน) — seating_manage ทำได้ทุกอย่างที่ seating ทำได้; แอดมินทำได้ทุกอย่าง
 --      — is_member() (พนักงานร้าน NEWCUTE) ไม่นับ 2 สิทธิ์นี้ และไฟล์นี้ไม่แตะ is_member() เลย
 --        (พนักงานผังงานแต่งอย่างเดียวอ่านข้อมูล NEWCUTE / ร้านเช่าชุด / b.oncloud ไม่ได้ และกลับกันก็ไม่ได้)
---   2) ตารางใหม่ 7 ตาราง (เปิด RLS ทุกตาราง + ให้สิทธิ์แบบระบุชัด — Supabase เลิกให้สิทธิ์ตารางใหม่อัตโนมัติตั้งแต่ 30 ต.ค. 2026)
+--   2) ตารางใหม่ 11 ตาราง (เปิด RLS ทุกตาราง + ให้สิทธิ์แบบระบุชัด — Supabase เลิกให้สิทธิ์ตารางใหม่อัตโนมัติตั้งแต่ 30 ต.ค. 2026)
 --        seat_settings   ตั้งค่าร้าน (1 แถว — ชื่อร้านอ่านจากที่นี่เสมอ, ลิงก์หลักของหน้าแขก, ค่าเริ่มต้นของงานใหม่)
 --        seat_venues     ผังสถานที่ต้นแบบ (มีผังร้านในวันสุข อยุธยา ให้พร้อมใช้ 1 ผัง)
 --        seat_events     งาน (ชื่อบ่าวสาว, วันเวลา, ผังของงานเอง, ลิงก์/QR หน้าแขก, การตอบรับ, กำหนดการ)
@@ -18,13 +18,16 @@
 --        seat_parties    แขก 1 รายการ = 1 ครอบครัว/กลุ่มที่มาด้วยกัน (จำนวนผู้ใหญ่/เด็ก, โต๊ะ, ตอบรับ, เช็คอิน)
 --        seat_logs       ประวัติการเปลี่ยนแปลง (ลบงานแล้วประวัติการลบยังอยู่)
 --        seat_imports    กันนำเข้ารายชื่อซ้ำเวลากดซ้ำ/เน็ตหลุด
+--        seat_env_books / seat_envelopes / seat_env_counts / seat_env_logs  บันทึกซองช่วยงาน (ข้อ 5) — ไม่มีใครอ่านตารางตรงได้
 --        (+ ถังไฟล์ seating-public สำหรับโลโก้ร้านและรูปแปลนพื้นหลัง)
 --   3) ฟังก์ชันของหน้าจอ seat_* (ผู้ใช้ที่ล็อกอินและมีสิทธิ์เท่านั้น) และฟังก์ชันหน้าแขก seat_pub_* (เรียกได้เฉพาะเซิร์ฟเวอร์ของแอป
 --      ผ่านคีย์ service_role — แขกไม่ได้เรียกฐานข้อมูลตรง) หน้าแขกไม่เคยได้เบอร์โทร หมายเหตุ ข้อมูลอาหารของคนอื่น หรือรหัสลิงก์ของใครเลย
 --      ค้นชื่อได้ทีละคน (ผลลัพธ์มากเกิน 8 รายการ = ให้พิมพ์ชื่อให้ชัดขึ้น) ดูรายชื่อทั้งหมดไม่ได้
 --   4) ผังร้าน "ในวันสุข หมูกระทะ อยุธยา (ผังโดยประมาณ)" 58 โต๊ะแขก + โต๊ะบ่าวสาว = 490 ที่นั่ง
 --      (ใส่ครั้งแรกครั้งเดียว — รันไฟล์ซ้ำไม่ทับผังที่แก้ไว้)
---   ไม่มีข้อมูลเงินในระบบนี้ (ไม่มีซอง/ยอดเงิน/ราคา)
+--   5) บันทึกซองช่วยงาน (06/12/2569 บอสขอ "อยากให้มีบันทึกซอง"): เลขซองรันต่องาน สองโต๊ะรับซองพร้อมกันไม่ซ้ำ, ยอดใส่หรือไม่ใส่ก็ได้,
+--      แก้/ยกเลิกมีประวัติ (ไม่ลบจริง), นับเงินปิดยอด ; ผู้จัดการเห็นยอดทั้งหมด พนักงานเห็นเฉพาะซองที่ตัวเองบันทึก (ผู้จัดการเปิดให้เห็นได้รายงาน)
+--   เงินมีเฉพาะซองช่วยงานของบ่าวสาว — ไม่ใช่รายได้ร้าน ไม่เชื่อมระบบขาย/ปิดยอด/บัญชี ; ไม่มีราคา/ค่าบริการในระบบนี้
 --
 -- วิธีใช้: Supabase > SQL Editor > วางทั้งไฟล์ > กด Run
 --   - ต้องรัน supabase-fix-01 → 02 → 04 → 06 มาก่อนแล้ว (ไฟล์นี้ตรวจให้ ถ้ายังไม่ได้รันจะหยุดทันทีโดยไม่แก้อะไร)
@@ -2222,6 +2225,15 @@ begin
   if not found then
     raise exception 'ไม่พบงานนี้ (อาจถูกลบแล้ว)';
   end if;
+  -- งานที่ยังมีซอง (ไม่นับที่ยกเลิก) ลบไม่ได้ — เงินของบ่าวสาวห้ามหายไปกับการลบงาน
+  select count(*)::integer into v_n from public.seat_envelopes as x where x.event_id = p_id and x.void_at is null;
+  if v_n > 0 and e.purged_at is not null then
+    -- ลบข้อมูลส่วนตัวแล้ว = แก้/ยกเลิกซองไม่ได้อีก → ไม่บอกให้ไปยกเลิกซอง (ทำไม่ได้) ยอดเงินเก็บไว้เป็นหลักฐาน
+    raise exception 'งานนี้ลบข้อมูลส่วนตัวไปแล้ว และยังมีบันทึกซอง % ซอง (เก็บยอดเงินไว้เป็นหลักฐาน) — ลบงานไม่ได้ ใช้ "เก็บถาวร" แทน', v_n;
+  end if;
+  if v_n > 0 then
+    raise exception 'งานนี้มีบันทึกซอง % ซอง — พิมพ์/ส่งออกสรุปซองให้บ่าวสาวก่อน แล้วยกเลิกซองทุกซองในแท็บ "ซอง" จึงจะลบงานได้', v_n;
+  end if;
   select count(*)::integer into v_n from public.seat_parties as p where p.event_id = p_id;
   delete from public.seat_events as x where x.id = p_id;
   perform public.seat_log(null, null, 'event_delete',
@@ -2268,6 +2280,7 @@ declare
   e public.seat_events;
   v_reason text;
   v_n integer;
+  v_env integer;
 begin
   v_uid := public.seat_require(true);
   v_reason := public.seat_reason(p_reason, 'เหตุผลที่ลบข้อมูลส่วนตัว');
@@ -2291,10 +2304,11 @@ begin
     from r
    where p.id = r.id;
   get diagnostics v_n = row_count;
+  v_env := public.seat_env_purge(p_id);   -- บันทึกซอง: ชื่อผู้ให้/หมายเหตุ/พยาน/เหตุผล หาย ยอดยังอยู่ (ข้อ 14.5)
   update public.seat_logs as l set detail = l.detail - 'name' - 'names' where l.event_id = p_id;
   update public.seat_events as x set purged_at = now(), status = 'closed', updated_by = v_uid
    where x.id = p_id returning x.* into e;
-  perform public.seat_log(e.id, null, 'purge', jsonb_build_object('reason', v_reason, 'parties', v_n));
+  perform public.seat_log(e.id, null, 'purge', jsonb_build_object('reason', v_reason, 'parties', v_n, 'envelopes', v_env));
   return public.seat_event_json(e);
 end;
 $$;
@@ -3610,7 +3624,7 @@ insert into public.seat_venues (id, name, note, address, map_url, layout, is_see
 values (
   '0c6f1d2e-5a7b-4c3d-9e8f-a1b2c3d4e5f6',
   'ในวันสุข หมูกระทะ อยุธยา (ผังโดยประมาณ)',
-  'ผังโดยประมาณจากภาพถ่ายดาวเทียมและรูปรีวิว (อาคาร ±1 ม., โซน ±2 ม.) — ตำแหน่งห้องน้ำ ครัว และสนามเด็กเล่นยังไม่ยืนยัน กรุณาเทียบกับร้านจริงแล้วปรับก่อนใช้งาน · โซน A = โถงหลัก (มีหลังคา) · B = ลานกลาง/เต็นท์ · C = สนามหญ้า · ที่นั่งในร่ม (A+B) 216 ที่ = แผนสำรองกรณีฝนตก',
+  'ผังโดยประมาณจากภาพถ่ายดาวเทียมและรูปรีวิว (อาคาร ±1 ม., โซน ±2 ม.) — ตำแหน่งห้องน้ำและครัวยังไม่ยืนยัน กรุณาเทียบกับร้านจริงแล้วปรับก่อนใช้งาน · สนามเด็กเล่นอยู่ติดศาลาบาร์เครื่องดื่ม ด้านหน้าร้าน (บอสยืนยัน 06/12/2569) · โซน A = โถงหลัก (มีหลังคา) · B = ลานกลาง (กลางแจ้ง ไม่มีเต็นท์แล้ว) · C = สนามหญ้า (กลางแจ้ง) · ที่นั่งมีหลังคาเฉพาะโซน A 120 ที่ = แผนสำรองกรณีฝนตก',
   '95 หมู่ 7 ถนนคลองสวนพลู ต.คลองสวนพลู อ.พระนครศรีอยุธยา จ.พระนครศรีอยุธยา 13000',
   'https://www.google.com/maps/search/?api=1&query=14.3311136,100.5925315',
   public.seat_check_layout($seed$
@@ -3619,11 +3633,11 @@ values (
   {"id":"2e22b3ef-2ad4-5fa5-897b-ee1f85b66d0d","type":"entrance","x":25.75,"y":0.5,"w":3.5,"h":1,"rot":0,"label":"ทางเข้าหลัก (มาจากลานจอดรถทิศเหนือ)","label_en":"Main entrance","main":true,"locked":true,"fixed":true},
   {"id":"0cd526ea-dcae-591c-8466-81d7c1a7921e","type":"wall","x":12,"y":0.2,"w":24,"h":0.4,"rot":0,"label":"แนวรั้วต้นไม้/รั้ว ติดลานจอดรถ","locked":true,"fixed":true},
   {"id":"e408a962-60fe-50ae-bcee-5146d2a5d68e","type":"wall","x":33.75,"y":0.2,"w":12.5,"h":0.4,"rot":0,"label":"แนวรั้วต้นไม้/รั้ว ติดลานจอดรถ","locked":true,"fixed":true},
-  {"id":"b27b47a2-a6d1-5d27-89ba-22d0ac7b7db2","type":"playground","x":6.4,"y":6.7,"w":6.8,"h":8,"rot":0,"label":"สวนหย่อม/สนามเด็กเล่น (ตำแหน่งโดยประมาณ)","label_en":"Garden / playground","locked":true,"fixed":true},
+  {"id":"b27b47a2-a6d1-5d27-89ba-22d0ac7b7db2","type":"playground","x":7.05,"y":12.4,"w":8,"h":5.6,"rot":0,"label":"สนามเด็กเล่น (ติดศาลาบาร์เครื่องดื่ม ด้านหน้าร้าน)","label_en":"Playground (next to the drinks bar)","locked":true,"fixed":true},
   {"id":"709bdaf5-637e-563f-8dec-3266f4648762","type":"building","x":7.05,"y":23.75,"w":8.5,"h":16.5,"rot":0,"label":"ศาลาบาร์เครื่องดื่ม + แคชเชียร์ (หลังคาขาว เปิดโล่ง)","locked":true,"fixed":true},
   {"id":"5f4d0880-62bc-5cbe-9f03-6d841bcfce3e","type":"bar","x":10.5,"y":22,"w":1.2,"h":8,"rot":0,"label":"เคาน์เตอร์บาร์/ตู้เครื่องดื่ม (หันเข้าลานกลาง)","label_en":"Drinks bar","locked":true,"fixed":true},
   {"id":"e8d1e43f-5e59-57f0-bbff-4b57450b8d43","type":"cashier","x":10.5,"y":27.3,"w":1.2,"h":2,"rot":0,"label":"แคชเชียร์ (โดยประมาณ)","pub":false,"locked":true,"fixed":true},
-  {"id":"052ee69c-27de-5a1e-8c5b-d75f1605623a","type":"zone","x":18.25,"y":23.5,"w":13.9,"h":17,"rot":0,"label":"ลานกลาง โซน B (พื้นกรวด / มีเต็นท์คลุมบางช่วง)","locked":true,"fixed":true},
+  {"id":"052ee69c-27de-5a1e-8c5b-d75f1605623a","type":"zone","x":18.25,"y":23.5,"w":13.9,"h":17,"rot":0,"label":"ลานกลาง โซน B (พื้นกรวด กลางแจ้ง ไม่มีหลังคา)","locked":true,"fixed":true},
   {"id":"73876bd3-e3f4-5213-9994-0550d1f0ce3a","type":"building","x":37.75,"y":28.5,"w":25.1,"h":26,"rot":0,"label":"อาคารหลัก (หลังคาจั่ว ผนังครีม)","locked":true,"fixed":true},
   {"id":"78990cea-df91-5b74-835e-93e65dee3bdb","type":"backdrop","x":37.5,"y":15.5,"w":15,"h":0.4,"rot":0,"label":"ผนังป้ายไฟ \"ในวันสุข\" ด้านลานจอดรถ (จุดถ่ายรูปเดิม)","label_en":"Photo wall","locked":true,"fixed":true},
   {"id":"36621da7-ddb4-5f19-b545-854f709010ec","type":"zone","x":33.6,"y":33.75,"w":16.8,"h":15.5,"rot":0,"label":"โถงหลัก โซน A (มีหลังคา เปิดโล่งด้านใต้ หันออกสนามหญ้า)","locked":true,"fixed":true},
@@ -3722,6 +3736,843 @@ $seed$::jsonb),
   true
 )
 on conflict (id) do nothing;
+
+-- =========================================================================
+-- 14.5) บันทึกซองช่วยงาน (06/12/2569 บอสขอเพิ่ม: "อยากให้มีบันทึกซอง")
+--   เงินในซองเป็นของบ่าวสาว ไม่ใช่รายได้ของร้าน — ไม่เชื่อมระบบขาย/ปิดยอด NEWCUTE/บัญชีใดๆ
+--   ตาราง 4 ตารางนี้ไม่มีใครอ่านหรือเขียนตรงได้ (ไม่ให้สิทธิ์ anon / authenticated / service_role) — ผ่านฟังก์ชัน seat_env_* เท่านั้น
+--   ใครเห็นอะไร: ผู้จัดการ (seating_manage) + แอดมิน = ทุกอย่าง / พนักงาน (seating) = บันทึกได้ เห็นซองที่ตัวเองบันทึก + จำนวนซองรวม
+--     (ผู้จัดการเปิด "ให้พนักงานเห็นยอดทั้งหมด" เป็นรายงานได้ — ค่าเริ่มต้นปิด)
+--   หน้าแขก (seat_pub_*) ไม่แตะตารางซองเลย ; ลบข้อมูลส่วนตัวหลังงาน = ชื่อผู้ให้/หมายเหตุ/พยาน/เหตุผล หาย ยอดเงินยังอยู่
+--   เลขซองรันต่อเนื่องต่องาน ออกโดยฐานข้อมูล (สองโต๊ะรับซองพร้อมกันไม่ได้เลขซ้ำ) ; กดซ้ำด้วย client_id เดิม = ซองเดิม เลขเดิม
+-- =========================================================================
+
+-- ----- สมุดซองของงาน (1 แถวต่องาน: เลขซองล่าสุด + ตั้งค่า) — สร้างเองตอนบันทึกซองแรกหรือตั้งค่าครั้งแรก -----
+create table if not exists public.seat_env_books (
+  event_id uuid primary key references public.seat_events (id) on delete cascade,
+  last_no integer not null default 0 check (last_no between 0 and 99999),
+  staff_see_all boolean not null default false,
+  settings_at timestamptz,
+  settings_by uuid,
+  created_at timestamptz not null default now()
+);
+
+-- ----- ซอง 1 แถว = 1 ซอง (ไม่ลบจริง — ยกเลิกพร้อมเหตุผลแทน) -----
+create table if not exists public.seat_envelopes (
+  id uuid primary key default gen_random_uuid(),
+  event_id uuid not null references public.seat_events (id) on delete cascade,
+  client_id uuid not null unique,
+  env_no integer not null check (env_no between 1 and 99999),
+  party_id uuid references public.seat_parties (id) on delete set null,
+  giver_name text not null check (char_length(giver_name) between 1 and 120),
+  side text not null check (side in ('groom', 'bride', 'both')),
+  amount numeric(12, 2) check (amount is null or (amount > 0 and amount <= 10000000)),
+  method text not null default 'cash' check (method in ('cash', 'transfer', 'other')),
+  note text check (note is null or char_length(note) <= 300),
+  desk text check (desk is null or char_length(desk) <= 40),
+  received_at timestamptz not null default now(),
+  recorded_by uuid not null,
+  void_at timestamptz,
+  void_by uuid,
+  void_reason text check (void_reason is null or char_length(void_reason) <= 300),
+  edit_count integer not null default 0 check (edit_count between 0 and 10000),
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  updated_by uuid,
+  constraint seat_envelopes_void_ck check ((void_at is null) = (void_reason is null)),
+  constraint seat_envelopes_no_uq unique (event_id, env_no)
+);
+create index if not exists idx_seat_envelopes_changes on public.seat_envelopes (event_id, updated_at);
+create index if not exists idx_seat_envelopes_party on public.seat_envelopes (party_id) where party_id is not null;
+
+-- ----- นับเงินปิดยอด (เพิ่มอย่างเดียว — นับใหม่ = แถวใหม่ ; แถวล่าสุด = ผลที่ใช้) -----
+create table if not exists public.seat_env_counts (
+  id uuid primary key default gen_random_uuid(),
+  event_id uuid not null references public.seat_events (id) on delete cascade,
+  client_id uuid not null unique,
+  mode text not null check (mode in ('sides', 'total')),
+  counted_groom numeric(12, 2) check (counted_groom is null or counted_groom between 0 and 100000000),
+  counted_bride numeric(12, 2) check (counted_bride is null or counted_bride between 0 and 100000000),
+  counted_both numeric(12, 2) check (counted_both is null or counted_both between 0 and 100000000),
+  counted_total numeric(12, 2) not null check (counted_total between 0 and 100000000),
+  recorded jsonb not null check (jsonb_typeof(recorded) = 'object'),
+  recorded_total numeric(12, 2) not null,
+  diff_total numeric(12, 2) not null,
+  witnesses text check (witnesses is null or char_length(witnesses) <= 200),
+  note text check (note is null or char_length(note) <= 500),
+  counted_by uuid not null,
+  created_at timestamptz not null default now(),
+  constraint seat_env_counts_mode_ck check (
+    (mode = 'total' and counted_groom is null and counted_bride is null and counted_both is null)
+    or (mode = 'sides' and num_nonnulls(counted_groom, counted_bride, counted_both) >= 1))
+);
+create index if not exists idx_seat_env_counts_event on public.seat_env_counts (event_id, created_at desc);
+
+-- ----- ประวัติของซอง (ใคร/เมื่อไร/ค่าเดิม→ค่าใหม่) — แยกจาก seat_logs เพราะ seat_logs พนักงานทุกคนอ่านได้ -----
+create table if not exists public.seat_env_logs (
+  id bigint generated always as identity primary key,
+  event_id uuid not null references public.seat_events (id) on delete cascade,
+  envelope_id uuid,
+  action text not null check (action in ('record', 'update', 'void', 'unvoid', 'settings', 'count', 'purge')),
+  detail jsonb not null default '{}'::jsonb,
+  actor uuid,
+  actor_name text,
+  created_at timestamptz not null default now()
+);
+create index if not exists idx_seat_env_logs_event on public.seat_env_logs (event_id, id desc);
+
+drop trigger if exists seat_envelopes_touch on public.seat_envelopes;
+create trigger seat_envelopes_touch before update on public.seat_envelopes
+  for each row execute function public.seat_touch();
+
+-- RLS เปิด + ไม่มีนโยบาย + ไม่ให้สิทธิ์ใครเลย (ตั้งใจ — อย่า "แก้" ด้วยการ grant select ให้ authenticated/service_role)
+do $$
+declare
+  t text;
+begin
+  foreach t in array array['seat_env_books', 'seat_envelopes', 'seat_env_counts', 'seat_env_logs']
+  loop
+    execute format('alter table public.%I enable row level security', t);
+    execute format('revoke all on table public.%I from public, anon, authenticated, service_role', t);
+  end loop;
+end
+$$;
+revoke all on sequence public.seat_env_logs_id_seq from public, anon, authenticated, service_role;
+
+-- ----- ตัวช่วย -----
+
+-- จำนวนเงินจาก JSON: ตัวเลข หรือข้อความตัวเลข (ไม่มีจุลภาค — หน้าจอแปลงด้วย parseMoneyInput ก่อนส่ง) ; ว่าง/null = null
+create or replace function public.seat_json_money(p_value jsonb, p_label text, p_max numeric)
+returns numeric
+language plpgsql
+immutable
+set search_path = public
+as $$
+declare
+  v_text text;
+  v numeric;
+begin
+  if p_value is null or jsonb_typeof(p_value) = 'null' then
+    return null;
+  end if;
+  if jsonb_typeof(p_value) = 'number' then
+    v := (p_value #>> '{}')::numeric;
+  elsif jsonb_typeof(p_value) = 'string' then
+    v_text := public.product_clean_text(p_value #>> '{}');
+    if v_text = '' then
+      return null;
+    end if;
+    if v_text !~ '^-?[0-9]{1,12}(\.[0-9]{1,6})?$' then
+      raise exception '%ไม่ถูกต้อง', p_label;
+    end if;
+    v := v_text::numeric;
+  else
+    raise exception '%ไม่ถูกต้อง', p_label;
+  end if;
+  if v < 0 then
+    raise exception '%ต้องไม่ติดลบ', p_label;
+  end if;
+  if v <> round(v, 2) then
+    raise exception '%ใส่ทศนิยมได้ไม่เกิน 2 ตำแหน่ง', p_label;
+  end if;
+  if v > p_max then
+    raise exception '%ต้องไม่เกิน % บาท', p_label, to_char(p_max, 'FM999,999,999');
+  end if;
+  return v;
+end;
+$$;
+
+-- ผู้ใช้คนนี้เห็นซองของงานนี้แบบไหน: manager (ทุกอย่าง) / all (พนักงาน — ผู้จัดการเปิดให้เห็นทั้งหมด) / own (เฉพาะที่ตัวเองบันทึก)
+create or replace function public.seat_env_view(p_event_id uuid)
+returns text
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select case
+           when public.seat_manager() then 'manager'
+           when coalesce((select b.staff_see_all from public.seat_env_books as b where b.event_id = p_event_id), false) then 'all'
+           else 'own'
+         end
+$$;
+
+create or replace function public.seat_env_json(r public.seat_envelopes, p_uid uuid)
+returns jsonb
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  -- client_id ส่งให้เฉพาะคนที่บันทึกซองนั้น (หน้าจอใช้จับคู่ซองที่ตัวเองกดค้างไว้) — คนอื่นได้ไปจะเอาไปเรียกซ้ำอ่านซองหลังถูกปิดสิทธิ์ได้
+  select jsonb_build_object(
+           'id', r.id, 'event_id', r.event_id, 'client_id', case when r.recorded_by = p_uid then r.client_id end,
+           'no', r.env_no, 'party_id', r.party_id,
+           'giver_name', r.giver_name, 'side', r.side, 'amount', r.amount, 'method', r.method, 'note', r.note,
+           'desk', r.desk, 'received_at', r.received_at)
+         || jsonb_build_object(
+           'recorded_by_name', public.pos_actor_name(r.recorded_by), 'mine', coalesce(r.recorded_by = p_uid, false),
+           'voided', r.void_at is not null, 'void_at', r.void_at, 'void_by_name', public.pos_actor_name(r.void_by),
+           'void_reason', r.void_reason, 'edit_count', r.edit_count, 'created_at', r.created_at, 'updated_at', r.updated_at)
+$$;
+
+-- ยอดรวมของงาน: จำนวนซองเห็นได้ทุกคน / ยอดเงิน (sum/avg/cells.sum) = null เมื่อ p_sums = false
+create or replace function public.seat_env_totals(p_event_id uuid, p_sums boolean)
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = public
+as $$
+declare
+  v_last timestamptz;
+  v jsonb;
+begin
+  select max(c.created_at) into v_last from public.seat_env_counts as c where c.event_id = p_event_id;
+  select jsonb_build_object(
+           'count', count(*) filter (where x.void_at is null),
+           'void_count', count(*) filter (where x.void_at is not null),
+           'no_amount', count(*) filter (where x.void_at is null and x.amount is null),
+           'sum', case when p_sums then coalesce(sum(x.amount) filter (where x.void_at is null), 0) end,
+           'avg', case when p_sums then round(avg(x.amount) filter (where x.void_at is null and x.amount is not null), 2) end,
+           'after_count', case when v_last is null then 0
+                               else count(*) filter (where x.void_at is null and x.received_at > v_last) end)
+    into v
+    from public.seat_envelopes as x
+   where x.event_id = p_event_id;
+  return v || jsonb_build_object(
+    'last_count_at', v_last,
+    'changed_after_count',
+      case when v_last is null then 0
+           else (select count(*) from public.seat_env_logs as l
+                  where l.event_id = p_event_id and l.action in ('update', 'void', 'unvoid') and l.created_at > v_last) end,
+    'cells',
+      (select coalesce(jsonb_agg(jsonb_build_object(
+                'side', s.side, 'method', m.method, 'count', coalesce(a.n, 0), 'no_amount', coalesce(a.na, 0),
+                'sum', case when p_sums then coalesce(a.total, 0) end)
+              order by s.ord, m.ord), '[]'::jsonb)
+         from (values ('groom', 1), ('bride', 2), ('both', 3)) as s(side, ord)
+        cross join (values ('cash', 1), ('transfer', 2), ('other', 3)) as m(method, ord)
+         left join (select x.side, x.method, count(*) as n, count(*) filter (where x.amount is null) as na,
+                           sum(x.amount) as total
+                      from public.seat_envelopes as x
+                     where x.event_id = p_event_id and x.void_at is null
+                     group by x.side, x.method) as a on a.side = s.side and a.method = m.method));
+end;
+$$;
+
+create or replace function public.seat_env_count_json(c public.seat_env_counts)
+returns jsonb
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  -- client_id ส่งให้เฉพาะคนที่นับ (เหตุผลเดียวกับ seat_env_json)
+  select jsonb_build_object(
+           'id', c.id, 'event_id', c.event_id, 'client_id', case when c.counted_by = auth.uid() then c.client_id end,
+           'mode', c.mode,
+           'counted_groom', c.counted_groom, 'counted_bride', c.counted_bride, 'counted_both', c.counted_both,
+           'counted_total', c.counted_total, 'recorded', c.recorded, 'recorded_total', c.recorded_total,
+           'diff_total', c.diff_total, 'witnesses', c.witnesses, 'note', c.note,
+           'counted_by_name', public.pos_actor_name(c.counted_by), 'created_at', c.created_at)
+$$;
+
+create or replace function public.seat_env_log(p_event_id uuid, p_envelope_id uuid, p_action text, p_detail jsonb)
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_uid uuid := auth.uid();
+begin
+  -- เวลาจริงตอนเขียน (ไม่ใช่ now() = เวลาเริ่มรายการ) — เทียบกับเวลานับเงินปิดยอดได้ถูก แม้รายการเริ่มก่อนการนับ
+  insert into public.seat_env_logs (event_id, envelope_id, action, detail, actor, actor_name, created_at)
+  values (p_event_id, p_envelope_id, p_action, coalesce(p_detail, '{}'::jsonb), v_uid, public.pos_actor_name(v_uid),
+          clock_timestamp());
+end;
+$$;
+
+-- แก้/ยกเลิกซองได้ไหม: ผู้จัดการ = ได้เสมอ / พนักงาน = เฉพาะซองที่ตัวเองบันทึก และยังไม่มีการนับเงินปิดยอด
+create or replace function public.seat_env_check_editor(r public.seat_envelopes, p_uid uuid)
+returns void
+language plpgsql
+stable
+security definer
+set search_path = public
+as $$
+begin
+  if public.seat_manager() then
+    return;
+  end if;
+  if r.recorded_by is distinct from p_uid then
+    raise exception 'แก้ไข/ยกเลิกได้เฉพาะซองที่คุณบันทึกเอง — ให้ผู้จัดการระบบผังงานแต่งแก้ให้' using errcode = '42501';
+  end if;
+  if exists (select 1 from public.seat_env_counts as c where c.event_id = r.event_id) then
+    raise exception 'ปิดยอดซองแล้ว — แก้ไข/ยกเลิกได้เฉพาะผู้จัดการระบบผังงานแต่ง' using errcode = '42501';
+  end if;
+end;
+$$;
+
+-- ลบข้อมูลส่วนตัวของซอง (เรียกจาก seat_purge_event_personal เท่านั้น): ชื่อ → "ผู้ให้ซอง N", ตัดหมายเหตุ/พยาน/เหตุผล/ลิงก์แขก
+--   ยอดเงิน ฝ่าย วิธีรับ เลขซอง และการนับเงินยังอยู่
+create or replace function public.seat_env_purge(p_event_id uuid)
+returns integer
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_n integer;
+begin
+  update public.seat_envelopes as x
+     set giver_name = 'ผู้ให้ซอง ' || x.env_no, party_id = null, note = null,
+         void_reason = case when x.void_reason is null then null else '(ลบข้อมูลส่วนตัวแล้ว)' end
+   where x.event_id = p_event_id;
+  get diagnostics v_n = row_count;
+  update public.seat_env_counts as c set witnesses = null, note = null where c.event_id = p_event_id;
+  update public.seat_env_logs as l
+     set detail = (l.detail - 'giver_name' - 'note' - 'reason' - 'old_reason' - 'witnesses')
+                  || case when jsonb_typeof(l.detail -> 'old') = 'object'
+                          then jsonb_build_object('old', (l.detail -> 'old') - 'giver_name' - 'note') else '{}'::jsonb end
+                  || case when jsonb_typeof(l.detail -> 'new') = 'object'
+                          then jsonb_build_object('new', (l.detail -> 'new') - 'giver_name' - 'note') else '{}'::jsonb end
+   where l.event_id = p_event_id;
+  if v_n > 0 then
+    perform public.seat_env_log(p_event_id, null, 'purge', jsonb_build_object('envelopes', v_n));
+  end if;
+  return v_n;
+end;
+$$;
+
+-- ----- ฟังก์ชันของหน้าจอ (ผู้ใช้ที่ล็อกอิน + สิทธิ์ผังงานแต่ง) -----
+
+-- อ่านสมุดซอง: p_since = null → ทั้งหมด / มีค่า → เฉพาะซองที่เปลี่ยนหลังเวลานั้น (หน้าจอส่ง server_now ครั้งก่อน − 2 วินาที)
+create or replace function public.seat_env_get(p_event_id uuid, p_since timestamptz default null)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_uid uuid;
+  e public.seat_events;
+  b public.seat_env_books;
+  v_view text;
+begin
+  v_uid := public.seat_require(false);
+  select x.* into e from public.seat_events as x where x.id = p_event_id;
+  if not found then
+    raise exception 'ไม่พบงานนี้ (อาจถูกลบแล้ว)';
+  end if;
+  select x.* into b from public.seat_env_books as x where x.event_id = e.id;
+  v_view := public.seat_env_view(e.id);
+  return jsonb_build_object(
+    'event_id', e.id,
+    'view', v_view,
+    'settings', jsonb_build_object('staff_see_all', coalesce(b.staff_see_all, false), 'settings_at', b.settings_at,
+                                   'settings_by_name', public.pos_actor_name(b.settings_by)),
+    'last_no', coalesce(b.last_no, 0),
+    'full', p_since is null,
+    'envelopes', (select coalesce(jsonb_agg(public.seat_env_json(x, v_uid) order by x.env_no desc), '[]'::jsonb)
+                    from public.seat_envelopes as x
+                   where x.event_id = e.id
+                     and (v_view <> 'own' or x.recorded_by = v_uid)
+                     and (p_since is null or x.updated_at > p_since)),
+    'totals', public.seat_env_totals(e.id, v_view <> 'own'),
+    'counts', case when v_view = 'own' then '[]'::jsonb
+                   else (select coalesce(jsonb_agg(public.seat_env_count_json(c) order by c.created_at desc), '[]'::jsonb)
+                           from public.seat_env_counts as c where c.event_id = e.id) end,
+    'server_now', now());
+end;
+$$;
+
+-- บันทึกซอง: client_id (บังคับ) + party_id? / giver_name (บังคับเมื่อไม่มี party_id) + side? amount? method? note? desk?
+--   เลขซอง = ฐานข้อมูลออกให้ (สมุดซองล็อกแถว → สองเครื่องพร้อมกันได้เลขต่อกัน ไม่ซ้ำ ไม่ข้าม)
+create or replace function public.seat_env_record(p_event_id uuid, p jsonb)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_uid uuid;
+  e public.seat_events;
+  r public.seat_envelopes;
+  pt public.seat_parties;
+  v_client uuid;
+  v_party uuid;
+  v_name text;
+  v_side text;
+  v_amount numeric;
+  v_method text;
+  v_note text;
+  v_desk text;
+  v_no integer;
+  v_key text;
+  v_same jsonb;
+begin
+  v_uid := public.seat_require(false);
+  if p is null or jsonb_typeof(p) <> 'object' then
+    raise exception 'ข้อมูลที่ส่งมาไม่ถูกต้อง';
+  end if;
+  v_client := public.seat_json_uuid(p -> 'client_id', 'รหัสคำขอ');
+  if v_client is null then
+    raise exception 'ข้อมูลที่ส่งมาไม่ถูกต้อง';
+  end if;
+  select x.* into r from public.seat_envelopes as x where x.client_id = v_client;
+  if found then
+    -- ซองของคนอื่น + ผู้เรียกเห็นเฉพาะของตัวเอง = ไม่คืนข้อมูล (กันเอา client_id เก่ามาอ่านซองหลังถูกปิดสิทธิ์)
+    if r.event_id <> p_event_id
+       or (r.recorded_by is distinct from v_uid and public.seat_env_view(r.event_id) = 'own') then
+      raise exception 'ข้อมูลที่ส่งมาไม่ถูกต้อง';
+    end if;
+    return jsonb_build_object('envelope', public.seat_env_json(r, v_uid), 'already_saved', true, 'same_giver_nos', '[]'::jsonb,
+                              'totals', public.seat_env_totals(r.event_id, public.seat_env_view(r.event_id) <> 'own'));
+  end if;
+  e := public.seat_event_for_write(p_event_id, true, false);
+  if (select count(*) from public.seat_envelopes as x where x.event_id = e.id) >= 5000 then
+    raise exception 'งานหนึ่งบันทึกซองได้ไม่เกิน 5,000 ซอง';
+  end if;
+  v_party := public.seat_json_uuid(p -> 'party_id', 'แขก');
+  if v_party is not null then
+    select x.* into pt from public.seat_parties as x where x.id = v_party and x.event_id = e.id;
+    if not found then
+      raise exception 'ไม่พบแขกรายนี้ (อาจถูกลบแล้ว)';
+    end if;
+  end if;
+  v_name := public.seat_json_text(p -> 'giver_name', 'ชื่อผู้ให้ซอง', case when v_party is null then 1 else 0 end, 120);
+  if v_name is null then
+    v_name := left(pt.name || coalesce(' (' || pt.nickname || ')', ''), 120);
+  end if;
+  v_side := coalesce(public.seat_json_enum(p -> 'side', 'ฝ่าย', array['groom', 'bride', 'both']), pt.side, 'both');
+  v_amount := nullif(public.seat_json_money(p -> 'amount', 'ยอดเงิน', 10000000), 0);
+  v_method := coalesce(public.seat_json_enum(p -> 'method', 'วิธีรับ', array['cash', 'transfer', 'other']), 'cash');
+  v_note := public.seat_json_text(p -> 'note', 'หมายเหตุ', 0, 300);
+  v_desk := public.seat_json_text(p -> 'desk', 'ชื่อจุดรับซอง', 0, 40);
+  begin
+    insert into public.seat_env_books as b (event_id, last_no) values (e.id, 1)
+    on conflict (event_id) do update set last_no = b.last_no + 1
+    returning b.last_no into v_no;
+    -- received_at = เวลาจริงตอนบันทึก (หลังได้ล็อกงานแล้ว) — ซองที่รอล็อกอยู่ระหว่างนับเงินจะนับเป็น "หลังนับ" ได้ถูก
+    insert into public.seat_envelopes as x (event_id, client_id, env_no, party_id, giver_name, side, amount, method, note,
+                                             desk, received_at, recorded_by, updated_by)
+    values (e.id, v_client, v_no, v_party, v_name, v_side, v_amount, v_method, v_note, v_desk, clock_timestamp(), v_uid, v_uid)
+    returning x.* into r;
+  exception when unique_violation then
+    -- client_id เดิมจากอีกคำขอที่ commit ไปก่อน (เน็ตหลุดแล้วกดซ้ำ) — เลขที่เพิ่งจองถูกคืนพร้อม savepoint
+    select x.* into r from public.seat_envelopes as x where x.client_id = v_client;
+    if not found or r.event_id <> e.id then
+      raise;
+    end if;
+    if r.recorded_by is distinct from v_uid and public.seat_env_view(r.event_id) = 'own' then
+      raise exception 'ข้อมูลที่ส่งมาไม่ถูกต้อง';
+    end if;
+    return jsonb_build_object('envelope', public.seat_env_json(r, v_uid), 'already_saved', true, 'same_giver_nos', '[]'::jsonb,
+                              'totals', public.seat_env_totals(e.id, public.seat_env_view(e.id) <> 'own'));
+  end;
+  perform public.seat_env_log(e.id, r.id, 'record',
+                              jsonb_build_object('no', r.env_no, 'giver_name', r.giver_name, 'party_id', r.party_id,
+                                                 'side', r.side, 'amount', r.amount, 'method', r.method, 'desk', r.desk,
+                                                 'note', r.note));
+  v_key := public.seat_norm(public.seat_clean(r.giver_name));
+  select coalesce(jsonb_agg(x.env_no order by x.env_no), '[]'::jsonb) into v_same
+    from public.seat_envelopes as x
+   where x.event_id = e.id and x.id <> r.id and x.void_at is null
+     and ((r.party_id is not null and x.party_id = r.party_id)
+          or (v_key <> '' and public.seat_norm(public.seat_clean(x.giver_name)) = v_key));
+  return jsonb_build_object('envelope', public.seat_env_json(r, v_uid), 'already_saved', false, 'same_giver_nos', v_same,
+                            'totals', public.seat_env_totals(e.id, public.seat_env_view(e.id) <> 'own'));
+end;
+$$;
+
+-- แก้ซอง: id + updated_at (กันเขียนทับ) + คีย์ที่ส่งมา: party_id, giver_name, side, amount, method, note, reason
+--   หลังมีการนับเงินปิดยอด: แก้ amount/method/side ต้องมีเหตุผล (และพนักงานแก้ไม่ได้แล้ว — seat_env_check_editor)
+create or replace function public.seat_env_update(p jsonb)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_uid uuid;
+  r public.seat_envelopes;
+  n public.seat_envelopes;
+  pt public.seat_parties;
+  v_id uuid;
+  v_text text;
+  v_old jsonb := '{}'::jsonb;
+  v_new jsonb := '{}'::jsonb;
+  v_reason text;
+begin
+  v_uid := public.seat_require(false);
+  if p is null or jsonb_typeof(p) <> 'object' then
+    raise exception 'ข้อมูลที่ส่งมาไม่ถูกต้อง';
+  end if;
+  v_id := public.seat_json_uuid(p -> 'id', 'รหัสซอง');
+  if v_id is null then
+    raise exception 'ข้อมูลที่ส่งมาไม่ถูกต้อง';
+  end if;
+  select x.* into r from public.seat_envelopes as x where x.id = v_id for update;
+  if not found then
+    raise exception 'ไม่พบบันทึกซองนี้ (อาจถูกลบไปพร้อมงานแล้ว)';
+  end if;
+  perform public.seat_event_for_write(r.event_id, true, false);
+  perform public.seat_env_check_editor(r, v_uid);
+  if r.void_at is not null then
+    raise exception 'ซองนี้ถูกยกเลิกแล้ว แก้ไขไม่ได้';
+  end if;
+  perform public.seat_check_version(r.updated_at, p ->> 'updated_at');
+  n := r;
+  if p ? 'party_id' then
+    n.party_id := public.seat_json_uuid(p -> 'party_id', 'แขก');
+    if n.party_id is not null then
+      select x.* into pt from public.seat_parties as x where x.id = n.party_id and x.event_id = r.event_id;
+      if not found then
+        raise exception 'ไม่พบแขกรายนี้ (อาจถูกลบแล้ว)';
+      end if;
+    end if;
+  end if;
+  if p ? 'giver_name' then
+    n.giver_name := public.seat_json_text(p -> 'giver_name', 'ชื่อผู้ให้ซอง', 1, 120);
+  elsif n.party_id is not null and n.party_id is distinct from r.party_id then
+    n.giver_name := left(pt.name || coalesce(' (' || pt.nickname || ')', ''), 120);
+  end if;
+  if p ? 'side' then
+    v_text := public.seat_json_enum(p -> 'side', 'ฝ่าย', array['groom', 'bride', 'both']);
+    if v_text is null then
+      raise exception 'ฝ่ายไม่ถูกต้อง';
+    end if;
+    n.side := v_text;
+  end if;
+  if p ? 'method' then
+    v_text := public.seat_json_enum(p -> 'method', 'วิธีรับ', array['cash', 'transfer', 'other']);
+    if v_text is null then
+      raise exception 'วิธีรับไม่ถูกต้อง';
+    end if;
+    n.method := v_text;
+  end if;
+  if p ? 'amount' then
+    n.amount := nullif(public.seat_json_money(p -> 'amount', 'ยอดเงิน', 10000000), 0);
+  end if;
+  if p ? 'note' then
+    n.note := public.seat_json_text(p -> 'note', 'หมายเหตุ', 0, 300);
+  end if;
+  if n.party_id is distinct from r.party_id then
+    v_old := v_old || jsonb_build_object('party_id', r.party_id);
+    v_new := v_new || jsonb_build_object('party_id', n.party_id);
+  end if;
+  if n.giver_name is distinct from r.giver_name then
+    v_old := v_old || jsonb_build_object('giver_name', r.giver_name);
+    v_new := v_new || jsonb_build_object('giver_name', n.giver_name);
+  end if;
+  if n.side is distinct from r.side then
+    v_old := v_old || jsonb_build_object('side', r.side);
+    v_new := v_new || jsonb_build_object('side', n.side);
+  end if;
+  if n.amount is distinct from r.amount then
+    v_old := v_old || jsonb_build_object('amount', r.amount);
+    v_new := v_new || jsonb_build_object('amount', n.amount);
+  end if;
+  if n.method is distinct from r.method then
+    v_old := v_old || jsonb_build_object('method', r.method);
+    v_new := v_new || jsonb_build_object('method', n.method);
+  end if;
+  if n.note is distinct from r.note then
+    v_old := v_old || jsonb_build_object('note', r.note);
+    v_new := v_new || jsonb_build_object('note', n.note);
+  end if;
+  if v_new = '{}'::jsonb then
+    return jsonb_build_object('envelope', public.seat_env_json(r, v_uid), 'changed', false,
+                              'totals', public.seat_env_totals(r.event_id, public.seat_env_view(r.event_id) <> 'own'));
+  end if;
+  if (v_new ?| array['amount', 'method', 'side'])
+     and exists (select 1 from public.seat_env_counts as c where c.event_id = r.event_id) then
+    v_reason := public.seat_reason(p ->> 'reason', 'เหตุผลที่แก้ยอดหลังปิดยอด');
+  else
+    v_reason := public.seat_json_text(p -> 'reason', 'เหตุผล', 0, 300);
+  end if;
+  update public.seat_envelopes as x
+     set party_id = n.party_id, giver_name = n.giver_name, side = n.side, amount = n.amount, method = n.method,
+         note = n.note, edit_count = x.edit_count + 1, updated_by = v_uid
+   where x.id = r.id
+  returning x.* into n;
+  perform public.seat_env_log(n.event_id, n.id, 'update',
+                              jsonb_build_object('no', n.env_no, 'old', v_old, 'new', v_new)
+                              || case when v_reason is null then '{}'::jsonb else jsonb_build_object('reason', v_reason) end);
+  return jsonb_build_object('envelope', public.seat_env_json(n, v_uid), 'changed', true,
+                            'totals', public.seat_env_totals(n.event_id, public.seat_env_view(n.event_id) <> 'own'));
+end;
+$$;
+
+-- ยกเลิกซอง (p_void = true: เจ้าของก่อนปิดยอด/ผู้จัดการ) / กู้คืน (p_void = false: ผู้จัดการเท่านั้น) — ต้องมีเหตุผลเสมอ
+--   ทำซ้ำ (ยกเลิกแล้วกดยกเลิกอีก) = คืนสถานะเดิม already: true
+create or replace function public.seat_env_set_void(p_id uuid, p_void boolean, p_reason text, p_updated_at text)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_uid uuid;
+  r public.seat_envelopes;
+  v_reason text;
+  v_old_reason text;
+begin
+  v_uid := public.seat_require(false);
+  if p_void is null then
+    raise exception 'ข้อมูลที่ส่งมาไม่ถูกต้อง';
+  end if;
+  if not p_void and not public.seat_manager() then
+    raise exception 'เฉพาะผู้จัดการระบบผังงานแต่งเท่านั้น' using errcode = '42501';
+  end if;
+  select x.* into r from public.seat_envelopes as x where x.id = p_id for update;
+  if not found then
+    raise exception 'ไม่พบบันทึกซองนี้ (อาจถูกลบไปพร้อมงานแล้ว)';
+  end if;
+  perform public.seat_event_for_write(r.event_id, true, false);
+  if p_void then
+    perform public.seat_env_check_editor(r, v_uid);
+    v_reason := public.seat_reason(p_reason, 'เหตุผลที่ยกเลิกซอง');
+    if r.void_at is not null then
+      return jsonb_build_object('envelope', public.seat_env_json(r, v_uid), 'already', true,
+                                'totals', public.seat_env_totals(r.event_id, public.seat_env_view(r.event_id) <> 'own'));
+    end if;
+    perform public.seat_check_version(r.updated_at, p_updated_at);
+    update public.seat_envelopes as x
+       set void_at = now(), void_by = v_uid, void_reason = v_reason, updated_by = v_uid
+     where x.id = r.id
+    returning x.* into r;
+    perform public.seat_env_log(r.event_id, r.id, 'void',
+                                jsonb_build_object('no', r.env_no, 'giver_name', r.giver_name, 'amount', r.amount,
+                                                   'reason', v_reason));
+  else
+    v_reason := public.seat_reason(p_reason, 'เหตุผลที่กู้คืนซอง');
+    if r.void_at is null then
+      return jsonb_build_object('envelope', public.seat_env_json(r, v_uid), 'already', true,
+                                'totals', public.seat_env_totals(r.event_id, public.seat_env_view(r.event_id) <> 'own'));
+    end if;
+    perform public.seat_check_version(r.updated_at, p_updated_at);
+    v_old_reason := r.void_reason;
+    update public.seat_envelopes as x
+       set void_at = null, void_by = null, void_reason = null, updated_by = v_uid
+     where x.id = r.id
+    returning x.* into r;
+    perform public.seat_env_log(r.event_id, r.id, 'unvoid',
+                                jsonb_build_object('no', r.env_no, 'reason', v_reason, 'old_reason', v_old_reason));
+  end if;
+  return jsonb_build_object('envelope', public.seat_env_json(r, v_uid), 'already', false,
+                            'totals', public.seat_env_totals(r.event_id, public.seat_env_view(r.event_id) <> 'own'));
+end;
+$$;
+
+-- ตั้งค่าซองของงาน (ผู้จัดการ): { staff_see_all: bool } — ค่าเดียว บันทึกทับได้เลย (ไม่ต้องกันเขียนทับ)
+create or replace function public.seat_env_save_settings(p_event_id uuid, p jsonb)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_uid uuid;
+  e public.seat_events;
+  b public.seat_env_books;
+  v_new boolean;
+  v_old boolean;
+begin
+  v_uid := public.seat_require(true);
+  if p is null or jsonb_typeof(p) <> 'object' then
+    raise exception 'ข้อมูลที่ส่งมาไม่ถูกต้อง';
+  end if;
+  v_new := public.seat_json_bool(p -> 'staff_see_all', 'การให้พนักงานเห็นยอดซอง');
+  if v_new is null then
+    raise exception 'ข้อมูลที่ส่งมาไม่ถูกต้อง';
+  end if;
+  e := public.seat_event_for_write(p_event_id, false, false);
+  v_old := coalesce((select x.staff_see_all from public.seat_env_books as x where x.event_id = e.id), false);
+  insert into public.seat_env_books as x (event_id, staff_see_all, settings_at, settings_by)
+  values (e.id, v_new, now(), v_uid)
+  on conflict (event_id) do update
+     set staff_see_all = excluded.staff_see_all, settings_at = excluded.settings_at, settings_by = excluded.settings_by
+  returning x.* into b;
+  if v_old is distinct from v_new then
+    perform public.seat_env_log(e.id, null, 'settings',
+                                jsonb_build_object('old', jsonb_build_object('staff_see_all', v_old),
+                                                   'new', jsonb_build_object('staff_see_all', v_new)));
+  end if;
+  return jsonb_build_object('staff_see_all', b.staff_see_all, 'settings_at', b.settings_at,
+                            'settings_by_name', public.pos_actor_name(b.settings_by));
+end;
+$$;
+
+-- นับเงินปิดยอด: { client_id, mode: 'sides' | 'total', counted_groom?, counted_bride?, counted_both? | counted_total, witnesses?, note? }
+--   เทียบกับ "เงินสดในซอง" ที่บันทึกไว้ (ไม่รวมโอน/อื่นๆ/ซองที่ยกเลิก) — เก็บภาพยอดตอนนับไว้ใน recorded
+create or replace function public.seat_env_save_count(p_event_id uuid, p jsonb)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_uid uuid;
+  e public.seat_events;
+  c public.seat_env_counts;
+  v_client uuid;
+  v_mode text;
+  v_g numeric;
+  v_b numeric;
+  v_o numeric;
+  v_total numeric;
+  v_rec jsonb;
+  v_rec_total numeric;
+  v_w text;
+  v_note text;
+begin
+  v_uid := public.seat_require(false);
+  if p is null or jsonb_typeof(p) <> 'object' then
+    raise exception 'ข้อมูลที่ส่งมาไม่ถูกต้อง';
+  end if;
+  v_client := public.seat_json_uuid(p -> 'client_id', 'รหัสคำขอ');
+  if v_client is null then
+    raise exception 'ข้อมูลที่ส่งมาไม่ถูกต้อง';
+  end if;
+  select x.* into c from public.seat_env_counts as x where x.client_id = v_client;
+  if found then
+    if c.event_id <> p_event_id then
+      raise exception 'ข้อมูลที่ส่งมาไม่ถูกต้อง';
+    end if;
+    -- เรียกซ้ำก็ต้องผ่านสิทธิ์เห็นยอดเหมือนตอนนับ (ปิดสิทธิ์แล้วเอา client_id เก่ามาอ่านยอดล่าสุดไม่ได้)
+    if public.seat_env_view(c.event_id) = 'own' then
+      raise exception 'นับเงินปิดยอดได้เฉพาะผู้จัดการ หรือเมื่อผู้จัดการเปิดให้พนักงานเห็นยอดซองของงานนี้' using errcode = '42501';
+    end if;
+    return jsonb_build_object('count', public.seat_env_count_json(c), 'already_saved', true,
+                              'totals', public.seat_env_totals(c.event_id, true));
+  end if;
+  -- ล็อกงานแบบผูกขาด: รอบันทึก/แก้/ยกเลิกซองที่กำลังทำอยู่ (ล็อกแบบแชร์) ให้เสร็จก่อน แล้วค่อยรวมยอด
+  --   และระหว่างนับไม่มีซองใหม่แทรก → ยอด "ในระบบ" ตอนนับตรงกับซองที่ commit แล้วทั้งหมด
+  e := public.seat_event_for_write(p_event_id, true, true);
+  if public.seat_env_view(e.id) = 'own' then
+    raise exception 'นับเงินปิดยอดได้เฉพาะผู้จัดการ หรือเมื่อผู้จัดการเปิดให้พนักงานเห็นยอดซองของงานนี้' using errcode = '42501';
+  end if;
+  if (select count(*) from public.seat_env_counts as x where x.event_id = e.id) >= 200 then
+    raise exception 'บันทึกการนับเงินได้ไม่เกิน 200 ครั้งต่องาน';
+  end if;
+  v_mode := public.seat_json_enum(p -> 'mode', 'แบบการนับ', array['sides', 'total']);
+  if v_mode is null then
+    raise exception 'กรุณาเลือกแบบการนับ (แยกฝ่าย หรือ รวมกล่องเดียว)';
+  end if;
+  if v_mode = 'sides' then
+    v_g := public.seat_json_money(p -> 'counted_groom', 'เงินที่นับได้ ฝ่ายเจ้าบ่าว ', 100000000);
+    v_b := public.seat_json_money(p -> 'counted_bride', 'เงินที่นับได้ ฝ่ายเจ้าสาว ', 100000000);
+    v_o := public.seat_json_money(p -> 'counted_both', 'เงินที่นับได้ ทั้งสองฝ่าย ', 100000000);
+    if v_g is null and v_b is null and v_o is null then
+      raise exception 'กรุณาใส่ยอดเงินที่นับได้อย่างน้อย 1 ฝ่าย';
+    end if;
+    v_total := coalesce(v_g, 0) + coalesce(v_b, 0) + coalesce(v_o, 0);
+  else
+    v_total := public.seat_json_money(p -> 'counted_total', 'เงินที่นับได้ทั้งหมด ', 100000000);
+    if v_total is null then
+      raise exception 'กรุณาใส่ยอดเงินที่นับได้';
+    end if;
+  end if;
+  select jsonb_object_agg(s.side, jsonb_build_object('sum', coalesce(a.total, 0), 'count', a.n, 'no_amount', a.na))
+    into v_rec
+    from (values ('groom'), ('bride'), ('both'), ('total')) as s(side)
+   cross join lateral (
+     select sum(x.amount) as total, count(*) as n, count(*) filter (where x.amount is null) as na
+       from public.seat_envelopes as x
+      where x.event_id = e.id and x.void_at is null and x.method = 'cash' and (s.side = 'total' or x.side = s.side)
+   ) as a;
+  if v_mode = 'total' then
+    v_rec_total := (v_rec -> 'total' ->> 'sum')::numeric;
+  else
+    v_rec_total := case when v_g is null then 0 else (v_rec -> 'groom' ->> 'sum')::numeric end
+                 + case when v_b is null then 0 else (v_rec -> 'bride' ->> 'sum')::numeric end
+                 + case when v_o is null then 0 else (v_rec -> 'both' ->> 'sum')::numeric end;
+  end if;
+  v_w := public.seat_json_text(p -> 'witnesses', 'ชื่อผู้นับเงิน/พยาน', 0, 200);
+  v_note := public.seat_json_text(p -> 'note', 'หมายเหตุ', 0, 500);
+  begin
+    insert into public.seat_env_counts as x (event_id, client_id, mode, counted_groom, counted_bride, counted_both, counted_total,
+                                              recorded, recorded_total, diff_total, witnesses, note, counted_by, created_at)
+    values (e.id, v_client, v_mode, v_g, v_b, v_o, v_total, v_rec, v_rec_total, v_total - v_rec_total, v_w, v_note, v_uid,
+            clock_timestamp())
+    returning x.* into c;
+  exception when unique_violation then
+    select x.* into c from public.seat_env_counts as x where x.client_id = v_client;
+    if not found or c.event_id <> e.id then
+      raise;
+    end if;
+    return jsonb_build_object('count', public.seat_env_count_json(c), 'already_saved', true,
+                              'totals', public.seat_env_totals(e.id, true));
+  end;
+  perform public.seat_env_log(e.id, null, 'count',
+                              jsonb_build_object('count_id', c.id, 'mode', c.mode, 'counted_total', c.counted_total,
+                                                 'recorded_total', c.recorded_total, 'diff_total', c.diff_total));
+  return jsonb_build_object('count', public.seat_env_count_json(c), 'already_saved', false,
+                            'totals', public.seat_env_totals(e.id, true));
+end;
+$$;
+
+-- ประวัติซอง (ผู้จัดการ): ทั้งงาน หรือเฉพาะซองเดียว — ใหม่สุดก่อน สูงสุด 1000 แถว
+create or replace function public.seat_env_history(p_event_id uuid, p_envelope_id uuid default null)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  perform public.seat_require(true);
+  if not exists (select 1 from public.seat_events as x where x.id = p_event_id) then
+    raise exception 'ไม่พบงานนี้ (อาจถูกลบแล้ว)';
+  end if;
+  return (
+    select coalesce(jsonb_agg(jsonb_build_object('id', l.id, 'envelope_id', l.envelope_id, 'action', l.action,
+                                                 'detail', l.detail, 'actor_name', l.actor_name, 'created_at', l.created_at)
+                              order by l.id desc), '[]'::jsonb)
+      from (select y.* from public.seat_env_logs as y
+             where y.event_id = p_event_id and (p_envelope_id is null or y.envelope_id = p_envelope_id)
+             order by y.id desc
+             limit 1000) as l);
+end;
+$$;
+
+-- สิทธิ์เรียกฟังก์ชันของส่วนบันทึกซอง: ตัวช่วย = ไม่มีใครเรียกตรงได้ / หน้าจอ = ผู้ใช้ที่ล็อกอินเท่านั้น
+--   (ไม่ให้ service_role — เซิร์ฟเวอร์ของหน้าแขกใช้คีย์นี้ จึงเรียกข้อมูลซองไม่ได้แม้เขียนโค้ดผิด)
+do $$
+declare
+  f text;
+begin
+  foreach f in array array[
+    'public.seat_json_money(jsonb, text, numeric)',
+    'public.seat_env_view(uuid)',
+    'public.seat_env_json(public.seat_envelopes, uuid)',
+    'public.seat_env_totals(uuid, boolean)',
+    'public.seat_env_count_json(public.seat_env_counts)',
+    'public.seat_env_log(uuid, uuid, text, jsonb)',
+    'public.seat_env_check_editor(public.seat_envelopes, uuid)',
+    'public.seat_env_purge(uuid)'
+  ]
+  loop
+    execute format('revoke all on function %s from public, anon, authenticated, service_role', f);
+  end loop;
+
+  foreach f in array array[
+    'public.seat_env_get(uuid, timestamptz)',
+    'public.seat_env_record(uuid, jsonb)',
+    'public.seat_env_update(jsonb)',
+    'public.seat_env_set_void(uuid, boolean, text, text)',
+    'public.seat_env_save_settings(uuid, jsonb)',
+    'public.seat_env_save_count(uuid, jsonb)',
+    'public.seat_env_history(uuid, uuid)'
+  ]
+  loop
+    execute format('revoke all on function %s from public, anon, service_role', f);
+    execute format('grant execute on function %s to authenticated', f);
+  end loop;
+end
+$$;
 
 -- =========================================================================
 -- 15) สิทธิ์เรียกฟังก์ชัน (Supabase เลิกให้สิทธิ์ฟังก์ชันใหม่อัตโนมัติ — ระบุให้ชัดทุกตัว)
@@ -3865,24 +4716,24 @@ commit;
 
 select x.item as "รายการ", x.value as "ค่า"
   from (values
-    (1, 'ตาราง seat_* ครบ 7 ตาราง',
-        (select case when count(*) = 7 then 'ถูกต้อง' else 'ผิด — รันไฟล์นี้ซ้ำ' end
+    (1, 'ตาราง seat_* ครบ 11 ตาราง (รวมบันทึกซอง 4 ตาราง)',
+        (select case when count(*) = 11 then 'ถูกต้อง' else 'ผิด — รันไฟล์นี้ซ้ำ' end
            from unnest(array['seat_settings', 'seat_venues', 'seat_events', 'seat_groups', 'seat_parties', 'seat_logs',
-                             'seat_imports']) as t(name)
+                             'seat_imports', 'seat_env_books', 'seat_envelopes', 'seat_env_counts', 'seat_env_logs']) as t(name)
           where to_regclass('public.' || t.name) is not null)),
-    (2, 'ทุกตาราง seat_* เปิด RLS',
-        (select case when count(*) = 7 and count(*) filter (where not c.relrowsecurity) = 0 then 'ถูกต้อง'
+    (2, 'ทุกตาราง seat_* เปิด RLS (11 ตาราง)',
+        (select case when count(*) = 11 and count(*) filter (where not c.relrowsecurity) = 0 then 'ถูกต้อง'
                      else 'ผิด — รันไฟล์นี้ซ้ำ' end
            from pg_class as c
           where c.relnamespace = 'public'::regnamespace and c.relkind = 'r' and c.relname like 'seat\_%')),
-    (3, 'นโยบายอ่านตาราง 7 ข้อ + นโยบายถังไฟล์ 4 ข้อ',
+    (3, 'นโยบายอ่านตาราง 7 ข้อ (ตารางซองไม่มีนโยบาย — ตั้งใจ อ่านผ่านฟังก์ชันเท่านั้น) + นโยบายถังไฟล์ 4 ข้อ',
         (select case when (select count(*) from pg_policies as p
                             where p.schemaname = 'public' and p.tablename like 'seat\_%') = 7
                       and (select count(*) from pg_policies as p
                             where p.schemaname = 'storage' and p.policyname like 'seating\_public\_objects\_%') = 4
                      then 'ถูกต้อง' else 'ผิด — รันไฟล์นี้ซ้ำ' end)),
-    (4, 'ฟังก์ชันของหน้าจอ 32 ตัว + หน้าแขก 5 ตัว ครบ',
-        (select case when count(*) = 37 then 'ถูกต้อง' else 'ผิด — รันไฟล์นี้ซ้ำ' end
+    (4, 'ฟังก์ชันของหน้าจอ 32 ตัว + บันทึกซอง 7 ตัว + หน้าแขก 5 ตัว ครบ',
+        (select case when count(*) = 44 then 'ถูกต้อง' else 'ผิด — รันไฟล์นี้ซ้ำ' end
            from pg_proc as p
           where p.pronamespace = 'public'::regnamespace
             and p.proname in ('seat_get_settings', 'seat_save_settings', 'seat_badges', 'seat_list_venues', 'seat_get_venue',
@@ -3893,6 +4744,8 @@ select x.item as "รายการ", x.value as "ค่า"
                               'seat_save_venue_from_event', 'seat_save_group', 'seat_delete_group', 'seat_save_party',
                               'seat_delete_parties', 'seat_bulk_update_parties', 'seat_import_parties', 'seat_assign',
                               'seat_checkin', 'seat_undo_checkin', 'seat_walkin', 'seat_rotate_party_token',
+                              'seat_env_get', 'seat_env_record', 'seat_env_update', 'seat_env_set_void',
+                              'seat_env_save_settings', 'seat_env_save_count', 'seat_env_history',
                               'seat_pub_event', 'seat_pub_search', 'seat_pub_party', 'seat_pub_rsvp', 'seat_pub_rsvp_open'))),
     (5, 'ผู้ใช้ที่ล็อกอินเรียกได้เฉพาะฟังก์ชันของหน้าจอ (ตัวช่วย/หน้าแขกเรียกตรงไม่ได้)',
         (select case when count(*) filter (where has_function_privilege('authenticated', p.oid, 'EXECUTE')
@@ -3906,7 +4759,9 @@ select x.item as "รายการ", x.value as "ค่า"
                                                   'seat_save_venue_from_event', 'seat_save_group', 'seat_delete_group',
                                                   'seat_save_party', 'seat_delete_parties', 'seat_bulk_update_parties',
                                                   'seat_import_parties', 'seat_assign', 'seat_checkin', 'seat_undo_checkin',
-                                                  'seat_walkin', 'seat_rotate_party_token'))) = 0
+                                                  'seat_walkin', 'seat_rotate_party_token',
+                                                  'seat_env_get', 'seat_env_record', 'seat_env_update', 'seat_env_set_void',
+                                                  'seat_env_save_settings', 'seat_env_save_count', 'seat_env_history'))) = 0
                      then 'ถูกต้อง' else 'ผิด — รันไฟล์นี้ซ้ำ' end
            from pg_proc as p
           where p.pronamespace = 'public'::regnamespace and p.proname like 'seat\_%')),
@@ -3945,6 +4800,30 @@ select x.item as "รายการ", x.value as "ค่า"
                      then 'ถูกต้อง' else 'ผิด — ตรวจ is_member()' end)),
     (12, 'ค้นชื่อพิมพ์วรรณยุกต์ผิดได้ (นุ้น = นุ่น)',
         (select case when public.seat_norm('นุ้น') = 'นุน' and public.seat_norm('นุ่น') = 'นุน' then 'ถูกต้อง'
-                     else 'ผิด — รันไฟล์นี้ซ้ำ' end))
+                     else 'ผิด — รันไฟล์นี้ซ้ำ' end)),
+    (13, 'ตารางบันทึกซอง 4 ตาราง: เปิด RLS และอ่าน/เขียนตรงไม่ได้ทุกบทบาท (anon / ผู้ใช้ที่ล็อกอิน / เซิร์ฟเวอร์หน้าแขก)',
+        (select case when count(*) = 4
+                      and count(*) filter (where c.relrowsecurity
+                                             and not has_table_privilege('anon', c.oid, 'SELECT, INSERT, UPDATE, DELETE')
+                                             and not has_table_privilege('authenticated', c.oid, 'SELECT, INSERT, UPDATE, DELETE')
+                                             and not has_table_privilege('service_role', c.oid, 'SELECT, INSERT, UPDATE, DELETE')) = 4
+                     then 'ถูกต้อง' else 'ผิด — รันไฟล์นี้ซ้ำ' end
+           from pg_class as c
+          where c.relnamespace = 'public'::regnamespace and c.relkind = 'r'
+            and c.relname in ('seat_env_books', 'seat_envelopes', 'seat_env_counts', 'seat_env_logs'))),
+    (14, 'ฟังก์ชันบันทึกซอง 7 ตัว เรียกได้เฉพาะผู้ใช้ที่ล็อกอิน (หน้าแขก/เซิร์ฟเวอร์ของแอปเรียกไม่ได้)',
+        (select case when count(*) = 7
+                      and count(*) filter (where has_function_privilege('authenticated', p.oid, 'EXECUTE')
+                                             and not has_function_privilege('service_role', p.oid, 'EXECUTE')
+                                             and not has_function_privilege('anon', p.oid, 'EXECUTE')) = 7
+                     then 'ถูกต้อง' else 'ผิด — รันไฟล์นี้ซ้ำ' end
+           from pg_proc as p
+          where p.pronamespace = 'public'::regnamespace
+            and p.proname in ('seat_env_get', 'seat_env_record', 'seat_env_update', 'seat_env_set_void',
+                              'seat_env_save_settings', 'seat_env_save_count', 'seat_env_history'))),
+    (15, 'ลบข้อมูลส่วนตัวหลังงานล้างชื่อผู้ให้ซองด้วย / ลบงานที่ยังมีซองไม่ได้',
+        (select case when pg_get_functiondef('public.seat_purge_event_personal(uuid, text)'::regprocedure) like '%seat_env_purge%'
+                      and pg_get_functiondef('public.seat_delete_event(uuid, text)'::regprocedure) like '%seat_envelopes%'
+                     then 'ถูกต้อง' else 'ผิด — รันไฟล์นี้ซ้ำ' end))
   ) as x(ord, item, value)
  order by x.ord;

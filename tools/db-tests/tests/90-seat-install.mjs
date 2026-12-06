@@ -1,7 +1,7 @@
 // ผังงานแต่ง fix-12: ตารางตรวจผล, รันซ้ำ, ตรวจของที่ต้องมีก่อน, Supabase แบบไม่ให้สิทธิ์ตารางอัตโนมัติ, is_member,
 // สิทธิ์เรียกฟังก์ชัน (รายชื่อแน่นอน), นโยบาย storage, ผังตั้งต้นในวันสุข อยุธยา
 import { createDb, loadSqlFile, eq, ok, expectErr, uuid } from '../run.mjs';
-import { makeUsers, seedEvent, party, STAFF_FNS, PUB_FNS, TABLES, SEED_VENUE_ID, seedLayoutFromSql } from './lib/seat.js';
+import { makeUsers, seedEvent, party, STAFF_FNS, ENV_FNS, PUB_FNS, TABLES, SEED_VENUE_ID, seedLayoutFromSql } from './lib/seat.js';
 
 const FIX = 'supabase-fix-12-seating.sql';
 
@@ -28,7 +28,7 @@ export function register(test) {
     eq(v.layout.items.filter((i) => i.type === 'table').reduce((a, i) => a + i.seats, 0), 490);
     eq(v.layout, seedLayoutFromSql(), 'ผังที่เก็บ = ผังในไฟล์');
     ok(v.map_url.startsWith('https://www.google.com/maps/'), 'ลิงก์แผนที่');
-    ok(v.note.includes('216 ที่'), 'หมายเหตุผัง');
+    ok(v.note.includes('120 ที่') && !v.note.includes('216'), 'หมายเหตุผัง (ที่นั่งมีหลังคาเฉพาะโซน A 120 ที่)');
     const list = await st.u.sstaff.rpc('seat_list_venues');
     eq(list[0].id, SEED_VENUE_ID, 'ผังตั้งต้นอยู่บนสุด');
   });
@@ -122,14 +122,14 @@ export function register(test) {
     await expectErr(() => st.u.sstaff.rpc('wed_get_settings'), 'ไม่มีสิทธิ์ใช้งานระบบ b.oncloud', { code: '42501' });
   });
 
-  test('สิทธิ์เรียกฟังก์ชัน: authenticated = ฟังก์ชันหน้าจอ 32 ตัว + seat_staff/seat_manager, anon = ไม่มี, service_role อย่างเดียว = หน้าแขก 5 ตัว', async (ctx) => {
+  test('สิทธิ์เรียกฟังก์ชัน: authenticated = ฟังก์ชันหน้าจอ 32 ตัว + ซอง 7 ตัว + seat_staff/seat_manager, anon = ไม่มี, service_role อย่างเดียว = หน้าแขก 5 ตัว', async (ctx) => {
     const rows = await ctx.pg.all(`
       select p.proname, has_function_privilege('authenticated', p.oid, 'EXECUTE') as auth,
              has_function_privilege('anon', p.oid, 'EXECUTE') as anon,
              has_function_privilege('service_role', p.oid, 'EXECUTE') as svc
         from pg_proc as p
        where p.pronamespace = 'public'::regnamespace and p.proname like 'seat\\_%'`);
-    const authSet = new Set([...STAFF_FNS, 'seat_staff', 'seat_manager']);
+    const authSet = new Set([...STAFF_FNS, ...ENV_FNS, 'seat_staff', 'seat_manager']);
     eq(rows.filter((r) => r.auth).map((r) => r.proname).sort(), [...authSet].sort(), 'authenticated');
     eq(rows.filter((r) => r.anon).map((r) => r.proname), [], 'anon');
     eq(rows.filter((r) => r.svc && !r.auth).map((r) => r.proname).sort(), [...PUB_FNS].sort(), 'service_role อย่างเดียว');
