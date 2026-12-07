@@ -51,6 +51,8 @@ export interface SeatEventStore {
 }
 
 const Ctx = createContext<SeatEventStore | null>(null)
+/** ตัวบริบทของข้อมูลงาน — แอปใช้ SeatEventProvider ; ชุดทดสอบเรนเดอร์ (tools/seat-tests) ใส่ข้อมูลสมมติตรงนี้ */
+export const SeatEventContext = Ctx
 
 /** อ่านข้อมูลงาน (ต้องอยู่ใน <SeatEventProvider>) */
 export function useSeatEvent(): SeatEventStore {

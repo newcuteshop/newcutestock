@@ -3,7 +3,8 @@
 // สองวิธี (ใช้ได้ทั้งคู่): (ก) ลากชิปชื่อไปวางที่โต๊ะ (มือถือ: กดค้างแล้วลาก) (ข) แตะชื่อเพื่อเลือก (หลายคนได้) แล้วแตะโต๊ะ
 // วางกลับที่รายชื่อ / กด × = เอาออกจากโต๊ะ ; ทุกการย้ายผ่าน seat_assign (โต๊ะจะเกิน = ถามก่อน) แสดงผลหลังเซิร์ฟเวอร์ยืนยัน
 // fix-14: โต๊ะที่มีเลขที่นั่ง → ระบบเลือกเก้าอี้ติดกันให้ตอนจัดลงโต๊ะ ; ปุ่ม "ผังที่นั่ง" เปิดหน้าต่างเลือก/สลับเก้าอี้
-import { useCallback, useMemo, useState } from 'react'
+// แตะโต๊ะ (ผัง/การ์ด) โดยยังไม่ได้เลือกชื่อ = หน้าต่างโต๊ะ (TableGuestsDialog): ดูคนที่นั่ง + ติ๊กเลือกแขกลงโต๊ะนั้น (ทางเดียวกับ move ด้านล่าง)
+import { useCallback, useMemo, useRef, useState } from 'react'
 import clsx from 'clsx'
 import { FolderInput, LayoutGrid, Map as MapIcon, Search, Sparkles, X } from 'lucide-react'
 import { ICON_SM, ICON_XS } from '@/components/theme/icons'
@@ -19,17 +20,18 @@ import ChairPickerDialog from './ChairPickerDialog'
 import { seatNoteOf, seatTextOf, tableItemOf, withSuggestedChairs } from './chairMoves'
 import PartyChip from './PartyChip'
 import TableCards, { type TableCardData } from './TableCards'
+import TableGuestsDialog from './TableGuestsDialog'
 import { useTableOptions } from './TableSelect'
 import { FillChip, partyWords } from './partyBits'
 import { useDragParty, type DropTarget } from './useDragParty'
-import type { AssignMove, AssignOutcome } from './useAssign'
+import type { AssignFn, AssignOutcome, Notify } from './useAssign'
 
 type ListMode = 'unassigned' | 'all'
 
 export default function AssignBoard({
   assign, pending, locked,
 }: {
-  assign: (moves: AssignMove[], successText?: string) => Promise<AssignOutcome>
+  assign: AssignFn
   pending: ReadonlySet<string>
   locked: boolean
 }) {
@@ -40,7 +42,11 @@ export default function AssignBoard({
   const [selected, setSelected] = useState<ReadonlySet<string>>(() => new Set())
   const [focusTable, setFocusTable] = useState<string | null>(null)
   const [dialog, setDialog] = useState<'group' | 'auto' | null>(null)
-  const [pickerFor, setPickerFor] = useState<{ tableId: string; partyId?: string } | null>(null)
+  const [pickerFor, setPickerFor] = useState<{ tableId: string; partyId?: string; notify?: Notify } | null>(null)
+  const [tableDialog, setTableDialog] = useState<string | null>(null)
+  // ปิดหน้าต่างโต๊ะ/ผังที่นั่งแล้วคืนโฟกัสให้ปุ่มที่เปิด (ผู้ใช้คีย์บอร์ด/โปรแกรมอ่านจอไม่หลุดไปบนสุดของหน้า)
+  const tableReturnFocus = useRef<HTMLElement | null>(null)
+  const pickerReturnFocus = useRef<HTMLElement | null>(null)
   const groupsById = useMemo(() => new Map(groups.map(g => [g.id, g])), [groups])
   const options = useTableOptions(event?.layout, fills)
   const kts = event?.kids_take_seat ?? true
@@ -88,7 +94,7 @@ export default function AssignBoard({
   }, [])
   const clear = useCallback(() => setSelected(new Set()), [])
 
-  const move = useCallback(async (ids: string[], tableId: string | null) => {
+  const move = useCallback(async (ids: string[], tableId: string | null, opts?: { successText?: string; notify?: Notify }): Promise<AssignOutcome> => {
     const code = tableId ? options.find(o => o.id === tableId)?.code ?? '' : ''
     const moves = withSuggestedChairs(event?.layout, parties, ids.map(id => ({ party_id: id, table_id: tableId })), kts)
     const withSeats = moves.filter(m => m.chairs && m.chairs.length > 0)
@@ -96,15 +102,29 @@ export default function AssignBoard({
     const seatText = withSeats.length === 1 && item?.seatno
       ? formatSeatLabels((withSeats[0].chairs ?? []).map(k => item.seatno?.labels[k] ?? '').filter(Boolean))
       : ''
-    const out = await assign(moves, tableId ? `จัดลงโต๊ะ ${code} แล้ว${seatText ? ` · ที่นั่ง ${seatText}` : ''}` : 'เอาออกจากโต๊ะแล้ว')
+    const text = opts?.successText ?? (tableId ? `จัดลงโต๊ะ ${code} แล้ว${seatText ? ` · ที่นั่ง ${seatText}` : ''}` : 'เอาออกจากโต๊ะแล้ว')
+    const out = await assign(moves, text, opts?.notify ? { notify: opts.notify } : undefined)
     if (out === 'applied') setSelected(cur => {
+      if (!ids.some(id => cur.has(id))) return cur
       const next = new Set(cur)
       for (const id of ids) next.delete(id)
       return next
     })
+    return out
   }, [assign, options, event?.layout, parties, kts])
   const seatNote = useCallback((p: SeatParty) => seatNoteOf(event?.layout, p, kts), [event?.layout, kts])
-  const openSeatChart = useCallback((tableId: string) => setPickerFor({ tableId }), [])
+  const openSeatChart = useCallback((tableId: string, notify?: Notify) => {
+    pickerReturnFocus.current = activeEl()
+    setPickerFor(notify ? { tableId, notify } : { tableId })
+  }, [])
+  const closePicker = useCallback(() => {
+    setPickerFor(null)
+    restoreFocus(pickerReturnFocus)
+  }, [])
+  const closeTableDialog = useCallback(() => {
+    setTableDialog(null)
+    restoreFocus(tableReturnFocus)
+  }, [])
 
   const drag = useDragParty({
     disabled: locked,
@@ -123,11 +143,17 @@ export default function AssignBoard({
 
   const onTableTap = useCallback((tableId: string) => {
     if (selected.size > 0 && !locked) void move(Array.from(selected), tableId)
-    else setFocusTable(tableId)
+    else {
+      tableReturnFocus.current = activeEl()
+      setFocusTable(tableId)
+      setTableDialog(tableId)
+    }
   }, [selected, locked, move])
+  const codes = useMemo(() => new Map(options.map(o => [o.id, o.code])), [options])
 
   if (!event) return null
   const focus = focusTable ? cards.find(c => c.id === focusTable) ?? null : null
+  const dialogTable = tableDialog ? cards.find(c => c.id === tableDialog) ?? null : null
   const unassignedCount = active.filter(p => !p.table_id && p.rsvp !== 'no').length
 
   return (
@@ -162,7 +188,7 @@ export default function AssignBoard({
       </div>
 
       <p className="text-sm text-gray-600">
-        แตะชื่อเพื่อเลือก (หลายคนได้) แล้วแตะโต๊ะ · หรือลากชื่อไปวางที่โต๊ะ (มือถือ: กดค้างแล้วลาก) · ลากกลับมาที่รายชื่อ = เอาออกจากโต๊ะ
+        แตะโต๊ะเพื่อเลือกแขกลงโต๊ะนั้น · หรือแตะชื่อเพื่อเลือก (หลายคนได้) แล้วแตะโต๊ะ · หรือลากชื่อไปวางที่โต๊ะ (มือถือ: กดค้างแล้วลาก) · ลากกลับมาที่รายชื่อ = เอาออกจากโต๊ะ
       </p>
 
       <div className="grid gap-4 lg:grid-cols-[20rem_minmax(0,1fr)]">
@@ -239,7 +265,7 @@ export default function AssignBoard({
               <AssignMap
                 doc={event.layout}
                 fills={fills}
-                highlightId={drag.over && drag.over !== 'unassign' ? drag.over : focusTable}
+                highlightId={drag.over && drag.over !== 'unassign' ? drag.over : tableDialog ?? focusTable}
                 onTableTap={onTableTap}
               />
               {focus && (
@@ -279,7 +305,7 @@ export default function AssignBoard({
         <div className="bottom-bar sticky bottom-0 z-20 -mx-3 flex flex-wrap items-center gap-2 px-3 pt-2 sm:-mx-4 sm:px-4 md:mx-0 md:rounded-xl md:border"
           style={{ paddingBottom: 'max(0.5rem, env(safe-area-inset-bottom))' }}>
           <p className="min-w-0 flex-1 text-sm font-semibold text-gray-900">
-            เลือก {selected.size} กลุ่ม ({selectedSeats} ที่) — แตะโต๊ะเพื่อจัด
+            เลือก {selected.size} รายชื่อ ({selectedSeats} คน) — แตะโต๊ะเพื่อจัด
           </p>
           <button type="button" className="btn-secondary" disabled={locked || selectedList.every(p => !p.table_id)}
             onClick={() => void move(Array.from(selected), null)}>
@@ -305,9 +331,38 @@ export default function AssignBoard({
 
       {dialog === 'group' && <AssignGroupDialog onClose={() => setDialog(null)} assign={assign} locked={locked} />}
       {dialog === 'auto' && <AutoSeatDialog onClose={() => setDialog(null)} assign={assign} locked={locked} />}
+      {dialogTable && (
+        <TableGuestsDialog
+          table={dialogTable}
+          locked={locked}
+          pending={pending}
+          covered={!!pickerFor}
+          codes={codes}
+          onMove={move}
+          onSeatChart={openSeatChart}
+          onClose={closeTableDialog}
+        />
+      )}
       {pickerFor && (
-        <ChairPickerDialog tableId={pickerFor.tableId} focusPartyId={pickerFor.partyId} assign={assign} locked={locked} onClose={() => setPickerFor(null)} />
+        <ChairPickerDialog tableId={pickerFor.tableId} focusPartyId={pickerFor.partyId} assign={assign} locked={locked} onClose={closePicker}
+          notify={pickerFor.notify} />
       )}
     </div>
   )
+}
+
+function activeEl(): HTMLElement | null {
+  if (typeof document === 'undefined') return null
+  const el = document.activeElement
+  return el instanceof HTMLElement && el !== document.body ? el : null
+}
+
+/** คืนโฟกัสหลังหน้าต่างปิด (รอให้ DialogShell ถอดออกก่อน) — ปุ่มที่หายไปแล้ว = ไม่ทำอะไร */
+function restoreFocus(ref: { current: HTMLElement | null }) {
+  const el = ref.current
+  ref.current = null
+  if (!el || typeof window === 'undefined') return
+  window.setTimeout(() => {
+    if (el.isConnected) el.focus({ preventScroll: true })
+  }, 0)
 }

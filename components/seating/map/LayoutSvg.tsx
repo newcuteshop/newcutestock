@@ -159,7 +159,12 @@ const LayoutSvg = forwardRef<SVGSVGElement, LayoutSvgProps>(function LayoutSvg(
 
   function handleClick(e: MouseEvent<SVGSVGElement>) {
     if (!onItemClick) return
-    const el = (e.target as Element | null)?.closest?.('[data-item-id]')
+    // usePanZoom จับ pointer ไว้ที่ <svg> → คลิกเมาส์ (Chrome) มีเป้าเป็น <svg> เอง → หาชิ้นจากจุดที่คลิกแทน
+    let el: Element | null = (e.target as Element | null)?.closest?.('[data-item-id]') ?? null
+    if (!el && typeof document !== 'undefined' && typeof document.elementFromPoint === 'function') {
+      el = document.elementFromPoint(e.clientX, e.clientY)?.closest?.('[data-item-id]') ?? null
+      if (el && !e.currentTarget.contains(el)) el = null
+    }
     const id = el?.getAttribute('data-item-id')
     if (!id) return
     const it = items.find(i => i.id === id)

@@ -1,10 +1,10 @@
 'use client'
 // ===== ร้านผังงานแต่ง: การ์ดโต๊ะทั้งหมด (หน้าจัดที่นั่ง) — รหัส · ชื่อ · ความเต็ม "8/10" + ข้อความ · ชิปแขกในโต๊ะ =====
-// แตะหัวการ์ดเมื่อเลือกแขกไว้ = จัดลงโต๊ะนี้ ; ลากชิปมาวางที่การ์ด = จัด/ย้าย ; × ที่ชิป = เอาออกจากโต๊ะ
+// แตะหัวการ์ดเมื่อเลือกแขกไว้ = จัดลงโต๊ะนี้ ; ยังไม่ได้เลือก = เปิดหน้าต่างโต๊ะ (ดูคนที่นั่ง + ติ๊กเลือกแขกลงโต๊ะ) ; ลากชิปมาวางที่การ์ด = จัด/ย้าย ; × ที่ชิป = เอาออกจากโต๊ะ
 // fix-14: โต๊ะที่มีเลขที่นั่ง → "เลขที่นั่ง 1–18 · เลือกแล้ว 8/18" + ปุ่ม "ผังที่นั่ง" ; ชิปแขกแสดง "ที่ 5–8"
 import { memo } from 'react'
 import clsx from 'clsx'
-import { Armchair, MoveDown } from 'lucide-react'
+import { Armchair, MoveDown, UserPlus } from 'lucide-react'
 import { ICON_XS } from '@/components/theme/icons'
 import { TABLE_ROLE_LABEL } from '@/lib/seatingItems'
 import type { LayoutItem, SeatGroup, SeatParty, SeatTableRole } from '@/lib/seating'
@@ -94,9 +94,10 @@ const TableCard = memo(function TableCard({
       <button
         type="button"
         onClick={() => onTableTap(t.id)}
-        disabled={locked || selectedCount === 0}
-        aria-label={selectedCount > 0 ? `จัดแขกที่เลือก ${selectedCount} กลุ่มลงโต๊ะ ${t.code}` : `โต๊ะ ${t.code}`}
-        className="flex w-full min-h-[44px] items-center justify-between gap-2 rounded-lg text-left disabled:cursor-default"
+        aria-label={selectedCount > 0 && !locked
+          ? `จัดแขกที่เลือก ${selectedCount} กลุ่มลงโต๊ะ ${t.code}`
+          : locked ? `ดูรายชื่อโต๊ะ ${t.code}` : `เปิดโต๊ะ ${t.code} เพื่อเลือกแขกลงโต๊ะ`}
+        className="flex w-full min-h-[44px] items-center justify-between gap-2 rounded-lg text-left"
       >
         <span className="min-w-0">
           <span className="block text-xl font-extrabold leading-tight text-gray-900">{t.code}</span>
@@ -104,10 +105,15 @@ const TableCard = memo(function TableCard({
         </span>
         <span className="flex shrink-0 flex-col items-end gap-1">
           <FillChip fill={t.fill} />
-          {selectedCount > 0 && !locked && (
+          {selectedCount > 0 && !locked ? (
             <span className="inline-flex items-center gap-1 text-xs font-semibold text-brand-700">
               <MoveDown {...ICON_XS} />
               แตะเพื่อจัดลงโต๊ะนี้
+            </span>
+          ) : !locked && (
+            <span className="inline-flex items-center gap-1 text-xs font-medium text-gray-600">
+              <UserPlus {...ICON_XS} />
+              แตะเพื่อเพิ่มแขก
             </span>
           )}
         </span>

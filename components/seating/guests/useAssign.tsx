@@ -26,6 +26,9 @@ function sameChairs(a: readonly string[] | null | undefined, b: readonly string[
 }
 export type AssignOutcome = 'applied' | 'cancelled' | 'failed'
 export type Notify = (t: { ok: boolean; text: string }) => void
+/** ตัวเลือกเพิ่มของ assign: notify = ส่งข้อความผล/ผิดพลาดไปที่ผู้เรียกแทนโทสต์ของหน้า (หน้าต่างที่บังโทสต์อยู่ เช่น หน้าต่างโต๊ะ) */
+export interface AssignOpts { notify?: Notify }
+export type AssignFn = (moves: AssignMove[], successText?: string, opts?: AssignOpts) => Promise<AssignOutcome>
 
 function parseOver(raw: unknown): OverRow[] {
   if (!Array.isArray(raw)) return []
@@ -66,12 +69,13 @@ export function useSeatAssign(notify: Notify) {
   }, [sb])
 
   /** จัดแขกตาม moves (table_id null = เอาออกจากโต๊ะ) — คืนผลหลังเซิร์ฟเวอร์ตอบ */
-  const assign = useCallback(async (moves: AssignMove[], successText?: string): Promise<AssignOutcome> => {
+  const assign = useCallback(async (moves: AssignMove[], successText?: string, opts?: AssignOpts): Promise<AssignOutcome> => {
     const st = storeRef.current
+    const say: Notify = opts?.notify ?? (t => notifyRef.current(t))
     const ids = moves.map(m => m.party_id)
     if (ids.length === 0) return 'cancelled'
     if (ids.some(id => pendingRef.current.has(id))) {
-      notifyRef.current({ ok: false, text: 'แขกบางรายการกำลังย้ายอยู่ รอสักครู่แล้วลองใหม่' })
+      say({ ok: false, text: 'แขกบางรายการกำลังย้ายอยู่ รอสักครู่แล้วลองใหม่' })
       return 'cancelled'
     }
     // ไม่ส่งรายการที่อยู่โต๊ะนั้นแล้ว (และที่นั่งไม่เปลี่ยน)
@@ -107,17 +111,17 @@ export function useSeatAssign(notify: Notify) {
         const data = (res.data ?? {}) as Record<string, unknown>
         if (data.applied === true) {
           storeRef.current.applyParties(parseSeatList(data.parties, parseSeatParty))
-          if (successText) notifyRef.current({ ok: true, text: successText })
+          if (successText) say({ ok: true, text: successText })
           return 'applied'
         }
-        notifyRef.current({ ok: false, text: 'ยังไม่ได้จัดโต๊ะ — ลองใหม่อีกครั้ง' })
+        say({ ok: false, text: 'ยังไม่ได้จัดโต๊ะ — ลองใหม่อีกครั้ง' })
         return 'failed'
       }
       if (res.answered) {
-        notifyRef.current({ ok: false, text: seatErrorText(res.error) })
+        say({ ok: false, text: seatErrorText(res.error) })
         if (isChairTaken(res.error)) void storeRef.current.sync()
       } else {
-        notifyRef.current({ ok: false, text: UNSURE_MSG })
+        say({ ok: false, text: UNSURE_MSG })
         void storeRef.current.sync()
       }
       return 'failed'

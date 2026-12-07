@@ -20,7 +20,7 @@ import type { ChairMark } from '@/components/seating/map/ItemShape'
 import TableChart from '@/components/seating/map/TableChart'
 import ChairButtonGrid, { useBoxWidth } from '@/components/seating/map/ChairButtonGrid'
 import { needZeroReason, tableItemOf } from './chairMoves'
-import type { AssignMove, AssignOutcome } from './useAssign'
+import type { AssignMove, AssignOpts, AssignOutcome, Notify } from './useAssign'
 
 function shortName(p: SeatParty): string {
   return p.nickname || p.name.trim().split(/\s+/)[0] || p.name
@@ -63,13 +63,15 @@ function same(a: readonly string[], b: readonly string[]): boolean {
 }
 
 export default function ChairPickerDialog({
-  tableId, focusPartyId, assign, locked, onClose,
+  tableId, focusPartyId, assign, locked, onClose, notify,
 }: {
   tableId: string
   focusPartyId?: string
-  assign: (moves: AssignMove[], successText?: string) => Promise<AssignOutcome>
+  assign: (moves: AssignMove[], successText?: string, opts?: AssignOpts) => Promise<AssignOutcome>
   locked: boolean
   onClose: () => void
+  /** เปิดจากหน้าต่างโต๊ะ: ข้อความสำเร็จส่งกลับไปแสดงในหน้าต่างโต๊ะ ; ข้อผิดพลาดแสดงในหน้าต่างนี้ (โทสต์ของหน้าถูกฉากหลังบัง) */
+  notify?: Notify
 }) {
   const store = useSeatEvent()
   const { event, parties, groups } = store
@@ -121,6 +123,7 @@ export default function ChairPickerDialog({
   const [hint, setHint] = useState('')
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState(false)
+  const [errText, setErrText] = useState('')
   const [reinit, setReinit] = useState(false)
   // โหลดใหม่แล้ว → ตั้งร่างใหม่จากข้อมูลล่าสุดของ store
   useEffect(() => {
@@ -221,6 +224,7 @@ export default function ChairPickerDialog({
       setBusy(false)
     }
     setFailed(false)
+    setErrText('')
     setReinit(true)
   }
 
@@ -228,11 +232,16 @@ export default function ChairPickerDialog({
     if (changed.length === 0 || locked || busy) return
     setBusy(true)
     setFailed(false)
+    setErrText('')
     const moves: AssignMove[] = changed.map(id => ({ party_id: id, table_id: tableId, chairs: chairsOf(id), same_table: true }))
-    const out = await assign(moves, 'บันทึกที่นั่งแล้ว')
+    let err = ''
+    const out = await assign(moves, 'บันทึกที่นั่งแล้ว', notify ? { notify: t => { if (t.ok) notify(t); else err = t.text } } : undefined)
     setBusy(false)
     if (out === 'applied') onClose()
-    else if (out === 'failed') setFailed(true)
+    else {
+      if (err) setErrText(err)
+      if (out === 'failed') setFailed(true)
+    }
   }
 
   const activeParty = active ? byId.get(active) ?? null : null
@@ -247,6 +256,7 @@ export default function ChairPickerDialog({
       onClose={onClose}
       footer={
         <>
+          {errText && <DialogMessage tone="warn" text={errText} />}
           {failed && <DialogMessage tone="warn" text="ยังไม่ได้บันทึก — โหลดข้อมูลล่าสุดแล้วเลือกใหม่อีกครั้ง" />}
           <div className="flex flex-wrap justify-end gap-2">
             {failed && (
