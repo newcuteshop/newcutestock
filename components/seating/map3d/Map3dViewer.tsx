@@ -6,7 +6,9 @@
 // - คำอธิบายสี: จอกว้าง ≥ 1180px = แถบข้างแผนที่ ; จอแคบกว่า (มือถือ/iPad) = แผงเปิดปิด (ปุ่ม "คำอธิบายสี")
 // - สร้างฉาก + ต่อ DOM 3 มิติ หลังจากกรอบ + "กำลังเปิดผัง 3 มิติ" ขึ้นจอแล้วเสมอ (ไม่ทำตอน render → กดปุ่มแล้วเห็นผลในเฟรมแรก แม้มือถือช้า
 //   — ต่อ DOM ฉากงานจริงยังใช้ ~0.3 วิ ที่ CPU ช้าลง 4 เท่า แม้มีฉากในแคชแล้ว)
-//   ฉากที่สร้างแล้วเก็บไว้ต่อผังชุดเดิม (WeakMap ตามออบเจกต์ map/doc) → ปิดแล้วเปิดใหม่ไม่ต้องสร้างซ้ำ ; ผังเปลี่ยน = ออบเจกต์ใหม่ = สร้างใหม่
+//   ฉากที่สร้างแล้วเก็บไว้ต่อผังชุดเดิม (หน้าแขก: WeakMap ตามออบเจกต์ map ; หลังร้าน: ช่องเดียว = ผังล่าสุด) → ปิดแล้วเปิดใหม่ไม่ต้องสร้างซ้ำ ;
+//   ผังเปลี่ยน = ออบเจกต์ใหม่ = สร้างใหม่
+// - ข้อความบนจอเป็นภาษาไทยล้วน (หน้าแขกห้ามคำอังกฤษ — ชุดทดสอบ map3d ตรวจ)
 // - หลังร้านเปิดในทิศเดียวกับผัง 2 มิติของหลังร้าน (ตัวแก้ผัง/แท็บผัง/หน้าจัดที่นั่ง วาดแบบไม่หมุน) ; หน้าแขก = view_rot ของผัง
 // - error ตอนสร้างฉาก → onError ; error ใน render → ErrorBoundary ของ Map3dButton ; ตอนทำงาน (เฟรม/นิ้ว) → onError
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
@@ -30,26 +32,29 @@ function toInput(s: Map3dSource): Map3dInput {
   return { room: s.doc.room, viewRot: 0, items: s.doc.items, mode: 'staff' }
 }
 
-/** ฉากที่สร้างแล้ว ต่อออบเจกต์ผัง (หน้าแขก = map, หลังร้าน = doc) + ค่าที่ใช้สร้าง — เก็บแค่ชุดล่าสุดต่อออบเจกต์ */
+/**
+ * ฉากที่สร้างแล้ว — หน้าแขก: ต่อออบเจกต์ map (+ ค่าที่ใช้สร้าง) เก็บแค่ชุดล่าสุดต่อออบเจกต์
+ * หลังร้าน: ช่องเดียว (ผังล่าสุดที่เปิด) — ตัวแก้ผังส่ง doc ตัวจริงที่ประวัติย้อนกลับเก็บไว้ถึง 200 ชุด ;
+ *   ผูกฉากไว้กับ doc แต่ละชุด (WeakMap) = ฉากเก่าทุกชุดที่เคยเปิดค้างในหน่วยความจำตามประวัติ (งานจริง ~0.7 MB ต่อฉาก)
+ */
 const SCENES = new WeakMap<object, { key: string; scene: Scene3d }>()
-function sceneKey(s: Map3dSource): { obj: object; key: string } {
-  if (s.kind === 'guest') {
-    const ch = (s.chairs ?? []).map(c => c.key + '=' + c.label).join(',')
-    return { obj: s.map, key: JSON.stringify(['g', s.highlightId, s.highlightLabel ?? '', ch]) }
-  }
-  return { obj: s.doc, key: 's' }
-}
-function cachedScene(s: Map3dSource): Scene3d | null {
-  const { obj, key } = sceneKey(s)
-  const hit = SCENES.get(obj)
-  return hit && hit.key === key ? hit.scene : null
+let STAFF: { doc: object; scene: Scene3d } | null = null
+function guestKey(s: Extract<Map3dSource, { kind: 'guest' }>): string {
+  const ch = (s.chairs ?? []).map(c => c.key + '=' + c.label).join(',')
+  return JSON.stringify(['g', s.highlightId, s.highlightLabel ?? '', ch])
 }
 function sceneFor(s: Map3dSource): Scene3d {
-  const hit = cachedScene(s)
-  if (hit) return hit
+  if (s.kind === 'staff') {
+    if (STAFF && STAFF.doc === s.doc) return STAFF.scene
+    const scene = buildScene3d(toInput(s), DEPS)
+    STAFF = { doc: s.doc, scene }
+    return scene
+  }
+  const key = guestKey(s)
+  const hit = SCENES.get(s.map)
+  if (hit && hit.key === key) return hit.scene
   const scene = buildScene3d(toInput(s), DEPS)
-  const { obj, key } = sceneKey(s)
-  SCENES.set(obj, { key, scene })
+  SCENES.set(s.map, { key, scene })
   return scene
 }
 
@@ -220,7 +225,7 @@ function Map3dScene({ scene, guest, onError, onHeading }: { scene: Scene3d; gues
             </button>
           </div>
           <div className="m3d-hint" hidden={!hint || !!info} data-hud="">
-            {touch ? 'นิ้วเดียว = เลื่อน · สองนิ้ว = ซูม/หมุน · สองนิ้วลากขึ้นลง = เอียง' : 'ลากเมาส์ = เลื่อน · คลิกขวาลาก หรือ Ctrl+ลาก = หมุน/เอียง · ล้อเมาส์ = ซูม'}
+            {touch ? 'นิ้วเดียว = เลื่อน · สองนิ้ว = ซูม/หมุน · สองนิ้วลากขึ้นลง = เอียง' : 'ลากเมาส์ = เลื่อน · คลิกขวาลาก = หมุน/เอียง · ล้อเมาส์ = ซูม'}
           </div>
           <div className="m3d-info" hidden={!info} data-hud="" aria-live="polite">
             <span>{info}</span>

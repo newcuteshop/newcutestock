@@ -5,11 +5,15 @@
 // - ทำงานเฉพาะตอนมีอะไรเปลี่ยน (requestAnimationFrame ทีละเฟรมเมื่อ invalidate) — ว่าง = ไม่ทำอะไรเลย ไม่มีแอนิเมชันค้าง
 // - error ระหว่างทำงาน → onError (ตัวเปิดปิดผังแสดง "เปิดแบบ 3 มิติไม่ได้" แล้วปิด — หน้า 2 มิติไม่พัง)
 // - destroy(): ถอดตัวฟังทุกตัว ยกเลิกเฟรม/ตัวจับเวลา ล้าง DOM ของฉาก
+// - 07/12/2569 นิ้วค้าง (เหตุการณ์ปล่อยนิ้วหาย — แบบที่บอสเจอบนผัง 2 มิติของ iPhone): ตอนนิ้วใหม่ลง (touchstart) และหลังยกนิ้ว (touchend/cancel)
+//   เทียบนิ้วที่เก็บไว้กับรายชื่อนิ้วจริงบนจอ (TouchEvent.touches ทั้งหน้า) ด้วยตัวจับคู่ชุดเดียวกับผัง 2 มิติ (judgeTouchList) — ไม่มีคู่ = ทิ้ง
+//   (เดิมนิ้วค้าง 1 นิ้ว = ลากนิ้วเดียวกลายเป็นซูม/หมุนรอบจุดค้าง ; ค้าง 2 นิ้ว = เลื่อนไม่ได้จนปิดผัง)
 import {
   clampState, cullOff, defYaw, fitAllZ, hiddenSides, layoutLabels, levelsFor, mineCam, openCam, perspOf, pickLevel, project, roofCss,
   safePad, tiltCam, topCam, unproject, viewModes, xrayBuildings, yawOff, zMaxFor,
   type Box, type Cam, type FitCtx, type Frame, type LabelRt, type MineRt, type Scene3d,
 } from '@/lib/seatingMap3d'
+import { judgeTouchList, type TouchPt } from '@/lib/seatingPanZoomCore'
 
 const RAD = Math.PI / 180
 const r3 = (n: number): number => Math.round(n * 1000) / 1000
@@ -45,7 +49,8 @@ export interface Engine {
 const CS_STEPS: [number, number][] = [[0, 12], [15, 13], [22, 14], [31, 16], [45, 18]]
 const csFor = (Z: number): number => { let k = 0; for (let i = 0; i < CS_STEPS.length; i++) if (Z >= CS_STEPS[i][0]) k = i; return k }
 
-type Ptr = { x: number; y: number; type: string; btn: number; mod: boolean; mv?: number }
+/** tv = จำนวน TouchEvent ที่เห็นแล้วตอนนิ้วนี้ลง (นิ้วที่ลงก่อน TouchEvent ครั้งก่อน = นิ้วเก่า จับคู่กับนิ้วที่เพิ่งวางไม่ได้) */
+type Ptr = { x: number; y: number; type: string; btn: number; mod: boolean; mv?: number; tv: number }
 type Gest =
   | { kind: 'orbit'; x0: number; y0: number; s0: Cam }
   | { kind: 'pan'; g0: { x: number; y: number } | null }
@@ -288,7 +293,7 @@ export function createEngine(o: EngineOpts): Engine {
     if (t && t.closest && t.closest('button, [data-hud]')) return
     rect = stage.getBoundingClientRect()
     try { stage.setPointerCapture(e.pointerId) } catch { /* นิ้วที่ปล่อยแล้ว */ }
-    ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY, type: e.pointerType, btn: e.button, mod: e.ctrlKey || e.metaKey || e.altKey })
+    ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY, type: e.pointerType, btn: e.button, mod: e.ctrlKey || e.metaKey || e.altKey, tv: tver })
     if (ptrs.size === 1) { moved = 0; downT = performance.now() }
     stage.classList.add('drag')
     interact()
@@ -344,6 +349,36 @@ export function createEngine(o: EngineOpts): Engine {
     if (ptrs.size) startGesture()
     else { gest = null; stage.classList.remove('drag'); settleSoon() }
     if (tap) onTap(e.clientX, e.clientY)
+  })
+  // ----- นิ้วค้าง: เทียบกับรายชื่อนิ้วจริงบนจอ (ดูหัวไฟล์) -----
+  let tver = 0
+  const timers = new Set<ReturnType<typeof setTimeout>>()
+  /** นิ้ว (touch) ที่ลงก่อนรายชื่อรุ่น v แต่ไม่อยู่ในรายชื่อ = ค้าง → ทิ้ง (ไม่นับแตะ) แล้วเริ่มท่าใหม่จากนิ้วที่เหลือ */
+  function dropStale(list: TouchPt[], v: number): void {
+    const tracked: { id: number; x: number; y: number; old: boolean }[] = []
+    ptrs.forEach((p, id) => { if (p.type === 'touch' && p.tv < v) tracked.push({ id, x: p.x, y: p.y, old: p.tv < v - 1 }) })
+    if (tracked.length === 0) return
+    const stale = judgeTouchList(tracked, list).stale
+    if (stale.length === 0) return
+    for (const id of stale) {
+      ptrs.delete(id)
+      try { stage.releasePointerCapture(id) } catch { /* นิ้วนั้นไม่อยู่แล้ว */ }
+    }
+    if (ptrs.size) {
+      // เหลือนิ้วเดียวที่เพิ่งวางในเหตุการณ์นี้ = ท่าใหม่จริง: นับแตะใหม่จากนิ้วนี้ (ระยะลากของท่าเก่าไม่ทำให้แตะแรกไม่ติด)
+      const rest = Array.from(ptrs.values())
+      if (rest.length === 1 && rest[0].tv === v - 1 && list.some(t => t.fresh)) { moved = 0; downT = performance.now() }
+      startGesture()
+    } else { gest = null; stage.classList.remove('drag'); settleSoon() }
+  }
+  // touchstart: ตัดสินทันที (pointerdown ของนิ้วใหม่มาก่อนแล้ว) ; touchend/cancel: หลังจบเหตุการณ์ชุดนั้น (pointerup ของนิ้วที่ยกจัดการแล้ว)
+  const onTouchList = guard((e: TouchEvent): void => {
+    const v = ++tver
+    const fresh = e.type === 'touchstart' ? new Set(Array.from(e.changedTouches, t => t.identifier)) : null
+    const list: TouchPt[] = Array.from(e.touches, t => (fresh && fresh.has(t.identifier) ? { x: t.clientX, y: t.clientY, fresh: true } : { x: t.clientX, y: t.clientY }))
+    if (fresh) { dropStale(list, v); return }
+    const id = setTimeout(guard(() => { timers.delete(id); dropStale(list, v) }), 0)
+    timers.add(id)
   })
   const onContext = (e: Event): void => e.preventDefault()
   const onWheel = guard((e: WheelEvent): void => {
@@ -412,6 +447,8 @@ export function createEngine(o: EngineOpts): Engine {
   stage.addEventListener('wheel', onWheel, { passive: false })
   stage.addEventListener('keydown', onKey)
   document.addEventListener('gesturestart', onGesture)
+  const TOUCH_OPT: AddEventListenerOptions = { capture: true, passive: true }
+  for (const t of ['touchstart', 'touchend', 'touchcancel'] as const) window.addEventListener(t, onTouchList, TOUCH_OPT)
   const ro = typeof ResizeObserver === 'function' ? new ResizeObserver(guard(() => {
     const ow = VW, oh = VH
     resize()
@@ -431,7 +468,7 @@ export function createEngine(o: EngineOpts): Engine {
   let qaOn = false
   try { qaOn = process.env.NODE_ENV !== 'production' || window.sessionStorage.getItem('m3d-qa') === '1' } catch { qaOn = false }
   const qa = {
-    state: () => ({ ...S, bake: BAKE, P: perspOf(S, frame()), vw: VW, vh: VH, roof: roofOn, xray: Array.from(XR), lod0, cut: world.classList.contains('cut'), zmin: minZ(), zmax: Z_MAX, levels: LEVELS }),
+    state: () => ({ ...S, bake: BAKE, P: perspOf(S, frame()), vw: VW, vh: VH, roof: roofOn, xray: Array.from(XR), lod0, cut: world.classList.contains('cut'), zmin: minZ(), zmax: Z_MAX, levels: LEVELS, ptrs: ptrs.size, gest: gest ? gest.kind : null }),
     stats: () => ({
       items: scene.items.length, faces: scene.faces, worldEls: world.querySelectorAll('*').length,
       facesRendered: Array.from(world.querySelectorAll('i.f')).filter(f => f.getClientRects().length > 0).length,
@@ -479,6 +516,9 @@ export function createEngine(o: EngineOpts): Engine {
       stage.removeEventListener('wheel', onWheel)
       stage.removeEventListener('keydown', onKey)
       document.removeEventListener('gesturestart', onGesture)
+      for (const t of ['touchstart', 'touchend', 'touchcancel'] as const) window.removeEventListener(t, onTouchList, TOUCH_OPT)
+      timers.forEach(id => clearTimeout(id))
+      timers.clear()
       ptrs.clear()
       tween = null
       style.remove()

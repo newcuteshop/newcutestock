@@ -10,7 +10,11 @@
 //   โหลดก้อน JS ไม่ได้ (เน็ตหลุดชั่วครู่ในแอป LINE) = ลองใหม่เอง 1 ครั้ง ; ยังไม่ได้ = แจ้งพัง แต่กดปุ่มอีกครั้งจะโหลดใหม่ (React.lazy จำผลพังไว้ถาวร → สร้างตัวใหม่ทุกครั้งที่พัง)
 // - Esc ตอนแผงคำอธิบายสีเปิดทับแผนที่ (จอแคบ) = ปิดแผงก่อน ; กดอีกครั้งจึงปิดผัง
 // - หัวจอ/แถบล่าง/แผงคำอธิบายสีกันนิ้วซูมทั้งหน้า (touch-action) — Android/LINE Android ไม่มี gesturestart แบบ iOS
-import { Component, Suspense, lazy, useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react'
+// - 07/12/2569: หน้าถูกถ่างซูมทั้งหน้าอยู่ตอนกดเปิด (แขกซูมอ่านข้อความ) → กรอบผังวางทับ "ส่วนที่เห็นบนจอ" (visualViewport) แทนทั้งหน้า
+//   (เดิมกรอบเต็มหน้าแต่เห็นแค่บางส่วน ปุ่ม "ปิด" อยู่นอกจอ และถ่างซูมออกไม่ได้เพราะกรอบกันนิ้วซูมทั้งหน้า) — ตามส่วนที่เห็นตลอดที่เปิด
+// - onOpen: ผู้ใช้ปุ่มรู้ตอนกดเปิด (หน้าแขก: แผนที่ 2 มิติทิ้งนิ้วที่ยังแตะค้าง — ไม่เลื่อนแผนที่ที่ถูกบังอยู่)
+// - ก่อนรู้ว่ารองรับ CSS 3D (ตอน SSR/ก่อน mount) แสดงปุ่มล่องหนขนาดเท่ากันไว้ก่อน — ปุ่มโผล่ทีหลังไม่ดันเนื้อหา/แผนที่ลง
+import { Component, Suspense, lazy, useCallback, useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import type { Map3dHeading, Map3dSource } from './types'
 
@@ -37,9 +41,30 @@ function supports3d(): boolean {
 
 const FOCUSABLE = 'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])'
 
-export default function Map3dButton({ source, className }: { source: Map3dSource; className?: string }) {
-  const [ok, setOk] = useState(false)
+/** กล่องบนจอในพิกัดของ position: fixed */
+type VvBox = { left: number; top: number; width: number; height: number }
+
+/** หน้าถูกถ่างซูมทั้งหน้าอยู่ไหม → ส่วนที่เห็นบนจอ (visualViewport) ; ไม่ได้ซูม/ไม่รู้ = null (กรอบเต็มหน้าแบบเดิม) */
+function zoomedViewport(): VvBox | null {
+  const v = typeof window !== 'undefined' ? window.visualViewport : null
+  if (!v || !(v.scale > 1.01) || !(v.width > 0) || !(v.height > 0)) return null
+  return { left: v.offsetLeft, top: v.offsetTop, width: v.width, height: v.height }
+}
+
+const sameBox = (a: VvBox | null, b: VvBox | null): boolean =>
+  a === b || (!!a && !!b && a.left === b.left && a.top === b.top && a.width === b.width && a.height === b.height)
+
+const ICON_3D = (
+  <svg width={20} height={20} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.75} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
+    <path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z" /><path d="M12 12l8-4.5M12 12v9M12 12L4 7.5" />
+  </svg>
+)
+
+export default function Map3dButton({ source, className, onOpen }: { source: Map3dSource; className?: string; onOpen?: () => void }) {
+  // null = ยังไม่รู้ว่ารองรับ (SSR/ก่อน mount → ปุ่มล่องหนจองที่ไว้) ; false = ไม่รองรับ (ไม่แสดง)
+  const [ok, setOk] = useState<boolean | null>(null)
   const [snap, setSnap] = useState<Map3dSource | null>(null)
+  const [vv, setVv] = useState<VvBox | null>(null)
   const [notice, setNotice] = useState(false)
   const [heading, setHeading] = useState<Map3dHeading | null>(null)
   const btnRef = useRef<HTMLButtonElement>(null)
@@ -93,7 +118,9 @@ export default function Map3dButton({ source, className }: { source: Map3dSource
     }
     setNotice(false)
     setHeading(null)
+    setVv(zoomedViewport())
     setSnap(source)
+    try { onOpen?.() } catch (e) { console.error('[map3d] onOpen', e) }
   }
 
   // เปิดอยู่: ล็อกการเลื่อนหน้า + ปุ่มย้อนกลับ = ปิด + คีย์บอร์ด (Esc ปิด, Tab วนในกรอบ, คีย์นอกกรอบไม่หลุดไปถึงหน้าใต้)
@@ -134,12 +161,19 @@ export default function Map3dButton({ source, className }: { source: Map3dSource
         else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus() }
       }
     }
+    // หน้าถูกถ่างซูมอยู่: กรอบตามส่วนที่เห็นบนจอ (เลื่อน/ซูม/แถบของเบราว์เซอร์ยุบ-ขยาย) ; ไม่ได้ซูม = กรอบเต็มหน้าแบบเดิม
+    const vvp = window.visualViewport
+    const onVv = (): void => { const n = zoomedViewport(); setVv(p => (sameBox(p, n) ? p : n)) }
+    vvp?.addEventListener('resize', onVv)
+    vvp?.addEventListener('scroll', onVv)
     window.addEventListener('popstate', onPop)
     window.addEventListener('keydown', onKey, true)
     // โฟกัสแรก: ปุ่มปิด (ถ้าผัง 3 มิติยังไม่ได้ดึงโฟกัสไปที่แผนที่เอง)
     if (!dlgRef.current?.contains(document.activeElement)) closeRef.current?.focus({ preventScroll: true })
     const btn = btnRef.current
     return () => {
+      vvp?.removeEventListener('resize', onVv)
+      vvp?.removeEventListener('scroll', onVv)
       window.removeEventListener('popstate', onPop)
       window.removeEventListener('keydown', onKey, true)
       html.style.overflow = prev[0]
@@ -159,15 +193,24 @@ export default function Map3dButton({ source, className }: { source: Map3dSource
     return () => clearTimeout(t)
   }, [notice])
 
-  if (!ok) return null
+  if (ok === false) return null
+  if (ok === null) {
+    // ยังไม่รู้ว่ารองรับ: จองที่ไว้ด้วยปุ่มล่องหนขนาดเท่ากัน (กดไม่ได้ อ่านหน้าจอไม่เห็น)
+    return (
+      <button type="button" className={className} aria-hidden="true" tabIndex={-1} disabled style={{ visibility: 'hidden' }}>
+        {ICON_3D}
+        ดู 3 มิติ
+      </button>
+    )
+  }
   const sub = snap ? (snap.kind === 'guest' ? (heading && heading.fromGate && !heading.rotated ? 'มองจากทางเข้า' : '') : snap.title || 'ผังทั้งหมด รวมของที่ซ่อนจากแขก') : ''
+  // หน้าถูกถ่างซูมอยู่ = วางทับส่วนที่เห็นบนจอ (ทับค่า inset-0 / 100dvh ของคลาส)
+  const box: CSSProperties | undefined = vv ? { left: vv.left, top: vv.top, width: vv.width, height: vv.height, right: 'auto', bottom: 'auto' } : undefined
 
   return (
     <>
       <button ref={btnRef} type="button" className={className} aria-haspopup="dialog" onClick={() => { void open() }}>
-        <svg width={20} height={20} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.75} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
-          <path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z" /><path d="M12 12l8-4.5M12 12v9M12 12L4 7.5" />
-        </svg>
+        {ICON_3D}
         ดู 3 มิติ
       </button>
       {snap && createPortal(
@@ -177,6 +220,7 @@ export default function Map3dButton({ source, className }: { source: Map3dSource
           aria-modal="true"
           aria-labelledby={titleId}
           className="fixed inset-0 z-[1000] flex h-[100dvh] flex-col overflow-hidden bg-[#FAF7F3] text-[#241D17]"
+          style={box}
         >
           <header
             className="flex min-h-[52px] flex-none items-center gap-2.5 bg-[#2B1D14] py-1 text-[#F7ECDF]"

@@ -32,8 +32,9 @@ export interface ViewLimits { content: BBox; minW: number; maxW: number }
  * นิ้ว/เมาส์ที่เก็บไว้: seq = ลำดับการลง (ใหม่ = มาก) ; ver = รุ่นของรายชื่อนิ้วจริงตอนลง (รายชื่อรุ่นหลังจากนี้ต้องมีนิ้วนี้)
  * seen = touchstart ของนิ้วนี้มาก่อน pointerdown แล้ว (นิ้วนี้จะไม่เป็น "นิ้วที่เพิ่งวาง" ในรายชื่อรุ่นหลัง) ; t0/x0/y0 = ตอนลง
  * tm = เวลาของ pointer event ล่าสุดของนิ้วนี้ (ลง/ขยับ ; ไม่รู้ = NaN)
+ * out = นิ้วที่ลงนอกแผนที่แล้วเข้าร่วมท่า (outsideTouches) — เลื่อน/ถ่างแผนที่เองไม่ได้ถ้าไม่มีนิ้วที่ลงบนแผนที่เหลืออยู่ (dropPointers)
  */
-export interface TrackedPointer { x: number; y: number; type: string; seq: number; ver: number; seen: boolean; t0: number; x0: number; y0: number; tm: number }
+export interface TrackedPointer { x: number; y: number; type: string; seq: number; ver: number; seen: boolean; t0: number; x0: number; y0: number; tm: number; out?: boolean }
 /** นิ้วที่วางนอกแผนที่ (ยังไม่ได้เข้าร่วมท่า) */
 export interface OutsideTouch { x: number; y: number; x0: number; y0: number; t: number }
 /** นิ้วจริงบนจอ 1 นิ้ว (TouchEvent.touches) ; fresh = เพิ่งวางในเหตุการณ์นี้ (อยู่ใน changedTouches ของ touchstart) */
@@ -233,7 +234,7 @@ export function purgeOnDown(s: PanZoomCore, d: { primary: boolean | undefined; t
  * ซึ่งยังไม่มีนิ้วที่เก็บไว้ตรงนั้น = เบราว์เซอร์ส่ง touchstart ของนิ้วนี้มาก่อน pointerdown แล้ว
  * (ไม่แน่ใจ = ไม่ seen : แย่สุดนิ้วค้างจับคู่นิ้วนี้ได้จนถึง TouchEvent ถัดไป — ไม่ทิ้งนิ้วจริง)
  */
-function track(s: PanZoomCore, id: number, p: { type: string; x: number; y: number; t: number }, seq: number): void {
+function track(s: PanZoomCore, id: number, p: { type: string; x: number; y: number; t: number; outside?: boolean }, seq: number): void {
   let seen = false
   if (p.type === 'touch' && s.snap && Math.abs(s.snap.t - p.t) <= SAME_EVENT_MS) {
     for (const t of s.snap.touches) {
@@ -243,11 +244,13 @@ function track(s: PanZoomCore, id: number, p: { type: string; x: number; y: numb
       if (!claimed) seen = true
     }
   }
-  s.pointers.set(id, { x: p.x, y: p.y, type: p.type, seq, ver: s.snap ? s.snap.version : 0, seen, t0: p.t, x0: p.x, y0: p.y, tm: p.t })
+  const tp: TrackedPointer = { x: p.x, y: p.y, type: p.type, seq, ver: s.snap ? s.snap.version : 0, seen, t0: p.t, x0: p.x, y0: p.y, tm: p.t }
+  if (p.outside) tp.out = true
+  s.pointers.set(id, tp)
 }
 
-/** นิ้วลงบนแผนที่ (ผ่าน panFilter แล้ว) */
-export function addPointer(s: PanZoomCore, p: { id: number; type: string; x: number; y: number; t: number }, vb: BBox, r: ScreenRect): void {
+/** นิ้วลงบนแผนที่ (ผ่าน panFilter แล้ว) ; outside = นิ้วนอกแผนที่ที่เข้าร่วมท่า (outsideTouches — ดู TrackedPointer.out) */
+export function addPointer(s: PanZoomCore, p: { id: number; type: string; x: number; y: number; t: number; outside?: boolean }, vb: BBox, r: ScreenRect): void {
   if (s.pointers.size === 0) {
     s.downAt = { t: p.t, x: p.x, y: p.y }
     s.multi = false
@@ -356,11 +359,22 @@ export function endPointer(
   return { known: true, doubleTap }
 }
 
-/** ทิ้งนิ้วที่รู้ว่าไม่ได้กดอยู่แล้ว (ไม่นับเป็นแตะ) แล้วเริ่มท่าใหม่จากนิ้วที่เหลือ */
+/**
+ * ทิ้งนิ้วที่รู้ว่าไม่ได้กดอยู่แล้ว (ไม่นับเป็นแตะ) แล้วเริ่มท่าใหม่จากนิ้วที่เหลือ
+ * เหลือแต่นิ้วนอกแผนที่ที่เข้าร่วมท่า (out) = ทิ้งด้วย (คืนรหัสรวมกัน) — นิ้วพวกนี้เข้าร่วมเพราะ "มีนิ้วบนแผนที่อยู่" ซึ่งอาจเป็นนิ้วค้าง
+ *   (07/12/2569: นิ้วค้างบนแผนที่ แล้วปัดข้อความใต้แผนที่ / แตะปุ่ม "ดู 3 มิติ" / ลากในผัง 3 มิติ = นิ้วนั้นเลื่อนแผนที่ 2 มิติแทน)
+ *   ปล่อยนิ้วบนแผนที่ตามปกติ (endPointer) ไม่ผ่านทางนี้ — นิ้วนอกแผนที่ที่ถ่างอยู่ยังเลื่อนต่อได้เหมือนเดิม
+ */
 export function dropPointers(s: PanZoomCore, ids: readonly number[], vb: BBox, r: ScreenRect): number[] {
   const out: number[] = []
   for (const id of ids) if (s.pointers.delete(id)) out.push(id)
   if (out.length === 0) return out
+  let orphans = s.pointers.size > 0
+  s.pointers.forEach(p => { if (!p.out) orphans = false })
+  if (orphans) {
+    s.pointers.forEach((_, id) => out.push(id))
+    s.pointers.clear()
+  }
   if (s.pointers.size === 0) {
     s.gesture = null
     s.downAt = null
@@ -576,7 +590,7 @@ export function joinOutside(s: PanZoomCore, t: number, vb: BBox, r: ScreenRect):
     const o = s.outside.get(id)
     s.outside.delete(id)
     if (!o) continue
-    track(s, id, { type: 'touch', x: o.x, y: o.y, t: o.t }, 0)
+    track(s, id, { type: 'touch', x: o.x, y: o.y, t: o.t, outside: true }, 0)
   }
   if (out.length > 0) {
     if (s.pointers.size >= 2) s.multi = true

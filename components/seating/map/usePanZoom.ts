@@ -22,6 +22,9 @@
 //   settleMs (หน้าแขก — ของในแผนที่แตะไม่ได้): นิ้วยังแตะแต่นิ่งครบเวลา = อัปเดตให้ (ชื่อโต๊ะขึ้นโดยไม่ต้องยกนิ้ว)
 // - ปุ่ม/แตะสองครั้ง/fit ตั้งมุมมองทันทีและทิ้งเฟรมที่รออยู่ (เดิมเฟรมของการเลื่อนที่รออยู่เขียนทับผลซูม)
 // - outsideTouches (หน้าแขก): นิ้วที่วางนอกแผนที่ร่วมถ่างได้ — แผนที่บนมือถือเตี้ย ถ่างออกนิ้วมักเลยขอบ (เดิมแผนที่แค่เลื่อน ไม่ซูม)
+//   07/12/2569 (คู่กับผัง 3 มิติ): นิ้วนอกแผนที่ที่ร่วมท่าติดป้าย outside — นิ้วบนแผนที่ถูกทิ้งเพราะค้างจนเหลือแต่นิ้วนอกแผนที่ = ทิ้งด้วย
+//   (เดิมนิ้วค้าง + ปัดข้อความใต้แผนที่/แตะปุ่ม "ดู 3 มิติ"/ลากในผัง 3 มิติ = นิ้วนั้นเลื่อนแผนที่) ; นิ้วในหน้าต่าง modal ที่เปิดทับไม่ร่วมถ่าง
+//   ; releaseAll() = ทิ้งทุกนิ้วตอนเปิดหน้าต่างทับแผนที่ (นิ้วที่แตะค้างบนแผนที่ไม่เลื่อนแผนที่ที่ถูกบังต่อ)
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type MouseEvent as ReactMouseEvent } from 'react'
 import { fitViewBox, type BBox, type Pt } from '@/lib/seatingGeo'
 import {
@@ -113,6 +116,11 @@ export interface PanZoom {
   touchSnapshot: () => TouchSnap | null
   /** เอานิ้วนี้ออกจากการเลื่อน/ถ่าง โดยไม่ปล่อยการจับ pointer (ผู้เรียกใช้นิ้วนี้เอง — ตัวแก้ผังตัดสินนิ้วใหม่เป็นลากของ) */
   forgetPointer: (id: number) => void
+  /**
+   * ทิ้งนิ้ว/เมาส์ที่กดแผนที่อยู่ทั้งหมด + ปล่อยการจับ (ไม่นับเป็นแตะ) — มีหน้าต่างเปิดทับแผนที่ (หน้าแขก: ผัง 3 มิติ)
+   * นิ้วที่ยังแตะค้างบนแผนที่ตอนเปิดไม่เลื่อน/ซูมแผนที่ที่ถูกบังอยู่ต่อ
+   */
+  releaseAll: () => void
 }
 
 type Size = { w: number; h: number }
@@ -483,6 +491,12 @@ export default function usePanZoom(opts: PanZoomOptions): PanZoom {
       return Array.from(list, t => (ids.has(t.identifier) ? { x: t.clientX, y: t.clientY, fresh: true } : { x: t.clientX, y: t.clientY }))
     }
 
+    // เป้าอยู่ในหน้าต่างซ้อนแบบ modal ที่ไม่มีแผนที่นี้อยู่ข้างใน (เช่น ผัง 3 มิติเปิดทับ) = นิ้วของหน้าต่างนั้น ไม่ใช่ของแผนที่
+    const inForeignModal = (t: EventTarget | null) => {
+      const m = (t as Element | null)?.closest?.('[aria-modal="true"]')
+      return !!m && !m.contains(el)
+    }
+
     const onDownAny = (e: PointerEvent) => {
       if (inside(e.target)) return
       const r = rectOf(el)
@@ -493,10 +507,12 @@ export default function usePanZoom(opts: PanZoomOptions): PanZoom {
       live.current.dropped(purgeOnDown(core, { primary: e.isPrimary, type: 'touch' }, vbRef.current, r))
       const o = optsRef.current
       if (!o.outsideTouches || o.disabled) return
+      // นิ้วในหน้าต่างที่เปิดทับ (ผัง 3 มิติ) ไม่ร่วมถ่างแผนที่ที่ถูกบัง (เดิมลากในผัง 3 มิติ = เลื่อน/ซูมแผนที่ 2 มิติด้วย)
+      if (inForeignModal(e.target)) return
       if (hasTouch(core) && isActive(core)) {
-        // มีนิ้วบนแผนที่อยู่แล้ว → นิ้วนี้ร่วมถ่าง (ท่าเดิมได้ระยะที่ค้างก่อน)
+        // มีนิ้วบนแผนที่อยู่แล้ว → นิ้วนี้ร่วมถ่าง (ท่าเดิมได้ระยะที่ค้างก่อน) ; ติดป้าย outside — นิ้วบนแผนที่หายหมด (ค้าง) = นิ้วนี้ไม่เลื่อนแผนที่เอง
         live.current.stepNow()
-        addPointer(core, { id: e.pointerId, type: 'touch', x: e.clientX, y: e.clientY, t: e.timeStamp }, vbRef.current, r)
+        addPointer(core, { id: e.pointerId, type: 'touch', x: e.clientX, y: e.clientY, t: e.timeStamp, outside: true }, vbRef.current, r)
         live.current.syncHold()
       } else noteOutsideDown(core, e.pointerId, e.clientX, e.clientY, e.timeStamp)
     }
@@ -663,5 +679,9 @@ export default function usePanZoom(opts: PanZoomOptions): PanZoom {
     isGesturing: () => isActive(core),
     touchSnapshot: () => core.snap,
     forgetPointer: id => forget([id]),
+    releaseAll: () => {
+      core.outside.clear()
+      drop(Array.from(core.pointers.keys()))
+    },
   }
 }

@@ -2,6 +2,12 @@
 // สร้างฉากได้ทุกชนิดของ · ชนิดที่ไม่รู้จัก = กล่อง · หน้าแขกไม่มีของที่ซ่อน/เตา/ชื่อแขก + ข้อความถูก escape
 // โต๊ะที่เน้น (กรอบ/ลาย/หมุด/เก้าอี้ของแขก) · ทิศเริ่มต้น = view_rot · ตัดชิ้นนอกจอ · ป้ายตามความสำคัญ + ชนกันแล้วหลบ
 // ช่วงกันสลับ (ความคม/หลังคา/เก้าอี้แบน) · เปิดหลังคาอาคารที่มีโต๊ะของแขก · จำนวนหน้าของงานขนาดจริงไม่บวม
+// + 07/12/2569 ข้อความไทยล้วน · ต่อสายกับแผนที่ 2 มิติ (ทิ้งนิ้วค้างตอนเปิด) · หน้าถูกซูม · ฉากหลังร้านช่องเดียว · ปุ่มล่องหนตอน SSR
+import { createRequire } from 'node:module'
+import path from 'node:path'
+import { pathToFileURL } from 'node:url'
+import { installTsxHooks } from './lib/tsx-hooks.mjs'
+
 export default async function (t) {
   const M = await t.load('lib/seatingMap3d.ts')
   const I = await t.load('lib/seatingItems.ts')
@@ -388,5 +394,61 @@ export default async function (t) {
     t.ok(!/from '\.\/(Map3dViewer|engine|styles)'/.test(btn) && !btn.includes("from '@/lib/seatingMap3d'"), 'ปุ่มไม่ import ตัวผังตรง ๆ (ไม่เพิ่ม JS หน้าแขก)')
     t.ok(btn.includes("CSS.supports('transform-style', 'preserve-3d')"), 'ตรวจว่ารองรับ CSS 3D')
     t.ok(btn.includes('เปิดแบบ 3 มิติไม่ได้ ใช้ผัง 2 มิติแทน'), 'ข้อความเมื่อพัง')
+  })
+
+  // ---------- 07/12/2569: ผัง 3 มิติคู่กับแผนที่ 2 มิติ (ซ่อมนิ้วค้าง) บนหน้าแขก — QA + ตรวจโค้ด ----------
+  /** ข้อความที่มีอักษรไทยในโค้ด (สตริง/ข้อความ JSX — ไม่นับคอมเมนต์และ console) ที่มีคำละติน 2 ตัวขึ้นไป */
+  function thaiWithLatin(src) {
+    const out = []
+    src.split(/\r?\n/).forEach((raw, i) => {
+      const s = raw.trim()
+      if (s.startsWith('//') || s.startsWith('*') || s.startsWith('/*') || /\bconsole\./.test(s)) return
+      const line = raw.replace(/\/\*.*?\*\//g, ' ').replace(/(^|[^:'"`])\/\/.*$/, '$1')
+      for (const seg of line.split(/['"`<>{}]/)) {
+        if (!/[฀-๿]/.test(seg)) continue
+        const lat = seg.match(/[A-Za-z]{2,}/g)
+        if (lat) out.push(`${i + 1}: ${lat.join(',')} :: ${seg.trim()}`)
+      }
+    })
+    return out
+  }
+
+  t.test('ข้อความบนจอของผัง 3 มิติเป็นภาษาไทยล้วน (หน้าแขกห้ามคำอังกฤษ — เดิมคำแนะนำบนคอมพิวเตอร์มี "Ctrl")', () => {
+    t.eq(thaiWithLatin("const a = 'คลิกขวาลาก หรือ Ctrl+ลาก'\n// คอมเมนต์ Ctrl ไม่นับ\nconsole.error('[map3d] เปิดไม่ได้')"), ["1: Ctrl :: คลิกขวาลาก หรือ Ctrl+ลาก"], 'ตัวตรวจเจอคำละตินในข้อความไทย (ไม่นับคอมเมนต์/console)')
+    for (const f of ['components/seating/map3d/Map3dButton.tsx', 'components/seating/map3d/Map3dViewer.tsx', 'components/seating/map3d/engine.ts', 'components/seating/map3d/styles.ts']) {
+      t.eq(thaiWithLatin(t.readText(f)), [], `${f}: มีคำภาษาอังกฤษในข้อความที่ผู้ใช้เห็น`)
+    }
+  })
+
+  t.test('ต่อสายแล้ว: เปิดผัง 3 มิติ = แผนที่ 2 มิติทิ้งนิ้วค้าง ; หน้าถูกซูม = กรอบตามส่วนที่เห็น ; ฉากหลังร้านช่องเดียว ; ซ่อมนิ้วค้างในผัง 3 มิติ', () => {
+    const guest = t.readText('components/seating/guest/GuestMap.tsx')
+    t.ok(/<Map3dButton[\s\S]*?onOpen=\{pz\.releaseAll\}/.test(guest), 'หน้าแขกส่ง onOpen={pz.releaseAll} (นิ้วที่แตะค้างไม่เลื่อนแผนที่ที่ถูกบัง)')
+    const btn = t.readText('components/seating/map3d/Map3dButton.tsx')
+    t.ok(/setSnap\(source\)\s*\r?\n\s*try \{ onOpen\?\.\(\) \}/.test(btn), 'ปุ่มเรียก onOpen ตอนกดเปิด')
+    t.ok(btn.includes('window.visualViewport') && /v\.scale > 1\.01/.test(btn) && btn.includes("addEventListener('scroll', onVv)") && btn.includes('style={box}'),
+      'หน้าถูกถ่างซูม = กรอบวางทับส่วนที่เห็นบนจอ และตามเมื่อเลื่อน/ซูม')
+    const viewer = t.readText('components/seating/map3d/Map3dViewer.tsx')
+    t.ok(viewer.includes('let STAFF') && viewer.includes('SCENES.set(s.map,') && !viewer.includes('s.doc, key'), 'ฉากหลังร้านเก็บช่องเดียว (ไม่ผูกกับ doc ทุกชุดในประวัติย้อนกลับ)')
+    const eng = t.readText('components/seating/map3d/engine.ts')
+    t.ok(eng.includes("from '@/lib/seatingPanZoomCore'") && eng.includes('judgeTouchList(tracked, list)'), 'ผัง 3 มิติใช้ตัวจับคู่นิ้วชุดเดียวกับผัง 2 มิติ')
+    t.ok(/for \(const t of \['touchstart', 'touchend', 'touchcancel'\] as const\) window\.addEventListener\(t, onTouchList, TOUCH_OPT\)/.test(eng) &&
+      /window\.removeEventListener\(t, onTouchList, TOUCH_OPT\)/.test(eng), 'ฟังรายชื่อนิ้วจริงที่ window ; ถอดออกตอนปิด')
+    t.ok(/tv: tver \}\)/.test(eng) && /old: p\.tv < v - 1/.test(eng), 'นิ้วเก่าจับคู่กับนิ้วที่เพิ่งวางไม่ได้ (นิ้วค้างไม่ยืมนิ้วใหม่)')
+  })
+
+  t.test('ปุ่ม "ดู 3 มิติ" ตอน SSR / ก่อนรู้ว่ารองรับ = ปุ่มล่องหนขนาดเท่ากัน (ปุ่มโผล่ทีหลังไม่ดันเนื้อหาลง) — กดไม่ได้ อ่านหน้าจอไม่เห็น', async () => {
+    installTsxHooks()
+    const req = createRequire(path.join(t.repo, 'package.json'))
+    const React = req('react')
+    const { renderToString } = req('react-dom/server')
+    const { default: Map3dButton } = await import(pathToFileURL(path.join(t.repo, 'components/seating/map3d/Map3dButton.tsx')).href)
+    const html = renderToString(React.createElement(Map3dButton, { source: { kind: 'staff', doc: { room: { w: 10, d: 10 }, view_rot: 0, items: [] } }, className: 'btn-x' }))
+    const btns = html.match(/<button[^>]*>/g) || []
+    t.eq(btns.length, 1, 'ปุ่มเดียว')
+    const b = btns[0] || ''
+    t.ok(b.includes('class="btn-x"') && b.includes('aria-hidden="true"') && b.includes('tabindex="-1"') && /\sdisabled=""/.test(b) && /visibility:\s*hidden/.test(b),
+      `ปุ่มล่องหน คลาสเดียวกัน กดไม่ได้: ${b}`)
+    t.ok(html.includes('ดู 3 มิติ') && html.includes('<svg'), 'ข้อความ + ไอคอนเดียวกับปุ่มจริง (ขนาดเท่ากัน)')
+    t.ok(!html.includes('aria-haspopup'), 'ยังไม่ใช่ปุ่มจริง')
   })
 }

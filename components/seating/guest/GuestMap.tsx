@@ -15,6 +15,7 @@
 //   แต่นิ้วนิ่งครบ SETTLE_MS = ชื่อโต๊ะ/เก้าอี้ขึ้นตามซูมเลย (ไม่ต้องยกนิ้ว) ; ซูมใกล้ = วาดชื่อ/เก้าอี้เฉพาะรอบจอ (pz.cullBox)
 //   นิ้วที่วางนอกแผนที่ร่วมถ่างได้ (outsideTouches) — แผนที่เตี้ยกว่าจอ ถ่างออกนิ้วมักเลยขอบ
 //   แตะสองครั้งใกล้โต๊ะของแขก = ซูมแล้วขยับให้กรอบแดง + ป้ายยังอยู่ในจอ (adjustZoom — เดิมป้ายหลุดขอบบน)
+// - ปุ่ม "ดู 3 มิติ": เปิดแล้วแผนที่นี้ทิ้งนิ้วที่ยังแตะค้าง (pz.releaseAll) — นิ้วนั้นไม่เลื่อน/ซูมแผนที่ที่ถูกผัง 3 มิติบังอยู่
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { LayoutItem, SeatLandmark, SeatPublicChair } from '@/lib/seating'
 import { itemLandmark } from '@/lib/seatingItems'
@@ -296,7 +297,11 @@ export default function GuestMap({
             {t('back_to_table')}
           </button>
         )}
-        <Map3dButton source={{ kind: 'guest', map, highlightId: target ? target.id : null, highlightLabel, chairs: hasChairs ? chairs : null }} className={BTN_SECONDARY} />
+        <Map3dButton
+          source={{ kind: 'guest', map, highlightId: target ? target.id : null, highlightLabel, chairs: hasChairs ? chairs : null }}
+          className={BTN_SECONDARY}
+          onOpen={pz.releaseAll}
+        />
       </div>
     </div>
   )
