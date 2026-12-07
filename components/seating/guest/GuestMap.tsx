@@ -24,6 +24,7 @@ import type { ChairMark } from '@/components/seating/map/ItemShape'
 import usePanZoom from '@/components/seating/map/usePanZoom'
 import { t } from './i18n'
 import { BTN_SECONDARY, Icon, ICON_BTN } from './ui'
+import Map3dButton from '@/components/seating/map3d/Map3dButton'
 
 type Size = { w: number; h: number }
 
@@ -295,6 +296,7 @@ export default function GuestMap({
             {t('back_to_table')}
           </button>
         )}
+        <Map3dButton source={{ kind: 'guest', map, highlightId: target ? target.id : null, highlightLabel, chairs: hasChairs ? chairs : null }} className={BTN_SECONDARY} />
       </div>
     </div>
   )

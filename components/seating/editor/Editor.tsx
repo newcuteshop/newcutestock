@@ -27,6 +27,7 @@ import PropertiesPanel from './PropertiesPanel'
 import RoomPanel from './RoomPanel'
 import TableListPanel from './TableListPanel'
 import Toolbar from './Toolbar'
+import Map3dButton from '@/components/seating/map3d/Map3dButton'
 import RenumberDialog from './RenumberDialog'
 import BgImageDialog from './BgImageDialog'
 import CalibrateOverlay, { calibrateBg } from './CalibrateOverlay'
@@ -352,6 +353,7 @@ export default function Editor(props: EditorProps) {
         freeRotate={freeRotate} onFreeRotate={() => setFreeRotate(v => !v)}
         listView={listView} onList={() => setListView(v => !v)}
         onAdd={() => setSheet('palette')}
+        extra={<Map3dButton source={{ kind: 'staff', doc, title: props.exportTitle }} className="btn-secondary" />}
       />
 
       {auto.status === 'invalid' && auto.errors.length > 0 && (
