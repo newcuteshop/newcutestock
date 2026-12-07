@@ -10,7 +10,7 @@ import { naturalCompare } from './plan'
 import { partyCounts } from './partyBits'
 
 export type GuestFilter =
-  | 'all' | 'unassigned' | 'assigned' | 'yes' | 'no' | 'pending' | 'checked' | 'review'
+  | 'all' | 'unassigned' | 'assigned' | 'yes' | 'no' | 'pending' | 'checked' | 'review' | 'dupname'
   | 'groom' | 'bride' | 'both' | 'vip' | 'no_pork' | 'veg' | 'kids' | 'nogroup' | `g:${string}`
 export type GuestSort = 'name' | 'table' | 'recent'
 
@@ -23,6 +23,7 @@ const BASE_FILTERS: { key: GuestFilter; label: string }[] = [
   { key: 'pending', label: 'ยังไม่ตอบ' },
   { key: 'checked', label: 'เช็คอินแล้ว' },
   { key: 'review', label: 'รอตรวจ' },
+  { key: 'dupname', label: 'ชื่อซ้ำ' },
   { key: 'groom', label: 'ฝ่ายเจ้าบ่าว' },
   { key: 'bride', label: 'ฝ่ายเจ้าสาว' },
   { key: 'both', label: 'ทั้งสองฝ่าย' },
@@ -32,7 +33,8 @@ const BASE_FILTERS: { key: GuestFilter; label: string }[] = [
   { key: 'kids', label: 'มีเด็ก' },
 ]
 
-export function matchFilter(p: SeatParty, f: GuestFilter): boolean {
+/** dups = แขกที่ชื่อซ้ำทุกตัวอักษร (dupNameCounts) */
+export function matchFilter(p: SeatParty, f: GuestFilter, dups?: ReadonlyMap<string, number>): boolean {
   switch (f) {
     case 'all': return true
     case 'unassigned': return !p.table_id && !p.needs_review && p.rsvp !== 'no'
@@ -42,6 +44,7 @@ export function matchFilter(p: SeatParty, f: GuestFilter): boolean {
     case 'pending': return p.rsvp === 'pending' || p.rsvp === 'maybe'
     case 'checked': return !!p.checked_in_at
     case 'review': return p.needs_review
+    case 'dupname': return !!dups?.has(p.id)
     case 'groom':
     case 'bride':
     case 'both': return p.side === f
@@ -62,8 +65,9 @@ export function applyGuestView(
   sort: GuestSort,
   words: ReadonlyMap<string, readonly string[]>,
   codes: ReadonlyMap<string, string>,
+  dups?: ReadonlyMap<string, number>,
 ): { rows: SeatParty[]; searching: boolean } {
-  const base = parties.filter(p => matchFilter(p, filter))
+  const base = parties.filter(p => matchFilter(p, filter, dups))
   const q = query.trim()
   if (q) {
     if (/^[\d\s+-]{3,}$/.test(q)) {
@@ -94,9 +98,10 @@ function byName(a: SeatParty, b: SeatParty): number {
 }
 
 export default function FilterBar({
-  parties, groups, filter, onFilter, query, onQuery, sort, onSort,
+  parties, groups, filter, onFilter, query, onQuery, sort, onSort, dups,
 }: {
   parties: readonly SeatParty[]
+  dups?: ReadonlyMap<string, number>
   groups: readonly SeatGroup[]
   filter: GuestFilter
   onFilter: (f: GuestFilter) => void
@@ -111,9 +116,9 @@ export default function FilterBar({
       ...groups.map(g => ({ key: `g:${g.id}` as GuestFilter, label: g.name, dot: g.color, n: 0 })),
       ...(groups.length > 0 ? [{ key: 'nogroup' as GuestFilter, label: 'ไม่มีกลุ่ม', n: 0 }] : []),
     ]
-    for (const c of list) c.n = parties.reduce((s, p) => s + (matchFilter(p, c.key) ? 1 : 0), 0)
-    return list
-  }, [parties, groups])
+    for (const c of list) c.n = parties.reduce((s, p) => s + (matchFilter(p, c.key, dups) ? 1 : 0), 0)
+    return list.filter(c => c.key !== 'dupname' || c.n > 0 || filter === 'dupname')
+  }, [parties, groups, dups, filter])
   const short = query.trim() !== '' && seatQueryKey(query).length < 2 && !/^[\d\s+-]{3,}$/.test(query.trim())
 
   return (

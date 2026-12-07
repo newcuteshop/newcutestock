@@ -93,3 +93,25 @@ export function searchParties<T>(
   out.sort((a, b) => a.tier - b.tier || thaiCollator.compare(a.name, b.name))
   return out.map(({ tier, row }) => ({ tier, row }))
 }
+
+/** ชื่อสำหรับตรวจ "ชื่อซ้ำทุกตัวอักษร": ตัดช่องว่างหัวท้าย + ช่องว่างซ้อนนับเป็นช่องเดียว (ไม่ตัดคำนำหน้า/วรรณยุกต์ ต่างกันตัวเดียว = ไม่ซ้ำ) */
+export function exactNameKey(name: string | null | undefined): string {
+  return String(name ?? '').replace(/\s+/g, ' ').trim()
+}
+
+/** แขกที่ชื่อตรงกับแขกคนอื่นในรายการทุกตัวอักษร → id → จำนวนรายการที่ใช้ชื่อนี้ (≥ 2) ; ชื่อไม่ซ้ำ = ไม่อยู่ใน Map */
+export function dupNameCounts(rows: readonly { id: string; name: string }[]): Map<string, number> {
+  const byKey = new Map<string, string[]>()
+  for (const r of rows) {
+    const k = exactNameKey(r.name)
+    if (!k) continue
+    const ids = byKey.get(k)
+    if (ids) ids.push(r.id)
+    else byKey.set(k, [r.id])
+  }
+  const out = new Map<string, number>()
+  byKey.forEach(ids => {
+    if (ids.length > 1) for (const id of ids) out.set(id, ids.length)
+  })
+  return out
+}

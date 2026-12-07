@@ -24,6 +24,8 @@ export interface GuestListProps {
   onSelectMode: (on: boolean) => void
   onOpen: (p: SeatParty) => void
   pending: ReadonlySet<string>
+  /** แขกที่ชื่อซ้ำทุกตัวอักษร → จำนวนรายการที่ใช้ชื่อนี้ */
+  dups?: ReadonlyMap<string, number>
 }
 
 function TableText({ p, codes }: { p: SeatParty; codes: ReadonlyMap<string, string> }) {
@@ -78,6 +80,7 @@ export default function GuestList(props: GuestListProps) {
                 <td className="min-w-[12rem]">
                   <button type="button" className="link text-left font-semibold break-words" onClick={() => onOpen(p)}>{p.name}</button>
                   {p.nickname && <span className="text-gray-600"> ({p.nickname})</span>}
+                  {p.note && <div className="max-w-[20rem] truncate text-xs text-gray-600" title={p.note}>{p.note}</div>}
                   <div className="text-xs"><CheckinTick p={p} /></div>
                 </td>
                 <td>
@@ -89,7 +92,7 @@ export default function GuestList(props: GuestListProps) {
                 <td className="whitespace-nowrap">
                   {pending.has(p.id) ? <span className="text-gray-500">กำลังย้าย...</span> : <TableText p={p} codes={codes} />}
                 </td>
-                <td><div className="flex flex-wrap gap-1"><FlagChips p={p} /></div></td>
+                <td><div className="flex flex-wrap gap-1"><FlagChips p={p} dup={props.dups?.get(p.id)} /></div></td>
               </tr>
             ))}
           </tbody>
@@ -119,7 +122,7 @@ export default function GuestList(props: GuestListProps) {
   )
 }
 
-function GuestCard({ p, groupsById, codes, selected, selectMode, onToggle, onSelectMode, onOpen, pending }: GuestListProps & { p: SeatParty }) {
+function GuestCard({ p, groupsById, codes, selected, selectMode, onToggle, onSelectMode, onOpen, pending, dups }: GuestListProps & { p: SeatParty }) {
   const timer = useRef<number | null>(null)
   const start = useRef<{ x: number; y: number } | null>(null)
   const longPressed = useRef(false)
@@ -186,7 +189,8 @@ function GuestCard({ p, groupsById, codes, selected, selectMode, onToggle, onSel
               <span>{sizeText(p)} คน</span>
               <RsvpChip p={p} />
             </p>
-            <div className="flex flex-wrap gap-1"><FlagChips p={p} compact /></div>
+            {p.note && <p className="line-clamp-2 break-words text-xs text-gray-600">{p.note}</p>}
+            <div className="flex flex-wrap gap-1"><FlagChips p={p} compact dup={dups?.get(p.id)} /></div>
             <div className="text-xs"><CheckinTick p={p} /></div>
           </div>
         </div>

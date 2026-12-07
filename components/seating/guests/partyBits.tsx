@@ -69,8 +69,10 @@ export function RsvpChip({ p }: { p: SeatParty }) {
 }
 
 /** ป้ายความต้องการ (VIP / ไม่ทานหมู / มังสวิรัติ / แพ้ / เก้าอี้เด็ก / วีลแชร์ / รอตรวจ) */
-export function FlagChips({ p, compact = false }: { p: SeatParty; compact?: boolean }) {
+// dup = จำนวนรายการที่ชื่อตรงกันทุกตัวอักษร (ป้าย "ชื่อซ้ำ" สีแดงอยู่หน้าสุด)
+export function FlagChips({ p, compact = false, dup }: { p: SeatParty; compact?: boolean; dup?: number }) {
   const flags: { key: string; text: string; cls?: string }[] = []
+  if (dup && dup > 1) flags.push({ key: 'dup', text: `ชื่อซ้ำ ${dup} รายการ`, cls: 'bg-red-50 text-red-700 border-red-200' })
   if (p.needs_review) flags.push({ key: 'review', text: 'รอตรวจ', cls: 'bg-amber-50 text-amber-800 border-amber-200' })
   if (p.vip) flags.push({ key: 'vip', text: 'VIP', cls: 'bg-brand-100 text-brand-700 border-brand-200' })
   if (p.no_pork) flags.push({ key: 'pork', text: 'ไม่ทานหมู' })

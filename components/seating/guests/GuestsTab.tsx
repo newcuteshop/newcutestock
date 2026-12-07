@@ -22,6 +22,7 @@ import ReviewList from './ReviewList'
 import RsvpSummary from './RsvpSummary'
 import AssignBoard from './AssignBoard'
 import { partyWords, tableCodeMap } from './partyBits'
+import { dupNameCounts } from '@/lib/seatingSearch'
 import { useSeatAssign } from './useAssign'
 
 type Dlg =
@@ -59,7 +60,8 @@ export default function GuestsTab(props: { active: boolean }): JSX.Element {
   const groupsById = useMemo(() => new Map(groups.map(g => [g.id, g])), [groups])
   const codes = useMemo(() => tableCodeMap(event?.layout), [event?.layout])
   const words = useMemo(() => new Map(parties.map(p => [p.id, partyWords(p)])), [parties])
-  const view = useMemo(() => applyGuestView(parties, filter, query, sort, words, codes), [parties, filter, query, sort, words, codes])
+  const dups = useMemo(() => dupNameCounts(parties), [parties])
+  const view = useMemo(() => applyGuestView(parties, filter, query, sort, words, codes, dups), [parties, filter, query, sort, words, codes, dups])
   const selectedParties = useMemo(
     () => Array.from(selected).map(id => partiesById.get(id)).filter((p): p is SeatParty => !!p),
     [selected, partiesById],
@@ -183,6 +185,7 @@ export default function GuestsTab(props: { active: boolean }): JSX.Element {
           <>
             <FilterBar
               parties={parties}
+              dups={dups}
               groups={groups}
               filter={filter}
               onFilter={setFilter}
@@ -203,6 +206,7 @@ export default function GuestsTab(props: { active: boolean }): JSX.Element {
             </div>
             <GuestList
               rows={view.rows}
+              dups={dups}
               groupsById={groupsById}
               codes={codes}
               selected={selected}
