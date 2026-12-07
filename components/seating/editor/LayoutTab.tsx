@@ -15,6 +15,7 @@ import { coupleTitle, parseSeatBundle, seatLinkFlashKey, type LayoutDoc, type Se
 import { isLayoutConflict, seatClearRequired, seatErrorText, seatRpc, unassignChairs, unassignRequired } from '@/components/seating/rpc'
 import { useSeatEvent } from '@/components/seating/store/EventStore'
 import LayoutSvg from '@/components/seating/map/LayoutSvg'
+import Map3dButton from '@/components/seating/map3d/Map3dButton'
 import Editor, { type LayoutRev, type LayoutSaveFn, type LayoutSaveResult } from './Editor'
 import LayoutLinkBar from './LayoutLinkBar'
 import { layoutHash } from './ops'
@@ -132,6 +133,7 @@ export default function LayoutTab(props: { active: boolean }): JSX.Element {
         <div className="relative h-[60dvh] min-h-[320px] overflow-hidden rounded-xl border border-gray-200 bg-gray-100">
           <LayoutSvg doc={event.layout} viewRotation={0} fills={store.fills} showGrid ariaLabel={`ผังของงาน ${title}`} className="absolute inset-0 h-full w-full" />
         </div>
+        <Map3dButton source={{ kind: 'staff', doc: event.layout, title }} className="btn-secondary" />
       </div>
     )
   }

@@ -14,6 +14,9 @@
 //      (ถ้าเบราว์เซอร์ตั้ง isPrimary ผิดสเปกตอนยกนิ้วแล้ววางใหม่ ตัวเดิมลบนิ้วจริงที่ยังถ่างอยู่ทิ้ง → ถ่างไม่ได้จนยกทุกนิ้ว)
 //      isPrimary ใช้กับเมาส์/ปากกา และกับ touch เฉพาะเบราว์เซอร์ที่ไม่เคยส่ง TouchEvent มาเลย
 //      ชนิดอื่นลง (เมาส์/ปากกา ↔ นิ้ว) = ทิ้งตัวต่างชนิดที่เงียบนานเกิน IDLE_OTHER_MS (dropIdle — ของค้างที่ชนิดตัวเองไม่มาซ่อมให้)
+//      รุ่นของรายชื่อนับต่อ "รายงานนิ้ว" ของเครื่อง ไม่ใช่ต่อ TouchEvent (noteTouches): เบราว์เซอร์ส่ง TouchEvent แยก 1 ตัวต่อชิ้นที่นิ้วแตะ
+//      เวลาเดียวกัน (นิ้วบนแผนที่ + นิ้วนอกแผนที่ลงเฟรมเดียวกัน / สองนิ้วบนคนละชิ้นของตัวแก้ผัง / ยกนิ้วหนึ่ง+วางอีกนิ้วในเฟรมเดียว)
+//      — 07/12/2569 เดิมนับทุกตัว: นิ้วที่เพิ่งวางกลายเป็น "นิ้วเก่า" ในตัวที่สอง จับคู่นิ้วที่เพิ่งวางไม่ได้ ถูกทิ้งทั้งที่ยังแตะ (ถ่างกลายเป็นเลื่อน/ไม่ขยับ)
 //   2) ถ่างใช้ "สองนิ้วล่าสุด" ตามลำดับที่ลง ไม่ใช่สองตัวแรกในรายการ (นิ้วค้างเป็นของเก่าเสมอ)
 //   3) นิ้วขยับ = จดตำแหน่งทันที (notePointer) แต่คำนวณมุมมองรวมทีเดียวตอนเฟรม (stepGesture) —
 //      touchmove ที่ตามหลัง pointermove ได้ทิ้งนิ้วค้างก่อน → ไม่มีเฟรมที่ถ่างคู่กับนิ้วค้าง (เดิมซูมกระตุก ~4%)
@@ -32,14 +35,16 @@ export interface ViewLimits { content: BBox; minW: number; maxW: number }
  * นิ้ว/เมาส์ที่เก็บไว้: seq = ลำดับการลง (ใหม่ = มาก) ; ver = รุ่นของรายชื่อนิ้วจริงตอนลง (รายชื่อรุ่นหลังจากนี้ต้องมีนิ้วนี้)
  * seen = touchstart ของนิ้วนี้มาก่อน pointerdown แล้ว (นิ้วนี้จะไม่เป็น "นิ้วที่เพิ่งวาง" ในรายชื่อรุ่นหลัง) ; t0/x0/y0 = ตอนลง
  * tm = เวลาของ pointer event ล่าสุดของนิ้วนี้ (ลง/ขยับ ; ไม่รู้ = NaN)
+ * out = นิ้วที่ลงนอกแผนที่แล้วเข้าร่วมท่า (outsideTouches) — เลื่อน/ถ่างแผนที่เองไม่ได้ถ้าไม่มีนิ้วที่ลงบนแผนที่เหลืออยู่ (dropPointers)
  */
-export interface TrackedPointer { x: number; y: number; type: string; seq: number; ver: number; seen: boolean; t0: number; x0: number; y0: number; tm: number }
+export interface TrackedPointer { x: number; y: number; type: string; seq: number; ver: number; seen: boolean; t0: number; x0: number; y0: number; tm: number; out?: boolean }
 /** นิ้วที่วางนอกแผนที่ (ยังไม่ได้เข้าร่วมท่า) */
 export interface OutsideTouch { x: number; y: number; x0: number; y0: number; t: number }
 /** นิ้วจริงบนจอ 1 นิ้ว (TouchEvent.touches) ; fresh = เพิ่งวางในเหตุการณ์นี้ (อยู่ใน changedTouches ของ touchstart) */
 export type TouchPt = Pt & { fresh?: boolean }
 /**
- * รายชื่อนิ้วจริงบนจอจาก TouchEvent ล่าสุด (touchstart/move/end/cancel ที่ใดก็ได้ในหน้า) — version เพิ่มทีละ 1 ทุกครั้งที่บันทึก
+ * รายชื่อนิ้วจริงบนจอจาก TouchEvent ล่าสุด (touchstart/move/end/cancel ที่ใดก็ได้ในหน้า) — version เพิ่มทีละ 1 ต่อรายงานนิ้วของเครื่อง
+ * (TouchEvent หลายตัวเวลาเดียวกัน = รายงานเดียวกัน รุ่นเดียวกัน ; fresh รวมทุกตัวของรายงาน) — ดู noteTouches
  * t = เวลาของเหตุการณ์ (event.timeStamp ; ไม่รู้ = NaN)
  */
 export interface TouchSnap { touches: TouchPt[]; version: number; t: number }
@@ -233,7 +238,7 @@ export function purgeOnDown(s: PanZoomCore, d: { primary: boolean | undefined; t
  * ซึ่งยังไม่มีนิ้วที่เก็บไว้ตรงนั้น = เบราว์เซอร์ส่ง touchstart ของนิ้วนี้มาก่อน pointerdown แล้ว
  * (ไม่แน่ใจ = ไม่ seen : แย่สุดนิ้วค้างจับคู่นิ้วนี้ได้จนถึง TouchEvent ถัดไป — ไม่ทิ้งนิ้วจริง)
  */
-function track(s: PanZoomCore, id: number, p: { type: string; x: number; y: number; t: number }, seq: number): void {
+function track(s: PanZoomCore, id: number, p: { type: string; x: number; y: number; t: number; outside?: boolean }, seq: number): void {
   let seen = false
   if (p.type === 'touch' && s.snap && Math.abs(s.snap.t - p.t) <= SAME_EVENT_MS) {
     for (const t of s.snap.touches) {
@@ -243,11 +248,13 @@ function track(s: PanZoomCore, id: number, p: { type: string; x: number; y: numb
       if (!claimed) seen = true
     }
   }
-  s.pointers.set(id, { x: p.x, y: p.y, type: p.type, seq, ver: s.snap ? s.snap.version : 0, seen, t0: p.t, x0: p.x, y0: p.y, tm: p.t })
+  const tp: TrackedPointer = { x: p.x, y: p.y, type: p.type, seq, ver: s.snap ? s.snap.version : 0, seen, t0: p.t, x0: p.x, y0: p.y, tm: p.t }
+  if (p.outside) tp.out = true
+  s.pointers.set(id, tp)
 }
 
-/** นิ้วลงบนแผนที่ (ผ่าน panFilter แล้ว) */
-export function addPointer(s: PanZoomCore, p: { id: number; type: string; x: number; y: number; t: number }, vb: BBox, r: ScreenRect): void {
+/** นิ้วลงบนแผนที่ (ผ่าน panFilter แล้ว) ; outside = นิ้วนอกแผนที่ที่เข้าร่วมท่า (outsideTouches — ดู TrackedPointer.out) */
+export function addPointer(s: PanZoomCore, p: { id: number; type: string; x: number; y: number; t: number; outside?: boolean }, vb: BBox, r: ScreenRect): void {
   if (s.pointers.size === 0) {
     s.downAt = { t: p.t, x: p.x, y: p.y }
     s.multi = false
@@ -356,11 +363,22 @@ export function endPointer(
   return { known: true, doubleTap }
 }
 
-/** ทิ้งนิ้วที่รู้ว่าไม่ได้กดอยู่แล้ว (ไม่นับเป็นแตะ) แล้วเริ่มท่าใหม่จากนิ้วที่เหลือ */
+/**
+ * ทิ้งนิ้วที่รู้ว่าไม่ได้กดอยู่แล้ว (ไม่นับเป็นแตะ) แล้วเริ่มท่าใหม่จากนิ้วที่เหลือ
+ * เหลือแต่นิ้วนอกแผนที่ที่เข้าร่วมท่า (out) = ทิ้งด้วย (คืนรหัสรวมกัน) — นิ้วพวกนี้เข้าร่วมเพราะ "มีนิ้วบนแผนที่อยู่" ซึ่งอาจเป็นนิ้วค้าง
+ *   (07/12/2569: นิ้วค้างบนแผนที่ แล้วปัดข้อความใต้แผนที่ / แตะปุ่ม "ดู 3 มิติ" / ลากในผัง 3 มิติ = นิ้วนั้นเลื่อนแผนที่ 2 มิติแทน)
+ *   ปล่อยนิ้วบนแผนที่ตามปกติ (endPointer) ไม่ผ่านทางนี้ — นิ้วนอกแผนที่ที่ถ่างอยู่ยังเลื่อนต่อได้เหมือนเดิม
+ */
 export function dropPointers(s: PanZoomCore, ids: readonly number[], vb: BBox, r: ScreenRect): number[] {
   const out: number[] = []
   for (const id of ids) if (s.pointers.delete(id)) out.push(id)
   if (out.length === 0) return out
+  let orphans = s.pointers.size > 0
+  s.pointers.forEach(p => { if (!p.out) orphans = false })
+  if (orphans) {
+    s.pointers.forEach((_, id) => out.push(id))
+    s.pointers.clear()
+  }
   if (s.pointers.size === 0) {
     s.gesture = null
     s.downAt = null
@@ -440,10 +458,24 @@ export function staleTouches(s: PanZoomCore, touches: readonly TouchPt[], versio
   return judgeTouches(s, touches, version).stale
 }
 
-/** จดรายชื่อนิ้วจริงจาก TouchEvent (ทุก touchstart/move/end/cancel ในหน้า ; t = event.timeStamp) — คืนเลขรุ่นของรายชื่อนี้ */
+/**
+ * จดรายชื่อนิ้วจริงจาก TouchEvent (ทุก touchstart/move/end/cancel ในหน้า ; t = event.timeStamp) — คืนเลขรุ่นของรายชื่อนี้
+ * รุ่นนับต่อ "รายงานนิ้ว" ของเครื่อง: Safari/Chrome ส่ง pointer event ของรายงานก่อน แล้วส่ง TouchEvent แยก 1 ตัวต่อชิ้นที่นิ้วแตะ ทุกตัวเวลาเดียวกัน
+ * → เวลาเท่ากับรายชื่อล่าสุด = รายงานเดียวกัน: รุ่นเดิม และนิ้วที่เพิ่งวาง (fresh) ของตัวก่อนๆ รวมไว้ด้วย
+ *   (รายชื่อของรายงานเดียวกันเหมือนกันทุกตัว เรียงเหมือนกัน → รวมตามลำดับ เฉพาะเมื่อจำนวน/ตำแหน่งตรงกันทุกนิ้ว ; ไม่ตรง = ไม่รวม)
+ * (นับต่อตัวแบบเดิม = นิ้วที่เพิ่งลงในรายงานนี้กลายเป็น "นิ้วเก่า" ในตัวที่สอง จับคู่นิ้วที่เพิ่งวางไม่ได้ ถูกทิ้งทั้งที่ยังแตะ)
+ * ไม่รู้เวลา (NaN) = นับทุกตัวแบบเดิม
+ */
 export function noteTouches(s: PanZoomCore, touches: readonly TouchPt[], t = NaN): number {
-  const version = (s.snap ? s.snap.version : 0) + 1
-  s.snap = { touches: touches.map(p => (p.fresh ? { x: p.x, y: p.y, fresh: true } : { x: p.x, y: p.y })), version, t }
+  const prev = s.snap
+  const list: TouchPt[] = touches.map(p => (p.fresh ? { x: p.x, y: p.y, fresh: true } : { x: p.x, y: p.y }))
+  // รายงานเดียวกัน = เวลาเท่ากัน "และ" รายชื่อนิ้วเหมือนกันทุกนิ้ว (เวลาอย่างเดียวไม่พอ: เบราว์เซอร์ที่เวลาค้าง/ปัดหยาบ เช่น Firefox
+  //   resistFingerprinting รุ่นจะไม่ขึ้นเลย → ไม่ตัดสินนิ้วที่ลงทีหลัง = นิ้วค้างไม่ถูกล้าง)
+  const same = !!prev && Number.isFinite(t) && prev.t === t && prev.touches.length === list.length &&
+    list.every((p, i) => Math.hypot(p.x - prev.touches[i].x, p.y - prev.touches[i].y) <= SAME_EVENT_PX)
+  const version = prev ? (same ? prev.version : prev.version + 1) : 1
+  if (same && prev) list.forEach((p, i) => { if (prev.touches[i].fresh) p.fresh = true })
+  s.snap = { touches: list, version, t }
   return version
 }
 
@@ -462,7 +494,9 @@ export function reconcileTouches(s: PanZoomCore, touches: readonly TouchPt[], vb
  */
 export function healTouches(s: PanZoomCore, touches: readonly TouchPt[], vb: BBox, r: ScreenRect, t = NaN): { dropped: number[]; restarted: number[] } {
   const v = noteTouches(s, touches, t)
-  const { stale, landed } = judgeTouches(s, touches, v)
+  // ตัดสินกับรายชื่อของทั้งรายงาน (TouchEvent ตัวก่อนๆ ที่เวลาเดียวกันรวม "นิ้วที่เพิ่งวาง" ไว้แล้ว) — รายงานเดียว = ตัวเดียว ผลเหมือนเดิม
+  const snap = s.snap
+  const { stale, landed } = judgeTouches(s, snap ? snap.touches : touches, v)
   const dropped = dropPointers(s, stale, vb, r)
   const rest = Array.from(s.pointers.entries())
   if (dropped.length === 0 || rest.length === 0 || !rest.every(([id]) => landed.has(id))) return { dropped, restarted: [] }
@@ -576,7 +610,7 @@ export function joinOutside(s: PanZoomCore, t: number, vb: BBox, r: ScreenRect):
     const o = s.outside.get(id)
     s.outside.delete(id)
     if (!o) continue
-    track(s, id, { type: 'touch', x: o.x, y: o.y, t: o.t }, 0)
+    track(s, id, { type: 'touch', x: o.x, y: o.y, t: o.t, outside: true }, 0)
   }
   if (out.length > 0) {
     if (s.pointers.size >= 2) s.multi = true

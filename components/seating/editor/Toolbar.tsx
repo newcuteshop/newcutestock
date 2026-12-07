@@ -54,6 +54,8 @@ export default function Toolbar(p: {
   listView: boolean
   onList: () => void
   onAdd: () => void
+  /** ปุ่มเพิ่มต่อท้าย (ปุ่ม "ดู 3 มิติ") */
+  extra?: React.ReactNode
 }) {
   const s = p.status
   const bad = s === 'error' || s === 'unsure' || s === 'conflict' || s === 'unassign' || s === 'invalid'
@@ -81,6 +83,7 @@ export default function Toolbar(p: {
       <Toggle on={p.boxMode} onClick={p.onBox} label="เลือกหลายชิ้น (ลากกรอบ)"><BoxSelect {...ICON_SM} /></Toggle>
       <Toggle on={p.freeRotate} onClick={p.onFreeRotate} label="หมุนอิสระ (ไม่ล็อกทีละ 15°)"><RotateCw {...ICON_SM} /></Toggle>
       <Toggle on={p.listView} onClick={p.onList} label="มุมมองรายการโต๊ะ">{p.listView ? <Grid3x3 {...ICON_SM} /> : <List {...ICON_SM} />}</Toggle>
+      {p.extra}
       <button
         type="button"
         onClick={p.onStatusClick}

@@ -319,7 +319,8 @@ export default async function (t) {
       const d = driver({ touchFirst })
       d.down(1, 150, 325)
       d.lose(1)
-      d.down(2, 170, 330)
+      // คนละรายงานนิ้ว = คนละเวลา (เวลาเท่ากัน = TouchEvent แยกต่อชิ้นของรายงานเดียวกัน — ดู noteTouches)
+      d.down(2, 170, 330, { t: 10 })
       t.eq(d.ids(), [2], `${tag}: นิ้วค้างถูกทิ้งตั้งแต่นิ้วใหม่ลง (ห่าง 20px)`)
       t.eq([d.s.gesture.kind, d.s.gesture.id], ['pan', 2], `${tag}: เลื่อนด้วยนิ้วใหม่`)
       d.up(2, { t: 50 })
@@ -556,6 +557,42 @@ export default async function (t) {
     t.eq(C.reconcileTouches(s, [{ x: 150, y: 700 }, { x: 150, y: 240 }], VB0, R), [], 'นิ้วนอกแผนที่ที่ร่วมแล้วไม่ถูกทิ้ง')
   })
 
+  t.test('นิ้วนอกแผนที่ที่ร่วมท่า: นิ้วบนแผนที่ถูกทิ้ง (ค้าง) จนเหลือแต่นิ้วนอกแผนที่ = ทิ้งด้วย ; ปล่อยนิ้วบนแผนที่ตามปกติ = เลื่อนต่อได้เหมือนเดิม', () => {
+    // นิ้ว 1 บนแผนที่ค้าง (เหตุการณ์ปล่อยหายทั้งหมด — รายชื่อล่าสุดยังมีมัน) → นิ้ว 2 ลงนอกแผนที่ (pointerdown มาก่อน touchstart) ร่วมถ่างกับนิ้วค้าง
+    const s = C.createCore()
+    C.noteTouches(s, [{ x: 150, y: 325 }], 0)
+    C.addPointer(s, { id: 1, type: 'touch', x: 150, y: 325, t: 0 }, VB0, R)
+    C.noteTouches(s, [{ x: 170, y: 325 }], 16)
+    C.notePointer(s, 1, 170, 325, 16)
+    t.eq(C.purgeOnDown(s, { primary: true, type: 'touch' }, VB0, R), [], 'ตอน pointerdown ของนิ้วใหม่ รายชื่อล่าสุดยังมีนิ้วค้าง')
+    C.addPointer(s, { id: 2, type: 'touch', x: 150, y: 640, t: 900, outside: true }, VB0, R)
+    t.eq([s.gesture.kind, s.pointers.get(2).out], ['pinch', true], 'ร่วมถ่างกับนิ้วค้าง (ติดป้ายนิ้วนอกแผนที่)')
+    t.eq(C.healTouches(s, [{ x: 150, y: 640, fresh: true }], VB0, R, 900), { dropped: [1, 2], restarted: [] },
+      'touchstart: ทิ้งนิ้วค้าง + นิ้วนอกแผนที่ที่เหลือ (ไม่เริ่มท่าใหม่จากนิ้วนอกแผนที่ — เดิม restarted [2] แล้วเลื่อนแผนที่)')
+    t.eq([s.pointers.size, s.gesture, s.dirty], [0, null, false], 'ไม่มีท่าค้าง')
+    // afterTouchEnd / dropPointers ทางอื่นก็ทิ้งนิ้วนอกแผนที่ที่เหลือเหมือนกัน ; นิ้วที่ joinOutside ดึงเข้ามาก็ติดป้าย
+    const j = C.createCore()
+    C.noteOutsideDown(j, 50, 150, 640, 0)
+    C.addPointer(j, { id: 51, type: 'touch', x: 150, y: 300, t: 120 }, VB0, R)
+    t.eq(C.joinOutside(j, 120, VB0, R), [50], 'เข้าร่วม')
+    t.eq([j.pointers.get(50).out, j.pointers.get(51).out], [true, undefined], 'นิ้วที่ joinOutside ดึงเข้ามาติดป้าย ; นิ้วบนแผนที่ไม่ติด')
+    t.eq(C.afterTouchEnd(j, [{ x: 150, y: 640 }], 5, VB0, R), [51, 50], 'นิ้วบนแผนที่ไม่อยู่ในรายชื่อ (ค้าง) → ทิ้งพร้อมนิ้วนอกแผนที่')
+    t.eq(j.gesture, null, 'ไม่มีท่า')
+    // ยังมีนิ้วบนแผนที่อีกนิ้ว = นิ้วนอกแผนที่อยู่ต่อ (ถ่างกับนิ้วที่เหลือ)
+    const k = C.createCore()
+    C.addPointer(k, { id: 1, type: 'touch', x: 100, y: 300, t: 0 }, VB0, R)
+    C.addPointer(k, { id: 2, type: 'touch', x: 200, y: 300, t: 0 }, VB0, R)
+    C.addPointer(k, { id: 3, type: 'touch', x: 150, y: 640, t: 10, outside: true }, VB0, R)
+    t.eq(C.dropPointers(k, [1], VB0, R), [1], 'ทิ้งเฉพาะนิ้วค้าง')
+    t.eq([k.gesture.kind, [...k.pointers.keys()].sort()], ['pinch', [2, 3]], 'ถ่างต่อด้วยนิ้วบนแผนที่ + นิ้วนอกแผนที่')
+    // ปล่อยนิ้วบนแผนที่ตามปกติ (endPointer) = นิ้วนอกแผนที่ที่ถ่างอยู่เลื่อนต่อได้ (พฤติกรรมเดิม ไม่เปลี่ยน)
+    const n = C.createCore()
+    C.addPointer(n, { id: 1, type: 'touch', x: 150, y: 300, t: 0 }, VB0, R)
+    C.addPointer(n, { id: 2, type: 'touch', x: 150, y: 640, t: 10, outside: true }, VB0, R)
+    t.eq(C.endPointer(n, 1, { t: 400, x: 150, y: 300, type: 'touch', cancelled: false, taps: true }, VB0, R).known, true, 'ปล่อยนิ้วบนแผนที่')
+    t.eq([[...n.pointers.keys()], n.gesture.kind], [[2], 'pan'], 'นิ้วนอกแผนที่เลื่อนต่อ')
+  })
+
   t.test('ช่วงที่วาดรายละเอียด / คงค่าระหว่างแตะ / นิ้วนิ่ง (ฟังก์ชันล้วน)', () => {
     t.eq(C.visibleViewBox({ x: 0, y: 0, w: 40, h: 40 }, SIZE), { x: 0, y: -10, w: 40, h: 60 }, 'meet: เห็นสูงกว่ากรอบ')
     t.eq(C.cullBoxFor(VB0, { w: 0, h: 0 }), null, 'ยังไม่รู้ขนาดจอ = วาดทุกชิ้น')
@@ -651,6 +688,75 @@ export default async function (t) {
     }
   })
 
+  // 07/12/2569: เบราว์เซอร์ส่ง TouchEvent แยก 1 ตัวต่อชิ้นที่นิ้วแตะ (เวลาเดียวกัน) — เดิมนับรุ่นทุกตัว นิ้วที่เพิ่งวางกลายเป็น "นิ้วเก่า" ในตัวที่สอง → ถูกทิ้ง
+  t.test('รุ่นของรายชื่อนับต่อรายงานนิ้ว: TouchEvent เวลาเดียวกัน = รุ่นเดียว ; fresh รวมเฉพาะรายชื่อที่ตรงกันทุกนิ้ว ; ไม่รู้เวลา = นับทุกตัว', () => {
+    const s = C.createCore()
+    const a = { x: 150, y: 300 }, b = { x: 150, y: 640 }
+    const v1 = C.noteTouches(s, [{ ...a, fresh: true }, b], 100)
+    t.eq(C.noteTouches(s, [a, { ...b, fresh: true }], 100), v1, 'เวลาเดียวกัน = รุ่นเดียวกัน')
+    t.eq(s.snap.touches, [{ ...a, fresh: true }, { ...b, fresh: true }], 'นิ้วที่เพิ่งวางของทั้งรายงานรวมกัน')
+    t.eq(C.noteTouches(s, [a, b], 116), v1 + 1, 'เวลาใหม่ = รุ่นถัดไป')
+    t.eq(s.snap.touches, [a, b], 'รายงานใหม่ไม่พก fresh ของรายงานก่อน')
+    // รายงานเดียวกัน = เวลาเท่ากัน "และ" รายชื่อตรงกันทุกนิ้ว — เวลาค้าง/ปัดหยาบ (รายชื่อเปลี่ยน) ต้องนับรุ่นใหม่ ไม่งั้นนิ้วค้างไม่ถูกล้าง
+    t.eq(C.noteTouches(s, [a, { x: 151.5, y: 640 }], 116), v1 + 2, 'เวลาเดียวกันแต่ตำแหน่งไม่ตรง = รุ่นใหม่')
+    t.eq(C.noteTouches(s, [{ ...a, fresh: true }], 116), v1 + 3, 'จำนวนนิ้วไม่ตรง = รุ่นใหม่')
+    t.eq(C.noteTouches(s, [a], 116), v1 + 3, 'เวลา + รายชื่อตรงกัน = รุ่นเดียวกัน')
+    t.eq(s.snap.touches, [{ ...a, fresh: true }], 'รายชื่อตรงกัน → รวม fresh')
+    t.eq(C.noteTouches(s, [{ x: 152, y: 300 }], 116), v1 + 4, 'ห่างเกิน 1px = รุ่นใหม่')
+    t.eq(s.snap.touches, [{ x: 152, y: 300 }], 'ไม่ตรง = ไม่รวม fresh')
+    const z = C.createCore()
+    t.eq([C.noteTouches(z, [a], 0), C.noteTouches(z, [a, b], 0), C.noteTouches(z, [b], 0), C.noteTouches(z, [b], 0)], [1, 2, 3, 3],
+      'เวลาค้างที่ 0: รุ่นขึ้นทุกครั้งที่รายชื่อเปลี่ยน')
+    const n = C.createCore()
+    t.eq([C.noteTouches(n, [a]), C.noteTouches(n, [a]), C.noteTouches(n, [a], NaN)], [1, 2, 3], 'ไม่รู้เวลา = นับทุกตัวแบบเดิม')
+
+    // นิ้วบนแผนที่ (1) + นิ้วนอกแผนที่ (2) ลงในรายงานเดียวกัน: pointerdown ทั้งคู่ → touchstart แยกต่อชิ้น
+    for (const changed of ['own', 'all']) {
+      const k = C.createCore()
+      C.noteTouches(k, [], 50)
+      C.addPointer(k, { id: 1, type: 'touch', x: a.x, y: a.y, t: 100 }, VB0, R)
+      C.addPointer(k, { id: 2, type: 'touch', x: b.x, y: b.y, t: 100, outside: true }, VB0, R)
+      const first = changed === 'all' ? [{ ...a, fresh: true }, { ...b, fresh: true }] : [{ ...a, fresh: true }, b]
+      const second = changed === 'all' ? first : [a, { ...b, fresh: true }]
+      t.eq(C.healTouches(k, first, VB0, R, 100), { dropped: [], restarted: [] }, `${changed}: touchstart ตัวแรก`)
+      t.eq(C.healTouches(k, second, VB0, R, 100), { dropped: [], restarted: [] }, `${changed}: touchstart ตัวที่สอง ไม่ทิ้งนิ้วจริง (เดิมทิ้งนิ้ว 2)`)
+      t.eq([[...k.pointers.keys()], k.gesture.kind], [[1, 2], 'pinch'], `${changed}: ยังถ่างสองนิ้ว`)
+    }
+
+    // นิ้วค้างเก่า (9) อยู่ใกล้จุดที่นิ้วใหม่ลง → ยังถูกทิ้งในรายงานแยกต่อชิ้น (นิ้วเก่าจับคู่นิ้วที่เพิ่งวางไม่ได้)
+    const g = C.createCore()
+    C.noteTouches(g, [a], 0)
+    C.addPointer(g, { id: 9, type: 'touch', x: a.x, y: a.y, t: 0 }, VB0, R)
+    C.noteTouches(g, [a], 16) // นิ้ว 9 ยังอยู่ แล้วเหตุการณ์ปล่อยหายทั้งหมด
+    C.addPointer(g, { id: 1, type: 'touch', x: a.x + 10, y: a.y, t: 500 }, VB0, R)
+    C.addPointer(g, { id: 2, type: 'touch', x: b.x, y: b.y, t: 500, outside: true }, VB0, R)
+    const h1 = C.healTouches(g, [{ x: a.x + 10, y: a.y, fresh: true }, b], VB0, R, 500)
+    const h2 = C.healTouches(g, [{ x: a.x + 10, y: a.y }, { ...b, fresh: true }], VB0, R, 500)
+    t.eq([...h1.dropped, ...h2.dropped], [9], 'ทิ้งเฉพาะนิ้วค้าง')
+    t.eq([[...g.pointers.keys()].sort(), g.gesture.kind], [[1, 2], 'pinch'], 'ถ่างด้วยนิ้วจริงสองนิ้ว')
+
+    // ยกนิ้ว 1 + วางนิ้ว 3 ในรายงานเดียวกัน (touchend + touchstart เวลาเดียวกัน ทั้งสองลำดับ)
+    for (const endLast of [false, true]) {
+      const tag = endLast ? 'touchstart ก่อน' : 'touchend ก่อน'
+      const l = C.createCore()
+      C.noteTouches(l, [], 0)
+      C.addPointer(l, { id: 1, type: 'touch', x: 100, y: 300, t: 10 }, VB0, R)
+      C.addPointer(l, { id: 2, type: 'touch', x: 200, y: 300, t: 10 }, VB0, R)
+      C.noteTouches(l, [{ x: 100, y: 300 }, { x: 200, y: 300 }], 10)
+      C.endPointer(l, 1, { t: 200, x: 100, y: 300, type: 'touch', cancelled: false, taps: false }, VB0, R)
+      C.addPointer(l, { id: 3, type: 'touch', x: 120, y: 400, t: 200 }, VB0, R)
+      const list = [{ x: 200, y: 300 }, { x: 120, y: 400 }]
+      const later = []
+      const end = () => { const v = C.noteTouches(l, list, 200); later.push(() => C.afterTouchEnd(l, list, v, VB0, R)) }
+      const start = () => C.healTouches(l, [list[0], { ...list[1], fresh: true }], VB0, R, 200).dropped
+      const dropped = []
+      if (endLast) { dropped.push(...start()); end() } else { end(); dropped.push(...start()) }
+      for (const f of later) dropped.push(...f())
+      t.eq(dropped, [], `${tag}: ไม่ทิ้งนิ้วที่เพิ่งวาง (เดิม touchend ก่อน = ทิ้งนิ้ว 3)`)
+      t.eq([[...l.pointers.keys()].sort(), l.gesture.kind], [[2, 3], 'pinch'], `${tag}: ถ่างด้วยนิ้ว 2 + 3`)
+    }
+  })
+
   // ---------- usePanZoom จริง (React/DOM ปลอม) ----------
   installTsxHooks()
   H.installHookHarness()
@@ -738,6 +844,46 @@ export default async function (t) {
         dom.tick(0)
         sync()
         if (timersFirst) { dom.frame(); sync() }
+      },
+      /**
+       * หลายนิ้วเปลี่ยนใน "รายงานนิ้ว" เดียวของเครื่อง (เวลาเดียวกัน): pointerup ของ ups → pointerdown ของ downs ทีละนิ้ว → TouchEvent
+       *   split = แยก TouchEvent 1 ตัวต่อชิ้นที่นิ้วแตะ แบบ Chrome/Safari (เวลาเดียวกันทุกตัว) ; false = ตัวเดียวรวม
+       *   changed = 'own' (changedTouches เฉพาะนิ้วของชิ้นนั้น) | 'all' (ทุกนิ้วที่เปลี่ยนในรายงาน)
+       *   endLast = touchstart มาก่อน touchend (ค่าเริ่มต้น touchend ก่อน)
+       *   downs = [[id, x, y, target?]] ; ups = [id] (ยกนิ้วนั้นในรายงานเดียวกัน)
+       */
+      report(downs, { ups = [], split = true, changed = 'own', endLast = false } = {}) {
+        ts += 16
+        const lifted = ups.map(id => { const p = fingers.get(id); fingers.delete(id); return [id, p] })
+        for (const [id, p] of lifted) {
+          const target = p.target ?? svg.child
+          const e = { ...ev(id, 'touch', p.x, p.y, { buttons: 0, target }), isPrimary: true }
+          dom.emit('pointerup', e)
+          if (svg.contains(target) || svg.captured.has(id)) { on().onPointerUp(e); svg.implicitRelease(id) }
+          sync()
+        }
+        for (const [id, x, y, target = svg.child] of downs) {
+          fingers.set(id, { x, y, type: 'touch', target })
+          const e = ev(id, 'touch', x, y, { target })
+          dom.emit('pointerdown', e)
+          if (svg.contains(target)) on().onPointerDown(e)
+          sync()
+        }
+        const fire = (kind, group) => {
+          if (group.length === 0) return
+          const all = group.map(([id, x, y]) => ({ identifier: id, clientX: x, clientY: y }))
+          const targets = split ? [...new Set(group.map(g => g[3]))] : [null]
+          for (const tg of targets) {
+            const own = split ? all.filter((_, i) => group[i][3] === tg) : all
+            dom.emit(kind, { touches: list(), changedTouches: changed === 'all' ? all : own, timeStamp: ts, target: tg ?? svg.child })
+            sync()
+          }
+        }
+        const ends = () => fire('touchend', lifted.map(([id, p]) => [id, p.x, p.y, p.target ?? svg.child]))
+        const starts = () => fire('touchstart', downs.map(([id, x, y, target = svg.child]) => [id, x, y, target]))
+        if (endLast) { starts(); ends() } else { ends(); starts() }
+        dom.tick(0)
+        sync()
       },
       /** เมาส์/ปากกาขยับโดยไม่กดปุ่ม (ลอยผ่าน) */
       hover(id, x, y, { type = 'mouse', target = svg.child } = {}) {
@@ -947,6 +1093,128 @@ export default async function (t) {
       f.up(2, { target: f.dom.page })
       f.up(1)
       t.eq(f.r.isGesturing(), false, 'ไม่มีนิ้วค้าง')
+    })
+  })
+
+  // 07/12/2569 (QA ผัง 3 มิติบนหน้าแขก): นิ้วค้างบนแผนที่ + นิ้วถัดไปลงนอกแผนที่ (ข้อความใต้แผนที่ / ปุ่ม "ดู 3 มิติ" / ผัง 3 มิติ)
+  //   เดิม: pointerdown ร่วมถ่างกับนิ้วค้าง → touchstart ทิ้งนิ้วค้างแล้วให้นิ้วนอกแผนที่เริ่มท่าใหม่ → ลากนิ้วนั้น = เลื่อนแผนที่ 2 มิติ
+  t.test('usePanZoom: นิ้วค้างบนแผนที่ แล้วนิ้วใหม่ลงนอกแผนที่ → ไม่มีท่า ไม่เลื่อนแผนที่ ; นิ้วถัดไปบนแผนที่ใช้ได้ปกติ', async () => {
+    await withHook({ outsideTouches: true }, async f => {
+      f.down(1, 150, 325)
+      f.move(1, 170, 325)
+      f.move(1, 200, 325)
+      f.lose(1) // pointerup / touchend / lostpointercapture หายหมด
+      const vb0 = { ...f.r.viewBox }
+      f.down(2, 150, 600, { target: f.dom.page })
+      t.eq(f.r.isGesturing(), false, 'touchstart (มีแต่นิ้วใหม่) ทิ้งนิ้วค้าง + นิ้วนอกแผนที่ = ไม่มีท่า')
+      f.move(2, 110, 600, { target: f.dom.page })
+      f.move(2, 60, 596, { target: f.dom.page })
+      t.eq(f.r.viewBox, vb0, 'ปัดนิ้วนอกแผนที่ = แผนที่ไม่เลื่อน (เดิมเลื่อนตามนิ้ว 90px)')
+      f.up(2, { target: f.dom.page })
+      t.eq(f.svg.captured.size, 0, 'ไม่มีการจับค้าง')
+      f.down(3, 100, 325)
+      f.move(3, 175, 325)
+      t.near(f.r.viewBox.x, vb0.x - 10, 1e-3, 'นิ้วถัดไปบนแผนที่เลื่อนได้ตามปกติ')
+      f.up(3)
+      t.eq(f.r.isGesturing(), false, 'ไม่มีท่าค้าง')
+    })
+  })
+
+  // 07/12/2569 (ตรวจรอบผัง 3 มิติ): Chrome/Safari ส่ง TouchEvent แยก 1 ตัวต่อชิ้นที่นิ้วแตะ เวลาเดียวกัน
+  //   เดิมนับรุ่นรายชื่อทุกตัว → ตัวที่สองเห็นนิ้วที่เพิ่งวางเป็น "นิ้วเก่า" แล้วทิ้งนิ้วจริง (ถ่างกลายเป็นเลื่อน / ไม่ขยับ)
+  t.test('usePanZoom: หลายนิ้วเปลี่ยนในรายงานนิ้วเดียว (TouchEvent แยกต่อชิ้น เวลาเดียวกัน) → ไม่ทิ้งนิ้วจริง ถ่างได้', async () => {
+    for (const changed of ['own', 'all']) for (const mapFirst of [true, false]) {
+      const tag = `${changed} ${mapFirst ? 'นิ้วบนแผนที่ก่อน' : 'นิ้วนอกแผนที่ก่อน'}`
+      await withHook({ outsideTouches: true }, async f => {
+        const map = [1, 150, 400, f.svg.child], out = [2, 150, 600, f.dom.page]
+        f.report(mapFirst ? [map, out] : [out, map], { changed })
+        t.eq(f.r.isGesturing(), true, `${tag}: มีท่า`)
+        f.move(2, 150, 800, { target: f.dom.page })
+        t.near(f.r.viewBox.w, 40 * 200 / 400, 2e-3, `${tag}: นิ้วบนแผนที่ + นิ้วนอกแผนที่ลงเฟรมเดียวกัน = ถ่าง`)
+        f.up(2, { target: f.dom.page })
+        f.up(1)
+        t.eq([f.r.isGesturing(), f.svg.captured.size], [false, 0], `${tag}: ไม่มีนิ้วค้าง`)
+      })
+    }
+    for (const changed of ['own', 'all']) {
+      await withHook({}, async f => {
+        const other = new H.FakeEl('g', f.svg)
+        f.report([[1, 100, 325, f.svg.child], [2, 200, 325, other]], { changed })
+        f.move(2, 300, 325, { target: other })
+        t.near(f.r.viewBox.w, 40 * 100 / 200, 2e-3, `${changed}: สองนิ้วบนคนละชิ้นของแผนที่ลงพร้อมกัน = ถ่าง`)
+        f.up(2, { target: other })
+        f.up(1)
+        t.eq(f.r.isGesturing(), false, `${changed}: ไม่มีนิ้วค้าง`)
+      })
+    }
+    for (const endLast of [false, true]) {
+      const tag = endLast ? 'touchstart ก่อน touchend' : 'touchend ก่อน touchstart'
+      await withHook({}, async f => {
+        f.down(1, 100, 325)
+        f.down(2, 200, 325)
+        f.report([[3, 300, 325]], { ups: [1], endLast })
+        t.eq(f.r.isGesturing(), true, `${tag}: มีท่า`)
+        const w0 = f.r.viewBox.w
+        f.move(3, 400, 325)
+        t.near(f.r.viewBox.w, w0 / 2, 2e-3, `${tag}: ยกนิ้ว 1 + วางนิ้ว 3 ในเฟรมเดียว = ถ่างด้วยนิ้ว 2 + 3`)
+        f.up(3)
+        f.up(2)
+        t.eq(f.r.isGesturing(), false, `${tag}: ไม่มีนิ้วค้าง`)
+      })
+    }
+    // นิ้วค้างยังถูกทิ้ง: นิ้วค้างเก่า + สองนิ้วใหม่ลงพร้อมกันบนคนละชิ้น
+    await withHook({ outsideTouches: true }, async f => {
+      f.down(9, 150, 400)
+      f.move(9, 160, 400)
+      f.lose(9)
+      f.report([[1, 165, 400, f.svg.child], [2, 165, 600, f.dom.page]])
+      t.eq(f.r.isGesturing(), true, 'มีท่า')
+      const w0 = f.r.viewBox.w
+      f.move(2, 165, 800, { target: f.dom.page })
+      t.near(f.r.viewBox.w, w0 / 2, 2e-3, 'นิ้วค้างถูกทิ้ง ถ่างด้วยสองนิ้วใหม่ (ระยะ 200 → 400)')
+      f.up(2, { target: f.dom.page })
+      f.up(1)
+      t.eq([f.r.isGesturing(), f.svg.captured.size], [false, 0], 'ไม่มีนิ้วค้าง')
+    })
+  })
+
+  t.test('usePanZoom: นิ้วในหน้าต่าง modal ที่เปิดทับ (ผัง 3 มิติ) ไม่ร่วมถ่าง ; modal ที่มีแผนที่อยู่ข้างในร่วมได้ ; releaseAll ทิ้งนิ้วที่แตะค้าง', async () => {
+    await withHook({ outsideTouches: true }, async f => {
+      const modal = new H.FakeEl('div', f.dom.page)
+      const inModal = new H.FakeEl('div', modal)
+      inModal.closest = sel => (sel === '[aria-modal="true"]' ? modal : null)
+      f.down(1, 150, 400) // นิ้วจริงที่แตะแผนที่ค้างไว้
+      const vb0 = { ...f.r.viewBox }
+      f.down(2, 150, 600, { target: inModal })
+      f.move(2, 150, 800, { target: inModal })
+      t.eq(f.r.viewBox, vb0, 'นิ้วในผัง 3 มิติไม่ถ่างแผนที่ 2 มิติที่ถูกบัง (เดิมซูมตามระยะนิ้ว)')
+      f.up(2, { target: inModal })
+      t.eq(f.r.isGesturing(), true, 'นิ้วบนแผนที่ยังอยู่ (ไม่ถูกทิ้งเพราะนิ้วใน modal)')
+      // releaseAll (ปุ่ม "ดู 3 มิติ" เรียกตอนเปิด): นิ้วที่แตะค้างไม่เลื่อนแผนที่ที่ถูกบังต่อ
+      f.r.releaseAll()
+      f.m.flush()
+      t.eq(f.r.isGesturing(), false, 'releaseAll ทิ้งนิ้วที่แตะค้าง')
+      t.eq(f.svg.captured.size, 0, 'ปล่อยการจับ pointer')
+      const vb1 = { ...f.r.viewBox }
+      f.move(1, 260, 420)
+      f.move(1, 300, 430)
+      t.eq(f.r.viewBox, vb1, 'นิ้วเดิมขยับต่อ = แผนที่ไม่เลื่อน')
+      f.up(1)
+      t.eq(f.r.isGesturing(), false, 'ไม่มีท่าค้าง')
+      t.eq(f.r.detail, q(f.r.pxPerM), 'ระดับรายละเอียดกลับมาตามซูม (ไม่ค้างสถานะกด)')
+    })
+    // หน้าต่าง modal ที่มีแผนที่นี้อยู่ข้างใน (แผนที่อยู่ในแผ่นเลื่อน) = นิ้วนอก <svg> ร่วมถ่างได้ตามเดิม
+    await withHook({ outsideTouches: true }, async f => {
+      const host = new H.FakeEl('div', f.dom.page)
+      f.svg.parent = host
+      const inHost = new H.FakeEl('div', host)
+      inHost.closest = sel => (sel === '[aria-modal="true"]' ? host : null)
+      f.down(1, 150, 400)
+      f.down(2, 150, 600, { target: inHost })
+      f.move(2, 150, 800, { target: inHost })
+      t.near(f.r.viewBox.w, 40 * 200 / 400, 2e-3, 'ถ่างกับนิ้วนอก <svg> ใน modal เดียวกัน')
+      f.up(2, { target: inHost })
+      f.up(1)
     })
   })
 
@@ -1286,6 +1554,25 @@ export default async function (t) {
       f.up(3)
       t.eq(f.log.selects.at(-1), ['B'], 'แตะถัดไปเลือกได้')
     })
+  })
+
+  // 07/12/2569: สองนิ้วลงบนโต๊ะคนละตัวในเฟรมเดียวกัน → เบราว์เซอร์ส่ง touchstart แยกต่อชิ้น เวลาเดียวกัน (เดิมตัวที่สองทิ้งนิ้วจริง)
+  t.test('ตัวแก้ผัง (นิ้ว): สองนิ้วลงบนโต๊ะคนละตัวพร้อมกัน (TouchEvent แยกต่อชิ้น) = ถ่างซูม ไม่ลากโต๊ะ', async () => {
+    for (const changed of ['own', 'all']) {
+      await withEditor(async f => {
+        const [ax, ay] = f.at(5, 5)
+        const [bx, by] = f.at(14, 20)
+        const ta = new H.FakeEl('g', f.svg), tb = new H.FakeEl('g', f.svg)
+        f.report([[1, ax, ay, ta], [2, bx, by, tb]], { changed })
+        const w0 = f.vb().w
+        f.move(2, bx + (bx - ax), by + (by - ay), { target: tb })
+        t.near(f.vb().w, w0 / 2, 1e-2, `${changed}: ถ่างซูมตามอัตราส่วนนิ้ว (ระยะ ×2)`)
+        f.up(2, { target: tb })
+        f.up(1, { target: ta })
+        t.eq([f.item('A').x, f.item('B').x, f.log.commits.length], [5, 14, 0], `${changed}: ไม่ลาก/ไม่บันทึกโต๊ะ`)
+        t.eq(f.svg.captured.size, 0, `${changed}: ปล่อยการจับครบ`)
+      })
+    }
   })
 
   t.test('ตัวแก้ผัง: นิ้วค้างแล้วใช้เมาส์ → คลิก/ลากโต๊ะได้ทันที ไม่เลื่อนผัง ; ปากกาค้างแล้วใช้นิ้ว → แตะเลือกได้', async () => {
