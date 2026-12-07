@@ -8,6 +8,7 @@ import { DocHead, SeatDocFrame, u } from './SeatDocKit'
 import { bySeatThenName, byThaiName, partySeatText, type TableInfo } from './printModel'
 import { hasSeatNumbers } from '@/lib/seatingChairs'
 import TableChart from '@/components/seating/map/TableChart'
+import { mapPlan } from '@/components/seating/map/mapPlan'
 
 interface Tot { parties: number; adults: number; kids: number; noPork: number; noPorkPeople: number; veg: number; vegPeople: number; allergy: number; chairs: number }
 const zero = (): Tot => ({ parties: 0, adults: 0, kids: 0, noPork: 0, noPorkPeople: 0, veg: 0, vegPeople: 0, allergy: 0, chairs: 0 })
@@ -42,6 +43,8 @@ export default function TableSheetDoc({
   printedAt: Date
 }) {
   const coming = parties.filter(p => partyNeed(p, true) > 0 || !!p.checked_in_at)
+  // สีโซนของโต๊ะจากผังทั้งงาน (ชุดเดียวกับแปลน/หน้าแขก/ลงทะเบียน) — โต๊ะไม่มีอักษรรหัสในโซน C ได้สี C (เดิมสีกลาง ไม่ตรงกับแปลน)
+  const plan = mapPlan(event.layout.items)
   const all = zero()
   const byZone = new Map<string, Tot & { tables: number }>()
   const blocks = tables.map(t => {
@@ -89,7 +92,8 @@ export default function TableSheetDoc({
             </p>
             {hasSeatNumbers(t.table) && (
               <div style={{ margin: `${u(1)} 0` }}>
-                <TableChart item={t.table} widthPx={260} ariaLabel={`ผังที่นั่งโต๊ะ ${t.code}`} sideTags variant="print" />
+                <TableChart item={t.table} widthPx={260} ariaLabel={`ผังที่นั่งโต๊ะ ${t.code}`} sideTags variant="print"
+                  accent={plan.byId.get(t.table.id)?.accent} />
               </div>
             )}
             <ul style={{ marginTop: u(1), fontSize: u(3) }}>

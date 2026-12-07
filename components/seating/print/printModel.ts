@@ -50,6 +50,14 @@ export function tableInfos(event: SeatEvent): TableInfo[] {
   })
 }
 
+/**
+ * โต๊ะที่พิมพ์ป้ายเลขโต๊ะได้ = มีรหัสหรือชื่อ (tableCode ใช้ชื่อแทนเมื่อไม่มีเลข)
+ * ไม่มีทั้งคู่ (เช่น โต๊ะยาว 18 ที่ของงานจริง) = ป้ายขึ้น "-" ตัวใหญ่เหมือนแถบดำ เปลืองกระดาษ/งงหน้างาน → ไม่พิมพ์
+ */
+export function signTables(tables: readonly TableInfo[]): TableInfo[] {
+  return tables.filter(t => t.code.trim() !== '')
+}
+
 /** ชื่อกลุ่มจาก id */
 export function groupNameMap(groups: readonly SeatGroup[]): Map<string, string> {
   return new Map(groups.map(g => [g.id, g.name]))

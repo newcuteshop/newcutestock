@@ -19,7 +19,7 @@ import { DEFAULT_SEATING_SHOP_NAME } from '@/lib/seating'
 import { useSeatEvent } from '@/components/seating/store/EventStore'
 import { useSeatDocAssets } from './useSeatDocAssets'
 import { SeatPageStyle, frameWidthPx, type Orientation, type PaperSize } from './SeatDocKit'
-import { SIDE_FILTER_LABEL, bySeatThenName, byThaiName, codeCollator, partySeatText, comingParties, groupNameMap, sideOk, tableInfos, type SideFilter } from './printModel'
+import { SIDE_FILTER_LABEL, bySeatThenName, byThaiName, codeCollator, partySeatText, comingParties, groupNameMap, sideOk, signTables, tableInfos, type SideFilter } from './printModel'
 import PosterDoc from './PosterDoc'
 import TentCardsDoc, { TENT_MARGIN } from './TentCardsDoc'
 import BoardDoc, { type BoardSize } from './BoardDoc'
@@ -69,7 +69,9 @@ export default function PrintTab({ active }: { active: boolean }): JSX.Element {
   const tables = useMemo(() => (event ? tableInfos(event) : []), [event])
   const codes = useMemo(() => new Map(tables.map(t => [t.table.id, t.code])), [tables])
   const groupNames = useMemo(() => groupNameMap(groups), [groups])
-  const tentTables = useMemo(() => (tentSel ? tables.filter(t => tentSel.has(t.table.id)) : tables), [tables, tentSel])
+  // ป้ายเลขโต๊ะ: เฉพาะโต๊ะที่มีเลข/ชื่อ (ไม่มีทั้งคู่ = ป้าย "-" ใช้ไม่ได้ — signTables)
+  const signable = useMemo(() => signTables(tables), [tables])
+  const tentTables = useMemo(() => (tentSel ? signable.filter(t => tentSel.has(t.table.id)) : signable), [signable, tentSel])
   const qrTableIds = useMemo(
     () => (doc === 'tents' && tentQr ? tentTables.map(t => t.table.id) : null),
     [doc, tentQr, tentTables],
@@ -196,7 +198,7 @@ export default function PrintTab({ active }: { active: boolean }): JSX.Element {
                 <button type="button" className="btn-ghost" onClick={() => setTentSel(new Set())}>ไม่เลือกเลย</button>
               </div>
               <div className="flex max-h-48 flex-wrap gap-1.5 overflow-y-auto">
-                {tables.map(t => {
+                {signable.map(t => {
                   const on = !tentSel || tentSel.has(t.table.id)
                   return (
                     <button
@@ -205,17 +207,20 @@ export default function PrintTab({ active }: { active: boolean }): JSX.Element {
                       className="chip-toggle"
                       aria-pressed={on}
                       onClick={() => {
-                        const next = new Set(tentSel ?? tables.map(x => x.table.id))
+                        const next = new Set(tentSel ?? signable.map(x => x.table.id))
                         if (on) next.delete(t.table.id)
                         else next.add(t.table.id)
                         setTentSel(next)
                       }}
                     >
-                      {t.code || '-'}
+                      {t.code}
                     </button>
                   )
                 })}
               </div>
+              {tables.length > signable.length && (
+                <p className="text-sm text-amber-800">โต๊ะที่ยังไม่มีเลขหรือชื่อ {tables.length - signable.length} โต๊ะ — ไม่พิมพ์ป้าย (ตั้งเลข/ชื่อโต๊ะในแท็บผังก่อน)</p>
+              )}
             </div>
           </>
         )}

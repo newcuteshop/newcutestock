@@ -196,16 +196,8 @@ export default function usePanZoom(opts: PanZoomOptions): PanZoom {
     settleTimer.current = null
   }, [])
 
-  /** มุมมองเปลี่ยนเพราะนิ้วที่ยังแตะ → เริ่มนับเวลานิ่งใหม่ (นิ่งครบ settleMs = แสดงรายละเอียดตามซูมตอนนั้น) ; สั่นนิดเดียวไม่นับ */
-  const noteGestureView = useCallback((b: BBox) => {
-    const ms = optsRef.current.settleMs
-    if (!ms || !holdRef.current) return
-    if (settleFrom.current && !settleMoved(settleFrom.current, b, sizeRef.current)) return
-    settleFrom.current = b
-    if (settledRef.current) {
-      settledRef.current = false
-      setSettled(false)
-    }
+  /** เริ่มนับเวลานิ่งใหม่: ครบ ms แล้วนิ้วยังแตะ = settled (แสดงรายละเอียดตามซูมตอนนั้น) */
+  const armSettle = useCallback((ms: number) => {
     clearSettle()
     settleTimer.current = window.setTimeout(() => {
       settleTimer.current = null
@@ -214,6 +206,26 @@ export default function usePanZoom(opts: PanZoomOptions): PanZoom {
       setSettled(true)
     }, ms)
   }, [clearSettle])
+
+  /**
+   * มุมมองเปลี่ยนเพราะนิ้วที่ยังแตะ → เริ่มนับเวลานิ่งใหม่ (นิ่งครบ settleMs = แสดงรายละเอียดตามซูมตอนนั้น) ; สั่นนิดเดียวไม่นับ
+   * 07/12/2569 (ตรวจรอบรวม): สั่นนิดเดียวแต่ยังไม่เคยเริ่มนับในท่านี้ = เริ่มนับ — ถ่างไม่ถึง 1% ที่ข้ามขั้นรายละเอียดพอดี
+   *   เดิมไม่มีตัวนับเลย → zooming ค้าง (ป้ายโซน/รหัสบนชิปหายจนยกนิ้ว ; เหตุการณ์ปล่อยหายหมด = ค้างจนแตะครั้งถัดไปยกนิ้ว)
+   */
+  const noteGestureView = useCallback((b: BBox) => {
+    const ms = optsRef.current.settleMs
+    if (!ms || !holdRef.current) return
+    if (settleFrom.current && !settleMoved(settleFrom.current, b, sizeRef.current)) {
+      if (settleTimer.current === null && !settledRef.current) armSettle(ms)
+      return
+    }
+    settleFrom.current = b
+    if (settledRef.current) {
+      settledRef.current = false
+      setSettled(false)
+    }
+    armSettle(ms)
+  }, [armSettle])
 
   /** ท่าที่ขยับแล้วแต่ยังไม่ได้คำนวณ → มุมมองใหม่ (รอตั้งตอนเฟรม) ; เรียกตอนเฟรม และก่อนนิ้วลง/ปล่อย (ท่าเดิมได้ระยะครบ) */
   const stepNow = useCallback(() => {
@@ -257,6 +269,9 @@ export default function usePanZoom(opts: PanZoomOptions): PanZoom {
   /**
    * ตั้งมุมมองทันที (ปุ่มซูม/แตะสองครั้ง/fit/focus) — ทิ้งเฟรมที่รออยู่ (เดิมเฟรมของการเลื่อนที่รออยู่เขียนทับผลซูม)
    * ยังมีนิ้วเลื่อน/ถ่างอยู่ = เริ่มท่าใหม่จากมุมมองนี้ (ขยับนิ้วต่อไม่ดึงกลับไปมุมมองเดิม)
+   * settleMs (หน้าแขก) + นิ้วยังแตะ: มุมมองนี้ไม่ได้มาจากนิ้ว = นับว่านิ่งแล้ว แสดงรายละเอียดตามซูมใหม่ทันที
+   *   (07/12/2569: วางนิ้วค้างบนแผนที่แล้วกดปุ่ม +/กลับไปที่โต๊ะ = เดิม zooming ค้าง ป้ายหายจนยกนิ้ว — ตัวนับนิ่งเริ่มจากนิ้วขยับเท่านั้น)
+   *   นิ้วขยับต่อเกินเกณฑ์ (settleMoved จากมุมมองนี้) = กลับไปคงค่าระหว่างถ่างตามปกติ
    */
   const setNow = useCallback((next: BBox) => {
     if (frame.current !== null) window.cancelAnimationFrame(frame.current)
@@ -266,7 +281,15 @@ export default function usePanZoom(opts: PanZoomOptions): PanZoom {
     if (isActive(core)) restart(core, next, rectOf(elRef.current))
     else core.dirty = false
     setVb(next)
-  }, [core])
+    if (optsRef.current.settleMs && holdRef.current) {
+      clearSettle()
+      settleFrom.current = next
+      if (!settledRef.current) {
+        settledRef.current = true
+        setSettled(true)
+      }
+    }
+  }, [core, clearSettle])
 
   useEffect(() => () => {
     if (frame.current !== null) window.cancelAnimationFrame(frame.current)
@@ -694,6 +717,9 @@ export default function usePanZoom(opts: PanZoomOptions): PanZoom {
     forgetPointer: id => forget([id]),
     releaseAll: () => {
       core.outside.clear()
+      // แตะก่อนเปิดหน้าต่าง + แตะหลังปิดภายใน 320ms ไม่นับเป็นแตะสองครั้ง ; ไม่กันคลิกแรกหลังปิด
+      core.lastTap = null
+      suppressClick.current = false
       drop(Array.from(core.pointers.keys()))
     },
   }

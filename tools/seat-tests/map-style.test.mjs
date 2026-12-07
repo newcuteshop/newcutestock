@@ -483,4 +483,63 @@ export default async function (t) {
     t.ok(!g.includes('ห้องน้ำ') && g.includes('บริการ'), 'ไม่มีห้องน้ำในผัง = ไม่บอกแขกว่าห้องน้ำ')
     t.ok(s.includes('โต๊ะโซน A') && s.includes('โต๊ะโซน C'), 'ชื่อโซนตามอักษรรหัสโต๊ะ')
   })
+
+  // ---------------------------------------------------------------------------
+  // รอบแก้ก่อนขึ้นจริง 07/12/2569 (ตรวจรวมผังสีแบบ 1 + ผัง 3 มิติ)
+  // ---------------------------------------------------------------------------
+  const { default: TableSheetDoc } = await t.load('components/seating/print/TableSheetDoc.tsx')
+  const PM = await t.load('components/seating/print/printModel.ts')
+  const LS = await t.load('components/seating/map/LayoutSvg.tsx')
+  const { colorPick } = await t.load('components/seating/editor/PropertiesPanel.tsx')
+  const seatLabels = { a1: 'L1', a2: 'L2', a3: 'L3', b1: 'L4', b2: 'L5', b3: 'L6' }
+  const lawnC = it('zc', 'zone', 20, 20, 20, 20, { label: 'สนามหญ้า โซน C ฝั่งตะวันตก' })
+  // โต๊ะยาวไม่มีเลข/ชื่อ แต่มีเลขที่นั่ง (แบบโต๊ะยาว 18 ที่ของงานจริง 11/12) อยู่ในโซน C
+  const longT = it('long', 'table', 20, 20, 4, 1, { shape: 'rect', role: 'guest', seats: 6, seatno: { scheme: 'sides', start: 'a1', dir: 'cw', first: 1, prefix: 'L', labels: seatLabels } })
+  const sheetEvent = items => ({ id: 'e', slug: 's', name1: 'นุ่น', name2: 'บอส', event_date: '2026-12-11', layout: { v: 1, room: { w: 40, d: 40 }, grid: 1, view_rot: 0, items } })
+
+  t.test('ใบสรุปต่อโต๊ะ: ผังที่นั่งของโต๊ะไม่มีอักษรรหัสในโซน C = สีเก้าอี้ C เหมือนแปลน/หน้าแขก/ลงทะเบียน (เดิมสีกลาง)', () => {
+    const ev = sheetEvent([lawnC, longT])
+    t.eq(P.mapPlan(ev.layout.items).byId.get('long').accent, 'C', 'ผังทั้งงาน: โต๊ะนี้สี C')
+    const s = renderToStaticMarkup(h(TableSheetDoc, { event: ev, parties: [], tables: PM.tableInfos(ev), printedAt: new Date('2026-12-07T10:00:00Z') }))
+    const count = hex => s.split(hex).length - 1
+    t.eq(count(PR.chair.C[0]), 6, 'เก้าอี้ 6 ตัวสี C (ใบพิมพ์)')
+    t.eq(count(PR.chair.none[0]), 0, 'ไม่มีเก้าอี้สีกลาง')
+  })
+
+  t.test('แปลนพิมพ์: ป้ายขนาดห้องด้านบน/ซ้ายอยู่ในกรอบมุมมอง (เดิม "30 ม." ด้านบนขาดครึ่งตัว) ; มุมมองที่ส่งมาเอง/ไม่แสดงขนาดห้อง = เหมือนเดิม', () => {
+    const vbOf = s => s.match(/<svg[^>]*viewBox="([^"]+)"/)[1].split(' ').map(Number)
+    const fit = vbOf(html({ variant: 'print' }))
+    const s = html({ variant: 'print', showDimensions: true })
+    const [x, y, w, hgt] = vbOf(s)
+    const top = s.match(/<text x="22" y="([-\d.]+)"[^>]*font-size="([\d.]+)"[^>]*>44 ม\.<\/text>/)
+    t.ok(!!top, 'มีป้าย "44 ม." ด้านบน')
+    const fs = Number(top[2])
+    t.eq(fs, LS.dimsFontSize(fit[2]), 'ขนาดตัวอักษรเท่าเดิม (ตามมุมมองที่ fit)')
+    // ตัวอักษรสูงราว 1.1 เท่าของขนาดเหนือเส้นฐาน (ฟอนต์ไทย) — ขอบบนของมุมมองต้องสูงกว่านั้น
+    t.ok(y <= Number(top[1]) - fs * 1.2, `ขอบบน ${y} เหนือยอดตัวอักษร ${Number(top[1]) - fs * 1.1}`)
+    t.ok(x <= -fs * 1.8, `ขอบซ้าย ${x} พอสำหรับป้ายด้านซ้าย (หมุน 90°)`)
+    t.ok(x + w >= fit[0] + fit[2] - 1e-6 && y + hgt >= fit[1] + fit[3] - 1e-6, 'ผังทั้งหมดยังอยู่ในกรอบ')
+    t.eq(vbOf(html({ variant: 'print', showDimensions: true, viewBox: { x: 1, y: 2, w: 30, h: 20 } })), [1, 2, 30, 20], 'ส่งมุมมองมาเอง (รูปผัง/ตัวแก้ผัง) = ไม่เปลี่ยน')
+    t.eq(LS.roomForDims({ x: -5, y: -6, w: 50, h: 50 }, 1), { x: -5, y: -6, w: 50, h: 50 }, 'มีที่พออยู่แล้ว = ไม่เปลี่ยน')
+  })
+
+  t.test('ป้ายเลขโต๊ะ: ไม่พิมพ์โต๊ะที่ไม่มีทั้งเลขและชื่อ (เดิมป้าย "-" ตัวใหญ่เหมือนแถบดำ) ; โต๊ะชื่ออย่างเดียวยังพิมพ์', () => {
+    const named = it('head', 'table', 10, 10, 2.4, 1, { shape: 'rect', role: 'head', seats: 2, name: 'โต๊ะบ่าวสาว' })
+    const coded = it('a1', 'table', 30, 30, 1.8, 1.8, { shape: 'round', seats: 10, role: 'guest', prefix: 'A', num: 1 })
+    const ev = sheetEvent([lawnC, longT, named, coded])
+    const all = PM.tableInfos(ev)
+    t.eq(all.length, 3, 'โต๊ะทั้งหมด 3')
+    t.eq(PM.signTables(all).map(x => x.table.id).sort(), ['a1', 'head'], 'พิมพ์ป้ายเฉพาะโต๊ะที่มีเลข/ชื่อ')
+    const tab = t.readText('components/seating/print/PrintTab.tsx')
+    t.ok(tab.includes('signTables(tables)') && tab.includes('signable.map(t =>') && !tab.includes("{t.code || '-'}"), 'แท็บพิมพ์: รายการ/ปุ่มเลือกโต๊ะของป้ายใช้ signTables')
+  })
+
+  t.test('ตัวแก้ผัง: เลือกสีแล้ว change ซ้ำด้วยสีเดิม (ตัวเล็ก/ตัวใหญ่) ไม่บันทึกซ้ำ — ย้อนกลับครั้งแรกได้ผลทันที', () => {
+    t.eq(colorPick(undefined, '#aabbcc'), '#AABBCC', 'สีใหม่ = ตัวใหญ่')
+    t.eq(colorPick('#AABBCC', '#aabbcc'), null, 'change ซ้ำหลัง input (เบราว์เซอร์คืนตัวเล็ก) = ไม่บันทึก')
+    t.eq(colorPick('#aabbcc', '#AABBCC'), null, 'ตัวเล็ก/ใหญ่ไม่ต่างกัน')
+    t.eq(colorPick('#AABBCC', '#aabbcd'), '#AABBCD', 'สีต่าง = บันทึก')
+    const src = t.readText('components/seating/editor/PropertiesPanel.tsx')
+    t.ok(/const c = colorPick\(value, e\.target\.value\)\s+if \(c\) onChange\(c\)/.test(src), 'ช่องเลือกสีใช้ colorPick')
+  })
 }

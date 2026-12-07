@@ -1067,6 +1067,101 @@ export default async function (t) {
     })
   })
 
+  // 07/12/2569 ตรวจรอบรวม (ผังสีแบบ 1 + ผัง 3 มิติ): zooming (หน้าแขกซ่อนป้ายโซน/รหัสบนชิประหว่างถ่าง) ต้องไม่ค้างตอนนิ้วยังแตะ/เหตุการณ์ปล่อยหาย
+  t.test('usePanZoom: zooming ไม่ค้าง — ถ่างไม่ถึง 1% ข้ามขั้นรายละเอียด (นิ่ง / เหตุการณ์ปล่อยหาย) ; ปุ่มซูมตอนวางนิ้ว = รายละเอียดใหม่ทันที', async () => {
+    const G = { outsideTouches: true, settleMs: 280 }
+    // 7.34 พิกเซล/เมตร — เหนือเส้นแบ่งขั้นรายละเอียด (7.336) นิดเดียว : ถ่างออก 0.6% = ข้ามขั้นแต่ไม่นับว่า "ขยับ" (เกณฑ์นิ่ง 1%)
+    const w = 300 / 7.34
+    const NEAR = { ...G, initial: { x: 0, y: 0, w, h: w * 1.5 } }
+    await withHook(NEAR, async f => {
+      t.eq(f.r.detail, q(7.34), 'เริ่ม: ระดับรายละเอียดตามซูม')
+      f.down(1, 100, 325)
+      f.down(2, 200, 325)
+      f.move(2, 199.4, 325)
+      t.ok(q(f.r.pxPerM) !== q(7.34), `ข้ามขั้นรายละเอียด (${q(7.34)} → ${q(f.r.pxPerM)})`)
+      t.eq(f.r.zooming, true, 'ระหว่างถ่าง = ซ่อนป้าย')
+      f.tick(279)
+      t.eq(f.r.zooming, true, 'ยังไม่ครบเวลานิ่ง')
+      f.tick(1)
+      t.eq(f.r.zooming, false, 'นิ่งครบ 280ms = ป้ายกลับมา (เดิมค้างจนยกนิ้ว)')
+      t.eq(f.r.detail, q(f.r.pxPerM), 'รายละเอียดตามซูมตอนนั้น')
+      f.up(1)
+      f.up(2)
+      t.eq([f.r.zooming, f.r.isGesturing()], [false, false], 'ยกนิ้วแล้วไม่มีท่าค้าง')
+    })
+    await withHook(NEAR, async f => {
+      f.down(1, 100, 325)
+      f.down(2, 200, 325)
+      f.move(2, 199.4, 325)
+      t.eq(f.r.zooming, true, 'ถ่าง = ซ่อนป้าย')
+      f.lose(1) // pointerup / touchend / lostpointercapture หายหมด
+      f.lose(2)
+      f.wait(280)
+      t.eq(f.r.zooming, false, 'เหตุการณ์ปล่อยหายหมด = ป้ายกลับมาเมื่อครบเวลานิ่ง (เดิมค้างจนแตะครั้งถัดไปยกนิ้ว)')
+      f.down(3, 150, 350)
+      t.eq(f.r.zooming, false, 'แตะครั้งถัดไปไม่ซ่อนป้าย')
+      f.up(3)
+      t.eq(f.r.isGesturing(), false, 'นิ้วค้างถูกล้าง')
+    })
+    // นิ้วโป้งวางนิ่งบนแผนที่ แล้วอีกมือกดปุ่ม + (นิ้วนั้นร่วมท่าแบบนิ้วนอกแผนที่แล้วยก) → ซูมด้วยปุ่ม
+    await withHook(G, async f => {
+      f.down(1, 150, 325)
+      f.down(2, 290, 50, { target: f.dom.page })
+      f.up(2, { target: f.dom.page })
+      f.r.zoomBy(0.7)
+      f.m.flush()
+      t.eq(f.r.zooming, false, 'ปุ่มซูมตอนนิ้ววางอยู่ = ไม่ซ่อนป้าย (เดิมซ่อนจนยกนิ้ว)')
+      t.eq(f.r.detail, q(f.r.pxPerM), 'รายละเอียดตามซูมใหม่ทันที')
+      t.eq(f.r.cullBox, C.cullBoxFor(f.r.viewBox, SIZE), 'ช่วงที่วาดตามมุมมองใหม่')
+      f.tick(5000)
+      t.eq(f.r.zooming, false, 'วางต่อ 5 วินาทียังไม่ซ่อน')
+      // นิ้วที่สองลงแล้วถ่างต่อจากมุมมองนี้ = กลับไปคงรายละเอียดระหว่างถ่างตามปกติ
+      const d0 = f.r.detail
+      f.down(3, 250, 325)
+      f.move(3, 350, 325)
+      t.eq(f.r.detail, d0, 'ถ่างต่อ = คงรายละเอียดที่แสดงล่าสุด')
+      t.eq(f.r.zooming, true, 'ถ่างข้ามขั้น = ซ่อนป้ายระหว่างถ่าง')
+      f.tick(280)
+      t.eq([f.r.zooming, f.r.detail], [false, q(f.r.pxPerM)], 'นิ่งครบเวลา = ตามซูม')
+      f.up(3)
+      f.up(1)
+      t.eq(f.r.isGesturing(), false, 'ไม่มีท่าค้าง')
+    })
+    // หลังร้าน (ไม่ตั้ง settleMs): ปุ่มซูมระหว่างกดแผนที่ยังคงรายละเอียดจนปล่อยเหมือนเดิม (ชิ้นใต้นิ้วไม่ถูกถอด)
+    await withHook({}, async f => {
+      f.down(1, 150, 325)
+      f.r.zoomBy(0.5)
+      f.m.flush()
+      t.eq(f.r.detail, q(7.5), 'ไม่ตั้ง settleMs = คงที่ระหว่างกด')
+      f.up(1)
+      t.eq(f.r.detail, q(15), 'ปล่อยแล้วตามซูม')
+    })
+  })
+
+  t.test('usePanZoom: releaseAll ลืมการแตะก่อนหน้า (แตะก่อน + หลังเปิดหน้าต่างไม่เป็นแตะสองครั้ง) และเลิกกันคลิก', async () => {
+    await withHook({ outsideTouches: true, settleMs: 280 }, async f => {
+      const vb0 = { ...f.r.viewBox }
+      f.down(1, 150, 325)
+      f.up(1)
+      f.r.releaseAll()
+      f.m.flush()
+      f.down(2, 150, 325)
+      f.up(2)
+      t.eq(f.r.viewBox, vb0, 'ไม่ซูม 2 เท่า (เดิมนับแตะก่อนเปิดหน้าต่าง 3 มิติเป็นแตะครั้งแรก)')
+      f.down(3, 150, 325)
+      f.up(3)
+      t.eq(f.r.viewBox.w, vb0.w / 2, 'แตะสองครั้งปกติยังซูมได้')
+    })
+    await withHook({ outsideTouches: true, settleMs: 280 }, async f => {
+      f.down(1, 150, 325)
+      f.move(1, 200, 325) // ลากแล้ว = กันคลิกตอนปล่อย
+      f.r.releaseAll()
+      f.m.flush()
+      f.up(1)
+      t.eq(f.click(), false, 'หลัง releaseAll ไม่กันคลิกแรก')
+    })
+  })
+
   t.test('usePanZoom: แตะสองครั้ง = ซูม 2 เท่าที่จุดแตะ + adjustZoom ของผู้เรียก', async () => {
     let calls = 0
     const adjustZoom = (next, sz) => {

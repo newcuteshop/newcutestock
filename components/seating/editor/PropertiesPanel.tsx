@@ -240,6 +240,16 @@ function SingleItem({ ctx, item }: { ctx: PanelCtx; item: LayoutItem }) {
   )
 }
 
+/**
+ * ค่าจาก input type=color → สีที่จะบันทึก (ตัวใหญ่) ; สีเดิม = null (ไม่บันทึก)
+ * input type=color ส่งทั้ง input และ change — ค่าที่ตั้งกลับเป็นตัวใหญ่ (เบราว์เซอร์เก็บตัวเล็ก) ทำให้ React ส่ง onChange ซ้ำด้วยสีเดิม
+ * เดิมบันทึกซ้ำ = ประวัติซ้ำ 1 ขั้น → กดย้อนกลับครั้งแรกหลังเลือกสีดูเหมือนไม่ทำอะไร
+ */
+export function colorPick(prev: string | undefined, raw: string): string | null {
+  const c = raw.toUpperCase()
+  return c === (prev ?? '').toUpperCase() ? null : c
+}
+
 function ColorField({ value, onChange }: { value: string | undefined; onChange: (c: string | null) => void }) {
   return (
     <div>
@@ -250,7 +260,10 @@ function ColorField({ value, onChange }: { value: string | undefined; onChange: 
           aria-label="เลือกสี"
           className="h-11 w-14 cursor-pointer rounded-lg border border-gray-300 bg-white p-1"
           value={value && COLOR_RE.test(value) ? value : '#B9823F'}
-          onChange={e => onChange(e.target.value.toUpperCase())}
+          onChange={e => {
+            const c = colorPick(value, e.target.value)
+            if (c) onChange(c)
+          }}
         />
         <span className="text-sm text-gray-700">{value ?? 'สีตามชนิด'}</span>
         {value && <button type="button" className="btn-ghost ml-auto" onClick={() => onChange(null)}>ใช้สีตามชนิด</button>}

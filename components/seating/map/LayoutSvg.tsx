@@ -439,6 +439,20 @@ function pubItems(items: readonly MapItem[]): readonly MapItem[] {
   if (!v) { v = items.filter(it => itemPub(it as LayoutItem)); PUB_CACHE.set(items, v) }
   return v
 }
+/** ขนาดตัวอักษรของป้ายขนาดห้อง ("30 ม.") ตามความกว้างมุมมอง (เมตร) */
+export function dimsFontSize(vbW: number): number {
+  return Math.max(0.5, vbW / 50)
+}
+/**
+ * มุมมองที่เผื่อที่ให้ป้ายขนาดห้อง (อยู่นอกกรอบห้อง: เหนือขอบบน + ซ้ายของขอบซ้าย) — ขอบบน/ซ้ายของมุมมองอย่างน้อย 2 เท่าของตัวอักษรนอกห้อง
+ * (07/12/2569: ใบพิมพ์แปลน fit พอดีผัง + ขอบ 1 ม. → ผังกว้าง ตัวอักษรใหญ่กว่าขอบ "30 ม." ด้านบนขาดครึ่งตัว)
+ */
+export function roomForDims(vb: BBox, fs: number): BBox {
+  const need = fs * 2
+  const x = Math.min(vb.x, -need)
+  const y = Math.min(vb.y, -need)
+  return { x: r3(x), y: r3(y), w: r3(vb.x + vb.w - x), h: r3(vb.y + vb.h - y) }
+}
 const NO_GROW: ReadonlyMap<string, number> = new Map()
 const NO_LABELS: readonly MapLabel[] = []
 
@@ -472,12 +486,17 @@ const LayoutSvg = forwardRef<SVGSVGElement, LayoutSvgProps>(function LayoutSvg(
   if (pubOnly && !publicMap) items = pubItems(items)
   const plan = mapPlan(items)
 
-  const vb: BBox = typeof viewBox === 'string' || viewBox
+  const ownView = !(typeof viewBox === 'string' || viewBox)
+  const vb: BBox = !ownView
     ? (typeof viewBox === 'string' ? (() => {
         const n = viewBox.trim().split(/[\s,]+/).map(Number)
         return n.length === 4 && n.every(Number.isFinite) ? { x: n[0], y: n[1], w: n[2], h: n[3] } : { x: 0, y: 0, w: room.w, h: room.d }
-      })() : viewBox)
+      })() : viewBox as BBox)
     : fitViewBox(viewBBox(docBBox({ room, items: items as LayoutItem[] }), view), 0, 1)
+  // ป้ายขนาดห้อง: ขนาดตัวอักษรตามมุมมอง (เท่าเดิม) ; มุมมองที่คำนวณเอง (ใบพิมพ์แปลน) เผื่อที่ด้านบน/ซ้ายให้ป้ายไม่ถูกตัด
+  //   (เฉพาะ viewBox ของ <svg> — ขนาดป้าย/หมุดอื่นยังคิดจาก vb เดิม)
+  const dimFs = dimsFontSize(vb.w)
+  const svgVb = showDimensions && ownView ? roomForDims(vb, dimFs) : vb
 
   const showFill = showFillText ?? !!fills
   const grid = doc?.grid ?? 0.5
@@ -570,7 +589,7 @@ const LayoutSvg = forwardRef<SVGSVGElement, LayoutSvgProps>(function LayoutSvg(
   let dims: ReactNode = null
   if (showDimensions) {
     const vr = view.viewRoom
-    const fs = Math.max(0.5, vb.w / 50)
+    const fs = dimFs
     dims = (
       <g aria-hidden="true" style={{ fill: 'rgb(var(--c-gray-600))' }}>
         <text x={vr.w / 2} y={-fs * 0.6} textAnchor="middle" fontSize={fs} fontWeight={600}>{`${vr.w} ม.`}</text>
@@ -650,7 +669,7 @@ const LayoutSvg = forwardRef<SVGSVGElement, LayoutSvgProps>(function LayoutSvg(
     <svg
       ref={ref}
       xmlns="http://www.w3.org/2000/svg"
-      viewBox={boxAttr(vb)}
+      viewBox={boxAttr(svgVb)}
       preserveAspectRatio="xMidYMid meet"
       role="img"
       aria-label={ariaLabel}
