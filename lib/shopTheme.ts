@@ -5,9 +5,9 @@
 // - สีทั้งหมดของ brand/gray/canvas/ink อยู่ในตัวแปร CSS (app/globals.css) ที่สลับตาม data-shop
 //   ':root, [data-shop="newcute"]' = โรสโกลด์ · '[data-shop="rental"]' = ฟ้าใส · '[data-shop="wedding"]' = ทองแชมเปญ
 //   · '[data-shop="seating"]' = ไม้สักกับทองเหลือง
-// - <html data-shop> ตั้งจาก SHOP_THEME_BOOT_SCRIPT ใน <head> ก่อนวาดหน้าแรก (โหลดหน้าเต็ม / F5)
+// - <html data-shop> ตั้งจาก shopThemeBootScript ใน <head> ก่อนวาดหน้าแรก (โหลดหน้าเต็ม / F5)
 //   และจาก components/theme/ShopThemeSync.tsx ตอนเปลี่ยนหน้าในแอป (soft navigation ไม่รันสคริปต์ใน <head> ซ้ำ)
-// ไฟล์นี้ไม่มี 'use client' เพราะ app/layout.tsx (server) ใช้ SHOP_THEME_BOOT_SCRIPT — ฟังก์ชัน cssColor เรียกได้ทั้งสองฝั่ง
+// ไฟล์นี้ไม่มี 'use client' เพราะ app/layout.tsx (server) ใช้ shopThemeBootScript — ฟังก์ชัน cssColor เรียกได้ทั้งสองฝั่ง
 
 export type ShopTheme = 'newcute' | 'rental' | 'wedding' | 'seating'
 
@@ -15,7 +15,7 @@ export type ShopTheme = 'newcute' | 'rental' | 'wedding' | 'seating'
  * ร้านของ path นี้ — '/rental', '/rental/...', '/book', '/book/...' = ร้านเช่าชุด
  * '/wedding', '/wedding/...', '/wedding-status', '/wedding-status/...' = ร้าน b.oncloud
  * '/seating', '/seating/...', '/seat', '/seat/...' = ร้านผังงานแต่ง ; อื่นๆ = NEWCUTE
- * เทียบทั้งท่อน: '/rentals', '/booking', '/weddingx', '/wedding-statusx', '/seats', '/seatx' ยังเป็น NEWCUTE (ต้องตรงกับ SHOP_THEME_BOOT_SCRIPT ด้านล่าง)
+ * เทียบทั้งท่อน: '/rentals', '/booking', '/weddingx', '/wedding-statusx', '/seats', '/seatx' ยังเป็น NEWCUTE (ต้องตรงกับ shopThemeBootScript ด้านล่าง)
  */
 export function shopThemeForPath(pathname: string | null | undefined): ShopTheme {
   if (typeof pathname !== 'string') return 'newcute'
@@ -26,9 +26,14 @@ export function shopThemeForPath(pathname: string | null | undefined): ShopTheme
   return 'newcute'
 }
 
-// รันใน <head> ก่อนหน้าเว็บแสดงผล (ต่อท้าย ENTRY_GATE_BOOT_SCRIPT ในสคริปต์เดียวกัน) → หน้าร้านเช่า/ร้าน b.oncloud ไม่กระพริบเป็นสีชมพูก่อน
+// รันใน <head> ก่อนหน้าเว็บแสดงผล (ต่อท้ายสคริปต์ประตูเข้าระบบในสคริปต์เดียวกัน) → หน้าร้านเช่า/ร้าน b.oncloud ไม่กระพริบเป็นสีชมพูก่อน
 // ห้ามโยน error (ห่อ try) — สคริปต์นี้อยู่ร่วมกับสคริปต์ล็อกหน้าจอ
-export const SHOP_THEME_BOOT_SCRIPT = `(function(){try{var p=location.pathname,r=function(b){return p===b||p.indexOf(b+'/')===0};document.documentElement.setAttribute('data-shop',r('/rental')||r('/book')?'rental':r('/wedding')||r('/wedding-status')?'wedding':r('/seating')||r('/seat')?'seating':'newcute')}catch(e){}})()`
+// seatHosts = ชื่อเว็บเฉพาะงานของร้านผังงานแต่ง (Object.keys(SEAT_HOST_EVENTS) — app/layout.tsx ส่งมา) → ธีม seating ทุก path
+//   (ที่อยู่บนจอเป็น "/" "/t/<id>" ไม่มี /seat — ดู entryGateBootScript ใน lib/auth/entry-gate.ts) ; ไฟล์นี้ห้าม import ของจริง
+export function shopThemeBootScript(seatHosts: readonly string[] = []): string {
+  const hosts = JSON.stringify(seatHosts.map(h => String(h).trim().toLowerCase()).filter(h => /^[a-z0-9.-]+$/.test(h)))
+  return `(function(){try{var p=location.pathname,h=String(location.hostname||'').toLowerCase(),r=function(b){return p===b||p.indexOf(b+'/')===0};document.documentElement.setAttribute('data-shop',${hosts}.indexOf(h)>=0?'seating':r('/rental')||r('/book')?'rental':r('/wedding')||r('/wedding-status')?'wedding':r('/seating')||r('/seat')?'seating':'newcute')}catch(e){}})()`
+}
 
 /**
  * อ่านสีจากตัวแปร CSS ของธีม (ค่าเป็นเลข R G B คั่นช่องว่าง เช่น '--c-brand-400') เป็น 'rgb(r, g, b)' / 'rgba(r, g, b, a)'

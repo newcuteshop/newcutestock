@@ -4,7 +4,7 @@
 // - ไม่มีธง = หน้าต่างใหม่ → สคริปต์ใน <head> ล็อกหน้าจอก่อนวาด (html[data-gate="locked"] ซ่อนทุกอย่าง — app/globals.css)
 //   แล้ว components/auth/EntryGate.tsx เพิกถอน session เดิม + พาไปหน้าเข้าสู่ระบบ
 // - อ่าน/เขียน sessionStorage ไม่ได้ (เบราว์เซอร์บล็อก) = ถือว่ายังไม่ได้เข้าสู่ระบบ (fail closed)
-// ไฟล์นี้ไม่มี 'use client' เพราะ app/layout.tsx (server) ต้องใช้ ENTRY_GATE_BOOT_SCRIPT — ฟังก์ชันด้านล่างเรียกได้เฉพาะฝั่งเบราว์เซอร์
+// ไฟล์นี้ไม่มี 'use client' เพราะ app/layout.tsx (server) ต้องใช้ entryGateBootScript — ฟังก์ชันด้านล่างเรียกได้เฉพาะฝั่งเบราว์เซอร์
 
 export const ENTRY_FLAG_KEY = 'newcute-entered'
 
@@ -15,7 +15,15 @@ export const ENTRY_FLAG_KEY = 'newcute-entered'
 // + หน้าแขกหาโต๊ะ ร้านผังงานแต่ง: '/seat' หรือขึ้นต้น '/seat/' และ API '/api/seat/...'
 //   (หลังร้าน '/seating', '/seating/...', '/seats', '/seatx' ยังถูกล็อก)
 // ต้องตรงกับ isPublicPath ด้านล่าง และ matcher ใน middleware.ts
-export const ENTRY_GATE_BOOT_SCRIPT = `(function(){var p=location.pathname,ok=false;if(p==='/login'||p.indexOf('/login/')===0||p==='/book'||p.indexOf('/book/')===0||p==='/wedding-status'||p.indexOf('/wedding-status/')===0||p==='/seat'||p.indexOf('/seat/')===0||p.indexOf('/api/seat/')===0)return;try{ok=window.sessionStorage.getItem('${ENTRY_FLAG_KEY}')==='1'}catch(e){}if(!ok)document.documentElement.setAttribute('data-gate','locked')})()`
+// + ชื่อเว็บเฉพาะงานของร้านผังงานแต่ง (publicHosts = Object.keys(SEAT_HOST_EVENTS) — app/layout.tsx ส่งมา)
+//   เช่น maxbewwedding.vercel.app ทุก path เป็นหน้าแขก (middleware rewrite "/" → /seat/<slug>) แต่ที่อยู่บนจอยังเป็น "/" "/t/<id>"
+//   → ดูแค่ path จะล็อกหน้าจอค้าง "กำลังตรวจสอบการเข้าระบบ..." (บอสสแกน QR แล้วเจอ 07/12/2569) จึงต้องข้ามตามชื่อเว็บด้วย
+//   เทียบ location.hostname (ไม่มีพอร์ต) ตัวพิมพ์เล็ก ตรงทั้งชื่อ — ชื่อเว็บอื่นยังล็อกตามเดิม
+// ไฟล์นี้ห้าม import ของจริง (tools/seat-tests โหลดตรง) → รับรายชื่อเว็บเป็นพารามิเตอร์
+export function entryGateBootScript(publicHosts: readonly string[] = []): string {
+  const hosts = JSON.stringify(publicHosts.map(h => String(h).trim().toLowerCase()).filter(h => /^[a-z0-9.-]+$/.test(h)))
+  return `(function(){var p=location.pathname,h=String(location.hostname||'').toLowerCase(),ok=false;if(${hosts}.indexOf(h)>=0)return;if(p==='/login'||p.indexOf('/login/')===0||p==='/book'||p.indexOf('/book/')===0||p==='/wedding-status'||p.indexOf('/wedding-status/')===0||p==='/seat'||p.indexOf('/seat/')===0||p.indexOf('/api/seat/')===0)return;try{ok=window.sessionStorage.getItem('${ENTRY_FLAG_KEY}')==='1'}catch(e){}if(!ok)document.documentElement.setAttribute('data-gate','locked')})()`
+}
 
 // เบราว์เซอร์ปิด JavaScript = สคริปต์ประตูเข้าระบบไม่ทำงาน (ไม่ล็อกหน้าจอ ไม่พาไปหน้าเข้าสู่ระบบ)
 // → ซ่อนหน้าระบบทั้งหมดแทน (fail closed) แล้วบอกให้เปิด JavaScript — ใช้ใน <noscript> ของ layout หน้าที่ต้องเข้าสู่ระบบ

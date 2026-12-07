@@ -40,8 +40,8 @@ export default function SummaryTab({ active }: { active: boolean }): JSX.Element
   const guestUrl = event.slug ? seatAbsUrl(base, seatEventPath(event.slug)) : ''
   const rsvpUrl = event.slug && event.rsvp_open_enabled ? seatAbsUrl(base, seatRsvpPath(event.slug)) : ''
   const after = event.event_date <= bangkokTodayKey()
-  const seatable = stats.assigned + stats.unassigned
-  const pct = seatable > 0 ? Math.round((stats.assigned / seatable) * 100) : 0
+  const seatable = stats.assignedPeople + stats.unassignedPeople
+  const pct = seatable > 0 ? Math.round((stats.assignedPeople / seatable) * 100) : 0
 
   async function copy(url: string, what: string) {
     const ok = await copyText(url)
@@ -155,10 +155,10 @@ export default function SummaryTab({ active }: { active: boolean }): JSX.Element
           ตัวเลขสรุป
         </h2>
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-          <Stat label="แขก" value={`${stats.parties} กลุ่ม`} sub={`${stats.people} คน (ผู้ใหญ่ ${stats.adults} · เด็ก ${stats.kids})`} />
-          <Stat label="จัดโต๊ะแล้ว" value={`${pct}%`} sub={`${stats.assigned} กลุ่ม · ยังไม่มีโต๊ะ ${stats.unassigned}`} />
+          <Stat label="แขก (ไม่นับที่ตอบไม่มา)" value={`${stats.people} คน`} sub={`ผู้ใหญ่ ${stats.adults} · เด็ก ${stats.kids}`} />
+          <Stat label="จัดโต๊ะแล้ว" value={`${pct}%`} sub={`${stats.assignedPeople} คน · ยังไม่มีโต๊ะ ${stats.unassignedPeople} คน`} />
           <Stat label="โต๊ะ" value={`${stats.tables} โต๊ะ`} sub={`${stats.seats} ที่ · ใช้ ${stats.seated} · ว่าง ${stats.free}`} />
-          <Stat label="เช็คอินแล้ว" value={`${stats.checkedPeople} คน`} sub={`${stats.checkedParties} กลุ่ม · walk-in ${stats.walkins}`} />
+          <Stat label="เช็คอินแล้ว" value={`${stats.checkedPeople} คน`} sub={`${stats.checkedParties} รายชื่อ · walk-in ${stats.walkins} รายชื่อ`} />
         </div>
         <div className="grid gap-3 sm:grid-cols-2">
           <div>
@@ -167,7 +167,7 @@ export default function SummaryTab({ active }: { active: boolean }): JSX.Element
               {RSVP_ORDER.map(r => (
                 <li key={r} className="flex justify-between gap-2">
                   <span className="text-gray-700">{RSVP_LABEL[r]}</span>
-                  <span className="font-medium text-gray-900">{stats.rsvp[r].parties} กลุ่ม · {stats.rsvp[r].people} คน</span>
+                  <span className="font-medium text-gray-900">{stats.rsvp[r].people} คน</span>
                 </li>
               ))}
               <li className="flex justify-between gap-2">
@@ -177,13 +177,13 @@ export default function SummaryTab({ active }: { active: boolean }): JSX.Element
             </ul>
           </div>
           <div>
-            <p className="field-label">อาหารและความต้องการ (กลุ่มที่มา)</p>
+            <p className="field-label">อาหารและความต้องการ (คนที่มา)</p>
             <ul className="space-y-1 text-sm">
-              <li className="flex justify-between gap-2"><span className="text-gray-700">ไม่ทานหมู</span><span className="font-medium text-gray-900">{stats.noPork} กลุ่ม</span></li>
-              <li className="flex justify-between gap-2"><span className="text-gray-700">มังสวิรัติ</span><span className="font-medium text-gray-900">{stats.vegetarian} กลุ่ม</span></li>
-              <li className="flex justify-between gap-2"><span className="text-gray-700">แพ้อาหาร</span><span className="font-medium text-gray-900">{stats.allergy} กลุ่ม</span></li>
+              <li className="flex justify-between gap-2"><span className="text-gray-700">ไม่ทานหมู</span><span className="font-medium text-gray-900">{stats.noPork} คน</span></li>
+              <li className="flex justify-between gap-2"><span className="text-gray-700">มังสวิรัติ</span><span className="font-medium text-gray-900">{stats.vegetarian} คน</span></li>
+              <li className="flex justify-between gap-2"><span className="text-gray-700">แพ้อาหาร</span><span className="font-medium text-gray-900">{stats.allergy} คน</span></li>
               <li className="flex justify-between gap-2"><span className="text-gray-700">เก้าอี้เด็ก</span><span className="font-medium text-gray-900">{stats.highChair} ตัว</span></li>
-              <li className="flex justify-between gap-2"><span className="text-gray-700">VIP</span><span className="font-medium text-gray-900">{stats.vip} กลุ่ม</span></li>
+              <li className="flex justify-between gap-2"><span className="text-gray-700">VIP</span><span className="font-medium text-gray-900">{stats.vip} คน</span></li>
             </ul>
           </div>
         </div>

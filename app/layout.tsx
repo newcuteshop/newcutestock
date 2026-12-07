@@ -1,15 +1,18 @@
 import type { Metadata, Viewport } from 'next'
 import { Prompt } from 'next/font/google'
 import EntryGateCover from '@/components/auth/EntryGateCover'
-import { ENTRY_GATE_BOOT_SCRIPT } from '@/lib/auth/entry-gate'
-import { SHOP_THEME_BOOT_SCRIPT } from '@/lib/shopTheme'
+import { entryGateBootScript } from '@/lib/auth/entry-gate'
+import { shopThemeBootScript } from '@/lib/shopTheme'
+import { SEAT_HOST_EVENTS } from '@/lib/seating'
 import './globals.css'
 
 // สคริปต์ใน <head> รันก่อนหน้าเว็บแสดงผล: ล็อกหน้าจอถ้าหน้าต่างนี้ยังไม่ได้เข้าสู่ระบบเอง (ดู lib/auth/entry-gate.ts)
 // (สวิตช์ "เอฟเฟกต์เคลื่อนไหว" เลิกแล้ว — ธีมทางการไม่มีแอนิเมชันตกแต่งให้ปิด จึงไม่มีสคริปต์ตั้ง data-motion อีก)
 // + ตั้ง <html data-shop> (newcute / rental) ก่อนวาด → ร้านเช่าชุดเป็นธีมฟ้าใส (#18 ที่บอสเลือก 22/10/2569) ตั้งแต่เฟรมแรก
 //   NEWCUTE ได้โรสโกลด์เดิม (ดู lib/shopTheme.ts และตัวแปรสีใน app/globals.css)
-const BOOT_SCRIPT = ENTRY_GATE_BOOT_SCRIPT + ';' + SHOP_THEME_BOOT_SCRIPT
+// ชื่อเว็บเฉพาะงาน (SEAT_HOST_EVENTS เช่น maxbewwedding.vercel.app) = หน้าแขกทั้งเว็บ → ไม่ล็อก + ธีมผังงานแต่ง
+const SEAT_HOSTS = Object.keys(SEAT_HOST_EVENTS)
+const BOOT_SCRIPT = entryGateBootScript(SEAT_HOSTS) + ';' + shopThemeBootScript(SEAT_HOSTS)
 
 // ฟอนต์เดียวทั้งระบบ (ทุกร้าน): Prompt — บอสสั่ง 23/11/2569 ให้เหมือนหน้ารวมแอปของกลุ่ม (naiwansookgroup.vercel.app/apps)
 //   ไทยแบบไม่มีหัว ทรงกลมเรขาคณิต ดูมีสีสันมีชีวิตชีวากว่า IBM Plex Sans Thai เดิม · สี/ธีม/ระยะห่างของแต่ละร้านคงเดิมทั้งหมด

@@ -264,20 +264,23 @@ export default async function core(t) {
   // -------------------------------------------------------------------------
   const EG = await t.load('lib/auth/entry-gate.ts')
   const TH = await t.load('lib/shopTheme.ts')
+  const SEAT_HOSTS = Object.keys(S.SEAT_HOST_EVENTS)
+  const GATE = EG.entryGateBootScript(SEAT_HOSTS)
+  const THEME = TH.shopThemeBootScript(SEAT_HOSTS)
   const mw = t.readText('middleware.ts')
   const lit = /matcher:\s*\[\s*('(?:[^'\\]|\\.)*')/.exec(mw)
   t.test('กติกา path: isPublicPath / สคริปต์ประตู / matcher / ธีม', () => {
     t.ok(!!lit, 'อ่าน matcher ใน middleware.ts ได้')
     const matcher = lit ? new RegExp(`^${Function(`return ${lit[1]}`)()}$`) : null
-    const runGate = p => {
+    const runGate = (p, hostname = 'newcutestock.vercel.app', script = GATE) => {
       const attrs = {}
-      const fn = Function('location', 'window', 'document', EG.ENTRY_GATE_BOOT_SCRIPT)
-      fn({ pathname: p }, { sessionStorage: { getItem: () => null } }, { documentElement: { setAttribute: (k, v) => { attrs[k] = v } } })
+      const fn = Function('location', 'window', 'document', script)
+      fn({ pathname: p, hostname }, { sessionStorage: { getItem: () => null } }, { documentElement: { setAttribute: (k, v) => { attrs[k] = v } } })
       return attrs['data-gate'] !== 'locked'
     }
-    const runTheme = p => {
+    const runTheme = (p, hostname = 'newcutestock.vercel.app', script = THEME) => {
       const attrs = {}
-      Function('location', 'document', TH.SHOP_THEME_BOOT_SCRIPT)({ pathname: p }, { documentElement: { setAttribute: (k, v) => { attrs[k] = v } } })
+      Function('location', 'document', script)({ pathname: p, hostname }, { documentElement: { setAttribute: (k, v) => { attrs[k] = v } } })
       return attrs['data-shop']
     }
     const cases = [
@@ -299,10 +302,30 @@ export default async function core(t) {
     ]
     for (const [p, pub, viaMw, theme] of cases) {
       t.eq(EG.isPublicPath(p), pub, `isPublicPath(${p})`)
-      t.eq(runGate(p), pub, `ENTRY_GATE_BOOT_SCRIPT ไม่ล็อก ${p} = ${pub}`)
+      t.eq(runGate(p), pub, `entryGateBootScript ไม่ล็อก ${p} = ${pub}`)
+      t.eq(runGate(p, 'newcutestock.vercel.app', EG.entryGateBootScript()), pub, `entryGateBootScript() ไม่มีชื่อเว็บงาน ไม่ล็อก ${p} = ${pub}`)
       if (matcher) t.eq(matcher.test(p), viaMw, `middleware matcher ${p} = ${viaMw ? 'ตรวจ login' : 'ข้าม'}`)
       t.eq(TH.shopThemeForPath(p), theme, `shopThemeForPath(${p})`)
-      t.eq(runTheme(p), theme, `SHOP_THEME_BOOT_SCRIPT(${p})`)
+      t.eq(runTheme(p), theme, `shopThemeBootScript(${p})`)
     }
+    // ชื่อเว็บเฉพาะงาน (maxbewwedding.vercel.app): ทุก path = หน้าแขก → ไม่ล็อก + ธีมผังงานแต่ง (บอสสแกน QR แล้วค้างหน้าตรวจสอบการเข้าระบบ 07/12/2569)
+    t.ok(SEAT_HOSTS.includes('maxbewwedding.vercel.app'), 'มีชื่อเว็บงาน แม็ก & บิว')
+    for (const host of SEAT_HOSTS) {
+      for (const p of ['/', '/t/abc', '/p/0123456789abcdef', '/rsvp', '/dashboard']) {
+        t.eq(runGate(p, host), true, `ชื่อเว็บงาน ${host}${p} ไม่ล็อก`)
+        t.eq(runGate(p, host.toUpperCase()), true, `ชื่อเว็บงานตัวพิมพ์ใหญ่ ${host}${p} ไม่ล็อก`)
+        t.eq(runTheme(p, host), 'seating', `ชื่อเว็บงาน ${host}${p} = ธีม seating`)
+      }
+      t.eq(runGate('/', host, EG.entryGateBootScript()), false, `ไม่ส่งรายชื่อเว็บ → ${host}/ ล็อกตามเดิม (ยืนยันว่า layout ต้องส่ง)`)
+    }
+    // ชื่อเว็บอื่น/คล้าย ยังล็อกตามเดิม
+    for (const host of ['newcutestock.vercel.app', 'evil-maxbewwedding.vercel.app', 'maxbewwedding.vercel.app.evil.com', 'localhost']) {
+      t.eq(runGate('/', host), false, `${host}/ ยังล็อก`)
+      t.eq(runGate('/dashboard', host), false, `${host}/dashboard ยังล็อก`)
+      t.eq(runTheme('/', host), 'newcute', `${host}/ ธีม newcute`)
+    }
+    // ชื่อเว็บแปลก ๆ ถูกกรองทิ้ง (กันสคริปต์เสีย)
+    t.eq(runGate('/', 'x', EG.entryGateBootScript(["x'];alert(1);//", 'x'])), true, 'กรองชื่อเว็บที่มีอักษรแปลก')
+    t.ok(!EG.entryGateBootScript(["a'b", '</script>']).includes('</script>'), 'ไม่มี </script> ในสคริปต์')
   })
 }

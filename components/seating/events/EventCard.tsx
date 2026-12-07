@@ -44,7 +44,7 @@ export default function EventCard({ e, today }: { e: SeatEventSummary; today: st
           </p>
         )}
         <p className="text-sm text-gray-600">
-          {e.parties} กลุ่ม · {e.people_expected} คน · จัดโต๊ะแล้ว {pct}%
+          แขก {e.people_expected} คน · จัดโต๊ะแล้ว {pct}%
         </p>
         {isToday && (
           <p className="text-sm font-semibold text-gray-900">เช็คอินแล้ว {e.checked_in_people}/{e.people_expected} คน</p>
