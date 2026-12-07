@@ -97,6 +97,11 @@ export interface PanZoom {
   detail: number
   /** ช่วงที่วาดชื่อ/เก้าอี้ (ส่งให้ LayoutSvg.cullBox — พิกัดมุมมอง) คงที่เหมือน detail ; ยังไม่รู้ขนาดจอ = null (วาดทุกชิ้น) */
   cullBox: BBox | null
+  /**
+   * กำลังถ่างนิ้วอยู่ (ซูมเปลี่ยนเกิน 1 ขั้นของ detail ระหว่างที่ detail ถูกคงไว้) — ส่งให้ LayoutSvg.zooming
+   * หน้าแขกซ่อนป้ายชื่อ/รหัสบนชิประหว่างนั้น (ตัวอักษรที่ต้องจัดใหม่ทุกเฟรมคือต้นทุนหลักของการถ่างนิ้วบนมือถือรุ่นเก่า)
+   */
+  zooming: boolean
   /** ขนาดจริงของ <svg> บนจอ (พิกเซล) — ยังไม่รู้ = 0 × 0 */
   size: { w: number; h: number }
   /** props ที่ต้องกระจายใส่ <svg> (รวม ref) */
@@ -633,6 +638,11 @@ export default function usePanZoom(opts: PanZoomOptions): PanZoom {
   const liveShown: Shown = { detail: quantizeDetail(pxPerM), cull: cullBoxFor(vb, size) }
   const view = freezeView(shown.current ?? liveShown, liveShown, holding, settled)
   shown.current = view
+  // กำลังถ่างนิ้ว: นิ้วยังแตะ (ยังไม่นิ่ง) และซูมห่างจากตอนเริ่มท่าจนระดับรายละเอียดที่ปัดแล้วไม่ตรงกับที่วาดอยู่ — ค้างไว้จนนิ่ง/ปล่อยนิ้ว
+  //   (ลากนิ้วเดียวไม่นับ ; ถ่างกลับมาที่เดิมกลางท่าไม่สลับไปมา)
+  const zoomLatch = useRef(false)
+  if (!holding || settled) zoomLatch.current = false
+  else if (liveShown.detail !== view.detail) zoomLatch.current = true
 
   const bind: PanZoomBind = {
     ref: refCb,
@@ -654,6 +664,7 @@ export default function usePanZoom(opts: PanZoomOptions): PanZoom {
     pxPerM,
     detail: view.detail,
     cullBox: view.cull,
+    zooming: zoomLatch.current,
     size,
     bind,
     fit: () => { touched.current = false; fit() },

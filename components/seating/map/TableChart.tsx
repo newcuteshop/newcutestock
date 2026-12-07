@@ -8,6 +8,7 @@ import type { KeyboardEvent, MouseEvent } from 'react'
 import type { LayoutItem } from '@/lib/seating'
 import { CHAIR_GAP, chairRadius, chairSlots, seatLabel } from '@/lib/seatingChairs'
 import { itemBBox } from '@/lib/seatingGeo'
+import type { AccentKey, MapVariant } from '@/lib/seatingTheme'
 import ItemShape, { type ChairMark } from './ItemShape'
 
 export interface TableChartProps {
@@ -23,6 +24,10 @@ export interface TableChartProps {
   sideTags?: boolean
   ariaLabel: string
   className?: string
+  /** 'print' = ใบพิมพ์ (หมึกน้อย ขอบเข้ม อ่านได้แม้พิมพ์ขาวดำ) */
+  variant?: MapVariant
+  /** สีโซนของโต๊ะจากผังทั้งงาน (mapPlan(...).byId.get(id).accent) — โต๊ะรหัสตัวเลขในโซนได้สีเดียวกับบนแผนที่ ; ไม่ส่ง = ดูจากรหัสโต๊ะอย่างเดียว */
+  accent?: AccentKey | null
 }
 
 function r3(n: number): number {
@@ -31,6 +36,7 @@ function r3(n: number): number {
 
 export default function TableChart({
   item, marks = null, viewRot = 0, widthPx = 320, maxHeightPx, interactive = false, onChairTap, seatNumbers = true, sideTags = false, ariaLabel, className,
+  variant = 'screen', accent = null,
 }: TableChartProps) {
   const r = chairRadius(item)
   const grow = 2 * (CHAIR_GAP + 2 * r) + 0.3 + (sideTags ? 0.8 : 0)
@@ -85,7 +91,7 @@ export default function TableChart({
     >
       <title>{ariaLabel}</title>
       <g transform={viewRot ? `rotate(${viewRot})` : undefined}>
-        <ItemShape item={local} detail={pxPerM} viewRot={viewRot} chairMarks={marks} seatNumbers={seatNumbers} />
+        <ItemShape item={local} detail={pxPerM} viewRot={viewRot} chairMarks={marks} seatNumbers={seatNumbers} variant={variant} accent={accent} />
         {sideTags && item.shape === 'rect' && (
           <g transform={rot ? `rotate(${rot})` : undefined} aria-hidden="true">
             {([-1, 1] as const).map(sign => {

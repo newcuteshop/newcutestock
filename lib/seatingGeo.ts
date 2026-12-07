@@ -93,18 +93,22 @@ const BACKDROP_TYPES = new Set(['zone', 'building', 'water', 'label'])
 
 /**
  * ชิ้นที่แตะโดนที่จุด pt: โต๊ะมาก่อน → ของทั่วไป → โซน/อาคาร/บ่อน้ำ/ข้อความ (พื้นหลัง)
- * ในกลุ่มเดียวกันเลือกชิ้นที่วาดทีหลัง (อยู่บนสุด) ; ไม่โดนอะไร → null
+ * ในกลุ่มเดียวกันเลือกชิ้นที่อยู่บนสุดของภาพ: ชั้นการวาดสูงกว่า (rank — ผังสีวาดเป็นชั้น ไม่ใช่ตามลำดับในรายการ
+ * เช่น โซนในอาคารอยู่บนหลังคา) แล้วจึงชิ้นที่อยู่ท้ายรายการ ; ไม่ส่ง rank = ตามลำดับในรายการอย่างเดียว ; ไม่โดนอะไร → null
  */
-export function hitTest<T extends ItemGeom & { type: string }>(items: readonly T[], pt: Pt): T | null {
+export function hitTest<T extends ItemGeom & { type: string }>(items: readonly T[], pt: Pt, rank?: (it: T) => number): T | null {
   let table: T | null = null
   let normal: T | null = null
   let back: T | null = null
+  let normalRank = -Infinity
+  let backRank = -Infinity
   for (let i = items.length - 1; i >= 0; i--) {
     const it = items[i]
     if (!pointInItem(it, pt)) continue
     if (it.type === 'table') { if (!table) table = it; break }
-    if (BACKDROP_TYPES.has(it.type)) { if (!back) back = it }
-    else if (!normal) normal = it
+    const r = rank ? rank(it) : 0
+    if (BACKDROP_TYPES.has(it.type)) { if (r > backRank) { back = it; backRank = r } }
+    else if (r > normalRank) { normal = it; normalRank = r }
   }
   return table ?? normal ?? back
 }

@@ -66,6 +66,7 @@ const PlanDoc = forwardRef<HTMLDivElement, {
         showGrid
         showDimensions
         pxPerM={30}
+        variant="print"
         bgUrl={bg && doc.bg ? seatPublicUrl(doc.bg.path) : null}
         ariaLabel={`แปลนจัดโต๊ะ ${coupleTitle(event)}`}
         style={{ display: 'block', width: '100%', height: u(148) }}

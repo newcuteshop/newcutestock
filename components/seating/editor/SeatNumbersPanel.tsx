@@ -12,6 +12,7 @@ import {
 } from '@/lib/seatingChairs'
 import type { ChairMark } from '@/components/seating/map/ItemShape'
 import TableChart from '@/components/seating/map/TableChart'
+import { mapPlan } from '@/components/seating/map/mapPlan'
 import ChairButtonGrid, { useBoxWidth } from '@/components/seating/map/ChairButtonGrid'
 import { patchItems } from './ops'
 import { NumField, Segmented, SwitchRow, TextField } from './fields'
@@ -157,6 +158,7 @@ export default function SeatNumbersPanel({
               onChairTap={tap}
               widthPx={chartW}
               maxHeightPx={360}
+              accent={mapPlan(doc.items).byId.get(item.id)?.accent}
               ariaLabel={`ผังที่นั่งโต๊ะ ${code}`.trim()}
             />
           </div>

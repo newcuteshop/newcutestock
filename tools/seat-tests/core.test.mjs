@@ -90,6 +90,14 @@ export default async function core(t) {
     t.eq(G.hitTest([zone, plant], { x: 10, y: 10.5 })?.id, plant.id, 'ของทั่วไปมาก่อนโซน')
     t.eq(G.hitTest([zone], { x: 15, y: 15 })?.id, zone.id, 'เหลือแต่โซน')
     t.eq(G.hitTest([zone], { x: 50, y: 50 }), null, 'ไม่โดนอะไร')
+    // ผังสีวาดเป็นชั้น: โซนในอาคารวาดทับหลังคา → แตะแล้วได้โซน แม้อาคารอยู่ท้ายรายการ (rank = ชั้นการวาด)
+    const hall = { id: uuidN(6), type: 'building', x: 10, y: 10, w: 12, h: 8, rot: 0 }
+    const inner = { id: uuidN(7), type: 'zone', x: 10, y: 10, w: 6, h: 4, rot: 0 }
+    const layer = { [inner.id]: 2, [hall.id]: 1 }
+    t.eq(G.hitTest([inner, hall], { x: 10, y: 10 })?.id, hall.id, 'ไม่ส่ง rank = ตามลำดับรายการ (เดิม)')
+    t.eq(G.hitTest([inner, hall], { x: 10, y: 10 }, x => layer[x.id] ?? 0)?.id, inner.id, 'ส่ง rank = ชั้นที่วาดบนสุดก่อน')
+    t.eq(G.hitTest([inner, hall], { x: 15, y: 13 }, x => layer[x.id] ?? 0)?.id, hall.id, 'นอกโซน = อาคาร')
+    t.eq(G.hitTest([table, inner, hall], { x: 10, y: 10 }, x => layer[x.id] ?? 0)?.id, table.id, 'โต๊ะยังมาก่อน')
     t.eq(G.focusViewBox({ x: 10, y: 20 }, 10), { x: 0, y: 10, w: 20, h: 20 }, 'โฟกัสรัศมี 10 ม.')
     const v180 = G.viewTransform({ room: { w: 56, d: 66 }, view_rot: 180 })
     t.eq(G.focusViewBox({ x: 10, y: 20 }, 5, v180), { x: 41, y: 41, w: 10, h: 10 }, 'โฟกัสในมุมมองที่หมุน 180°')

@@ -16,6 +16,7 @@ import type { ChairMark } from '@/components/seating/map/ItemShape'
 import { focusViewBox, viewTransform } from '@/lib/seatingGeo'
 import LayoutSvg from '@/components/seating/map/LayoutSvg'
 import TableChart from '@/components/seating/map/TableChart'
+import { mapPlan } from '@/components/seating/map/mapPlan'
 import { seatErrorText, seatRpc } from '@/components/seating/rpc'
 import { useSeatEvent } from '@/components/seating/store/EventStore'
 import Stepper from './Stepper'
@@ -194,6 +195,7 @@ export default function CheckinDialog({
               {seatText && chairMarks && (
                 <div className="mt-2 w-full max-w-[260px]">
                   <TableChart item={table} marks={chairMarks.marks} viewRot={view.rot} widthPx={260} maxHeightPx={150}
+                    accent={mapPlan(event.layout.items).byId.get(table.id)?.accent}
                     ariaLabel={`ผังที่นั่งโต๊ะ ${tableCode(table)} ที่นั่ง ${seatText}`} />
                 </div>
               )}

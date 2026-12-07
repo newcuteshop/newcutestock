@@ -1,11 +1,12 @@
 'use client'
-// ===== ตัวแก้ผัง: แผงห้อง (ไม่ได้เลือกชิ้นใด) — ขนาดห้อง, ช่องกริด, ทิศแผนที่ของแขก (+ตัวอย่าง), สรุปโต๊ะ/ที่นั่ง, พื้นหลัง, เครื่องมือ =====
+// ===== ตัวแก้ผัง: แผงห้อง (ไม่ได้เลือกชิ้นใด) — ขนาดห้อง, ช่องกริด, ทิศแผนที่ของแขก (+ตัวอย่าง), สรุปโต๊ะ/ที่นั่ง, พื้นหลัง, เครื่องมือ, คำอธิบายสี =====
 import type { ReactNode } from 'react'
 import { ImageIcon } from 'lucide-react'
 import { ICON_SM } from '@/components/theme/icons'
 import { LAYOUT_LIMITS, tablesOf, type LayoutDoc, type SeatTableFill } from '@/lib/seating'
 import { mainEntrance, viewTransform } from '@/lib/seatingGeo'
 import LayoutSvg from '@/components/seating/map/LayoutSvg'
+import MapLegend from '@/components/seating/map/MapLegend'
 import { NumField, Segmented } from './fields'
 
 const GRIDS = [{ value: 0.25, label: '0.25 ม.' }, { value: 0.5, label: '0.5 ม.' }, { value: 1, label: '1 ม.' }] as const
@@ -84,6 +85,9 @@ export default function RoomPanel({
         <span className="field-label">เครื่องมือ</span>
         <div className="grid gap-2">{tools}</div>
       </div>
+
+      {/* 07/12/2569 คำอธิบายสีของผังแบบ "2 มิติ สีสันชัด" — ผังของงานที่มีแขก = สีสถานะโต๊ะ (เหมือนในผัง) ; ผังสถานที่ = สีเก้าอี้ตามโซน */}
+      <MapLegend items={doc.items} mode={eventMode && fills ? 'state' : 'staff'} layout="full" narrow />
     </div>
   )
 }

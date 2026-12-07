@@ -89,7 +89,7 @@ export default function TableSheetDoc({
             </p>
             {hasSeatNumbers(t.table) && (
               <div style={{ margin: `${u(1)} 0` }}>
-                <TableChart item={t.table} widthPx={260} ariaLabel={`ผังที่นั่งโต๊ะ ${t.code}`} sideTags />
+                <TableChart item={t.table} widthPx={260} ariaLabel={`ผังที่นั่งโต๊ะ ${t.code}`} sideTags variant="print" />
               </div>
             )}
             <ul style={{ marginTop: u(1), fontSize: u(3) }}>

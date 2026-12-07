@@ -16,6 +16,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type
 import type { LayoutDoc, LayoutItem, SeatTableFill } from '@/lib/seating'
 import { docBBox, focusViewBox, hitTest, itemBBox, rotatePoint, snap, type BBox, type Pt } from '@/lib/seatingGeo'
 import LayoutSvg from '@/components/seating/map/LayoutSvg'
+import { mapPlan } from '@/components/seating/map/mapPlan'
 import usePanZoom, { type TouchJudge } from '@/components/seating/map/usePanZoom'
 import { patchItems, r3 } from './ops'
 import { judgeTouchList, unmatchedTouches } from '@/lib/seatingPanZoomCore'
@@ -273,7 +274,9 @@ export default function EditorCanvas({
       g.current = { kind: 'tap', pid: info.id, id: null, startClient: { x: info.x, y: info.y }, t: info.t, additive: false }
       return
     }
-    const hit = hitTest(d.items, pt)
+    // ชั้นการวาดของผังสี (โซนในอาคารอยู่บนหลังคา ฯลฯ) — แตะแล้วได้ชิ้นที่เห็นอยู่บนสุด
+    const plan = mapPlan(d.items)
+    const hit = hitTest(d.items, pt, it => plan.byId.get(it.id)?.layer ?? 0)
     if (hit && !hit.locked && !o.boxMode) {
       decision.current = 'mine'
       if (additive) {
@@ -458,6 +461,9 @@ export default function EditorCanvas({
       {items.map(it => (it.locked || it.fixed) && <LockBadge key={`l-${it.id}`} item={it} unit={unit} />)}
       {selItems.map(it => (
         <g key={`s-${it.id}`} transform={`translate(${it.x} ${it.y})${it.rot ? ` rotate(${it.rot})` : ''}`} style={{ pointerEvents: 'none' }}>
+          {/* เส้นขาวใต้เส้นประ: กรอบที่เลือกเห็นชัดบนพื้นหญ้า/หลังคา/พื้นกรวดของผังสี (07/12/2569) */}
+          <rect x={-it.w / 2 - 3 * unit} y={-it.h / 2 - 3 * unit} width={it.w + 6 * unit} height={it.h + 6 * unit}
+            style={{ fill: 'none', stroke: '#FFFFFF' }} strokeWidth={3.5} vectorEffect="non-scaling-stroke" />
           <rect x={-it.w / 2 - 3 * unit} y={-it.h / 2 - 3 * unit} width={it.w + 6 * unit} height={it.h + 6 * unit}
             style={{ fill: 'none', stroke: 'rgb(var(--c-brand-600))' }} strokeWidth={1.5} strokeDasharray="5 3" vectorEffect="non-scaling-stroke" />
         </g>
@@ -505,6 +511,8 @@ export default function EditorCanvas({
         showGrid
         showEntrance
         objectLabels={showNames}
+        fitCodes={false}
+        labelItems={liveItems ? doc.items : null}
         viewBox={pz.viewBox}
         pxPerM={detail}
         cullBox={pz.cullBox}
@@ -580,7 +588,7 @@ function LockBadge({ item, unit }: { item: LayoutItem; unit: number }) {
   const s = 14 * unit
   return (
     <g transform={`translate(${b.x + b.w - s * 1.1} ${b.y + s * 0.1}) scale(${s / 24})`} style={{ pointerEvents: 'none' }}>
-      <rect x={0} y={0} width={24} height={24} rx={5} style={{ fill: 'rgb(var(--c-gray-700))' }} />
+      <rect x={0} y={0} width={24} height={24} rx={5} style={{ fill: 'rgb(var(--c-gray-700))', stroke: '#FFFFFF' }} strokeWidth={1.5} vectorEffect="non-scaling-stroke" />
       <path d={LOCK_PATH} transform="translate(2.4 1.6) scale(0.8)" style={{ fill: 'none', stroke: '#FFFFFF' }} strokeWidth={2.4}
         strokeLinecap="round" strokeLinejoin="round" />
     </g>

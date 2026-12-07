@@ -11,6 +11,7 @@ import { ICON_SM } from '@/components/theme/icons'
 import { isTable, type LayoutDoc, type SeatTableFill } from '@/lib/seating'
 import { docBBox, itemBBox } from '@/lib/seatingGeo'
 import LayoutSvg from '@/components/seating/map/LayoutSvg'
+import MapLegend from '@/components/seating/map/MapLegend'
 import usePanZoom from '@/components/seating/map/usePanZoom'
 import { seatPublicUrl } from '@/components/seating/storage'
 
@@ -61,42 +62,46 @@ export default function AssignMap({
   }
 
   return (
-    <div className="relative overflow-hidden rounded-xl border border-gray-200 bg-white" onClick={onNearMiss}>
-      <LayoutSvg
-        ref={setRef}
-        style={{ ...style, height: 'min(64dvh, 640px)', width: '100%', display: 'block' }}
-        svgProps={handlers}
-        viewBox={pz.viewBox}
-        pxPerM={pz.detail}
-        livePxPerM={pz.pxPerM}
-        cullBox={pz.cullBox}
-        doc={doc}
-        viewRotation={0}
-        bgUrl={bgUrl}
-        showGrid
-        fills={fills}
-        highlightId={highlightId}
-        highlightLabel=""
-        showEntrance
-        objectLabels={false}
-        ariaLabel="ผังงาน — แตะโต๊ะเพื่อเลือกแขกลงโต๊ะ หรือจัดแขกที่เลือกไว้"
-        onItemClick={(it, e) => {
-          if (!isTable(it)) return
-          e.preventDefault()
-          onTableTap(it.id)
-        }}
-      />
-      <div className="absolute right-2 top-2 flex flex-col gap-2">
-        <button type="button" className="btn-icon bg-white" aria-label="ซูมเข้า" onClick={() => pz.zoomBy(0.7)}>
-          <Plus {...ICON_SM} />
-        </button>
-        <button type="button" className="btn-icon bg-white" aria-label="ซูมออก" onClick={() => pz.zoomBy(1 / 0.7)}>
-          <Minus {...ICON_SM} />
-        </button>
-        <button type="button" className="btn-icon bg-white" aria-label="ดูทั้งผัง" onClick={() => pz.fit()}>
-          <Maximize {...ICON_SM} />
-        </button>
+    <div>
+      <div className="relative overflow-hidden rounded-xl border border-gray-200 bg-white" onClick={onNearMiss}>
+        <LayoutSvg
+          ref={setRef}
+          style={{ ...style, height: 'min(64dvh, 640px)', width: '100%', display: 'block' }}
+          svgProps={handlers}
+          viewBox={pz.viewBox}
+          pxPerM={pz.detail}
+          livePxPerM={pz.pxPerM}
+          cullBox={pz.cullBox}
+          doc={doc}
+          viewRotation={0}
+          bgUrl={bgUrl}
+          showGrid
+          fills={fills}
+          highlightId={highlightId}
+          highlightLabel=""
+          showEntrance
+          objectLabels={false}
+          ariaLabel="ผังงาน — แตะโต๊ะเพื่อเลือกแขกลงโต๊ะ หรือจัดแขกที่เลือกไว้"
+          onItemClick={(it, e) => {
+            if (!isTable(it)) return
+            e.preventDefault()
+            onTableTap(it.id)
+          }}
+        />
+        <div className="absolute right-2 top-2 flex flex-col gap-2">
+          <button type="button" className="btn-icon bg-white" aria-label="ซูมเข้า" onClick={() => pz.zoomBy(0.7)}>
+            <Plus {...ICON_SM} />
+          </button>
+          <button type="button" className="btn-icon bg-white" aria-label="ซูมออก" onClick={() => pz.zoomBy(1 / 0.7)}>
+            <Minus {...ICON_SM} />
+          </button>
+          <button type="button" className="btn-icon bg-white" aria-label="ดูทั้งผัง" onClick={() => pz.fit()}>
+            <Maximize {...ICON_SM} />
+          </button>
+        </div>
       </div>
+      {/* 07/12/2569 คำอธิบายสีสถานะโต๊ะ (ว่าง/ใกล้เต็ม/เต็ม/เกิน) — สีเดียวกับพื้นโต๊ะในผัง */}
+      <MapLegend items={doc.items} mode="state" layout="strip" className="mt-1.5" />
     </div>
   )
 }

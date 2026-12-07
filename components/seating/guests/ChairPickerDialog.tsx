@@ -18,6 +18,7 @@ import { thaiCollator } from '@/lib/seatingSearch'
 import { useSeatEvent } from '@/components/seating/store/EventStore'
 import type { ChairMark } from '@/components/seating/map/ItemShape'
 import TableChart from '@/components/seating/map/TableChart'
+import { mapPlan } from '@/components/seating/map/mapPlan'
 import ChairButtonGrid, { useBoxWidth } from '@/components/seating/map/ChairButtonGrid'
 import { needZeroReason, tableItemOf } from './chairMoves'
 import type { AssignMove, AssignOpts, AssignOutcome, Notify } from './useAssign'
@@ -316,7 +317,7 @@ export default function ChairPickerDialog({
       )}
 
       <div ref={chartBox} className="rounded-lg border border-gray-200 bg-white p-2">
-        <TableChart item={item} marks={marks} interactive sideTags onChairTap={tap} ariaLabel={`ผังที่นั่งโต๊ะ ${code}`}
+        <TableChart item={item} marks={marks} interactive sideTags onChairTap={tap} accent={event ? mapPlan(event.layout.items).byId.get(item.id)?.accent : null} ariaLabel={`ผังที่นั่งโต๊ะ ${code}`}
           widthPx={Math.min(420, chartW)} maxHeightPx={360} />
       </div>
 

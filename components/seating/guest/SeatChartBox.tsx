@@ -5,16 +5,20 @@ import { useMemo } from 'react'
 import type { LayoutItem, SeatPublicChair, SeatPublicItem } from '@/lib/seating'
 import type { ChairMark } from '@/components/seating/map/ItemShape'
 import TableChart from '@/components/seating/map/TableChart'
+import { mapPlan } from '@/components/seating/map/mapPlan'
 import { t } from './i18n'
 
 export default function SeatChartBox({
   item,
   chairs,
   viewRot = 0,
+  items = null,
 }: {
   item: SeatPublicItem | null
   chairs: readonly SeatPublicChair[]
   viewRot?: number
+  /** ของทั้งผัง (สีโซนของโต๊ะให้ตรงกับแผนที่) */
+  items?: readonly SeatPublicItem[] | null
 }) {
   const marks = useMemo(() => {
     const m: Record<string, ChairMark> = {}
@@ -31,6 +35,7 @@ export default function SeatChartBox({
         widthPx={300}
         maxHeightPx={240}
         seatNumbers={false}
+        accent={items ? mapPlan(items).byId.get(item.id)?.accent : null}
         ariaLabel={t('seat_chart_note')}
         className="[&_text]:font-extrabold"
       />

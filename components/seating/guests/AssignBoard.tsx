@@ -133,7 +133,11 @@ export default function AssignBoard({
       const first = partiesById.get(ids[0])
       return ids.length > 1 ? `${first?.name ?? ''} และอีก ${ids.length - 1}` : first?.name ?? ''
     },
-    onDrop: (ids, t: DropTarget) => { void move(ids, t.kind === 'table' ? t.tableId : null) },
+    onDrop: (ids, t: DropTarget) => {
+      // ปล่อยบนสิ่งที่ไม่ใช่โต๊ะในผังนี้ (เช่น รูปตัวอย่างในคำอธิบายสี) = ไม่ทำอะไร — ไม่ส่งรหัสโต๊ะปลอมไปที่เซิร์ฟเวอร์
+      if (t.kind === 'table' && !options.some(o => o.id === t.tableId)) return
+      void move(ids, t.kind === 'table' ? t.tableId : null)
+    },
   })
 
   const onChipTap = useCallback((id: string) => {

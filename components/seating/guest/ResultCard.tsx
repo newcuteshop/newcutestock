@@ -106,7 +106,7 @@ export default function ResultCard({
           )}
           {chairs && (
             <Suspense fallback={null}>
-              <SeatChartBox item={tableItem} chairs={chairs} viewRot={viewRot} />
+              <SeatChartBox item={tableItem} chairs={chairs} viewRot={viewRot} items={items} />
             </Suspense>
           )}
           <Suspense fallback={null}>

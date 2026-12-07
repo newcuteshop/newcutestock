@@ -15,12 +15,24 @@
 //   แต่นิ้วนิ่งครบ SETTLE_MS = ชื่อโต๊ะ/เก้าอี้ขึ้นตามซูมเลย (ไม่ต้องยกนิ้ว) ; ซูมใกล้ = วาดชื่อ/เก้าอี้เฉพาะรอบจอ (pz.cullBox)
 //   นิ้วที่วางนอกแผนที่ร่วมถ่างได้ (outsideTouches) — แผนที่เตี้ยกว่าจอ ถ่างออกนิ้วมักเลยขอบ
 //   แตะสองครั้งใกล้โต๊ะของแขก = ซูมแล้วขยับให้กรอบแดง + ป้ายยังอยู่ในจอ (adjustZoom — เดิมป้ายหลุดขอบบน)
+//   ป้าย "โต๊ะของคุณ / A21" ≥ 14px บนจอ ไปด้านที่ไม่ทับโต๊ะอื่น — markBox คิดด้วยค่าชุดเดียวกับ LayoutSvg (highlightFs/highlightLines/otherTableBoxes)
+//   ป้ายชื่อโซน/อาคารเริ่มวาดหลังรู้ขนาดจอ (placeLabels) — HTML จากเซิร์ฟเวอร์ไม่มีป้ายที่ตัดบรรทัดไทยด้วย Intl.Segmenter (hydrate ไม่ผิดเพี้ยน)
+//   ระหว่างถ่างนิ้ว (pz.zooming) ซ่อนตัวอักษร .zoom-hide: ป้ายชื่อโซน/อาคาร · รหัสบนชิปโต๊ะ · ชื่อในตัวของ · คำว่า "ทางเข้า"
+//   (ขึ้นใหม่ตอนนิ่ง/ปล่อยนิ้ว — ตำแหน่งตามซูมใหม่อยู่แล้ว) : ตัวอักษรแต่ละขนาดต้องสร้างฟอนต์/จัดใหม่ทุกเฟรมที่ซูมเปลี่ยน = ต้นทุนหลัก
+//   ซ่อนทั้งกลุ่ม .zoom-hide และ <text> ข้างในกลุ่มโดยตรง (Chrome ยังคิดตัวอักษรในกลุ่มที่ซ่อนทุกเฟรม — วัดแล้วช้าเกือบเท่าไม่ซ่อน)
+//   บนมือถือรุ่นเก่า (วัด 07/12/2569 CPU ช้าลง 4 เท่า: ไม่ซ่อน = ถ่างจากทั้งผังถึงสุดช้ากว่าแบบเดิม 1.3–2 เท่า) ;
+//   แบบเดิม (ก่อนผังสี) ก็ไม่มีรหัสบนโต๊ะตอนดูทั้งผัง — กรอบแดง/ป้ายโต๊ะของคุณ/เก้าอี้แดง/หมุดทางเข้ายังอยู่ตลอด
+// - 07/12/2569 หน้าตาผังแบบ "2 มิติ สีสันชัด" (บอสเลือก) + คำอธิบายสีใต้ปุ่ม (MapLegend: มือถือ = แถบย่อ + ปุ่มดูทั้งหมด)
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { LayoutItem, SeatLandmark, SeatPublicChair } from '@/lib/seating'
 import { itemLandmark } from '@/lib/seatingItems'
 import { docBBox, fitViewBox, focusViewBox, itemBBox, mainEntrance, unionBBox, viewBBox, viewTransform, type BBox, type Pt } from '@/lib/seatingGeo'
-import LayoutSvg, { DEFAULT_HIGHLIGHT_LABEL, framePad, highlightGeometry, mapMarkFs, type PublicMap } from '@/components/seating/map/LayoutSvg'
+import LayoutSvg, {
+  DEFAULT_HIGHLIGHT_LABEL, framePad, highlightFs, highlightGeometry, highlightLines, mapMarkFs, type PublicMap,
+} from '@/components/seating/map/LayoutSvg'
+import { otherTableBoxes } from '@/components/seating/map/mapPlan'
 import type { ChairMark } from '@/components/seating/map/ItemShape'
+import MapLegend from '@/components/seating/map/MapLegend'
 import usePanZoom from '@/components/seating/map/usePanZoom'
 import { t } from './i18n'
 import { BTN_SECONDARY, Icon, ICON_BTN } from './ui'
@@ -46,9 +58,13 @@ function visibleBox(vb: BBox, size: Size): { box: BBox; s: number } {
   return { box: { x: vb.x - ox / s, y: vb.y - oy / s, w: size.w / s, h: size.h / s }, s }
 }
 
-/** กล่องของกรอบแดง + ป้ายเหนือโต๊ะ ที่มุมมองกว้าง vbW (ตรงกับที่ LayoutSvg วาด) */
-function markBox(table: BBox, vbW: number, label: string, pad: number): BBox {
-  const g = highlightGeometry(table, mapMarkFs(vbW), label, true, pad)
+/** โต๊ะที่เน้น: กล่องโต๊ะ + บรรทัดป้าย + ระยะกรอบ + โต๊ะอื่น/ขอบห้อง (ค่าชุดเดียวกับที่ส่งให้ LayoutSvg วาด) */
+type Mark = { table: BBox; lines: readonly string[]; pad: number; avoid: readonly BBox[]; bounds: BBox }
+
+/** กล่องของกรอบแดง + ป้ายข้างโต๊ะ ที่มุมมอง vb บนจอขนาด size (ตรงกับที่ LayoutSvg วาด: ขนาดป้ายตามพิกเซลจริงต่อเมตร) */
+function markBox(vb: BBox, size: Size, k: Mark): BBox {
+  const fs = highlightFs(vb.w, visibleBox(vb, size).s)
+  const g = highlightGeometry(k.table, { fs, lines: k.lines, red: true, minPad: k.pad, avoid: k.lines.length ? k.avoid : undefined, bounds: k.bounds })
   return g.badge ? unionBBox([g.frame, g.badge]) : g.frame
 }
 
@@ -61,9 +77,9 @@ function fitShift(lo: number, hi: number, a: number, b: number): number {
 }
 
 /** ต้องเลื่อนกรอบ/ป้ายไปเท่าไร (เมตร, ทิศ +x = เลื่อนมุมมองไปขวา) ให้อยู่ในจอ ไม่ชิดขอบ และไม่อยู่ใต้คอลัมน์ปุ่มซูม ; ใหญ่กว่าจอ = 0 */
-function markShift(vb: BBox, size: Size, table: BBox, label: string, pad: number): { dx: number; dy: number } {
+function markShift(vb: BBox, size: Size, mark: Mark): { dx: number; dy: number } {
   const { box: vis, s } = visibleBox(vb, size)
-  const k = markBox(table, vb.w, label, pad)
+  const k = markBox(vb, size, mark)
   const m = EDGE / s
   let dx = fitShift(vis.x + m, vis.x + vis.w - m, k.x, k.x + k.w)
   let dy = fitShift(vis.y + m, vis.y + vis.h - m, k.y, k.y + k.h)
@@ -82,11 +98,11 @@ function markShift(vb: BBox, size: Size, table: BBox, label: string, pad: number
 }
 
 /** มุมมองที่เปิดมา/กลับไปที่โต๊ะ: ถอยออก (ไม่เลื่อน — ทางเข้ายังอยู่ในจอ) จนกรอบ + ป้ายไม่ชนขอบและไม่อยู่ใต้ปุ่มซูม */
-function roomForMark(b0: BBox, size: Size, table: BBox, label: string, pad: number): BBox {
+function roomForMark(b0: BBox, size: Size, mark: Mark): BBox {
   if (!(size.w > 0 && size.h > 0)) return b0
   let b = b0
   for (let i = 0; i < 6; i++) {
-    const { dx, dy } = markShift(b, size, table, label, pad)
+    const { dx, dy } = markShift(b, size, mark)
     if (Math.abs(dx) < 0.01 && Math.abs(dy) < 0.01) return b
     const ax = Math.abs(dx)
     const ay = Math.abs(dy)
@@ -146,6 +162,13 @@ export default function GuestMap({
   const label = highlightLabel ?? DEFAULT_HIGHLIGHT_LABEL
   const hasChairs = !!target && !!chairs && chairs.length > 0
   const pad = framePad(target, hasChairs)
+  const mark = useMemo<Mark | null>(() => (target && targetBox ? {
+    table: targetBox,
+    lines: highlightLines(label, target),
+    pad,
+    avoid: otherTableBoxes(map.items, view, target.id),
+    bounds: { x: 0, y: 0, w: view.viewRoom.w, h: view.viewRoom.d },
+  } : null), [target, targetBox, label, pad, map.items, view])
   const chairMarks = useMemo(() => {
     if (!target || !chairs || chairs.length === 0) return null
     const marks: Record<string, ChairMark> = {}
@@ -165,11 +188,11 @@ export default function GuestMap({
 
   // แตะสองครั้งใกล้โต๊ะของแขก: ซูมรอบจุดที่แตะแล้วขยับให้กรอบแดง + ป้ายยังอยู่ในจอ (แบบเดียวกับปุ่มซูม) ; หลังซูมโต๊ะอยู่นอกจอ = ไม่ยุ่ง
   const adjustZoom = (next: BBox, sz: Size): BBox => {
-    if (!targetBox || !(sz.w > 0 && sz.h > 0)) return next
+    if (!targetBox || !mark || !(sz.w > 0 && sz.h > 0)) return next
     const vis = visibleBox(next, sz).box
     const c = { x: targetBox.x + targetBox.w / 2, y: targetBox.y + targetBox.h / 2 }
     if (c.x < vis.x || c.x > vis.x + vis.w || c.y < vis.y || c.y > vis.y + vis.h) return next
-    const { dx, dy } = markShift(next, sz, targetBox, label, pad)
+    const { dx, dy } = markShift(next, sz, mark)
     return { x: next.x + dx, y: next.y + dy, w: next.w, h: next.h }
   }
 
@@ -184,7 +207,7 @@ export default function GuestMap({
   }, [size.w, size.h])
 
   /** มุมมองรอบโต๊ะที่กรอบ + ป้ายเห็นครบ (ยังไม่รู้ขนาดจอ = กรอบเดิม) */
-  const tableView = (b: BBox): BBox => (targetBox ? roomForMark(b, size, targetBox, label, pad) : b)
+  const tableView = (b: BBox): BBox => (mark ? roomForMark(b, size, mark) : b)
 
   // มุมมองรอบโต๊ะที่ตั้งให้เอง (เปิดมา / กลับไปที่โต๊ะ / เปลี่ยนโต๊ะ) — ขนาดแผนที่เปลี่ยน (หมุนจอ, แถบของ LINE ยุบ/ขยาย ฯลฯ)
   // และผู้ใช้ยังไม่ได้เลื่อน/ซูมเอง → คำนวณใหม่ให้กรอบ + ป้ายยังไม่อยู่ใต้ปุ่มซูม ; เลื่อน/ซูมเองแล้ว = ไม่ยุ่ง
@@ -226,7 +249,7 @@ export default function GuestMap({
   //   ไม่มีโต๊ะ / โต๊ะอยู่นอกจอ / ยังไม่รู้ขนาดจอ → ซูมรอบกลางจอเหมือนเดิม
   function zoomButton(factor: number) {
     const cur = pz.viewBox
-    if (!targetBox || !(size.w > 0 && size.h > 0)) { pz.zoomBy(factor); return }
+    if (!targetBox || !mark || !(size.w > 0 && size.h > 0)) { pz.zoomBy(factor); return }
     const vis = visibleBox(cur, size).box
     const c = { x: targetBox.x + targetBox.w / 2, y: targetBox.y + targetBox.h / 2 }
     if (c.x < vis.x || c.x > vis.x + vis.w || c.y < vis.y || c.y > vis.y + vis.h) { pz.zoomBy(factor); return }
@@ -235,7 +258,7 @@ export default function GuestMap({
     const f = w / cur.w
     if (Math.abs(f - 1) < 1e-6) return
     const next = { x: c.x - (c.x - cur.x) * f, y: c.y - (c.y - cur.y) * f, w, h: cur.h * f }
-    const { dx, dy } = markShift(next, size, targetBox, label, pad)
+    const { dx, dy } = markShift(next, size, mark)
     pz.focus({ x: next.x + dx, y: next.y + dy, w: next.w, h: next.h })
   }
 
@@ -272,7 +295,9 @@ export default function GuestMap({
           chairMarks={chairMarks}
           landmark={landmark}
           ariaLabel={ariaLabel}
-          className="block h-[min(56dvh,560px)] min-h-[300px] w-full select-none [&_*]:pointer-events-none [&_text]:font-extrabold"
+          placeLabels={size.w > 0}
+          zooming={pz.zooming}
+          className="block h-[min(56dvh,560px)] min-h-[300px] w-full select-none [&_*]:pointer-events-none [&_text]:font-extrabold [&[data-zooming]_.zoom-hide]:hidden [&[data-zooming]_.zoom-hide_text]:hidden"
         />
         <div className="absolute right-2 top-2 flex flex-col gap-1.5">
           <button type="button" className={ICON_BTN} aria-label={t('zoom_in')} onClick={() => zoomButton(0.7)}>
@@ -296,6 +321,14 @@ export default function GuestMap({
           </button>
         )}
       </div>
+      <MapLegend
+        items={map.items}
+        mode="guest"
+        mine={!!target}
+        mineText={target && highlightLabel ? `${highlightLabel} (กรอบแดง)` : undefined}
+        layout="responsive"
+        className="mt-3"
+      />
     </div>
   )
 }
