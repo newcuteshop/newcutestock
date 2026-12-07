@@ -427,6 +427,12 @@ export default async function (t) {
     t.ok(/setSnap\(source\)\s*\r?\n\s*try \{ onOpen\?\.\(\) \}/.test(btn), 'ปุ่มเรียก onOpen ตอนกดเปิด')
     t.ok(btn.includes('window.visualViewport') && /v\.scale > 1\.01/.test(btn) && btn.includes("addEventListener('scroll', onVv)") && btn.includes('style={box}'),
       'หน้าถูกถ่างซูม = กรอบวางทับส่วนที่เห็นบนจอ และตามเมื่อเลื่อน/ซูม')
+    t.ok(/zoom: vv \? 1 \/ vv\.scale : undefined/.test(btn) && /\['--m3d-z' as string\]: String\(1 \/ vv\.scale\)/.test(btn) &&
+      /\.m3d-bar\{[^}]*zoom:var\(--m3d-z,1\)\}/.test(t.readText('components/seating/map3d/styles.ts')),
+      'หน้าถูกถ่างซูม = หัวจอ + แถบล่างย่อด้วย CSS zoom (ขนาดบนจอเท่าปกติ) ; ไม่ซูม = zoom 1')
+    t.ok(/if \(!notice\) return[\s\S]{0,400}?onVv\(\)[\s\S]{0,160}?addEventListener\('scroll', onVv\)/.test(btn) &&
+      /vv \? \([\s\S]{0,300}?style=\{\{ left: vv\.left, top: vv\.top, width: vv\.width, height: vv\.height \}\}[\s\S]{0,200}?role="alert"/.test(btn),
+      'ข้อความแจ้งพังตอนหน้าถูกถ่างซูม = วางในส่วนที่เห็นบนจอ และตามเมื่อเลื่อน/ซูม')
     const viewer = t.readText('components/seating/map3d/Map3dViewer.tsx')
     t.ok(viewer.includes('let STAFF') && viewer.includes('SCENES.set(s.map,') && !viewer.includes('s.doc, key'), 'ฉากหลังร้านเก็บช่องเดียว (ไม่ผูกกับ doc ทุกชุดในประวัติย้อนกลับ)')
     const eng = t.readText('components/seating/map3d/engine.ts')

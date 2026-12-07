@@ -12,6 +12,7 @@
 // - หัวจอ/แถบล่าง/แผงคำอธิบายสีกันนิ้วซูมทั้งหน้า (touch-action) — Android/LINE Android ไม่มี gesturestart แบบ iOS
 // - 07/12/2569: หน้าถูกถ่างซูมทั้งหน้าอยู่ตอนกดเปิด (แขกซูมอ่านข้อความ) → กรอบผังวางทับ "ส่วนที่เห็นบนจอ" (visualViewport) แทนทั้งหน้า
 //   (เดิมกรอบเต็มหน้าแต่เห็นแค่บางส่วน ปุ่ม "ปิด" อยู่นอกจอ และถ่างซูมออกไม่ได้เพราะกรอบกันนิ้วซูมทั้งหน้า) — ตามส่วนที่เห็นตลอดที่เปิด
+//   หัวจอ/แถบล่างย่อด้วย CSS zoom ตามอัตราซูมของหน้า (ขนาดบนจอเท่าปกติ) ; ข้อความแจ้งพังก็วางในส่วนที่เห็นบนจอ (ไม่หลุดไปล่างสุดของหน้า)
 // - onOpen: ผู้ใช้ปุ่มรู้ตอนกดเปิด (หน้าแขก: แผนที่ 2 มิติทิ้งนิ้วที่ยังแตะค้าง — ไม่เลื่อนแผนที่ที่ถูกบังอยู่)
 // - ก่อนรู้ว่ารองรับ CSS 3D (ตอน SSR/ก่อน mount) แสดงปุ่มล่องหนขนาดเท่ากันไว้ก่อน — ปุ่มโผล่ทีหลังไม่ดันเนื้อหา/แผนที่ลง
 import { Component, Suspense, lazy, useCallback, useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from 'react'
@@ -41,18 +42,20 @@ function supports3d(): boolean {
 
 const FOCUSABLE = 'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])'
 
-/** กล่องบนจอในพิกัดของ position: fixed */
-type VvBox = { left: number; top: number; width: number; height: number }
+/** กล่องบนจอในพิกัดของ position: fixed ; scale = อัตราที่หน้าถูกถ่างซูม */
+type VvBox = { left: number; top: number; width: number; height: number; scale: number }
 
 /** หน้าถูกถ่างซูมทั้งหน้าอยู่ไหม → ส่วนที่เห็นบนจอ (visualViewport) ; ไม่ได้ซูม/ไม่รู้ = null (กรอบเต็มหน้าแบบเดิม) */
 function zoomedViewport(): VvBox | null {
   const v = typeof window !== 'undefined' ? window.visualViewport : null
   if (!v || !(v.scale > 1.01) || !(v.width > 0) || !(v.height > 0)) return null
-  return { left: v.offsetLeft, top: v.offsetTop, width: v.width, height: v.height }
+  return { left: v.offsetLeft, top: v.offsetTop, width: v.width, height: v.height, scale: v.scale }
 }
 
 const sameBox = (a: VvBox | null, b: VvBox | null): boolean =>
-  a === b || (!!a && !!b && a.left === b.left && a.top === b.top && a.width === b.width && a.height === b.height)
+  a === b || (!!a && !!b && a.left === b.left && a.top === b.top && a.width === b.width && a.height === b.height && a.scale === b.scale)
+
+const TOAST = 'z-[1000] flex items-center gap-2 rounded-lg bg-gray-900 py-1 pl-4 pr-1 text-[15px] text-white'
 
 const ICON_3D = (
   <svg width={20} height={20} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.75} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
@@ -186,11 +189,20 @@ export default function Map3dButton({ source, className, onOpen }: { source: Map
   // ปุ่มหายไปทั้งที่ผังเปิดอยู่ (หน้าเปลี่ยน) → ถอยประวัติขั้นของเราถ้ายังอยู่บนสุด
   useEffect(() => () => { popOwnEntry() }, [popOwnEntry])
 
-  // ข้อความแจ้งพังหายเองใน 6 วินาที
+  // ข้อความแจ้งพังหายเองใน 6 วินาที ; หน้าถูกถ่างซูมอยู่ = วางในส่วนที่เห็นบนจอ และตามเมื่อเลื่อน/ซูม (เดิมอยู่ล่างสุดของทั้งหน้า มองไม่เห็น)
   useEffect(() => {
     if (!notice) return
     const t = setTimeout(() => setNotice(false), 6000)
-    return () => clearTimeout(t)
+    const vvp = window.visualViewport
+    const onVv = (): void => { const n = zoomedViewport(); setVv(p => (sameBox(p, n) ? p : n)) }
+    onVv()
+    vvp?.addEventListener('resize', onVv)
+    vvp?.addEventListener('scroll', onVv)
+    return () => {
+      clearTimeout(t)
+      vvp?.removeEventListener('resize', onVv)
+      vvp?.removeEventListener('scroll', onVv)
+    }
   }, [notice])
 
   if (ok === false) return null
@@ -205,7 +217,19 @@ export default function Map3dButton({ source, className, onOpen }: { source: Map
   }
   const sub = snap ? (snap.kind === 'guest' ? (heading && heading.fromGate && !heading.rotated ? 'มองจากทางเข้า' : '') : snap.title || 'ผังทั้งหมด รวมของที่ซ่อนจากแขก') : ''
   // หน้าถูกถ่างซูมอยู่ = วางทับส่วนที่เห็นบนจอ (ทับค่า inset-0 / 100dvh ของคลาส)
-  const box: CSSProperties | undefined = vv ? { left: vv.left, top: vv.top, width: vv.width, height: vv.height, right: 'auto', bottom: 'auto' } : undefined
+  //   หัวจอ + แถบล่าง (.m3d-bar ผ่าน --m3d-z) ย่อด้วย CSS zoom = ขนาดบนจอเท่าตอนไม่ซูม (เดิมซูม 3 เท่า หัวจอ/แถบกินจอเกือบหมด)
+  //   ไม่ย่อปุ่มที่ลอยบนแผนที่ (ตัวผังวัดตำแหน่งปุ่มพวกนั้นด้วย getBoundingClientRect) ; เบราว์เซอร์ที่ไม่รู้จัก zoom = ขนาดเดิม
+  const box: CSSProperties | undefined = vv
+    ? { left: vv.left, top: vv.top, width: vv.width, height: vv.height, right: 'auto', bottom: 'auto', ['--m3d-z' as string]: String(1 / vv.scale) }
+    : undefined
+  const toastBody = (
+    <>
+      <span>{FAIL_TEXT}</span>
+      <button type="button" aria-label="ปิดข้อความ" className="inline-flex h-11 w-11 flex-none items-center justify-center rounded-lg text-white" onClick={() => setNotice(false)}>
+        <svg width={18} height={18} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.4} strokeLinecap="round" aria-hidden="true" focusable="false"><path d="M6 6l12 12M18 6L6 18" /></svg>
+      </button>
+    </>
+  )
 
   return (
     <>
@@ -229,6 +253,7 @@ export default function Map3dButton({ source, className, onOpen }: { source: Map
               paddingTop: 'max(4px, env(safe-area-inset-top))',
               paddingLeft: 'max(14px, env(safe-area-inset-left))',
               paddingRight: 'max(8px, env(safe-area-inset-right))',
+              zoom: vv ? 1 / vv.scale : undefined,
             }}
           >
             <div className="min-w-0 flex-1">
@@ -254,16 +279,26 @@ export default function Map3dButton({ source, className, onOpen }: { source: Map
         document.body,
       )}
       {notice && createPortal(
-        <div
-          role="alert"
-          className="fixed inset-x-0 z-[1000] mx-auto flex w-fit max-w-[calc(100vw-24px)] items-center gap-2 rounded-lg bg-gray-900 py-1 pl-4 pr-1 text-[15px] text-white"
-          style={{ bottom: 'max(16px, env(safe-area-inset-bottom))' }}
-        >
-          <span>{FAIL_TEXT}</span>
-          <button type="button" aria-label="ปิดข้อความ" className="inline-flex h-11 w-11 flex-none items-center justify-center rounded-lg text-white" onClick={() => setNotice(false)}>
-            <svg width={18} height={18} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.4} strokeLinecap="round" aria-hidden="true" focusable="false"><path d="M6 6l12 12M18 6L6 18" /></svg>
-          </button>
-        </div>,
+        vv ? (
+          // หน้าถูกถ่างซูมอยู่: กลางล่างของส่วนที่เห็นบนจอ ขนาดบนจอเท่าตอนไม่ซูม (zoom อยู่ที่ตัวข้อความ — ตำแหน่งอยู่ที่กรอบนอกที่ไม่ซูม)
+          <div className="pointer-events-none fixed z-[1000] flex items-end justify-center" style={{ left: vv.left, top: vv.top, width: vv.width, height: vv.height }}>
+            <div
+              role="alert"
+              className={'pointer-events-auto max-w-[calc(100%-24px)] ' + TOAST}
+              style={{ marginBottom: 'max(16px, env(safe-area-inset-bottom))', zoom: 1 / vv.scale }}
+            >
+              {toastBody}
+            </div>
+          </div>
+        ) : (
+          <div
+            role="alert"
+            className={'fixed inset-x-0 mx-auto w-fit max-w-[calc(100vw-24px)] ' + TOAST}
+            style={{ bottom: 'max(16px, env(safe-area-inset-bottom))' }}
+          >
+            {toastBody}
+          </div>
+        ),
         document.body,
       )}
     </>

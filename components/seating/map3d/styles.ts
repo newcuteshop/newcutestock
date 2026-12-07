@@ -66,7 +66,7 @@ export const M3D_CSS = `
 .m3d-home{padding:0 10px;font-size:12.5px;gap:4px}
 .m3d-home svg{width:18px;height:18px}
 .m3d-v [hidden]{display:none}
-.m3d-bar{flex:none;touch-action:none;display:flex;gap:6px;justify-content:center;padding:8px;padding-left:max(8px,env(safe-area-inset-left));padding-right:max(8px,env(safe-area-inset-right));padding-bottom:max(8px,env(safe-area-inset-bottom));background:var(--canvas);border-top:1px solid var(--line);z-index:5}
+.m3d-bar{flex:none;touch-action:none;display:flex;gap:6px;justify-content:center;padding:8px;padding-left:max(8px,env(safe-area-inset-left));padding-right:max(8px,env(safe-area-inset-right));padding-bottom:max(8px,env(safe-area-inset-bottom));background:var(--canvas);border-top:1px solid var(--line);z-index:5;zoom:var(--m3d-z,1)}
 .m3d-bar .m3d-btn{flex:0 1 auto}
 .m3d-legbtn{position:absolute;left:max(8px,env(safe-area-inset-left));top:8px;z-index:5}
 .m3d-legend{flex:none;width:236px;overflow:auto;touch-action:pan-y;background:#FFFFFF;border-right:1px solid var(--line);padding:10px 12px 12px;z-index:6;overscroll-behavior:contain}

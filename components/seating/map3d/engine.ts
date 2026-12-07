@@ -8,6 +8,8 @@
 // - 07/12/2569 นิ้วค้าง (เหตุการณ์ปล่อยนิ้วหาย — แบบที่บอสเจอบนผัง 2 มิติของ iPhone): ตอนนิ้วใหม่ลง (touchstart) และหลังยกนิ้ว (touchend/cancel)
 //   เทียบนิ้วที่เก็บไว้กับรายชื่อนิ้วจริงบนจอ (TouchEvent.touches ทั้งหน้า) ด้วยตัวจับคู่ชุดเดียวกับผัง 2 มิติ (judgeTouchList) — ไม่มีคู่ = ทิ้ง
 //   (เดิมนิ้วค้าง 1 นิ้ว = ลากนิ้วเดียวกลายเป็นซูม/หมุนรอบจุดค้าง ; ค้าง 2 นิ้ว = เลื่อนไม่ได้จนปิดผัง)
+//   รุ่นของรายชื่อนับต่อรายงานนิ้วของเครื่อง (TouchEvent ที่เวลาเท่ากัน = รายงานเดียว — เบราว์เซอร์แยกส่งตามชิ้นที่นิ้วแตะ) ;
+//   ตัดสินหลัง touchend ด้วยตำแหน่งนิ้ว ณ เวลานั้น — ชุดทดสอบรันตัวนี้จริงบน DOM ปลอม (tools/seat-tests/map3d-engine.test.mjs)
 import {
   clampState, cullOff, defYaw, fitAllZ, hiddenSides, layoutLabels, levelsFor, mineCam, openCam, perspOf, pickLevel, project, roofCss,
   safePad, tiltCam, topCam, unproject, viewModes, xrayBuildings, yawOff, zMaxFor,
@@ -351,12 +353,20 @@ export function createEngine(o: EngineOpts): Engine {
     if (tap) onTap(e.clientX, e.clientY)
   })
   // ----- นิ้วค้าง: เทียบกับรายชื่อนิ้วจริงบนจอ (ดูหัวไฟล์) -----
-  let tver = 0
+  // tver = รุ่นของรายชื่อ นับ 1 ต่อ "รายงานนิ้ว" 1 ครั้งของเครื่อง (tts = เวลาของรายงานล่าสุด) — ดู onTouchList
+  let tver = 0, tts = NaN
   const timers = new Set<ReturnType<typeof setTimeout>>()
-  /** นิ้ว (touch) ที่ลงก่อนรายชื่อรุ่น v แต่ไม่อยู่ในรายชื่อ = ค้าง → ทิ้ง (ไม่นับแตะ) แล้วเริ่มท่าใหม่จากนิ้วที่เหลือ */
-  function dropStale(list: TouchPt[], v: number): void {
+  /**
+   * นิ้ว (touch) ที่ลงก่อนรายชื่อรุ่น v แต่ไม่อยู่ในรายชื่อ = ค้าง → ทิ้ง (ไม่นับแตะ) แล้วเริ่มท่าใหม่จากนิ้วที่เหลือ
+   * at = ตำแหน่งนิ้วที่เก็บ ณ เวลาของรายชื่อ (ตัดสินทีหลัง: นิ้วที่เหลือขยับไปแล้วในเฟรมถัดไป — เทียบตำแหน่งเวลาเดียวกัน)
+   */
+  function dropStale(list: TouchPt[], v: number, at?: Map<number, { x: number; y: number }>): void {
     const tracked: { id: number; x: number; y: number; old: boolean }[] = []
-    ptrs.forEach((p, id) => { if (p.type === 'touch' && p.tv < v) tracked.push({ id, x: p.x, y: p.y, old: p.tv < v - 1 }) })
+    ptrs.forEach((p, id) => {
+      if (p.type !== 'touch' || !(p.tv < v)) return
+      const q = at?.get(id) ?? p
+      tracked.push({ id, x: q.x, y: q.y, old: p.tv < v - 1 })
+    })
     if (tracked.length === 0) return
     const stale = judgeTouchList(tracked, list).stale
     if (stale.length === 0) return
@@ -372,12 +382,20 @@ export function createEngine(o: EngineOpts): Engine {
     } else { gest = null; stage.classList.remove('drag'); settleSoon() }
   }
   // touchstart: ตัดสินทันที (pointerdown ของนิ้วใหม่มาก่อนแล้ว) ; touchend/cancel: หลังจบเหตุการณ์ชุดนั้น (pointerup ของนิ้วที่ยกจัดการแล้ว)
+  // รุ่นนับต่อรายงานนิ้ว ไม่ใช่ต่อ TouchEvent: เบราว์เซอร์ (Safari/Chrome) ส่ง pointer event ของรายงานก่อน แล้วส่ง TouchEvent แยก 1 ตัวต่อชิ้นที่นิ้วแตะ
+  //   (สองนิ้วลงเฟรมเดียวกันบนคนละหน้าของฉาก / ยกนิ้วหนึ่ง+วางอีกนิ้วในเฟรมเดียว) ทุกตัวเวลา (timeStamp) เดียวกัน — เดิมนับทุกตัว = นิ้วที่เพิ่งวาง
+  //   กลายเป็น "นิ้วเก่า" ในตัวที่สอง จับคู่นิ้วที่เพิ่งวางไม่ได้ ถูกทิ้งทั้งที่ยังแตะอยู่ (ถ่างสองนิ้วไม่ติด) ; ไม่รู้เวลา = นับทุกตัวแบบเดิม
   const onTouchList = guard((e: TouchEvent): void => {
-    const v = ++tver
+    if (!(Number.isFinite(e.timeStamp) && e.timeStamp === tts)) { tts = e.timeStamp; tver++ }
+    const v = tver
     const fresh = e.type === 'touchstart' ? new Set(Array.from(e.changedTouches, t => t.identifier)) : null
     const list: TouchPt[] = Array.from(e.touches, t => (fresh && fresh.has(t.identifier) ? { x: t.clientX, y: t.clientY, fresh: true } : { x: t.clientX, y: t.clientY }))
     if (fresh) { dropStale(list, v); return }
-    const id = setTimeout(guard(() => { timers.delete(id); dropStale(list, v) }), 0)
+    // ตัดสินหลังจบเหตุการณ์ชุดนี้ แต่เทียบตำแหน่งนิ้ว ณ เวลาของรายชื่อนี้ (เดิมใช้ตำแหน่งตอนตัวจับเวลาทำงาน: นิ้วที่เหลือลากเร็วเกิน 96px
+    //   ในเฟรมถัดไปก่อนตัวจับเวลา = ถูกทิ้งทั้งที่ยังแตะอยู่)
+    const at = new Map<number, { x: number; y: number }>()
+    ptrs.forEach((p, pid) => at.set(pid, { x: p.x, y: p.y }))
+    const id = setTimeout(guard(() => { timers.delete(id); dropStale(list, v, at) }), 0)
     timers.add(id)
   })
   const onContext = (e: Event): void => e.preventDefault()
