@@ -468,13 +468,13 @@ export function staleTouches(s: PanZoomCore, touches: readonly TouchPt[], versio
  */
 export function noteTouches(s: PanZoomCore, touches: readonly TouchPt[], t = NaN): number {
   const prev = s.snap
-  const same = !!prev && Number.isFinite(t) && prev.t === t
-  const version = prev ? (same ? prev.version : prev.version + 1) : 1
   const list: TouchPt[] = touches.map(p => (p.fresh ? { x: p.x, y: p.y, fresh: true } : { x: p.x, y: p.y }))
-  if (same && prev && prev.touches.length === list.length &&
-    list.every((p, i) => Math.hypot(p.x - prev.touches[i].x, p.y - prev.touches[i].y) <= SAME_EVENT_PX)) {
-    list.forEach((p, i) => { if (prev.touches[i].fresh) p.fresh = true })
-  }
+  // รายงานเดียวกัน = เวลาเท่ากัน "และ" รายชื่อนิ้วเหมือนกันทุกนิ้ว (เวลาอย่างเดียวไม่พอ: เบราว์เซอร์ที่เวลาค้าง/ปัดหยาบ เช่น Firefox
+  //   resistFingerprinting รุ่นจะไม่ขึ้นเลย → ไม่ตัดสินนิ้วที่ลงทีหลัง = นิ้วค้างไม่ถูกล้าง)
+  const same = !!prev && Number.isFinite(t) && prev.t === t && prev.touches.length === list.length &&
+    list.every((p, i) => Math.hypot(p.x - prev.touches[i].x, p.y - prev.touches[i].y) <= SAME_EVENT_PX)
+  const version = prev ? (same ? prev.version : prev.version + 1) : 1
+  if (same && prev) list.forEach((p, i) => { if (prev.touches[i].fresh) p.fresh = true })
   s.snap = { touches: list, version, t }
   return version
 }

@@ -697,12 +697,16 @@ export default async function (t) {
     t.eq(s.snap.touches, [{ ...a, fresh: true }, { ...b, fresh: true }], 'นิ้วที่เพิ่งวางของทั้งรายงานรวมกัน')
     t.eq(C.noteTouches(s, [a, b], 116), v1 + 1, 'เวลาใหม่ = รุ่นถัดไป')
     t.eq(s.snap.touches, [a, b], 'รายงานใหม่ไม่พก fresh ของรายงานก่อน')
-    t.eq(C.noteTouches(s, [a, { x: 151.5, y: 640 }], 116), v1 + 1, 'เวลาเดียวกันแต่ตำแหน่งไม่ตรง = รุ่นเดียวกัน')
-    t.eq(C.noteTouches(s, [{ ...a, fresh: true }], 116), v1 + 1, 'จำนวนนิ้วไม่ตรง = รุ่นเดียวกัน')
-    t.eq(C.noteTouches(s, [a], 116), v1 + 1, 'รุ่นเดียวกัน')
+    // รายงานเดียวกัน = เวลาเท่ากัน "และ" รายชื่อตรงกันทุกนิ้ว — เวลาค้าง/ปัดหยาบ (รายชื่อเปลี่ยน) ต้องนับรุ่นใหม่ ไม่งั้นนิ้วค้างไม่ถูกล้าง
+    t.eq(C.noteTouches(s, [a, { x: 151.5, y: 640 }], 116), v1 + 2, 'เวลาเดียวกันแต่ตำแหน่งไม่ตรง = รุ่นใหม่')
+    t.eq(C.noteTouches(s, [{ ...a, fresh: true }], 116), v1 + 3, 'จำนวนนิ้วไม่ตรง = รุ่นใหม่')
+    t.eq(C.noteTouches(s, [a], 116), v1 + 3, 'เวลา + รายชื่อตรงกัน = รุ่นเดียวกัน')
     t.eq(s.snap.touches, [{ ...a, fresh: true }], 'รายชื่อตรงกัน → รวม fresh')
-    t.eq(C.noteTouches(s, [{ x: 152, y: 300 }], 116), v1 + 1, 'ห่างเกิน 1px')
+    t.eq(C.noteTouches(s, [{ x: 152, y: 300 }], 116), v1 + 4, 'ห่างเกิน 1px = รุ่นใหม่')
     t.eq(s.snap.touches, [{ x: 152, y: 300 }], 'ไม่ตรง = ไม่รวม fresh')
+    const z = C.createCore()
+    t.eq([C.noteTouches(z, [a], 0), C.noteTouches(z, [a, b], 0), C.noteTouches(z, [b], 0), C.noteTouches(z, [b], 0)], [1, 2, 3, 3],
+      'เวลาค้างที่ 0: รุ่นขึ้นทุกครั้งที่รายชื่อเปลี่ยน')
     const n = C.createCore()
     t.eq([C.noteTouches(n, [a]), C.noteTouches(n, [a]), C.noteTouches(n, [a], NaN)], [1, 2, 3], 'ไม่รู้เวลา = นับทุกตัวแบบเดิม')
 

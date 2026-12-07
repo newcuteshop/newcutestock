@@ -354,7 +354,7 @@ export function createEngine(o: EngineOpts): Engine {
   })
   // ----- นิ้วค้าง: เทียบกับรายชื่อนิ้วจริงบนจอ (ดูหัวไฟล์) -----
   // tver = รุ่นของรายชื่อ นับ 1 ต่อ "รายงานนิ้ว" 1 ครั้งของเครื่อง (tts = เวลาของรายงานล่าสุด) — ดู onTouchList
-  let tver = 0, tts = NaN
+  let tver = 0, tts = NaN, tsig = ''
   const timers = new Set<ReturnType<typeof setTimeout>>()
   /**
    * นิ้ว (touch) ที่ลงก่อนรายชื่อรุ่น v แต่ไม่อยู่ในรายชื่อ = ค้าง → ทิ้ง (ไม่นับแตะ) แล้วเริ่มท่าใหม่จากนิ้วที่เหลือ
@@ -386,7 +386,10 @@ export function createEngine(o: EngineOpts): Engine {
   //   (สองนิ้วลงเฟรมเดียวกันบนคนละหน้าของฉาก / ยกนิ้วหนึ่ง+วางอีกนิ้วในเฟรมเดียว) ทุกตัวเวลา (timeStamp) เดียวกัน — เดิมนับทุกตัว = นิ้วที่เพิ่งวาง
   //   กลายเป็น "นิ้วเก่า" ในตัวที่สอง จับคู่นิ้วที่เพิ่งวางไม่ได้ ถูกทิ้งทั้งที่ยังแตะอยู่ (ถ่างสองนิ้วไม่ติด) ; ไม่รู้เวลา = นับทุกตัวแบบเดิม
   const onTouchList = guard((e: TouchEvent): void => {
-    if (!(Number.isFinite(e.timeStamp) && e.timeStamp === tts)) { tts = e.timeStamp; tver++ }
+    // รายงานเดียวกัน = เวลาเท่ากัน "และ" รายชื่อนิ้วเหมือนกัน (เวลาค้าง/ปัดหยาบ = รุ่นไม่ขึ้น → นิ้วค้างไม่ถูกล้าง)
+    const sig = Array.from(e.touches, t => t.identifier + ':' + Math.round(t.clientX) + ',' + Math.round(t.clientY)).join(' ')
+    if (!(Number.isFinite(e.timeStamp) && e.timeStamp === tts && sig === tsig)) { tts = e.timeStamp; tver++ }
+    tsig = sig
     const v = tver
     const fresh = e.type === 'touchstart' ? new Set(Array.from(e.changedTouches, t => t.identifier)) : null
     const list: TouchPt[] = Array.from(e.touches, t => (fresh && fresh.has(t.identifier) ? { x: t.clientX, y: t.clientY, fresh: true } : { x: t.clientX, y: t.clientY }))
