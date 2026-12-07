@@ -54,7 +54,11 @@ export interface SeatSettings {
 export interface SeatVenue {
   id: string; name: string; note: string | null; address: string | null; map_url: string | null; layout: LayoutDoc
   is_seed: boolean; archived: boolean; tables: number; seats: number; created_at: string; updated_at: string
+  /** งานที่ผูกผังกับผังสถานที่นี้ (แก้ฝั่งไหน อีกฝั่งเปลี่ยนตาม — fix-15) ; null = ไม่มี */
+  linked_event: SeatEventBrief | null
 }
+/** งานแบบย่อ (บอกว่าผังสถานที่ผูกกับงานไหน / งานไหนถูกเลิกผูก — fix-15) */
+export interface SeatEventBrief { id: string; name1: string; name2: string; event_date: string }
 export interface SeatScheduleRow { time: string; label: string; label_en: string | null }
 export interface SeatEvent {
   id: string; slug: string; name1: string; name2: string; name1_en: string | null; name2_en: string | null
@@ -65,6 +69,10 @@ export interface SeatEvent {
   schedule: SeatScheduleRow[]; announcement: string | null; announcement_en: string | null; wifi_name: string | null; wifi_pass: string | null
   guest_window_days: number; spare_seats: number; kids_take_seat: boolean; note: string | null; purged_at: string | null
   public_state: 'ok' | 'draft' | 'closed'; created_at: string; updated_at: string
+  /** ผังของงานผูกกับผังสถานที่ venue_id (แก้ฝั่งไหน อีกฝั่งเปลี่ยนตาม — fix-15) */
+  layout_linked: boolean
+  /** ชื่อผังสถานที่ต้นแบบของงาน (venue_id) ปัจจุบัน — null = ไม่มี/ถูกลบ */
+  layout_venue_name: string | null
 }
 export interface SeatEventSummary {
   id: string; slug: string; name1: string; name2: string; event_date: string; start_time: string | null; venue_name: string | null
@@ -796,7 +804,17 @@ export function parseSeatVenue(raw: unknown): SeatVenue | null {
     seats: intOr(o.seats, totals.seats),
     created_at: str(o.created_at),
     updated_at: str(o.updated_at),
+    linked_event: parseSeatEventBrief(o.linked_event),
   }
+}
+
+/** งานแบบย่อ {id, name1, name2, event_date} (fix-15) — ไม่มี/อ่านไม่ได้ = null */
+export function parseSeatEventBrief(raw: unknown): SeatEventBrief | null {
+  const o = asObj(raw)
+  if (!o) return null
+  const id = str(o.id).trim()
+  if (!id) return null
+  return { id, name1: str(o.name1), name2: str(o.name2), event_date: dateKey(o.event_date) }
 }
 
 const PUBLIC_STATES = ['ok', 'draft', 'closed'] as const
@@ -861,6 +879,8 @@ export function parseSeatEvent(raw: unknown): SeatEvent | null {
     public_state: oneOf(o.public_state, PUBLIC_STATES, 'draft'),
     created_at: str(o.created_at),
     updated_at: str(o.updated_at),
+    layout_linked: bool(o.layout_linked),
+    layout_venue_name: strN(o.layout_venue_name),
   }
 }
 
@@ -997,6 +1017,11 @@ export function parseSeatChanges(raw: unknown): SeatChanges | null {
 // ---------------------------------------------------------------------------
 // ข้อความ / ลิงก์
 // ---------------------------------------------------------------------------
+/** ข้อความฝากจากฟอร์มสร้างงานถึงแท็บผังของงานใหม่ (งานอื่นถูกเลิกผูกผัง — fix-15) — เก็บใน sessionStorage ไม่ใส่ใน URL */
+export function seatLinkFlashKey(eventId: string): string {
+  return `seat-link-flash:${eventId}`
+}
+
 /** "name1 & name2" (ช่องว่างหนึ่งช่องรอบ &) ; ช่องใดว่างแสดงช่องเดียว */
 export function coupleTitle(e: { name1?: string | null; name2?: string | null } | null | undefined): string {
   const a = (e?.name1 ?? '').trim()

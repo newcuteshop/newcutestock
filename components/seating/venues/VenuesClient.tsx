@@ -1,7 +1,7 @@
 'use client'
 // ===== ผังสถานที่ (ผู้จัดการ): รายการผังต้นแบบ — ผังร้านตั้งต้นอยู่บนสุด แล้วเรียงแก้ล่าสุดก่อน =====
 // การ์ด: แก้ไข · ทำสำเนา (สร้างผังใหม่จากผังนี้) · เก็บ/เลิกเก็บ · ลบ (ต้องใส่เหตุผล)
-// แก้ผังต้นแบบไม่กระทบงานที่สร้างไปแล้ว (งานมีผังของตัวเอง)
+// แก้ผังต้นแบบ: งานที่ผูกกับผังนี้ (fix-15 — ผูกได้ทีละงาน) เปลี่ยนตาม ; งานอื่นมีผังของตัวเอง ไม่กระทบ
 // เขียนผ่าน RPC เท่านั้น ; ทำสำเนาส่ง client_id เดิมจนกว่าจะรู้ผล ; ไม่รู้ผล → โหลดรายการใหม่แล้วบอกผู้ใช้
 import { useMemo, useRef, useState } from 'react'
 import { Plus, Trash2 } from 'lucide-react'
@@ -12,6 +12,7 @@ import { createClient } from '@/lib/supabase/client'
 import { newUuid } from '@/lib/products'
 import { parseSeatList, parseSeatVenue, type SeatVenue } from '@/lib/seating'
 import { seatErrorText, seatRpc, UNSURE_MSG } from '@/components/seating/rpc'
+import { briefText } from '@/components/seating/editor/ApplyVenueDialog'
 import VenueCard from './VenueCard'
 import NewVenueDialog from './NewVenueDialog'
 
@@ -97,7 +98,7 @@ export default function VenuesClient({ venues: initial }: { venues: SeatVenue[] 
       <div className="page-header">
         <div className="min-w-0">
           <h1 className="page-title">ผังสถานที่</h1>
-          <p className="page-subtitle">ผังต้นแบบสำหรับสร้างงาน — แก้ที่นี่ไม่กระทบงานที่สร้างไปแล้ว</p>
+          <p className="page-subtitle">ผังต้นแบบสำหรับสร้างงาน — งานที่ผูกไว้เปลี่ยนตามเมื่อแก้ที่นี่ งานอื่นไม่กระทบ</p>
         </div>
         <div className="page-actions">
           <button type="button" className="btn-primary" onClick={() => setCreating(true)}>
@@ -201,6 +202,9 @@ function DeleteVenueDialog({
         </>
       }
     >
+      {venue.linked_event && (
+        <p className="alert-warn text-sm">งาน {briefText(venue.linked_event)} ที่ผูกอยู่จะเลิกผูก (ผังของงานยังอยู่ครบ)</p>
+      )}
       {venue.is_seed && (
         <p className="alert-warn text-sm">นี่คือผังร้านตั้งต้นที่ติดมากับระบบ — ถ้าแก้ไว้แล้ว ทำสำเนาเก็บไว้ก่อนลบได้</p>
       )}

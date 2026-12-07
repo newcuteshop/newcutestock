@@ -2,7 +2,7 @@ import type { Metadata } from 'next'
 import Link from 'next/link'
 import { ArrowLeft } from 'lucide-react'
 import { createClient } from '@/lib/supabase/server'
-import { requireSeating } from '@/lib/auth/permissions'
+import { isSeatingManager, requireSeating } from '@/lib/auth/permissions'
 import { bangkokTodayKey } from '@/lib/format'
 import { isMigrationMissing } from '@/lib/migration'
 import { FIX12_MISSING_MSG, parseSeatEventSummary, parseSeatList, parseSeatVenue } from '@/lib/seating'
@@ -29,7 +29,7 @@ export default async function NewSeatEventPage({
 }: {
   searchParams: { [key: string]: string | string[] | undefined }
 }) {
-  await requireSeating()
+  const session = await requireSeating()
   const sb = createClient()
   const rawCopy = Array.isArray(searchParams.copy) ? searchParams.copy[0] : searchParams.copy
   const copyId = rawCopy && UUID_RE.test(rawCopy) ? rawCopy.toLowerCase() : null
@@ -59,7 +59,7 @@ export default async function NewSeatEventPage({
           </Link>
         </div>
       </div>
-      <NewEventForm venues={venues} events={events} copyId={copyId} today={bangkokTodayKey()} loadError={loadError} />
+      <NewEventForm venues={venues} events={events} copyId={copyId} today={bangkokTodayKey()} loadError={loadError} canManage={isSeatingManager(session)} />
     </div>
   )
 }

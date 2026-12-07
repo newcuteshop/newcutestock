@@ -254,9 +254,20 @@ export function revertItems(doc: LayoutDoc, saved: LayoutDoc, ids: readonly stri
   return changed ? { ...doc, items } : doc
 }
 
-/** ใส่โต๊ะที่ถูกลบกลับคืน (ยกเลิกการลบโต๊ะที่มีแขก) */
+/** ใส่โต๊ะที่ถูกลบกลับคืน (ยกเลิกการลบโต๊ะที่มีแขก) — ตำแหน่งเดิมในรายการ (ต่อจากชิ้นที่อยู่ก่อนหน้าใน from) จึงเท่ากับผังเดิมได้ทุกตัวอักษร */
 export function restoreItems(doc: LayoutDoc, from: LayoutDoc, ids: readonly string[]): LayoutDoc {
   const have = new Set(doc.items.map(i => i.id))
-  const add = from.items.filter(i => ids.includes(i.id) && !have.has(i.id))
-  return add.length ? { ...doc, items: [...doc.items, ...add] } : doc
+  const add = new Set(from.items.filter(i => ids.includes(i.id) && !have.has(i.id)).map(i => i.id))
+  if (add.size === 0) return doc
+  const items = [...doc.items]
+  from.items.forEach((it, idx) => {
+    if (!add.has(it.id)) return
+    let at = 0
+    for (let j = idx - 1; j >= 0; j--) {
+      const k = items.findIndex(x => x.id === from.items[j].id)
+      if (k >= 0) { at = k + 1; break }
+    }
+    items.splice(at, 0, it)
+  })
+  return { ...doc, items }
 }

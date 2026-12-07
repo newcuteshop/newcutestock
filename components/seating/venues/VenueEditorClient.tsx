@@ -2,13 +2,18 @@
 // ===== ผังสถานที่: หน้าแก้ผังต้นแบบ 1 ผัง — Editor โหมด venue + seat_save_venue (ล็อกเวอร์ชันด้วย updated_at) =====
 // ไม่รู้ผลตอนบันทึก → อ่านผังจริง (seat_get_venue) เทียบ: ตรง = บันทึกแล้ว ; updated_at เดิม = ยังไม่บันทึก ; อื่น = เครื่องอื่นบันทึก (ชน)
 // ผังร้านตั้งต้น (is_seed) → แถบเตือนว่าเป็นผังโดยประมาณจากภาพถ่ายดาวเทียม
-import { useCallback, useMemo, useState } from 'react'
+// fix-15: ผังนี้ผูกกับงาน (linked_event) → แถบ "ผูกกับงาน … — แก้ที่นี่ งานเปลี่ยนตาม" ; บันทึกแล้วผังของงานเปลี่ยนตาม
+//   ฐานข้อมูลถามก่อนเหมือนหน้าผังของงาน (unassign_required / seat_clear_required) → กล่องยืนยันเดียวกัน → ส่ง unassign_removed: true
+//   การผูกย้ายไปงานอื่นได้โดยเวอร์ชันผังนี้ไม่ขยับ (ใช้ผังสถานที่/สร้างงานจากเครื่องอื่น) → ก่อนเปิดกล่องยืนยัน อ่านงานที่ผูกอยู่ใหม่
+//   (กล่องต้องบอกชื่องานที่ถูกต้อง ; อ่านไม่ได้ = ใช้ข้อความจากฐานข้อมูลซึ่งบอกชื่องานไว้แล้ว) และอ่านใหม่ทุกครั้งที่กลับมาที่แท็บนี้
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
-import { AlertTriangle, ArrowLeft, MapPin, Pencil } from 'lucide-react'
+import { AlertTriangle, ArrowLeft, ExternalLink, Link2, MapPin, Pencil } from 'lucide-react'
 import { ICON_SM } from '@/components/theme/icons'
 import { createClient } from '@/lib/supabase/client'
 import { parseSeatVenue, type LayoutDoc, type SeatVenue } from '@/lib/seating'
-import { isVersionConflictText, seatErrorText, seatRpc } from '@/components/seating/rpc'
+import { isVersionConflictText, seatClearRequired, seatErrorText, seatRpc, unassignChairs, unassignRequired } from '@/components/seating/rpc'
+import { briefText } from '@/components/seating/editor/ApplyVenueDialog'
 import Editor, { type LayoutRev, type LayoutSaveFn, type LayoutSaveResult } from '@/components/seating/editor/Editor'
 import { layoutHash } from '@/components/seating/editor/ops'
 import { SEED_CHIP } from './VenueCard'
@@ -20,6 +25,8 @@ export default function VenueEditorClient({ venue: initial }: { venue: SeatVenue
   const sb = useMemo(() => createClient(), [])
   const [venue, setVenue] = useState(initial)
   const [editInfo, setEditInfo] = useState(false)
+  // ข้อความจากฐานข้อมูลตอนถามยืนยัน (บอกชื่องานที่ผูกอยู่จริง) — ใช้เมื่ออ่านงานที่ผูกใหม่ไม่ได้
+  const [hintNote, setHintNote] = useState<string | null>(null)
   const id = venue.id
 
   const fetchFresh = useCallback(async (): Promise<SeatVenue | { error: string }> => {
@@ -27,6 +34,20 @@ export default function VenueEditorClient({ venue: initial }: { venue: SeatVenue
     if (!res.ok) return { error: seatErrorText(res.error) }
     return parseSeatVenue(res.data) ?? { error: 'อ่านผังสถานที่ไม่ได้ — ลองใหม่อีกครั้ง' }
   }, [sb, id])
+
+  // อ่านเฉพาะงานที่ผูกอยู่ใหม่ (ไม่แตะผัง/เวอร์ชันในตัวแก้) → ผูกอยู่กับงานไหนตอนนี้ (อ่านไม่ได้ = false)
+  const refreshLink = useCallback(async (): Promise<SeatVenue['linked_event'] | false> => {
+    const fresh = await fetchFresh()
+    if ('error' in fresh) return false
+    setVenue(v => ({ ...v, linked_event: fresh.linked_event }))
+    return fresh.linked_event
+  }, [fetchFresh])
+
+  useEffect(() => {
+    const onVis = () => { if (document.visibilityState === 'visible') void refreshLink() }
+    document.addEventListener('visibilitychange', onVis)
+    return () => document.removeEventListener('visibilitychange', onVis)
+  }, [refreshLink])
 
   const onSave: LayoutSaveFn = useCallback(async (doc, rev, opts) => {
     const verify = async (): Promise<LayoutSaveResult> => {
@@ -39,14 +60,25 @@ export default function VenueEditorClient({ venue: initial }: { venue: SeatVenue
       if (fresh.updated_at === rev) return { status: 'error', message: 'บันทึกผังไม่สำเร็จ (อินเทอร์เน็ตขัดข้อง) — แตะเพื่อลองใหม่' }
       return { status: 'conflict' }
     }
-    const res = await seatRpc(sb, 'seat_save_venue', { p: { id, updated_at: String(rev), layout: doc } })
+    const res = await seatRpc(sb, 'seat_save_venue', { p: { id, updated_at: String(rev), layout: doc, unassign_removed: opts.unassign } })
     if (res.ok) {
       const v = parseSeatVenue(res.data)
       if (!v) return verify()
+      setHintNote(null)
       setVenue(v)
       return { status: 'ok', rev: v.updated_at, savedAt: v.updated_at }
     }
     if (res.answered) {
+      // fix-15: งานที่ผูกไว้มีแขกนั่งโต๊ะที่ถูกลบ / เก้าอี้ที่แขกเลือกไว้หายไป → รอยืนยัน (ไม่มีอะไรถูกบันทึก)
+      const n = unassignRequired(res.error)
+      const c = n === null ? seatClearRequired(res.error) : null
+      if (n !== null || c !== null) {
+        // ผังยังไม่ถูกบันทึก — อ่านงานที่ผูกอยู่จริงก่อนเปิดกล่องยืนยัน (การผูกอาจย้ายไปงานอื่นจากอีกเครื่อง)
+        const linked = await refreshLink()
+        setHintNote(linked ? null : seatErrorText(res.error))
+        if (n !== null) return { status: 'unassign', count: n, chairs: unassignChairs(res.error) }
+        return { status: 'unassign', count: c ?? 0, kind: 'chairs' }
+      }
       const msg = seatErrorText(res.error)
       if (isVersionConflictText(msg)) {
         if (opts.wasUnsure) {
@@ -58,7 +90,7 @@ export default function VenueEditorClient({ venue: initial }: { venue: SeatVenue
       return { status: 'error', message: msg }
     }
     return verify()
-  }, [sb, id, fetchFresh])
+  }, [sb, id, fetchFresh, refreshLink])
 
   const onLoadLatest = useCallback(async (): Promise<{ doc: LayoutDoc; rev: LayoutRev } | { error: string }> => {
     const fresh = await fetchFresh()
@@ -103,6 +135,18 @@ export default function VenueEditorClient({ venue: initial }: { venue: SeatVenue
         </div>
       )}
 
+      {venue.linked_event && (
+        <div className="alert-info flex-wrap items-center" role="status">
+          <Link2 {...ICON_SM} />
+          <p className="min-w-0 flex-1 break-words">
+            ผูกกับงาน <span className="font-semibold">{briefText(venue.linked_event)}</span> — แก้ที่นี่ งานเปลี่ยนตาม (แก้ที่งาน ผังนี้ก็เปลี่ยนตาม)
+          </p>
+          <Link href={`/seating/events/${encodeURIComponent(venue.linked_event.id)}?tab=layout`} className="btn-secondary w-full sm:w-auto">
+            <ExternalLink {...ICON_SM} />เปิดงาน
+          </Link>
+        </div>
+      )}
+
       <Editor
         key={venue.id}
         doc={venue.layout}
@@ -115,6 +159,9 @@ export default function VenueEditorClient({ venue: initial }: { venue: SeatVenue
         exportTitle={venue.name}
         exportSubtitle={venue.address ?? ''}
         exportFileBase={`ผัง-${venue.name}`}
+        confirmNote={hintNote ?? (venue.linked_event
+          ? `ผังนี้ผูกกับงาน ${briefText(venue.linked_event)} — แขกเป็นของงานนั้น และผังของงานจะเปลี่ยนตามเมื่อบันทึก`
+          : null)}
       />
 
       {editInfo && <VenueInfoDialog venue={venue} onSaved={setVenue} onClose={() => setEditInfo(false)} />}

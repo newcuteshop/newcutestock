@@ -5,7 +5,7 @@
 // - จอกว้าง (≥ xl): แผงของซ้าย · ผืนผ้าใบกลาง · แผงรายละเอียดขวา ; ≥ lg: ผืนผ้าใบ + แผงขวา (ปุ่ม "เพิ่ม" เปิดแผงของ) ; แท็บเล็ต/มือถือ: ชีตล่าง
 // - ผังถูกบันทึกจากเครื่องอื่นระหว่างที่เครื่องนี้ไม่มีที่แก้ค้าง → ใช้ผังใหม่ให้เลย (ล้างประวัติย้อนกลับ) ; มีที่แก้ค้าง → ชนตอนบันทึก → ConflictDialog
 // - คีย์ลัด (เฉพาะตอนแท็บนี้แสดง และไม่ได้พิมพ์ในช่องกรอก): Ctrl/⌘+Z, Ctrl/⌘+Shift+Z, Ctrl+Y, Ctrl/⌘+D, Delete/Backspace, Esc, ลูกศร (Shift = 1 ม.)
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Copy, Download, ImageDown, ListOrdered, Loader2, LogOut, Map as MapIcon, Plus, Save, SlidersHorizontal, Trash2 } from 'lucide-react'
 import DialogShell from '@/components/rental/booking/DialogShell'
 import PageToast, { useToast } from '@/components/wedding/settings/PageToast'
@@ -33,7 +33,7 @@ import CalibrateOverlay, { calibrateBg } from './CalibrateOverlay'
 import RemoveTablesDialog, { type RemovedTableInfo } from './RemoveTablesDialog'
 import ConflictDialog from './ConflictDialog'
 import ExportPngDialog from './ExportPngDialog'
-import ApplyVenueDialog from './ApplyVenueDialog'
+import ApplyVenueDialog, { briefText } from './ApplyVenueDialog'
 import SaveAsVenueDialog from './SaveAsVenueDialog'
 
 export type { LayoutSaveFn, LayoutSaveResult } from './useAutosave'
@@ -67,6 +67,14 @@ export interface EditorProps {
   exportSubtitle: string
   exportFileBase: string
   saveAsVenueName?: string
+  /** (งาน) ใช้ผังสถานที่แล้วผูกไว้ด้วย — ผู้จัดการ + งานยังไม่ปิด (fix-15) */
+  canLink?: boolean
+  /** (งาน) ผังสถานที่ที่งานนี้ผูกอยู่ (fix-15) */
+  linkedVenueId?: string | null
+  /** ข้อความบอกบริบทในกล่องยืนยันลบโต๊ะ/ล้างที่นั่ง — ผังสถานที่ที่ผูกกับงาน: แขกเป็นของงานนั้น (fix-15) */
+  confirmNote?: string | null
+  /** แถบบนตัวแก้ (สถานะการผูกผัง) — openApply เปิดหน้าต่าง "ใช้ผังสถานที่" โดยเลือกผังไว้ก่อน (fix-15) */
+  renderTop?: (api: { openApply: (venueId?: string | null) => void; clean: boolean }) => ReactNode
 }
 
 type Dialog = 'renumber' | 'bg' | 'apply' | 'saveas' | 'export' | 'conflict' | 'remove' | null
@@ -91,6 +99,7 @@ export default function Editor(props: EditorProps) {
   const [calibrate, setCalibrate] = useState<CalibrateState | null>(null)
   const [removeInfo, setRemoveInfo] = useState<{ tables: RemovedTableInfo[]; count: number; pending: string[] | null; kind?: 'tables' | 'chairs'; chairsAlso?: number } | null>(null)
   const [announce, setAnnounce] = useState('')
+  const [applyPreset, setApplyPreset] = useState<string | null>(null)
 
   const { doc, sel } = ed
   const eventMode = mode === 'event'
@@ -194,7 +203,8 @@ export default function Editor(props: EditorProps) {
       for (const id of removed) {
         const ps = parties?.byTable.get(id) ?? []
         const it = saved.items.find(i => i.id === id)
-        if (it && ps.length) tables.push({ id, code: tableCode(it), parties: ps })
+        // หน้าผังสถานที่ไม่มีรายชื่อแขก (แขกเป็นของงานที่ผูกไว้) → บอกรหัสโต๊ะที่ลบทุกโต๊ะ
+        if (it && (ps.length || !parties)) tables.push({ id, code: tableCode(it), parties: ps })
       }
       setRemoveInfo({ tables, count: auto.unassignCount, pending: null, chairsAlso: auto.unassignChairs })
       setDialog('remove')
@@ -294,7 +304,7 @@ export default function Editor(props: EditorProps) {
         <ListOrdered {...ICON_SM} />เรียงเลขโต๊ะใหม่
       </button>
       {eventMode && props.eventId && (
-        <button type="button" className="btn-secondary justify-start" onClick={() => { setSheet(null); setDialog('apply') }}>
+        <button type="button" className="btn-secondary justify-start" onClick={() => { setSheet(null); setApplyPreset(null); setDialog('apply') }}>
           <MapIcon {...ICON_SM} />ใช้ผังสถานที่
         </button>
       )}
@@ -331,6 +341,7 @@ export default function Editor(props: EditorProps) {
 
   return (
     <div className="space-y-3">
+      {props.renderTop?.({ openApply: (venueId) => { setSheet(null); setApplyPreset(venueId ?? null); setDialog('apply') }, clean })}
       <Toolbar
         status={auto.status} savedAt={auto.savedAt} unassignKind={auto.unassignKind} onStatusClick={onStatusClick}
         canUndo={ed.canUndo} canRedo={ed.canRedo} onUndo={ed.undo} onRedo={ed.redo}
@@ -439,6 +450,7 @@ export default function Editor(props: EditorProps) {
           count={removeInfo.count}
           kind={removeInfo.kind}
           chairsAlso={removeInfo.chairsAlso ?? 0}
+          context={props.confirmNote ?? null}
           onConfirm={() => {
             auto.allowUnassign()
             if (removeInfo.pending) ed.commit(deleteItems(doc, removeInfo.pending), [])
@@ -447,15 +459,19 @@ export default function Editor(props: EditorProps) {
             setDialog(null)
           }}
           onCancel={() => {
+            // คืนแล้วผังเท่ากับที่บันทึกไว้ = ใช้ผังที่บันทึกไว้เลย (ไม่บันทึกซ้ำ — งาน/ผังสถานที่ที่ผูกไว้ไม่ขยับเวอร์ชันโดยไม่มีอะไรเปลี่ยน)
+            const back = (next: LayoutDoc) => {
+              const saved = auto.savedDoc()
+              ed.commit(layoutHash(next) === layoutHash(saved) ? saved : next)
+              auto.resume()
+            }
             if (removeInfo.kind === 'chairs') {
               const saved = auto.savedDoc()
-              ed.commit(revertItems(doc, saved, changedChairTables(saved, doc)))
-              auto.resume()
+              back(revertItems(doc, saved, changedChairTables(saved, doc)))
               setToast({ ok: true, text: 'คืนเก้าอี้ของโต๊ะนั้นแล้ว' })
             } else if (!removeInfo.pending) {
               const ids = removedTableIds(auto.savedDoc(), doc)
-              ed.commit(restoreItems(doc, auto.savedDoc(), ids))
-              auto.resume()
+              back(restoreItems(doc, auto.savedDoc(), ids))
               setToast({ ok: true, text: 'ใส่โต๊ะที่ลบกลับคืนแล้ว' })
             }
             setRemoveInfo(null)
@@ -521,12 +537,22 @@ export default function Editor(props: EditorProps) {
           getRev={() => Number(auto.rev())}
           clean={clean}
           partiesByTable={parties?.byTable ?? new Map()}
-          onApplied={(d, rev, savedAt) => {
-            ed.commit(d, [])
-            auto.adopt(d, rev)
+          canLink={!!props.canLink}
+          initialVenueId={applyPreset}
+          linkedVenueId={props.linkedVenueId ?? null}
+          onApplied={(d, rev, savedAt, out) => {
+            // ผูกแล้ว = ล้างประวัติย้อนกลับ (กดย้อนกลับแล้วบันทึก = ผังเดิมจะไปทับผังสถานที่ด้วย)
+            if (out.linked) ed.reset(d)
+            else ed.commit(d, [])
+            auto.adopt(d, rev, savedAt)
             props.onSaved?.(d, rev, savedAt)
             props.onRecheck?.()
-            setToast({ ok: true, text: 'ใช้ผังสถานที่แล้ว (กดย้อนกลับเพื่อกลับไปผังเดิมได้)' })
+            setToast({
+              ok: true,
+              text: out.linked
+                ? `ใช้ผังสถานที่ "${out.venueName}" และผูกไว้แล้ว — แก้ที่นี่ ผังสถานที่เปลี่ยนตาม${out.unlinked ? ` (งาน ${briefText(out.unlinked)} เลิกผูกแล้ว)` : ''}`
+                : 'ใช้ผังสถานที่แล้ว (กดย้อนกลับเพื่อกลับไปผังเดิมได้)',
+            })
           }}
           onRecheck={() => props.onRecheck?.()}
           onClose={() => setDialog(null)}

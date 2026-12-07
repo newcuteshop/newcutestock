@@ -5,7 +5,7 @@ import clsx from 'clsx'
 import { Archive, ArchiveRestore, Copy, Loader2, Pencil, Trash2 } from 'lucide-react'
 import { ICON_SM } from '@/components/theme/icons'
 import { formatThaiDate } from '@/lib/format'
-import type { SeatVenue } from '@/lib/seating'
+import { coupleTitle, type SeatVenue } from '@/lib/seating'
 import LayoutSvg from '@/components/seating/map/LayoutSvg'
 
 export const SEED_CHIP = 'ผังร้านในวันสุข อยุธยา (โดยประมาณ)'
@@ -46,6 +46,7 @@ export default function VenueCard({
         <div className="flex flex-wrap items-center gap-1.5">
           {venue.is_seed && <span className="chip bg-brand-100 text-brand-700 border-transparent">{SEED_CHIP}</span>}
           {venue.archived && <span className="chip">เก็บแล้ว</span>}
+          {venue.linked_event && <span className="chip">ผูกกับงาน {coupleTitle(venue.linked_event)}</span>}
         </div>
         <h2 className="font-semibold text-gray-900 break-words">{venue.name}</h2>
         <p className="text-sm text-gray-600">{`โต๊ะ ${venue.tables} · ที่นั่ง ${venue.seats} · ห้อง ${venue.layout.room.w} × ${venue.layout.room.d} ม.`}</p>

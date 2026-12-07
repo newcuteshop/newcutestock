@@ -4,16 +4,19 @@
 //   ไม่รู้ผล → อ่านงานใหม่ (seat_get_event) เทียบผัง: ตรงกัน = บันทึกแล้ว ; rev เดิม = ยังไม่บันทึก (ลองใหม่ได้) ; rev ใหม่แต่ผังไม่ตรง = เครื่องอื่นบันทึก (ชน)
 // - บันทึกสำเร็จ → store.setLayoutLocal (แท็บอื่นเห็นผังใหม่ทันที) ; มีแขกหลุดโต๊ะ → store.sync() ดึงแขกที่เปลี่ยน
 // - แท็บนี้แสดงอยู่ → อัปเดตข้อมูลทุก 60 วินาที (ตามสเปก) ; งานเก็บถาวร/ลบข้อมูลส่วนตัวแล้ว → ดูผังได้อย่างเดียว
-import { useCallback, useEffect, useMemo } from 'react'
-import { Lock } from 'lucide-react'
+// - fix-15: แถบสถานะการผูกผังกับผังสถานที่ (LayoutLinkBar) ; ผู้จัดการ + งานยังไม่ปิด = ใช้ผังสถานที่แล้วผูกไว้
+//   สร้างงานใหม่แล้วมีงานอื่นถูกเลิกผูก → ฟอร์มสร้างงานฝากข้อความไว้ (sessionStorage, ไม่ใส่ใน URL) แสดงครั้งเดียวที่นี่
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { Info, Lock, X } from 'lucide-react'
 import { ICON_SM } from '@/components/theme/icons'
 import { createClient } from '@/lib/supabase/client'
 import { formatThaiDate, formatThaiDayLong } from '@/lib/format'
-import { coupleTitle, parseSeatBundle, type LayoutDoc, type SeatEventBundle, type SeatParty } from '@/lib/seating'
+import { coupleTitle, parseSeatBundle, seatLinkFlashKey, type LayoutDoc, type SeatEventBundle, type SeatParty } from '@/lib/seating'
 import { isLayoutConflict, seatClearRequired, seatErrorText, seatRpc, unassignChairs, unassignRequired } from '@/components/seating/rpc'
 import { useSeatEvent } from '@/components/seating/store/EventStore'
 import LayoutSvg from '@/components/seating/map/LayoutSvg'
 import Editor, { type LayoutRev, type LayoutSaveFn, type LayoutSaveResult } from './Editor'
+import LayoutLinkBar from './LayoutLinkBar'
 import { layoutHash } from './ops'
 
 const thai = new Intl.Collator('th')
@@ -27,6 +30,19 @@ export default function LayoutTab(props: { active: boolean }): JSX.Element {
   useEffect(() => {
     if (active) setPollMs(60000)
   }, [active, setPollMs])
+
+  const flashId = event?.id ?? ''
+  const [flash, setFlash] = useState<string | null>(null)
+  useEffect(() => {
+    if (!flashId) return
+    try {
+      const k = seatLinkFlashKey(flashId)
+      const v = window.sessionStorage.getItem(k)
+      if (v) { setFlash(v); window.sessionStorage.removeItem(k) }
+    } catch {
+      // sessionStorage ใช้ไม่ได้ (โหมดส่วนตัวบางเครื่อง) — ไม่มีข้อความฝาก
+    }
+  }, [flashId])
 
   const byTable = useMemo(() => {
     const m = new Map<string, SeatParty[]>()
@@ -104,6 +120,8 @@ export default function LayoutTab(props: { active: boolean }): JSX.Element {
     .filter(Boolean).join(' · ')
   const fileBase = `ผัง-${event.name1}-${event.name2}-${formatThaiDate(event.event_date).replace(/\//g, '-')}`
 
+  const canLink = store.canManage && event.status !== 'closed' && !event.purged_at
+
   if (event.archived || event.purged_at) {
     return (
       <div className="space-y-3">
@@ -137,6 +155,20 @@ export default function LayoutTab(props: { active: boolean }): JSX.Element {
       exportSubtitle={subtitle}
       exportFileBase={fileBase}
       saveAsVenueName={event.venue_name ? `${event.venue_name} (จากงาน ${title})` : `ผังจากงาน ${title}`}
+      canLink={canLink}
+      linkedVenueId={event.layout_linked ? event.venue_id : null}
+      renderTop={({ openApply, clean }) => (
+        <>
+          {flash && (
+            <div className="alert-info items-center" role="status">
+              <Info {...ICON_SM} />
+              <p className="min-w-0 flex-1 break-words">{flash}</p>
+              <button type="button" className="btn-icon" aria-label="ปิดข้อความ" onClick={() => setFlash(null)}><X {...ICON_SM} /></button>
+            </div>
+          )}
+          <LayoutLinkBar event={event} canLink={canLink} clean={clean} openApply={openApply} onUpdated={applyEvent} onRecheck={sync} />
+        </>
+      )}
     />
   )
 }

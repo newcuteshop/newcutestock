@@ -3,30 +3,36 @@
 //   ชื่อบ่าวสาว 2 ช่อง (& คั่น) → วันงาน (+ พ.ศ. ใต้ช่อง) → เวลา → เริ่มจาก: ผังร้าน (ผังตั้งต้นของร้านเลือกไว้ก่อน) / ห้องเปล่า / คัดลอกงานเดิม
 //   ชื่อ/ที่อยู่/ลิงก์แผนที่ของสถานที่เติมจากผังร้านให้เอง (แก้ได้)
 // - client_id เดิมทุกครั้งที่กดซ้ำ (เน็ตหลุดแล้วกดใหม่ = ได้งานเดิม ไม่เกิดงานซ้ำ) ; สำเร็จ → ไปแท็บผังของงานใหม่
+// - fix-15: เริ่มจากผังร้าน (ผู้จัดการ) = ผูกผังของงานกับผังร้านไว้เป็นค่าเริ่มต้น (แก้ฝั่งไหน อีกฝั่งเปลี่ยนตาม — เอาติ๊กออกได้)
+//   ผังร้านผูกได้ทีละงาน → บอกก่อนกดว่างานไหนจะเลิกผูก ; สร้างแล้วงานอื่นถูกเลิกผูกจริง → ฝากข้อความให้แท็บผังของงานใหม่ (sessionStorage)
 import { useMemo, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import clsx from 'clsx'
-import { AlertTriangle, CalendarPlus, Loader2 } from 'lucide-react'
+import { AlertTriangle, CalendarPlus, Link2, Loader2 } from 'lucide-react'
 import { ICON_SM } from '@/components/theme/icons'
 import { DialogMessage } from '@/components/rental/booking/DialogShell'
 import { createClient } from '@/lib/supabase/client'
 import { formatThaiDate, formatThaiDayLong, isDayKey } from '@/lib/format'
 import { newUuid } from '@/lib/products'
-import { coupleTitle, parseSeatEvent, type SeatEventSummary, type SeatVenue } from '@/lib/seating'
+import { coupleTitle, parseSeatEvent, parseSeatEventBrief, seatLinkFlashKey, type SeatEventBrief, type SeatEventSummary, type SeatVenue } from '@/lib/seating'
 import LayoutSvg from '@/components/seating/map/LayoutSvg'
 import { UNSURE_MSG, seatErrorText, seatRpc } from '@/components/seating/rpc'
 import CoupleNamesField from './CoupleNamesField'
 
 type Source = 'venue' | 'blank' | 'copy'
 
+const briefLine = (e: SeatEventBrief) => `${coupleTitle(e)}${e.event_date ? ` (${formatThaiDate(e.event_date)})` : ''}`
+
 export default function NewEventForm({
-  venues, events, copyId, today, loadError,
+  venues, events, copyId, today, loadError, canManage = false,
 }: {
   venues: SeatVenue[]
   events: SeatEventSummary[]
   copyId: string | null
   today: string
   loadError: string | null
+  /** ผู้จัดการ = ผูกผังกับผังร้านได้ (fix-15) */
+  canManage?: boolean
 }) {
   const router = useRouter()
   const sb = useMemo(() => createClient(), [])
@@ -44,6 +50,7 @@ export default function NewEventForm({
   const [roomD, setRoomD] = useState('20')
   const [copyFrom, setCopyFrom] = useState<string>(copyOk && copyId ? copyId : events[0]?.id ?? '')
   const [copyGuests, setCopyGuests] = useState(false)
+  const [linkVenue, setLinkVenue] = useState(true)
   const [place, setPlace] = useState(() => ({
     name: firstVenue && !copyOk ? firstVenue.name : '',
     address: firstVenue && !copyOk ? firstVenue.address ?? '' : '',
@@ -92,6 +99,7 @@ export default function NewEventForm({
     if (source === 'venue') {
       if (!venueId) { setErr({ text: 'เลือกผังร้านก่อน', tone: 'err' }); return }
       p.venue_id = venueId
+      p.layout_linked = canManage && linkVenue
     } else if (source === 'copy') {
       if (!copyFrom) { setErr({ text: 'เลือกงานที่จะคัดลอกก่อน', tone: 'err' }); return }
       p.copy_from_event_id = copyFrom
@@ -123,6 +131,16 @@ export default function NewEventForm({
       if (!ev) {
         setErr({ text: 'สร้างงานแล้วแต่อ่านผลไม่ได้ — เปิดรายการงานเพื่อดูงานใหม่', tone: 'warn' })
         return
+      }
+      const unlinked = parseSeatEventBrief((res.data as { unlinked_event?: unknown } | null)?.unlinked_event)
+      if (ev.layout_linked || unlinked) {
+        try {
+          window.sessionStorage.setItem(seatLinkFlashKey(ev.id), ev.layout_linked
+            ? `สร้างงานแล้ว และผูกผังกับผังร้าน "${ev.layout_venue_name ?? ''}" ไว้${unlinked ? ` — งาน ${briefLine(unlinked)} เลิกผูกแล้ว (ผังของงานนั้นไม่เปลี่ยน)` : ''}`
+            : `สร้างงานแล้ว (ไม่ผูกผัง)`)
+        } catch {
+          // sessionStorage ใช้ไม่ได้ — ข้ามข้อความฝาก (แถบสถานะในแท็บผังยังบอกการผูกอยู่)
+        }
       }
       router.push(`/seating/events/${encodeURIComponent(ev.id)}?tab=layout`)
       router.refresh()
@@ -220,6 +238,29 @@ export default function NewEventForm({
             </ul>
           )
         )}
+
+        {source === 'venue' && sortedVenues.length > 0 && (() => {
+          const sel = sortedVenues.find(v => v.id === venueId) ?? null
+          if (!canManage) {
+            return <p className="field-hint">ผังของงานคัดลอกจากผังร้าน แก้แยกกัน (ผู้จัดการผูกให้แก้ตามกันได้ในแท็บผัง)</p>
+          }
+          return (
+            <div className="space-y-2">
+              <label className="flex min-h-[44px] items-center gap-3 text-sm text-gray-800">
+                <input type="checkbox" className="h-5 w-5 shrink-0" checked={linkVenue} onChange={e => setLinkVenue(e.target.checked)} disabled={busy} />
+                <span className="min-w-0">
+                  <Link2 {...ICON_SM} className="mr-1 inline-block align-[-3px]" aria-hidden="true" />
+                  ผูกผังของงานกับผังร้านนี้ — แก้ฝั่งไหน อีกฝั่งเปลี่ยนตาม (ผังตรงกันตลอด)
+                </span>
+              </label>
+              {linkVenue && sel?.linked_event && (
+                <p className="alert-warn text-sm">
+                  ผังร้านนี้ผูกกับงาน {briefLine(sel.linked_event)} อยู่ — ผังร้านผูกได้ทีละงาน สร้างงานนี้แล้วงานนั้นจะเลิกผูก (ผังของงานนั้นไม่เปลี่ยน) ถ้าไม่ต้องการ ให้เอาติ๊กออก
+                </p>
+              )}
+            </div>
+          )
+        })()}
 
         {source === 'blank' && (
           <div className="grid grid-cols-2 gap-3 sm:max-w-sm">

@@ -53,8 +53,8 @@ export interface Autosave {
   allowUnassign: () => void
   /** ทำต่อหลังหยุด (ชนเวอร์ชัน/รอยืนยัน) */
   resume: () => void
-  /** ผังนี้คือผังที่อยู่ในฐานข้อมูลแล้ว (โหลดล่าสุด / ใช้ผังต้นแบบสำเร็จ) */
-  adopt: (doc: LayoutDoc, rev: LayoutRev) => void
+  /** ผังนี้คือผังที่อยู่ในฐานข้อมูลแล้ว (โหลดล่าสุด / ใช้ผังต้นแบบสำเร็จ) ; savedAt = เวลาบันทึกจากฐานข้อมูล (มี = แสดง "บันทึกแล้ว เวลานั้น") */
+  adopt: (doc: LayoutDoc, rev: LayoutRev, savedAt?: string | null) => void
   setRev: (rev: LayoutRev) => void
   /** ลิงก์ที่กดออกจากหน้าไว้ (รอบันทึก หรือรอถาม) — null = ไม่ได้กำลังออก */
   leaveTo: string | null
@@ -255,10 +255,11 @@ export default function useAutosave(opts: {
       timer.current = setTimeout(() => { void run() }, 0)
     }
   }, [run])
-  const adopt = useCallback((d: LayoutDoc, rev: LayoutRev) => {
+  const adopt = useCallback((d: LayoutDoc, rev: LayoutRev, at?: string | null) => {
     if (timer.current) { clearTimeout(timer.current); timer.current = null }
     savedDocRef.current = d
     revRef.current = rev
+    if (at) setSavedAt(at)
     paused.current = false
     wasUnsure.current = false
     allowUnassignRef.current = false
