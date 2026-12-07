@@ -7,6 +7,7 @@
 // - สีจากตัวแปร CSS ของร้าน (style ไม่ใช่ attribute — attribute ของ SVG ใช้ var() ไม่ได้) → พิมพ์/บันทึกรูปได้สีของร้าน
 //   สีสถานะ (เขียว/อำพัน/แดง) เป็นสีตามความหมาย hex ตายตัวแบบเดียวกับ tailwind.config.ts ; สถานะมีข้อความกำกับเสมอ ("8/10")
 // - data-item-id ทุกชิ้น + data-table-id เฉพาะโต๊ะ (ใช้หาชิ้นที่แตะ/ปล่อยลาก: closest('[data-table-id]'))
+// - lite = ชิ้นไกลนอกจอ (LayoutSvg.cullBox) วาดแค่ตัวชิ้น ; sizePx = พิกเซลต่อเมตรจริงสำหรับขนาดขั้นต่ำบนจอ (detail คงที่ระหว่างถ่างนิ้ว)
 // ไม่มี hook — ใช้ได้ทั้ง server และ client component
 import { memo } from 'react'
 import type { LayoutItem, SeatFillState, SeatPublicItem } from '@/lib/seating'
@@ -38,6 +39,13 @@ export interface ItemShapeProps {
   objectLabels?: boolean
   /** พิกเซลบนจอต่อ 1 เมตร (ใช้ซ่อนตัวอักษร/เก้าอี้ที่เล็กเกินมองเห็น) — ค่าเริ่มต้น 20 */
   detail?: number
+  /**
+   * พิกเซลต่อเมตรจริงตอนนี้ — ใช้คิดขนาดขั้นต่ำบนจอ (เก้าอี้ที่เน้นตอนซูมไกล 2.5px, วงเน้น 3px) ; ไม่ส่ง = detail
+   * (detail คงที่ระหว่างถ่างนิ้ว — ใช้ตัดสินว่าวาดอะไร ; ขนาดใช้ค่านี้ เก้าอี้แดงของแขกจึงไม่บวมตอนถ่างเข้า)
+   */
+  sizePx?: number
+  /** วาดแค่ตัวชิ้น (+ วงเน้น) ไม่มีเก้าอี้/ตัวอักษร/ไอคอน — ชิ้นที่อยู่ไกลนอกจอ (LayoutSvg.cullBox) */
+  lite?: boolean
   /** องศาที่แผนที่หมุนทั้งห้อง (view_rot) — ให้ตัวอักษรตั้งตรง */
   viewRot?: number
   /** เก้าอี้ที่เน้น (รหัสเก้าอี้ → สถานะ/เลข) — ผู้เรียกต้อง memo ไว้ */
@@ -144,9 +152,10 @@ const CHAIR_TONE: Record<ChairTone | 'plain', { fill: string; stroke: string; te
 }
 
 function ItemShapeImpl({
-  item, state = null, fill = null, highlight = false, dim = false, showLabel = true, objectLabels = true, detail = 20, viewRot = 0,
-  chairMarks = null, seatNumbers = true,
+  item, state = null, fill = null, highlight = false, dim = false, showLabel = true, objectLabels = true, detail = 20, sizePx, lite = false,
+  viewRot = 0, chairMarks = null, seatNumbers = true,
 }: ItemShapeProps) {
+  const px = sizePx ?? detail
   const isTable = item.type === 'table'
   const hw = item.w / 2
   const hh = item.h / 2
@@ -187,15 +196,15 @@ function ItemShapeImpl({
   // เก้าอี้ (โต๊ะเปิดเลขที่นั่ง = ถึง 60 ที่ ; ไม่เปิด = ≤ 24 แบบเดิม) — เล็กเกินมองเห็น = วาดเฉพาะเก้าอี้ที่เน้น
   const numbered = isTable && hasSeatNumbers(item as LayoutItem)
   const labels = numbered ? (item as LayoutItem).seatno?.labels ?? null : null
-  const drawChairs = isTable && (numbered || !!chairMarks || (item.seats ?? 0) <= CHAIRS_PLAIN_MAX)
+  const drawChairs = !lite && isTable && (numbered || !!chairMarks || (item.seats ?? 0) <= CHAIRS_PLAIN_MAX)
   const chairR0 = drawChairs ? chairRadius(item) : 0
   const allChairs = chairR0 * 2 * detail >= 6
-  const chairR = allChairs ? chairR0 : Math.max(chairR0, 2.5 / Math.max(detail, 0.1))
+  const chairR = allChairs ? chairR0 : Math.max(chairR0, 2.5 / Math.max(px, 0.1))
   const chairDots = drawChairs ? chairSlots(item).filter(p => allChairs || !!chairMarks?.[p.key]) : []
   const chairFs = chairR * 1.15
 
   // วงเน้น 0.25 ม. (บางสุด 3px บนจอ) ห่างจากขอบ 0.35 ม.
-  const ringW = Math.max(0.25, 3 / Math.max(detail, 0.1))
+  const ringW = Math.max(0.25, 3 / Math.max(px, 0.1))
   const ringPad = 0.35 + ringW / 2
   const ring = highlight
     ? isTable && (item.shape === 'round' || !item.shape)
@@ -211,7 +220,7 @@ function ItemShapeImpl({
   if (isTable) {
     const code = 'code' in item && item.code ? item.code : tableCode(item as LayoutItem)
     const fs = clamp(minSide * 0.36, 0.3, 0.95)
-    if (showLabel && code && fs * detail >= 6) {
+    if (!lite && showLabel && code && fs * detail >= 6) {
       const hasFill = !!fill && fs * 0.72 * detail >= 6
       const dy = hasFill ? -fs * 0.15 : fs * 0.35
       const p = unrotate(0, dy, total)
@@ -238,9 +247,9 @@ function ItemShapeImpl({
     const label = (item.label ?? '').trim()
     const big = item.type === 'zone' || item.type === 'building'
     const fs = big ? clamp(minSide * 0.12, 0.5, 1.6) : clamp(minSide * 0.42, 0.3, 1.0)
-    const showText = showLabel && (objectLabels || item.type === 'label') && !!label && fs * detail >= 6
+    const showText = !lite && showLabel && (objectLabels || item.type === 'label') && !!label && fs * detail >= 6
     const gs = clamp(minSide * 0.62, 0.3, 2.2)
-    const showGlyph = !!def && !NO_GLYPH.has(item.type) && gs * detail >= 10
+    const showGlyph = !lite && !!def && !NO_GLYPH.has(item.type) && gs * detail >= 10
     const stacked = showText && showGlyph && viewH >= gs + fs * 1.4 && !big
     if (showGlyph && (!showText || stacked)) {
       const gy = stacked ? -fs * 0.6 : 0

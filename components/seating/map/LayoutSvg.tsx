@@ -9,12 +9,15 @@
 // - ตัวอักษรในผังเป็นภาษาไทยเท่านั้น (บอสสั่ง 06/12/2569: หน้าหาโต๊ะมีเฉพาะภาษาไทย)
 // - fix-14: chairMarks = เก้าอี้ที่เน้นของโต๊ะเดียว (หน้าแขก = เก้าอี้ของแขกสีแดง) ; seatNumbers=false = ไม่วาดเลขบนเก้าอี้ (พิมพ์แปลน)
 // - เข้าถึงได้: role="img" + <title> ; แตะชิ้นไหน → onItemClick(item) (หาจาก data-item-id ของจุดที่แตะ)
+// - 07/12/2569 cullBox (แผนที่ที่เลื่อน/ซูมได้ — usePanZoom.cullBox): ชิ้นที่อยู่นอกช่วงนี้วาดแค่ตัวชิ้น ไม่มีชื่อ/เก้าอี้/ไอคอน
+//   (ซูมใกล้ผังเต็ม ~1,300 ชิ้นเหลือเฉพาะรอบจอ — ถ่างนิ้วซ้ำๆ ไม่หนักขึ้นเรื่อยๆ บนมือถือรุ่นเก่า) ; โต๊ะที่เน้น/เก้าอี้ที่เน้น/จุดหมายตาวาดครบเสมอ
+//   livePxPerM = พิกเซลต่อเมตรจริงตอนนี้ ใช้เฉพาะขนาดขั้นต่ำบนจอของเก้าอี้ที่เน้น/วงเน้น (pxPerM คงที่ระหว่างถ่าง — เก้าอี้แดงของแขกเคยบวมตอนถ่างเข้า)
 // ไม่มี hook — ใช้ได้ทั้ง server และ client component (ตัวจัดการคลิกต้องส่งมาจาก client)
 import { forwardRef, type MouseEvent, type ReactNode, type SVGProps } from 'react'
 import type { LayoutDoc, LayoutItem, SeatLandmark, SeatPublicItem, SeatTableFill } from '@/lib/seating'
 import { tableTitle } from '@/lib/seating'
 import { itemLandmark, itemPub } from '@/lib/seatingItems'
-import { docBBox, fitViewBox, itemBBox, mainEntrance, viewBBox, viewTransform, type BBox } from '@/lib/seatingGeo'
+import { docBBox, fitViewBox, itemBBox, mainEntrance, viewBBox, viewTransform, type BBox, type ViewTransform } from '@/lib/seatingGeo'
 import { CHAIR_GAP, CHAIRS_PLAIN_MAX, chairRadius, hasSeatNumbers } from '@/lib/seatingChairs'
 import ItemShape, { type ChairMark } from './ItemShape'
 
@@ -59,8 +62,12 @@ export interface LayoutSvgProps {
   objectLabels?: boolean
   /** รูปพื้นหลังของผัง (doc.bg) — ตัวแก้ผัง/พิมพ์เท่านั้น */
   bgUrl?: string | null
-  /** พิกเซลบนจอต่อ 1 เมตร (usePanZoom.pxPerM) — ใช้ซ่อนตัวอักษร/เก้าอี้ที่เล็กเกินไป ; ค่าเริ่มต้น 12 */
+  /** พิกเซลบนจอต่อ 1 เมตร (usePanZoom.detail — คงที่ระหว่างถ่างนิ้ว) — ใช้ซ่อนตัวอักษร/เก้าอี้ที่เล็กเกินไป ; ค่าเริ่มต้น 12 */
   pxPerM?: number
+  /** พิกเซลต่อเมตรจริงตอนนี้ (usePanZoom.pxPerM) — ขนาดขั้นต่ำบนจอของเก้าอี้ที่เน้น/วงเน้นเท่านั้น ; ไม่ส่ง = pxPerM */
+  livePxPerM?: number
+  /** ช่วงที่วาดชื่อ/เก้าอี้ (พิกัดมุมมอง — usePanZoom.cullBox) ; ชิ้นที่ไม่ทับช่วงนี้วาดแค่ตัวชิ้น ; ไม่ส่ง = วาดครบทุกชิ้น (พิมพ์/ภาพ/ตัวอย่าง) */
+  cullBox?: BBox | null
   /** ของเพิ่มเติมในพิกัดผัง (วาดทับของทั้งหมด เช่น กรอบที่เลือก/ที่จับย่อขยายของตัวแก้ผัง) */
   roomChildren?: ReactNode
   /** ของเพิ่มเติมในพิกัดมุมมอง (วาดบนสุด) */
@@ -103,6 +110,21 @@ export function framePad(item: MapItem | null | undefined, marked = false): numb
 /** ป้ายเหนือโต๊ะที่เน้นเมื่อไม่ส่ง highlightLabel */
 export const DEFAULT_HIGHLIGHT_LABEL = 'โต๊ะของคุณ'
 
+// กล่องของชิ้นในพิกัดมุมมอง (ใช้ตัดชิ้นนอกจอ) — จำไว้ต่อชิ้น (ชิ้นเดิม = ก้อนเดิมทุกเฟรมระหว่างเลื่อน/ซูม ; ชิ้นที่กำลังลากเป็นก้อนใหม่ = คิดใหม่)
+const VIEW_BOX_CACHE = new WeakMap<object, { key: string; box: BBox }>()
+
+function itemViewBox(it: MapItem, view: ViewTransform, key: string): BBox {
+  const hit = VIEW_BOX_CACHE.get(it)
+  if (hit && hit.key === key) return hit.box
+  const box = viewBBox(itemBBox(it), view)
+  VIEW_BOX_CACHE.set(it, { key, box })
+  return box
+}
+
+function overlaps(a: BBox, b: BBox): boolean {
+  return a.x <= b.x + b.w && b.x <= a.x + a.w && a.y <= b.y + b.h && b.y <= a.y + a.h
+}
+
 function boxAttr(b: BBox): string {
   const r = (n: number) => Math.round(n * 1000) / 1000
   return `${r(b.x)} ${r(b.y)} ${r(b.w)} ${r(b.h)}`
@@ -132,13 +154,14 @@ const LayoutSvg = forwardRef<SVGSVGElement, LayoutSvgProps>(function LayoutSvg(
     doc = null, publicMap = null, items: itemsOverride = null, viewRotation, fills = null, showFillText,
     highlightId = null, highlightLabel, highlightTone = 'brand', landmark = null, onItemClick, viewBox = null, className, ariaLabel,
     pubOnly = false, showGrid = false, showDimensions = false, showEntrance = true, showLabels = true, objectLabels = true,
-    bgUrl = null, pxPerM = 12, roomChildren, children, svgProps, style, chairMarks = null, seatNumbers = true,
+    bgUrl = null, pxPerM = 12, livePxPerM, cullBox = null, roomChildren, children, svgProps, style, chairMarks = null, seatNumbers = true,
   },
   ref,
 ) {
   const room = doc?.room ?? publicMap?.room ?? { w: 30, d: 20 }
   const baseRot = viewRotation ?? doc?.view_rot ?? publicMap?.view_rot ?? 0
   const view = viewTransform({ room, view_rot: baseRot })
+  const viewKey = `${view.rot}|${room.w}|${room.d}`
   let items: readonly MapItem[] = itemsOverride ?? doc?.items ?? publicMap?.items ?? []
   if (pubOnly && !publicMap) items = items.filter(it => itemPub(it as LayoutItem))
 
@@ -267,19 +290,26 @@ const LayoutSvg = forwardRef<SVGSVGElement, LayoutSvgProps>(function LayoutSvg(
           const isT = it.type === 'table'
           const f = isT && fills ? fills.get(it.id) ?? null : null
           const lmHit = !!landmark && itemLandmark(it as LayoutItem) === landmark
+          const hl = (it.id === highlightId && !red) || lmHit
+          const marks = chairMarks && chairMarks.tableId === it.id ? chairMarks.marks : null
+          // ชิ้นที่ต้องเห็นเสมอ (โต๊ะที่เน้น/เก้าอี้ที่เน้น/จุดหมายตา) ไม่ถูกตัด ; ที่เหลือนอกช่วง cullBox = แค่ตัวชิ้น
+          const keep = it.id === highlightId || hl || !!marks
+          const lite = !!cullBox && !keep && !overlaps(itemViewBox(it, view, viewKey), cullBox)
           return (
             <ItemShape
               key={it.id}
               item={it}
               state={f ? f.state : null}
-              fill={f && showFill ? { fill: f.fill, seats: f.seats } : null}
-              highlight={(it.id === highlightId && !red) || lmHit}
+              fill={f && showFill ? f : null /* ส่งก้อนเดิม (ไม่สร้างใหม่ทุกครั้ง) — ItemShape ที่ memo ไว้ไม่ต้องวาดใหม่ตอนเลื่อน/ซูม */}
+              highlight={hl}
               dim={!!highlightId && isT && it.id !== highlightId}
               showLabel={showLabels}
               objectLabels={objectLabels}
               detail={pxPerM}
+              sizePx={(hl || marks) && livePxPerM ? livePxPerM : undefined}
+              lite={lite}
               viewRot={view.rot}
-              chairMarks={chairMarks && chairMarks.tableId === it.id ? chairMarks.marks : null}
+              chairMarks={marks}
               seatNumbers={seatNumbers}
             />
           )

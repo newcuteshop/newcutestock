@@ -4,12 +4,21 @@
 // นิ้วเดียว/เมาส์บนที่ว่าง = เลื่อนผัง · บนของ = ลากของ · สองนิ้ว = ถ่างซูม (นิ้วที่สองมาระหว่างลากของ → ยกเลิกการลาก เปลี่ยนเป็นซูม)
 // ของที่ล็อก: ลากไม่ได้ (ลากผ่าน = เลื่อนผัง) แต่แตะเพื่อเลือกได้ (ไปปลดล็อกในแผงรายละเอียด)
 // ระหว่างลาก: แสดงผลชั่วคราว (อัปเดตไม่เกิน 1 ครั้งต่อเฟรม) → ปล่อยนิ้ว = commit ครั้งเดียว (ย้อนกลับได้ 1 ขั้น)
+// นิ้วที่ไม่ได้รับเหตุการณ์ปล่อย (07/12/2569 — ดู usePanZoom): นิ้วลง = ล้างนิ้วในรายการของตัวแก้ที่ไม่อยู่ในรายชื่อนิ้วจริงบนจอ
+//   (TouchEvent ล่าสุด — pz.touchSnapshot ; ไม่เชื่อ isPrimary ของ touch) + ยกเลิกท่าของนิ้วที่ค้าง ; เมาส์/ปากกา isPrimary = ล้างชนิดเดียวกัน
+//   (เดิมนิ้วค้าง 1 ตัว = ทุกการแตะถูกนับเป็นสองนิ้ว ลากของ/แตะเลือกไม่ได้จนโหลดหน้าใหม่) ; <svg> เสียการจับ = ยกเลิกท่านั้น
+//   + ทุกรายชื่อนิ้วจริงที่ usePanZoom ตัดสิน (onTouchJudge) ซ่อมรายการของตัวแก้ด้วย — touchstart ทิ้งนิ้วค้างแล้วเหลือแค่นิ้วที่เพิ่งวาง
+//     = ตัดสินนิ้วนั้นใหม่เหมือนเพิ่งลง (pointerdown มาก่อน touchstart — ตอนลงนิ้วค้างยังทำให้นับเป็นนิ้วที่สอง ; เดิมแตะแรกหลังนิ้วค้างหาย)
+//   เมาส์/ปากกาขยับโดยไม่กดปุ่มระหว่างลาก = ปล่อยไปแล้วแต่ pointerup หาย → เลิกท่า (ไม่บันทึก) ; กดครั้งถัดไปที่ล้างท่าค้างที่แสดงผลชั่วคราวอยู่
+//   = เลื่อนผังเท่านั้น (ที่จุดกดอาจเป็นภาพชั่วคราวของท่าค้าง เช่น ที่จับของชิ้นที่ลากค้าง — เดิมกดแล้วย่อขยายชิ้นนั้นผิดตัวและบันทึกลงฐานข้อมูล)
+// ซูมใกล้ = วาดชื่อ/เก้าอี้เฉพาะรอบจอ (pz.cullBox) — ระดับรายละเอียด/ช่วงที่วาดคงที่ระหว่างนิ้วแตะ
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type MutableRefObject, type PointerEvent as ReactPointerEvent } from 'react'
 import type { LayoutDoc, LayoutItem, SeatTableFill } from '@/lib/seating'
 import { docBBox, focusViewBox, hitTest, itemBBox, rotatePoint, snap, type BBox, type Pt } from '@/lib/seatingGeo'
 import LayoutSvg from '@/components/seating/map/LayoutSvg'
-import usePanZoom from '@/components/seating/map/usePanZoom'
+import usePanZoom, { type TouchJudge } from '@/components/seating/map/usePanZoom'
 import { patchItems, r3 } from './ops'
+import { judgeTouchList, unmatchedTouches } from '@/lib/seatingPanZoomCore'
 import { CHAIR_GAP, chairRadius, chairSlots } from '@/lib/seatingChairs'
 
 export interface CanvasApi {
@@ -35,6 +44,14 @@ type Gesture =
   | { kind: 'tap'; pid: number; id: string | null; startClient: Pt; t: number; additive: boolean }
 
 type Live = { items: Map<string, LayoutItem> } | { box: BBox } | null
+/**
+ * ค่าที่ต้องใช้ตัดสินการกด (เก็บไว้ตัดสินใหม่ตอน touchstart ทิ้งนิ้วค้าง — event ของ React ใช้ currentTarget หลังจบเหตุการณ์ไม่ได้)
+ * trust = false: การกดนี้ล้างท่าค้างที่แสดงผลชั่วคราวอยู่ (เป้าที่กดอาจเป็นภาพชั่วคราว) → ไม่ตัดสินเป็นเลือก/ลากของ
+ */
+type DownInfo = {
+  id: number; type: string; x: number; y: number; t: number; target: Element | null
+  shift: boolean; ctrl: boolean; meta: boolean; trust: boolean
+}
 
 const HANDLES: readonly [number, number][] = [[-1, -1], [0, -1], [1, -1], [1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0]]
 const CURSORS: Record<string, string> = {
@@ -42,11 +59,6 @@ const CURSORS: Record<string, string> = {
   '0,-1': 'ns-resize', '0,1': 'ns-resize', '-1,0': 'ew-resize', '1,0': 'ew-resize',
 }
 const LOCK_PATH = 'M7 11V8a5 5 0 0 1 10 0v3M5 11h14v10H5z'
-
-function quantize(px: number): number {
-  if (!(px > 0)) return 12
-  return Math.round(Math.pow(2, Math.round(Math.log2(px) * 4) / 4) * 100) / 100
-}
 
 export default function EditorCanvas({
   doc, sel, onSelect, onCommit, snapOn, boxMode, freeRotate, stretchRound, showNames = false, fills, bgUrl,
@@ -74,9 +86,12 @@ export default function EditorCanvas({
   const content = useMemo(() => docBBox(doc), [doc])
   const decision = useRef<'pan' | 'mine'>('pan')
   // ขอบ 2.5 ม. = เว้นที่ให้เลขเมตรขอบซ้าย (เช่น "15") และป้ายขนาดห้องด้านบน ไม่ถูกตัดตอนพอดีจอ
-  const pz = usePanZoom({ content, pad: 2.5, minWidth: 2, panFilter: () => decision.current === 'pan', wheel: 'ctrl' })
+  const pz = usePanZoom({
+    content, pad: 2.5, minWidth: 2, panFilter: () => decision.current === 'pan', wheel: 'ctrl', onTouchJudge: j => onTouchJudge(j),
+  })
   const px = pz.pxPerM
-  const detail = quantize(px)
+  // ระดับรายละเอียดของชิ้น (ปัดเป็นขั้น + คงที่ระหว่างเลื่อน/ถ่าง) ; ที่จับ/ไม้บรรทัดใช้ px จริง
+  const detail = pz.detail
 
   const svgEl = useRef<SVGSVGElement | null>(null)
   const pzRef = pz.bind.ref
@@ -93,7 +108,10 @@ export default function EditorCanvas({
   optsRef.current = { snapOn, boxMode, freeRotate, stretchRound, calibrate }
 
   const g = useRef<Gesture | null>(null)
-  const pointers = useRef(new Map<number, Pt>())
+  // นิ้ว/เมาส์ที่กดอยู่บน <svg> (ver = รุ่นของรายชื่อนิ้วจริงตอนลง — รายชื่อรุ่นหลังจากนี้ต้องมีนิ้วนี้)
+  const pointers = useRef(new Map<number, { x: number; y: number; type: string; ver: number }>())
+  // การกดล่าสุด (ตัดสินใหม่ได้ตอน touchstart ทิ้งนิ้วค้าง)
+  const lastDown = useRef<DownInfo | null>(null)
   const [live, setLive] = useState<Live>(null)
   const pendingLive = useRef<Live | undefined>(undefined)
   const frame = useRef<number | null>(null)
@@ -155,42 +173,104 @@ export default function EditorCanvas({
     pz.bind.onPointerDown(fake)
   }
 
+  /** ท่าของตัวแก้ที่นิ้วถูกล้างไปแล้ว → ยกเลิก ; คืน true ถ้าท่านั้นแสดงผลชั่วคราวอยู่ (ไม่ใช่แค่แตะ) */
+  function dropGestureIfGone(): boolean {
+    const cur = g.current
+    if (!cur || pointers.current.has(cur.pid)) return false
+    cancelGesture()
+    return cur.kind !== 'tap'
+  }
+
+  /**
+   * ล้างนิ้วค้างในรายการของตัวแก้ก่อนนับนิ้วใหม่: touch = นิ้วที่ลงก่อนรายชื่อนิ้วจริงล่าสุดแต่ไม่อยู่ในรายชื่อ (ไม่มีรายชื่อ = isPrimary) ;
+   * เมาส์/ปากกา isPrimary = ตัวชนิดเดียวกันที่ค้าง — ท่าของนิ้วที่ถูกล้าง (หรือท่าที่ไม่มีนิ้วแล้ว) ยกเลิก
+   * คืน true ถ้ายกเลิกท่าที่แสดงผลชั่วคราวอยู่ (ลากของ/ย่อขยาย/หมุน/ลากกรอบ)
+   */
+  function purgeStale(e: ReactPointerEvent<SVGSVGElement>, type: string): boolean {
+    const list = Array.from(pointers.current.entries())
+    const snap = type === 'touch' ? pz.touchSnapshot() : null
+    const stale = snap
+      ? unmatchedTouches(
+        list.filter(([, p]) => p.type === 'touch' && p.ver < snap.version).map(([id, p]) => ({ id, x: p.x, y: p.y, old: p.ver < snap.version - 1 })),
+        snap.touches,
+      )
+      : e.isPrimary ? list.filter(([, p]) => p.type === type).map(([id]) => id) : []
+    for (const id of stale) pointers.current.delete(id)
+    // ตัวต่างชนิดที่ยังอยู่ในรายการ (นิ้วค้างแล้วใช้เมาส์ ฯลฯ — ตัวแก้ใช้นิ้วกับเมาส์/ปากกาพร้อมกันไม่ได้) = ของค้าง
+    for (const [id, p] of list) if (p.type !== type) pointers.current.delete(id)
+    return dropGestureIfGone()
+  }
+
+  /**
+   * usePanZoom ตัดสินรายชื่อนิ้วจริงรุ่น version แล้ว → ล้างนิ้วค้างในรายการของตัวแก้ด้วยรายชื่อเดียวกัน (นิ้วที่ลงก่อนรุ่นนั้นแต่ไม่อยู่ในรายชื่อ)
+   * touchstart ทิ้งนิ้วค้างแล้วเหลือแค่นิ้วที่เพิ่งวาง (ตอนกด นิ้วค้างทำให้นับเป็นนิ้วที่สอง → เลื่อนผังเฉยๆ) = ตัดสินการกดนั้นใหม่
+   * (ลากของ/ที่จับ/ลากกรอบ = เอานิ้วออกจากการเลื่อนผัง) — เรียกก่อน usePanZoom ตรวจ panFilter ของนิ้วนั้น
+   */
+  function onTouchJudge(j: TouchJudge) {
+    const list = Array.from(pointers.current.entries()).filter(([, p]) => p.type === 'touch' && p.ver < j.version)
+    if (list.length === 0) return
+    const { stale, landed } = judgeTouchList(list.map(([id, p]) => ({ id, x: p.x, y: p.y, old: p.ver < j.version - 1 })), j.touches)
+    if (stale.length === 0) return
+    for (const id of stale) pointers.current.delete(id)
+    dropGestureIfGone()
+    const d = lastDown.current
+    if (!d || !d.trust || g.current || pointers.current.size !== 1 || !pointers.current.has(d.id) || !landed.has(d.id)) return
+    decide(d)
+    if (decision.current !== 'pan') pz.forgetPointer(d.id)
+  }
+
   function onDown(e: ReactPointerEvent<SVGSVGElement>) {
     if (e.pointerType === 'mouse' && e.button !== 0) { decision.current = 'mine'; return }
-    pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY })
+    const type = e.pointerType || 'mouse'
+    const lostLive = purgeStale(e, type)
+    pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY, type, ver: pz.touchSnapshot()?.version ?? 0 })
     const cur = g.current
+    const info: DownInfo = {
+      id: e.pointerId, type, x: e.clientX, y: e.clientY, t: e.timeStamp, target: e.target as Element | null,
+      shift: e.shiftKey, ctrl: e.ctrlKey, meta: e.metaKey, trust: !lostLive && !(cur && cur.kind !== 'tap'),
+    }
+    lastDown.current = info
     if (cur && cur.kind !== 'tap') {
       handOverToPanZoom(cur.pid)
       return
     }
-    if (pointers.current.size > 1) {
+    if (pointers.current.size > 1 || lostLive) {
+      // นิ้วที่สอง = ถ่าง/เลื่อนผัง ; การกดที่ล้างท่าค้าง (เหตุการณ์ปล่อยหาย) = เลื่อนผังเท่านั้น — ที่จุดกดอาจเป็นภาพชั่วคราวของท่านั้น
       g.current = null
       decision.current = 'pan'
       return
     }
-    const pt = toPt(e)
+    decide(info)
+  }
+
+  /** ตัดสินการกด (นิ้วเดียว): ที่จับของชิ้นที่เลือก = ย่อขยาย/หมุน ; ชิ้นที่ไม่ล็อก = ลาก ; โหมดกรอบ/Shift = ลากกรอบ ; อื่นๆ = เลื่อนผัง + แตะ */
+  function decide(info: DownInfo) {
+    const el = svgEl.current
+    const capture = () => {
+      try { el?.setPointerCapture(info.id) } catch { /* จับ pointer ไม่ได้ ยังลากได้ */ }
+    }
+    const pt = pz.clientToView(info.x, info.y)
     const o = optsRef.current
     const d = docRef.current
     if (!pt) { decision.current = 'pan'; return }
-    const additive = e.shiftKey || e.ctrlKey || e.metaKey
-    const target = e.target as Element | null
-    const handle = target?.closest?.('[data-handle]')?.getAttribute('data-handle') ?? null
+    const additive = info.shift || info.ctrl || info.meta
+    const handle = info.target?.closest?.('[data-handle]')?.getAttribute('data-handle') ?? null
     if (handle && !o.calibrate && selRef.current.length === 1) {
       const it = d.items.find(i => i.id === selRef.current[0])
       if (it && !it.locked) {
         decision.current = 'mine'
-        try { e.currentTarget.setPointerCapture(e.pointerId) } catch { /* จับ pointer ไม่ได้ ยังลากได้ */ }
-        if (handle === 'rot') g.current = { kind: 'rotate', pid: e.pointerId, orig: it, moved: false }
+        capture()
+        if (handle === 'rot') g.current = { kind: 'rotate', pid: info.id, orig: it, moved: false }
         else {
           const [hx, hy] = handle.split(',').map(Number)
-          g.current = { kind: 'resize', pid: e.pointerId, hx, hy, orig: it, moved: false }
+          g.current = { kind: 'resize', pid: info.id, hx, hy, orig: it, moved: false }
         }
         return
       }
     }
     if (o.calibrate) {
       decision.current = 'pan'
-      g.current = { kind: 'tap', pid: e.pointerId, id: null, startClient: { x: e.clientX, y: e.clientY }, t: e.timeStamp, additive: false }
+      g.current = { kind: 'tap', pid: info.id, id: null, startClient: { x: info.x, y: info.y }, t: info.t, additive: false }
       return
     }
     const hit = hitTest(d.items, pt)
@@ -209,22 +289,33 @@ export default function EditorCanvas({
         return !!it && !it.locked
       })
       const orig = new Map(d.items.filter(i => ids.includes(i.id)).map(i => [i.id, i]))
-      try { e.currentTarget.setPointerCapture(e.pointerId) } catch { /* ไม่เป็นไร */ }
-      g.current = { kind: 'move', pid: e.pointerId, ids, start: pt, startClient: { x: e.clientX, y: e.clientY }, moved: false, primary: hit, orig }
+      capture()
+      g.current = { kind: 'move', pid: info.id, ids, start: pt, startClient: { x: info.x, y: info.y }, moved: false, primary: hit, orig }
       return
     }
-    if (o.boxMode || (e.shiftKey && e.pointerType === 'mouse')) {
+    if (o.boxMode || (info.shift && info.type === 'mouse')) {
       decision.current = 'mine'
-      try { e.currentTarget.setPointerCapture(e.pointerId) } catch { /* ไม่เป็นไร */ }
-      g.current = { kind: 'box', pid: e.pointerId, start: pt, cur: pt, additive: e.shiftKey }
+      capture()
+      g.current = { kind: 'box', pid: info.id, start: pt, cur: pt, additive: info.shift }
       return
     }
     decision.current = 'pan'
-    g.current = { kind: 'tap', pid: e.pointerId, id: hit ? hit.id : null, startClient: { x: e.clientX, y: e.clientY }, t: e.timeStamp, additive }
+    g.current = { kind: 'tap', pid: info.id, id: hit ? hit.id : null, startClient: { x: info.x, y: info.y }, t: info.t, additive }
   }
 
   function onMove(e: ReactPointerEvent<SVGSVGElement>) {
-    if (pointers.current.has(e.pointerId)) pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY })
+    const known = pointers.current.get(e.pointerId)
+    // เมาส์/ปากกาขยับโดยไม่กดปุ่มแล้ว = ปล่อยไปแล้วแต่ pointerup ไม่มาถึง → เลิกท่านั้น ไม่บันทึก
+    // (เดิมของที่ลากตามเคอร์เซอร์ไปเอง แล้วกดครั้งถัดไปโดนที่จับของชิ้นนั้น = ย่อขยายผิดตัวและบันทึก)
+    if ((e.pointerType === 'mouse' || e.pointerType === 'pen') && e.buttons === 0 && (known || g.current?.pid === e.pointerId)) {
+      pointers.current.delete(e.pointerId)
+      dropGestureIfGone()
+      return
+    }
+    if (known) {
+      known.x = e.clientX
+      known.y = e.clientY
+    }
     const cur = g.current
     if (!cur || cur.pid !== e.pointerId || cur.kind === 'tap') return
     const pt = toPt(e)
@@ -340,6 +431,11 @@ export default function EditorCanvas({
     onPointerMove: (e: ReactPointerEvent<SVGSVGElement>) => { onMove(e); h.onPointerMove(e) },
     onPointerUp: (e: ReactPointerEvent<SVGSVGElement>) => { onUp(e, false); h.onPointerUp(e) },
     onPointerCancel: (e: ReactPointerEvent<SVGSVGElement>) => { onUp(e, true); h.onPointerCancel(e) },
+    // <svg> เสียการจับก่อนได้รับ pointerup = ยกเลิกท่า (ปกติเกิดหลัง pointerup ซึ่งจบไปแล้ว = ไม่ทำอะไร)
+    onLostPointerCapture: (e: ReactPointerEvent<SVGSVGElement>) => {
+      if (e.target === e.currentTarget) onUp(e, true)
+      h.onLostPointerCapture(e)
+    },
     onDoubleClick: h.onDoubleClick,
     onClickCapture: h.onClickCapture,
     onContextMenu: (e: React.MouseEvent) => e.preventDefault(),
@@ -411,6 +507,7 @@ export default function EditorCanvas({
         objectLabels={showNames}
         viewBox={pz.viewBox}
         pxPerM={detail}
+        cullBox={pz.cullBox}
         ariaLabel={ariaLabel}
         className="absolute inset-0 h-full w-full select-none"
         style={{ ...pzStyle, cursor: calibrate ? 'crosshair' : undefined }}

@@ -10,6 +10,11 @@
 // - ไม่มีรูปพื้นหลัง/ของที่ร้านซ่อนไว้ (ข้อมูลจาก seat_pub_event คัดมาแล้ว)
 // - ตัวอักษรในแผนที่บังคับน้ำหนัก 800 (หน้าแขกใช้ Prompt แค่ 400/800)
 // - fix-14: chairs = ที่นั่งของแขกเอง → เก้าอี้สีแดงพร้อมเลขที่โต๊ะที่เน้น ; กรอบแดงถอยพ้นเก้าอี้
+// - 07/12/2569 (บอสแจ้งถ่างนิ้วแล้วค้างบน iPhone): ทุกอย่างที่วาดในแผนที่แตะไม่ได้ (pointer-events: none) — นิ้วโดน <svg> เองเสมอ
+//   (แผนที่แขกไม่มีการแตะเลือกชิ้น) ชิ้นที่ถูกถอด/เพิ่มตามซูมจึงไม่เคยเป็นเป้าของนิ้ว ; ระดับรายละเอียดคงที่ระหว่างถ่าง (pz.detail)
+//   แต่นิ้วนิ่งครบ SETTLE_MS = ชื่อโต๊ะ/เก้าอี้ขึ้นตามซูมเลย (ไม่ต้องยกนิ้ว) ; ซูมใกล้ = วาดชื่อ/เก้าอี้เฉพาะรอบจอ (pz.cullBox)
+//   นิ้วที่วางนอกแผนที่ร่วมถ่างได้ (outsideTouches) — แผนที่เตี้ยกว่าจอ ถ่างออกนิ้วมักเลยขอบ
+//   แตะสองครั้งใกล้โต๊ะของแขก = ซูมแล้วขยับให้กรอบแดง + ป้ายยังอยู่ในจอ (adjustZoom — เดิมป้ายหลุดขอบบน)
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { LayoutItem, SeatLandmark, SeatPublicChair } from '@/lib/seating'
 import { itemLandmark } from '@/lib/seatingItems'
@@ -28,6 +33,8 @@ const FIT_PAD = 1
 const BTN_COL_W = 8 + 44 + 6
 const BTN_COL_H = 8 + 44 + 6 + 44 + 6
 const EDGE = 6
+// นิ้วยังแตะแต่นิ่งเท่านี้ (มิลลิวินาที) → ชื่อโต๊ะ/เก้าอี้ขึ้นตามซูมโดยไม่ต้องยกนิ้ว (ของในแผนที่แตะไม่ได้ — ถอด/เพิ่มชิ้นใต้นิ้วไม่มีผล)
+const SETTLE_MS = 280
 
 const boxKey = (b: BBox) => `${b.x}|${b.y}|${b.w}|${b.h}`
 
@@ -156,7 +163,19 @@ export default function GuestMap({
     return fitViewBox(u, 0, 2)
   }, [target, view, map.items])
 
-  const pz = usePanZoom({ content, pad: FIT_PAD, initial: tableBox, minWidth: MIN_W, wheel: 'ctrl' })
+  // แตะสองครั้งใกล้โต๊ะของแขก: ซูมรอบจุดที่แตะแล้วขยับให้กรอบแดง + ป้ายยังอยู่ในจอ (แบบเดียวกับปุ่มซูม) ; หลังซูมโต๊ะอยู่นอกจอ = ไม่ยุ่ง
+  const adjustZoom = (next: BBox, sz: Size): BBox => {
+    if (!targetBox || !(sz.w > 0 && sz.h > 0)) return next
+    const vis = visibleBox(next, sz).box
+    const c = { x: targetBox.x + targetBox.w / 2, y: targetBox.y + targetBox.h / 2 }
+    if (c.x < vis.x || c.x > vis.x + vis.w || c.y < vis.y || c.y > vis.y + vis.h) return next
+    const { dx, dy } = markShift(next, sz, targetBox, label, pad)
+    return { x: next.x + dx, y: next.y + dy, w: next.w, h: next.h }
+  }
+
+  const pz = usePanZoom({
+    content, pad: FIT_PAD, initial: tableBox, minWidth: MIN_W, wheel: 'ctrl', outsideTouches: true, settleMs: SETTLE_MS, adjustZoom,
+  })
   const size = pz.size
 
   useEffect(() => {
@@ -245,13 +264,15 @@ export default function GuestMap({
           publicMap={map}
           highlightTone="red"
           viewBox={pz.viewBox}
-          pxPerM={pz.pxPerM}
+          pxPerM={pz.detail}
+          livePxPerM={pz.pxPerM}
+          cullBox={pz.cullBox}
           highlightId={target ? target.id : null}
           highlightLabel={highlightLabel}
           chairMarks={chairMarks}
           landmark={landmark}
           ariaLabel={ariaLabel}
-          className="block h-[min(56dvh,560px)] min-h-[300px] w-full select-none [&_text]:font-extrabold"
+          className="block h-[min(56dvh,560px)] min-h-[300px] w-full select-none [&_*]:pointer-events-none [&_text]:font-extrabold"
         />
         <div className="absolute right-2 top-2 flex flex-col gap-1.5">
           <button type="button" className={ICON_BTN} aria-label={t('zoom_in')} onClick={() => zoomButton(0.7)}>

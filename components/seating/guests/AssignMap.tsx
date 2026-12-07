@@ -4,6 +4,7 @@
 //   ไม่วาดชื่อโซน/วัตถุ (เหมือนค่าเริ่มต้นของตัวแก้ผัง) ; รหัสโต๊ะ/ความเต็ม/ป้ายข้อความยังแสดง
 // แตะพลาดโต๊ะเล็กน้อย (มือถือดูทั้งผัง โต๊ะเล็กราว 10px) = เลือกโต๊ะที่ใกล้จุดแตะที่สุดภายใน TAP_SLOP_PX บนจอ
 // เลื่อน/ซูม: ลากนิ้วเดียว/เมาส์ = เลื่อน, สองนิ้ว = ซูม, ปุ่ม +/− และ "ทั้งผัง"
+// ซูมใกล้ = วาดชื่อ/เก้าอี้เฉพาะรอบจอ (pz.cullBox — คงที่ระหว่างนิ้วแตะ) ; โต๊ะนอกจอยังมีตัวโต๊ะ + data-table-id (วางชิปได้ตามเดิม)
 import { useCallback, useMemo, useRef, type MouseEvent } from 'react'
 import { Maximize, Minus, Plus } from 'lucide-react'
 import { ICON_SM } from '@/components/theme/icons'
@@ -66,7 +67,9 @@ export default function AssignMap({
         style={{ ...style, height: 'min(64dvh, 640px)', width: '100%', display: 'block' }}
         svgProps={handlers}
         viewBox={pz.viewBox}
-        pxPerM={pz.pxPerM}
+        pxPerM={pz.detail}
+        livePxPerM={pz.pxPerM}
+        cullBox={pz.cullBox}
         doc={doc}
         viewRotation={0}
         bgUrl={bgUrl}
