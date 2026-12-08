@@ -2,8 +2,11 @@
 // ===== ร้านผังงานแต่ง: แขกที่ส่งชื่อมาเองจากหน้าตอบรับแบบเปิด ("รอตรวจ") =====
 // ไม่เคยทับข้อมูลแขกเดิม — ถ้าชื่อ/เบอร์ตรงกับแขกที่มีอยู่จะบอก "อาจซ้ำกับ: …" ให้ทีมงานตัดสินเอง
 // อนุมัติ = เลิกรอตรวจ (seat_save_party needs_review:false พร้อมตัวล็อก updated_at) · ลบ = ต้องมีเหตุผล · เปิดแก้ไข = PartyDialog
-import { useMemo, useRef, useState } from 'react'
-import { CheckCheck, Inbox, Pencil, Trash2 } from 'lucide-react'
+// 09/12/2569 บอส "ทำให้รายการรอตรวจพับเก็บได้": หัวข้อเป็นปุ่มพับ/กาง (จำไว้ในเครื่อง seat-review-open) ;
+//   พับอยู่ = เหลือแถบเดียว "รอตรวจ N รายการ" สีม่วง + ชื่อตัวอย่าง → รายชื่อแขกขึ้นมาอยู่บนสุด
+import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import clsx from 'clsx'
+import { CheckCheck, ChevronDown, Inbox, Pencil, Trash2 } from 'lucide-react'
 import { ICON_SM } from '@/components/theme/icons'
 import { createClient } from '@/lib/supabase/client'
 import { formatThaiDateTime } from '@/lib/format'
@@ -13,7 +16,18 @@ import { useSeatEvent } from '@/components/seating/store/EventStore'
 import { thaiCollator } from '@/lib/seatingSearch'
 import { fetchPartyChangedSince } from './guestRpc'
 import { FlagChips, partyLabel, sizeText } from './partyBits'
+import { TONE } from './guestUx'
 import type { Notify } from './useAssign'
+
+/** จำการพับ/กางรายการรอตรวจไว้ในเครื่อง: '0' = พับ ; ไม่มีค่า/อื่นๆ = กาง (ค่าเริ่มต้น — รายการใหม่ไม่หลุดสายตา) */
+export const PREF_REVIEW_OPEN = 'seat-review-open'
+
+function readOpen(): boolean {
+  try { return window.localStorage.getItem(PREF_REVIEW_OPEN) !== '0' } catch { return true }
+}
+function saveOpen(open: boolean) {
+  try { window.localStorage.setItem(PREF_REVIEW_OPEN, open ? '1' : '0') } catch { /* โหมดส่วนตัว — ไม่จำก็ได้ */ }
+}
 
 export default function ReviewList({
   onOpen, onDelete, notify, locked,
@@ -27,6 +41,10 @@ export default function ReviewList({
   const sb = useMemo(() => createClient(), [])
   const [busy, setBusy] = useState<string | null>(null)
   const unsure = useRef<Set<string>>(new Set())
+  const [open, setOpen] = useState(true)
+  const bodyId = useId()
+  useEffect(() => { setOpen(readOpen()) }, [])
+  const toggle = () => setOpen(o => { saveOpen(!o); return !o })
   const rows = useMemo(
     () => store.parties.filter(p => p.needs_review).sort((a, b) => (a.created_at < b.created_at ? 1 : a.created_at > b.created_at ? -1 : thaiCollator.compare(a.name, b.name))),
     [store.parties],
@@ -62,8 +80,30 @@ export default function ReviewList({
   }
 
   return (
-    <section className="card p-3 sm:p-4 space-y-3" aria-labelledby="seat-review-title">
-      <h3 id="seat-review-title" className="section-title"><Inbox {...ICON_SM} />รอตรวจ ({rows.length})</h3>
+    <section className={clsx('card p-3 sm:p-4', open && 'space-y-3')} aria-labelledby="seat-review-title">
+      <h3 id="seat-review-title" className="m-0">
+        <button
+          type="button"
+          className="-m-1.5 flex min-h-[44px] w-[calc(100%+0.75rem)] items-center gap-2 rounded-lg p-1.5 text-left [@media(hover:hover)]:hover:bg-gray-50"
+          aria-expanded={open}
+          aria-controls={bodyId}
+          onClick={toggle}
+        >
+          <Inbox {...ICON_SM} className={clsx('shrink-0', TONE.review.text)} />
+          <span className="section-title !m-0 shrink-0">รอตรวจ</span>
+          <span className={clsx('chip shrink-0 !font-semibold', TONE.review.chip)}>{rows.length} รายการ</span>
+          {!open && (
+            <span className="min-w-0 flex-1 truncate text-sm text-gray-600">
+              {rows.slice(0, 3).map(p => p.name).join(', ')}{rows.length > 3 ? ` และอีก ${rows.length - 3}` : ''}
+            </span>
+          )}
+          <span className={clsx('ml-auto flex shrink-0 items-center gap-1 text-sm font-medium', TONE.review.text)}>
+            {open ? 'พับเก็บ' : 'ดูรายการ'}
+            <ChevronDown size={18} aria-hidden="true" className={clsx('transition-transform', open && 'rotate-180')} />
+          </span>
+        </button>
+      </h3>
+      {open && <div id={bodyId} className="space-y-3">
       <p className="text-sm text-gray-600">แขกส่งชื่อมาเองจาก QR หน้างาน/ลิงก์ตอบรับ — ยังไม่นับที่นั่งจนกว่าจะอนุมัติ</p>
       <ul className="space-y-2">
         {rows.map(p => {
@@ -105,6 +145,7 @@ export default function ReviewList({
           )
         })}
       </ul>
+      </div>}
     </section>
   )
 }

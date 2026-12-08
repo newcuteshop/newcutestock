@@ -153,6 +153,26 @@ export default async function (t) {
     t.ok(!locked.includes('แก้ไข') && (locked.match(/ดู/g) ?? []).length >= 2, 'งานล็อก = ปุ่ม "ดู"')
   })
 
+  t.test('รอตรวจ: หัวข้อเป็นปุ่มพับ/กาง (ค่าเริ่มต้นกาง) · ไม่มีรอตรวจ = ไม่แสดง', async () => {
+    const env = ['NEXT_PUBLIC_SUPABASE_URL', 'NEXT_PUBLIC_SUPABASE_ANON_KEY'].map(k => [k, process.env[k]])
+    process.env.NEXT_PUBLIC_SUPABASE_URL ||= 'http://127.0.0.1:9'
+    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||= 'dummy'
+    try {
+      const { default: ReviewList } = await t.load('components/seating/guests/ReviewList.tsx')
+      const props = { onOpen() {}, onDelete() {}, notify() {}, locked: false }
+      const html = await render(inStore(h(ReviewList, props)))
+      const btn = (html.match(/<button[^>]*aria-expanded="(true|false)"[^>]*aria-controls="([^"]+)"[^>]*>[\s\S]*?<\/button>/) ?? [])
+      t.eq(btn[1], 'true', 'ค่าเริ่มต้น = กาง')
+      t.ok(btn[2] && html.includes(`id="${btn[2]}"`), 'ปุ่มชี้ไปที่เนื้อหาที่พับ')
+      t.ok(/รอตรวจ\s*1 รายการ/.test(text(btn[0] ?? '')) && /พับเก็บ/.test(text(btn[0] ?? '')), 'หัวข้อบอกจำนวน + "พับเก็บ"')
+      t.ok(text(html).includes('อนุมัติเป็นแขกใหม่'), 'กางอยู่ = เห็นปุ่มอนุมัติ')
+      const none = await render(h(SeatEventContext.Provider, { value: { ...store, parties: parties.filter(p => !p.needs_review) } }, h(ReviewList, props)))
+      t.eq(none, '', 'ไม่มีรอตรวจ = ไม่แสดงอะไร')
+    } finally {
+      for (const [k, v] of env) if (v === undefined) delete process.env[k]; else process.env[k] = v
+    }
+  })
+
   t.test('หน้าต่างเลือกโต๊ะ: ทั้งกลุ่ม (N คน) · แนะนำตามไฟล์ก่อน + กลุ่มเดียวกัน · แบ่งโซน · ที่ว่าง', async () => {
     const somsri = parties[1]
     const html = await render(inStore(h(TablePicker, { ids: [somsri.id], prio, info, onPick() {}, onClose() {}, locked: false })))
