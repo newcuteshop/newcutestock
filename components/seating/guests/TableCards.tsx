@@ -2,27 +2,40 @@
 // ===== ร้านผังงานแต่ง: การ์ดโต๊ะทั้งหมด (หน้าจัดที่นั่ง) — รหัส · ชื่อ · ความเต็ม "8/10" + ข้อความ · ชิปแขกในโต๊ะ =====
 // แตะหัวการ์ดเมื่อเลือกแขกไว้ = จัดลงโต๊ะนี้ ; ยังไม่ได้เลือก = เปิดหน้าต่างโต๊ะ (ดูคนที่นั่ง + ติ๊กเลือกแขกลงโต๊ะ) ; ลากชิปมาวางที่การ์ด = จัด/ย้าย ; × ที่ชิป = เอาออกจากโต๊ะ
 // fix-14: โต๊ะที่มีเลขที่นั่ง → "เลขที่นั่ง 1–18 · เลือกแล้ว 8/18" + ปุ่ม "ผังที่นั่ง" ; ชิปแขกแสดง "ที่ 5–8"
+// 08/12/2569 สีชุดเดียวกับผัง: ขอบบน + แถบความเต็มสีสถานะโต๊ะ (STATE_STYLE ว่าง/ใกล้เต็ม/เต็ม/เกิน) · รหัสโต๊ะสีโซน (สีเก้าอี้)
+//            เลือกแขกไว้ = บอกบนการ์ดว่าที่พอไหม ("แตะเพื่อจัด…" / "ที่ไม่พอ ขาด N ที่")
 import { memo } from 'react'
 import clsx from 'clsx'
-import { Armchair, MoveDown, UserPlus } from 'lucide-react'
+import { AlertTriangle, Armchair, MoveDown, UserPlus } from 'lucide-react'
 import { ICON_XS } from '@/components/theme/icons'
 import { TABLE_ROLE_LABEL } from '@/lib/seatingItems'
 import type { LayoutItem, SeatGroup, SeatParty, SeatTableRole } from '@/lib/seating'
 import { chairsText, formatSeatLabels, hasSeatNumbers, validChairs } from '@/lib/seatingChairs'
+import { STATE_STYLE } from '@/lib/seatingTheme'
 import { FillChip } from './partyBits'
+import { fillPct } from './guestUx'
 import type { TableOption } from './TableSelect'
+import { ZoneCode, type TableInfo } from './TableButton'
 import PartyChip, { type DragBind } from './PartyChip'
 
-export interface TableCardData extends TableOption { role: SeatTableRole | undefined; parties: SeatParty[]; item: LayoutItem | null }
+export interface TableCardData extends TableOption {
+  role: SeatTableRole | undefined
+  parties: SeatParty[]
+  item: LayoutItem | null
+  /** สีโซน/รหัส (useTableInfo) */
+  zone?: TableInfo
+}
 export type SeatNoteFn = (p: SeatParty) => { text: string; tone: 'muted' | 'warn' } | null
 
 export default function TableCards({
-  tables, selectedCount, selected, pending, over, groupsById, onTableTap, onChipTap, onRemove, dragBind, locked, onSeatChart, seatNote,
+  tables, selectedCount, selectedNeed = 0, selected, pending, over, groupsById, onTableTap, onChipTap, onRemove, dragBind, locked, onSeatChart, seatNote,
 }: {
   onSeatChart?: (tableId: string) => void
   seatNote?: SeatNoteFn
   tables: TableCardData[]
   selectedCount: number
+  /** ที่นั่งที่แขกที่เลือกไว้ต้องใช้ (บอก "ที่ไม่พอ" บนการ์ด) */
+  selectedNeed?: number
   selected: ReadonlySet<string>
   pending: ReadonlySet<string>
   over: string | null
@@ -48,6 +61,7 @@ export default function TableCards({
           key={t.id}
           t={t}
           selectedCount={selectedCount}
+          selectedNeed={selectedNeed}
           selected={selected}
           pending={pending}
           isOver={over === t.id}
@@ -66,12 +80,13 @@ export default function TableCards({
 }
 
 const TableCard = memo(function TableCard({
-  t, selectedCount, selected, pending, isOver, groupsById, onTableTap, onChipTap, onRemove, dragBind, locked, onSeatChart, seatNote,
+  t, selectedCount, selectedNeed, selected, pending, isOver, groupsById, onTableTap, onChipTap, onRemove, dragBind, locked, onSeatChart, seatNote,
 }: {
   onSeatChart?: (tableId: string) => void
   seatNote?: SeatNoteFn
   t: TableCardData
   selectedCount: number
+  selectedNeed: number
   selected: ReadonlySet<string>
   pending: ReadonlySet<string>
   isOver: boolean
@@ -86,10 +101,14 @@ const TableCard = memo(function TableCard({
   const numbered = !!t.item && hasSeatNumbers(t.item)
   const seatCount = numbered && t.item?.seatno ? Object.keys(t.item.seatno.labels).length : 0
   const picked = numbered ? t.parties.reduce((s, p) => s + validChairs(t.item, p.chairs).length, 0) : 0
+  const st = t.fill ? STATE_STYLE[t.fill.state] : null
+  // แขกที่เลือกไว้ซึ่งนั่งโต๊ะนี้อยู่แล้วไม่ต้องใช้ที่เพิ่ม — ประมาณจากที่ว่าง (เกินจริงเซิร์ฟเวอร์ถามอีกครั้งก่อนบันทึก)
+  const short = selectedCount > 0 && t.fill ? Math.max(0, selectedNeed - t.fill.free) : 0
   return (
     <li
       data-table-id={t.id}
       className={clsx('card p-3 space-y-2', isOver && 'border-brand-600 bg-brand-50 ring-2 ring-brand-600')}
+      style={st && !isOver ? { borderTopWidth: 4, borderTopColor: st.rim } : undefined}
     >
       <button
         type="button"
@@ -100,16 +119,25 @@ const TableCard = memo(function TableCard({
         className="flex w-full min-h-[44px] items-center justify-between gap-2 rounded-lg text-left"
       >
         <span className="min-w-0">
-          <span className="block text-xl font-extrabold leading-tight text-gray-900">{t.code}</span>
+          {t.zone
+            ? <ZoneCode info={t.zone} className="text-xl font-extrabold leading-tight" />
+            : <span className="block text-xl font-extrabold leading-tight text-gray-900">{t.code}</span>}
           {(t.title || role) && <span className="block truncate text-xs text-gray-600">{[t.title, role].filter(Boolean).join(' · ')}</span>}
         </span>
         <span className="flex shrink-0 flex-col items-end gap-1">
           <FillChip fill={t.fill} />
           {selectedCount > 0 && !locked ? (
-            <span className="inline-flex items-center gap-1 text-xs font-semibold text-brand-700">
-              <MoveDown {...ICON_XS} />
-              แตะเพื่อจัดลงโต๊ะนี้
-            </span>
+            short > 0 ? (
+              <span className="inline-flex items-center gap-1 text-xs font-semibold text-red-700">
+                <AlertTriangle {...ICON_XS} />
+                ที่ไม่พอ ขาด {short} ที่
+              </span>
+            ) : (
+              <span className="inline-flex items-center gap-1 text-xs font-semibold text-brand-700">
+                <MoveDown {...ICON_XS} />
+                แตะเพื่อจัดลงโต๊ะนี้
+              </span>
+            )
           ) : !locked && (
             <span className="inline-flex items-center gap-1 text-xs font-medium text-gray-600">
               <UserPlus {...ICON_XS} />
@@ -118,6 +146,11 @@ const TableCard = memo(function TableCard({
           )}
         </span>
       </button>
+      {t.fill && st && t.fill.seats > 0 && (
+        <div aria-hidden="true" className="h-2 overflow-hidden rounded-full bg-gray-100">
+          <div className="h-full rounded-full" style={{ width: `${fillPct(t.fill.fill, t.fill.seats)}%`, backgroundColor: st.rim }} />
+        </div>
+      )}
       {numbered && t.item?.seatno && (
         <div className="flex flex-wrap items-center gap-2">
           <p className="min-w-0 flex-1 text-xs text-gray-700">

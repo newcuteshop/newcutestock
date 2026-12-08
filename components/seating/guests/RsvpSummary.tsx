@@ -73,12 +73,12 @@ export default function RsvpSummary({
               <span aria-hidden="true" className={clsx('inline-grid h-6 w-6 shrink-0 place-items-center rounded-md border', tone.chip)}>
                 <Icon size={14} strokeWidth={2.5} />
               </span>
-              <span className={clsx('min-w-0 truncate text-xs', on ? 'font-semibold' : 'text-gray-600')}>{k.label}</span>
+              <span className={clsx('min-w-0 truncate text-xs leading-5', on ? 'font-semibold' : 'text-gray-600')}>{k.label}</span>
             </span>
             <span className="mt-1 text-lg font-bold leading-snug text-gray-900 tabular-nums">
               {k.value} <span className="text-sm font-semibold">คน</span>
             </span>
-            {k.hint && <span className={clsx('max-w-full truncate text-xs', on ? '' : 'text-gray-500')}>{k.hint}</span>}
+            {k.hint && <span className={clsx('max-w-full break-words text-xs leading-4', on ? '' : 'text-gray-500')}>{k.hint}</span>}
           </button>
         )
       })}

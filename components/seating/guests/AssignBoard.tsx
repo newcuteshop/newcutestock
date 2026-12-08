@@ -4,9 +4,11 @@
 // วางกลับที่รายชื่อ / กด × = เอาออกจากโต๊ะ ; ทุกการย้ายผ่าน seat_assign (โต๊ะจะเกิน = ถามก่อน) แสดงผลหลังเซิร์ฟเวอร์ยืนยัน
 // fix-14: โต๊ะที่มีเลขที่นั่ง → ระบบเลือกเก้าอี้ติดกันให้ตอนจัดลงโต๊ะ ; ปุ่ม "ผังที่นั่ง" เปิดหน้าต่างเลือก/สลับเก้าอี้
 // แตะโต๊ะ (ผัง/การ์ด) โดยยังไม่ได้เลือกชื่อ = หน้าต่างโต๊ะ (TableGuestsDialog): ดูคนที่นั่ง + ติ๊กเลือกแขกลงโต๊ะนั้น (ทางเดียวกับ move ด้านล่าง)
+// 08/12/2569 สีชุดเดียวกับแท็บรายชื่อ: รายชื่อกรองตาม ฝ่าย / ตอบรับ / กลุ่ม (ชิปมีจำนวนคน) · ชิปแขกแถบสีฝ่าย + วงตอบรับ
+//            การ์ดโต๊ะสีสถานะเดียวกับผัง + รหัสสีโซน · เลือกชื่อไว้ = แถบล่างเด่น "เลือก N รายชื่อ · X คน — แตะโต๊ะในผังหรือการ์ด"
 import { useCallback, useMemo, useRef, useState } from 'react'
 import clsx from 'clsx'
-import { FolderInput, LayoutGrid, Map as MapIcon, Search, Sparkles, X } from 'lucide-react'
+import { CheckSquare, FolderInput, LayoutGrid, Map as MapIcon, MousePointerClick, Search, Sparkles, X } from 'lucide-react'
 import { ICON_SM, ICON_XS } from '@/components/theme/icons'
 import type { SeatParty } from '@/lib/seating'
 import { partyNeed, tablesOf } from '@/lib/seating'
@@ -25,6 +27,9 @@ import { useTableOptions } from './TableSelect'
 import { FillChip, partyWords } from './partyBits'
 import { useDragParty, type DropTarget } from './useDragParty'
 import type { AssignFn, AssignOutcome, Notify } from './useAssign'
+import { FacetChip, RSVP_CHIPS, SIDE_CHIPS } from './FilterBar'
+import { ZoneCode, useTableInfo } from './TableButton'
+import { ALL_FACETS, countText, facetCounts, facetPeople, matchFacets, peopleOf, type GuestFacets, type RsvpFacet, type SideFacet } from './guestUx'
 
 type ListMode = 'unassigned' | 'all'
 
@@ -39,6 +44,9 @@ export default function AssignBoard({
   const [view, setView] = useState<'cards' | 'map'>('cards')
   const [listMode, setListMode] = useState<ListMode>('unassigned')
   const [query, setQuery] = useState('')
+  const [side, setSide] = useState<SideFacet>('all')
+  const [rsvp, setRsvp] = useState<RsvpFacet>('all')
+  const [group, setGroup] = useState('all')
   const [selected, setSelected] = useState<ReadonlySet<string>>(() => new Set())
   const [focusTable, setFocusTable] = useState<string | null>(null)
   const [dialog, setDialog] = useState<'group' | 'auto' | null>(null)
@@ -49,19 +57,27 @@ export default function AssignBoard({
   const pickerReturnFocus = useRef<HTMLElement | null>(null)
   const groupsById = useMemo(() => new Map(groups.map(g => [g.id, g])), [groups])
   const options = useTableOptions(event?.layout, fills)
+  const info = useTableInfo(event?.layout)
   const kts = event?.kids_take_seat ?? true
 
   const active = useMemo(() => parties.filter(p => !p.needs_review), [parties])
   const words = useMemo(() => new Map(active.map(p => [p.id, partyWords(p)])), [active])
+  // กลุ่มที่ถูกลบ = กลับเป็นทุกกลุ่ม
+  const groupKey = group !== 'all' && group !== 'none' && !groupsById.has(group) ? 'all' : group
+  const facets: GuestFacets = useMemo(
+    () => ({ ...ALL_FACETS, table: listMode === 'unassigned' ? 'unseated' : 'all', side, rsvp, group: groupKey }),
+    [listMode, side, rsvp, groupKey],
+  )
+  const counts = useMemo(() => facetCounts(active, facets), [active, facets])
 
   const listRows = useMemo(() => {
-    const base = active.filter(p => (listMode === 'unassigned' ? !p.table_id && p.rsvp !== 'no' : true))
+    const base = active.filter(p => matchFacets(p, facets))
     if (query.trim()) {
       const hits = searchParties(base, p => words.get(p.id) ?? [], query)
       if (hits.length > 0 || query.trim().length >= 2) return hits.map(h => h.row)
     }
     return base.slice().sort((a, b) => thaiCollator.compare(a.name, b.name))
-  }, [active, listMode, query, words])
+  }, [active, facets, query, words])
 
   const byTable = useMemo(() => {
     const m = new Map<string, SeatParty[]>()
@@ -77,12 +93,13 @@ export default function AssignBoard({
 
   const roles = useMemo(() => new Map(tablesOf(event?.layout).map(t => [t.id, t.role])), [event?.layout])
   const cards: TableCardData[] = useMemo(
-    () => options.map(o => ({ ...o, role: roles.get(o.id), parties: byTable.get(o.id) ?? [], item: tableItemOf(event?.layout, o.id) })),
-    [options, roles, byTable, event?.layout],
+    () => options.map(o => ({ ...o, role: roles.get(o.id), parties: byTable.get(o.id) ?? [], item: tableItemOf(event?.layout, o.id), zone: info.byId.get(o.id) })),
+    [options, roles, byTable, event?.layout, info],
   )
 
   const selectedList = useMemo(() => Array.from(selected).map(id => partiesById.get(id)).filter((p): p is SeatParty => !!p), [selected, partiesById])
   const selectedSeats = selectedList.reduce((s, p) => s + partyNeed(p, kts), 0)
+  const selectedPeople = selectedList.reduce((s, p) => s + peopleOf(p), 0)
 
   const toggle = useCallback((id: string) => {
     setSelected(cur => {
@@ -158,7 +175,12 @@ export default function AssignBoard({
   if (!event) return null
   const focus = focusTable ? cards.find(c => c.id === focusTable) ?? null : null
   const dialogTable = tableDialog ? cards.find(c => c.id === tableDialog) ?? null : null
-  const unassignedCount = active.filter(p => !p.table_id && p.rsvp !== 'no').length
+  const unseatedPeople = facetPeople(counts, 'table', 'unseated')
+  const allShown = listRows.slice(0, 400)
+  const allShownSelected = allShown.length > 0 && allShown.every(p => selected.has(p.id))
+  // ชิป "ทั้งหมด" สองแถวอ่านแยกไม่ออก → ทุกฝ่าย / ทุกสถานะ
+  const sideChips = SIDE_CHIPS.map(c => (c.value === 'all' ? { ...c, label: 'ทุกฝ่าย' } : c))
+  const rsvpChips = RSVP_CHIPS.filter(c => listMode === 'all' || c.value !== 'no').map(c => (c.value === 'all' ? { ...c, label: 'ทุกสถานะ' } : c))
 
   return (
     <div className="space-y-3">
@@ -206,19 +228,57 @@ export default function AssignBoard({
           )}
         >
           <div className="grid grid-cols-2 gap-1 rounded-lg border border-gray-200 p-1" role="group" aria-label="รายชื่อที่แสดง">
-            <button type="button" aria-pressed={listMode === 'unassigned'} onClick={() => setListMode('unassigned')}
+            <button type="button" aria-pressed={listMode === 'unassigned'} onClick={() => { setListMode('unassigned'); if (rsvp === 'no') setRsvp('all') }}
               className={clsx('min-h-[44px] rounded-md px-2 text-sm', listMode === 'unassigned' ? 'bg-brand-100 font-semibold text-brand-700' : 'text-gray-700')}>
-              ยังไม่มีโต๊ะ ({unassignedCount})
+              ยังไม่มีโต๊ะ
+              <span className="ml-1.5 inline-block min-w-[1.5rem] rounded-full bg-white/80 px-1.5 text-xs font-semibold tabular-nums">{unseatedPeople}</span>
+              <span className="sr-only"> คน</span>
             </button>
             <button type="button" aria-pressed={listMode === 'all'} onClick={() => setListMode('all')}
               className={clsx('min-h-[44px] rounded-md px-2 text-sm', listMode === 'all' ? 'bg-brand-100 font-semibold text-brand-700' : 'text-gray-700')}>
-              ทั้งหมด ({active.length})
+              ทั้งหมด
             </button>
           </div>
           <div className="relative">
             <Search {...ICON_SM} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-gray-500" />
             <input type="search" className="input pl-10" placeholder="ค้นหาชื่อ" aria-label="ค้นหาแขกเพื่อจัดโต๊ะ" autoComplete="off"
               value={query} onChange={e => setQuery(e.target.value)} />
+          </div>
+          <div role="group" aria-label="ฝ่าย" className="flex flex-wrap gap-1.5">
+            {sideChips.map(c => (
+              <FacetChip key={c.value} def={c} on={side === c.value} n={facetPeople(counts, 'side', c.value)} onClick={() => setSide(c.value as SideFacet)} />
+            ))}
+          </div>
+          <div role="group" aria-label="ตอบรับ" className="flex flex-wrap gap-1.5">
+            {rsvpChips.map(c => (
+              <FacetChip key={c.value} def={c} on={rsvp === c.value} n={facetPeople(counts, 'rsvp', c.value)} onClick={() => setRsvp(c.value as RsvpFacet)} />
+            ))}
+          </div>
+          {groups.length > 0 && (
+            <select className="input" aria-label="กลุ่ม" value={groupKey} onChange={e => setGroup(e.target.value)}>
+              <option value="all">ทุกกลุ่ม ({facetPeople(counts, 'group', 'all')} คน)</option>
+              <option value="none">ไม่มีกลุ่ม ({facetPeople(counts, 'group', 'none')} คน)</option>
+              {groups.map(g => <option key={g.id} value={g.id}>{g.name} ({facetPeople(counts, 'group', g.id)} คน)</option>)}
+            </select>
+          )}
+          <div className="flex flex-wrap items-center gap-2">
+            <p className="min-w-0 flex-1 text-xs text-gray-600" aria-live="polite">
+              {countText(listRows.length, listRows.reduce((n, p) => n + peopleOf(p), 0))}
+            </p>
+            {allShown.length > 0 && !locked && (
+              <button type="button" className="btn-ghost" aria-pressed={allShownSelected}
+                onClick={() => setSelected(cur => {
+                  const next = new Set(cur)
+                  for (const p of allShown) {
+                    if (allShownSelected) next.delete(p.id)
+                    else next.add(p.id)
+                  }
+                  return next
+                })}>
+                <CheckSquare {...ICON_XS} />
+                {allShownSelected ? 'เลิกเลือกที่แสดง' : 'เลือกทั้งหมดที่แสดง'}
+              </button>
+            )}
           </div>
           <ul className="max-h-[40dvh] space-y-1.5 overflow-y-auto overscroll-contain pr-1 lg:max-h-[calc(100dvh-16rem)]">
             {listRows.length === 0 && (
@@ -238,7 +298,7 @@ export default function AssignBoard({
                   disabled={locked}
                 />
                 {listMode === 'all' && p.table_id && (
-                  <p className="px-2 pt-0.5 text-xs text-gray-600">อยู่โต๊ะ {options.find(o => o.id === p.table_id)?.code ?? '?'}</p>
+                  <p className="flex items-center gap-1 px-2 pt-0.5 text-xs text-gray-600">อยู่โต๊ะ <ZoneCode info={info.byId.get(p.table_id)} /></p>
                 )}
               </li>
             ))}
@@ -252,6 +312,7 @@ export default function AssignBoard({
             <TableCards
               tables={cards}
               selectedCount={selected.size}
+              selectedNeed={selectedSeats}
               selected={selected}
               pending={pending}
               over={drag.over}
@@ -275,7 +336,9 @@ export default function AssignBoard({
               {focus && (
                 <div className="card p-3 space-y-2">
                   <div className="flex items-center justify-between gap-2">
-                    <p className="text-lg font-extrabold text-gray-900">โต๊ะ {focus.code}{focus.title ? ` · ${focus.title}` : ''}</p>
+                    <p className="flex flex-wrap items-center gap-1.5 text-lg font-extrabold text-gray-900">
+                      โต๊ะ <ZoneCode info={focus.zone} />{focus.title ? <span className="font-semibold text-gray-700">· {focus.title}</span> : null}
+                    </p>
                     <FillChip fill={focus.fill} />
                   </div>
                   {focus.item?.seatno && (
@@ -306,10 +369,13 @@ export default function AssignBoard({
 
       {/* แถบล่าง: เลือกอยู่ */}
       {selected.size > 0 && (
-        <div className="bottom-bar sticky bottom-0 z-20 -mx-3 flex flex-wrap items-center gap-2 px-3 pt-2 sm:-mx-4 sm:px-4 md:mx-0 md:rounded-xl md:border"
-          style={{ paddingBottom: 'max(0.5rem, env(safe-area-inset-bottom))' }}>
-          <p className="min-w-0 flex-1 text-sm font-semibold text-gray-900">
-            เลือก {selected.size} รายชื่อ ({selectedSeats} คน) — แตะโต๊ะเพื่อจัด
+        <div className="bottom-bar sticky bottom-0 z-20 -mx-3 flex flex-wrap items-center gap-2 px-3 pt-2.5 sm:-mx-4 sm:px-4 md:mx-0 md:rounded-xl md:border md:border-brand-300"
+          style={{ paddingBottom: 'max(0.625rem, env(safe-area-inset-bottom))' }} role="status">
+          <MousePointerClick {...ICON_SM} className="shrink-0 text-brand-700" />
+          <p className="min-w-0 flex-1 text-base text-gray-900">
+            <span className="font-bold tabular-nums">เลือก {countText(selectedList.length, selectedPeople)}</span>
+            {selectedSeats !== selectedPeople ? <span className="text-sm text-gray-600"> · ใช้ {selectedSeats} ที่นั่ง</span> : null}
+            <span className="block text-sm font-semibold text-brand-700">แตะโต๊ะในผังหรือการ์ดเพื่อจัด</span>
           </p>
           <button type="button" className="btn-secondary" disabled={locked || selectedList.every(p => !p.table_id)}
             onClick={() => void move(Array.from(selected), null)}>

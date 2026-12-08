@@ -15,7 +15,7 @@ import { seatTextOf } from './chairMoves'
 import TableButton, { type TableInfo, type TableInfoSet } from './TableButton'
 
 const PAGE = 150
-const COLS = 'lg:grid-cols-[2.75rem_minmax(0,2.4fr)_minmax(0,1fr)_3.5rem_minmax(0,1fr)_minmax(10.5rem,1.2fr)]'
+const COLS = 'lg:grid-cols-[2.75rem_minmax(0,2.4fr)_minmax(0,1fr)_5.5rem_minmax(0,1fr)_minmax(10.5rem,1.2fr)]'
 
 export interface GuestListProps {
   rows: readonly SeatParty[]
@@ -154,7 +154,7 @@ const GuestRow = memo(function GuestRow({
 
       <div className="col-start-2 row-start-1 min-w-0 space-y-0.5 lg:col-start-2">
         <div className="flex min-w-0 items-start gap-1.5">
-          <button type="button" className="min-w-0 break-words text-left text-[15px] font-bold leading-snug text-gray-900 [@media(hover:hover)]:hover:underline" onClick={() => onOpen(p)}>
+          <button type="button" className="min-w-0 break-words text-left text-[15px] font-bold leading-snug text-gray-900 [@media(hover:hover)]:hover:underline [@media(pointer:coarse)]:-my-3 [@media(pointer:coarse)]:py-3" onClick={() => onOpen(p)}>
             {p.name}
           </button>
           <PriorityBadge prio={prio} />
@@ -175,7 +175,7 @@ const GuestRow = memo(function GuestRow({
 
       <div className="col-span-2 col-start-2 row-start-2 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-sm lg:contents">
         <span className="min-w-0 lg:col-start-3 lg:row-start-1"><SideTag side={p.side} /></span>
-        <span className="font-semibold tabular-nums text-gray-900 lg:col-start-4 lg:row-start-1 lg:text-right">
+        <span className="whitespace-nowrap font-semibold tabular-nums text-gray-900 lg:col-start-4 lg:row-start-1 lg:text-right">
           {sizeText(p)}<span className="font-normal text-gray-600 lg:hidden"> คน</span>
         </span>
         <span className="lg:col-start-5 lg:row-start-1"><RsvpChip p={p} /></span>

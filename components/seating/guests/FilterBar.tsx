@@ -129,9 +129,9 @@ function byName(a: SeatParty, b: SeatParty): number {
 
 // ---------------------------------------------------------------------------
 type IconT = LucideIcon
-interface ChipDef { value: string; label: string; tone: ToneKey; icon?: IconT; dot?: boolean }
+export interface ChipDef { value: string; label: string; tone: ToneKey; icon?: IconT; dot?: boolean }
 
-const RSVP_CHIPS: ChipDef[] = [
+export const RSVP_CHIPS: ChipDef[] = [
   { value: 'all', label: 'ทั้งหมด', tone: 'neutral' },
   { value: 'yes', label: 'มา', tone: 'yes', icon: Check },
   { value: 'no', label: 'ไม่มา', tone: 'no', icon: X },
@@ -142,7 +142,7 @@ const TABLE_CHIPS: ChipDef[] = [
   { value: 'unseated', label: 'ยังไม่มีโต๊ะ', tone: 'unseated', icon: Plus },
   { value: 'seated', label: 'มีโต๊ะแล้ว', tone: 'seated', icon: Armchair },
 ]
-const SIDE_CHIPS: ChipDef[] = [
+export const SIDE_CHIPS: ChipDef[] = [
   { value: 'all', label: 'ทั้งหมด', tone: 'neutral' },
   { value: 'groom', label: 'เจ้าบ่าว', tone: 'groom', dot: true },
   { value: 'bride', label: 'เจ้าสาว', tone: 'bride', dot: true },
@@ -158,7 +158,8 @@ const OTHER_CHIPS: ChipDef[] = [
   { value: 'kids', label: 'มีเด็ก', tone: 'neutral', icon: Baby },
 ]
 
-function FacetChip({ def, on, n, onClick }: { def: ChipDef; on: boolean; n: number; onClick: () => void }) {
+/** ชิปตัวกรอง (ใช้ในหน้าจัดที่นั่งด้วย) */
+export function FacetChip({ def, on, n, onClick }: { def: ChipDef; on: boolean; n: number; onClick: () => void }) {
   const tone = TONE[def.tone]
   const Icon = def.icon
   return (
@@ -248,7 +249,7 @@ export default function FilterBar({
       </div>
       {short && <p className="text-xs text-gray-600">พิมพ์อย่างน้อย 2 ตัวอักษร</p>}
 
-      <div className="grid gap-x-6 gap-y-2.5 rounded-xl border border-gray-200 bg-white p-3 xl:grid-cols-2" aria-label="ตัวกรองแขก">
+      <div className="grid gap-x-6 gap-y-2.5 rounded-xl border border-gray-200 bg-white p-3 2xl:grid-cols-2" aria-label="ตัวกรองแขก">
         <Row label="ตอบรับ">
           {RSVP_CHIPS.map(c => (
             <FacetChip key={c.value} def={c} on={facets.rsvp === c.value} n={facetPeople(counts, 'rsvp', c.value)} onClick={() => set('rsvp', c.value)} />

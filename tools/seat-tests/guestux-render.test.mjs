@@ -149,4 +149,31 @@ export default async function (t) {
     t.ok(tiles.length >= 5, 'มีปุ่มโต๊ะครบ')
     t.ok(tiles.every(b => /disabled=""/.test(b)), 'งานล็อก = ทุกปุ่มโต๊ะกดไม่ได้')
   })
+
+  t.test('หน้าจัดที่นั่ง: การ์ดโต๊ะสีสถานะเดียวกับผัง + รหัสสีโซน · เลือกไว้เกินที่ว่าง = "ที่ไม่พอ" · ชิปแขกมีฝ่าย + ตอบรับ', async () => {
+    const { default: TableCards } = await t.load('components/seating/guests/TableCards.tsx')
+    const { STATE_STYLE } = await t.load('lib/seatingTheme.ts')
+    const near = { seats: 10, fill: 8, free: 2, state: 'near' }
+    const card = {
+      id: 'tA1', code: 'A1', title: '', fill: near, role: 'guest', item: items[0], zone: info.byId.get('tA1'),
+      parties: [parties[0], { ...parties[5], table_id: 'tA1' }],
+    }
+    const props = {
+      tables: [card], selectedCount: 2, selectedNeed: 5, selected: new Set(), pending: new Set(), over: null,
+      groupsById: new Map(groups.map(g => [g.id, g])), onTableTap() {}, onChipTap() {}, onRemove() {},
+      dragBind: () => ({ onPointerDown() {}, onContextMenu() {}, style: {} }), locked: false,
+    }
+    const html = await render(h(TableCards, props))
+    const v = text(html)
+    const lower = html.toLowerCase()
+    t.ok(lower.includes(`border-top-color:${STATE_STYLE.near.rim.toLowerCase()}`), 'ขอบบนการ์ด = สีใกล้เต็มของผัง')
+    t.ok(lower.includes(info.byId.get('tA1').colors.text.toLowerCase()), 'รหัสโต๊ะสีโซน')
+    t.ok(/8\/10 · ใกล้เต็ม/.test(v), 'ป้าย 8/10 · ใกล้เต็ม')
+    t.ok(/ที่ไม่พอ ขาด 3 ที่/.test(v), `เลือกไว้ 5 ที่ ว่าง 2 → ขาด 3 — ${v.slice(0, 300)}`)
+    t.ok(/2 คน · เจ้าบ่าว/.test(v) && /เจ้าสาว/.test(v), 'ชิปแขกบอกฝ่ายเป็นข้อความ')
+    t.ok(/border-l-blue-500/.test(html) && /border-l-pink-500/.test(html), 'แถบซ้ายสีฝ่าย')
+    t.ok(/sr-only">มา</.test(html) && /sr-only">ยังไม่ตอบ</.test(html), 'วงตอบรับมีข้อความสำหรับโปรแกรมอ่านจอ')
+    const ok = await render(h(TableCards, { ...props, selectedNeed: 2 }))
+    t.ok(text(ok).includes('แตะเพื่อจัดลงโต๊ะนี้') && !text(ok).includes('ที่ไม่พอ'), 'ที่พอ = แตะเพื่อจัด')
+  })
 }

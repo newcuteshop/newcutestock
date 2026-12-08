@@ -10,6 +10,7 @@ import {
   type LayoutDoc, type SeatEvent, type SeatFillState, type SeatGroup, type SeatParty, type SeatTableFill,
 } from '@/lib/seating'
 import { seatSearchWords } from '@/lib/seatingSearch'
+import { STATE_STYLE } from '@/lib/seatingTheme'
 import { SIDE_SHORT, TONE, peopleCounts, prioTone, rsvpTone, sideTone } from './guestUx'
 
 /** จำนวนคนที่รู้ล่าสุด (มาจริง > ตอบรับ > เชิญ) → [ผู้ใหญ่, เด็ก] — กติกาเดียวกับ partyNeed */
@@ -38,19 +39,19 @@ export function tableCodeMap(doc: LayoutDoc | null | undefined): Map<string, str
   return new Map(tablesOf(doc).map(t => [t.id, tableCode(t) || '?']))
 }
 
-export const FILL_CLASS: Record<SeatFillState, string> = {
-  free: 'bg-green-50 text-green-700 border-green-200',
-  near: 'bg-amber-50 text-amber-800 border-amber-200',
-  full: 'bg-brand-100 text-brand-700 border-brand-200',
-  over: 'bg-red-50 text-red-700 border-red-200',
+/** สีความเต็มของโต๊ะ = สีเดียวกับโต๊ะในผัง (STATE_STYLE: ว่าง เขียว · ใกล้เต็ม เหลือง · เต็ม น้ำตาล · เกิน แดง) — 08/12/2569 */
+export function fillStyle(state: SeatFillState): { backgroundColor: string; borderColor: string; color: string } {
+  const st = STATE_STYLE[state]
+  return { backgroundColor: st.fill, borderColor: st.rim, color: st.text }
 }
 
-/** ป้ายความเต็มของโต๊ะ: "8/10 · ว่าง" */
+/** ป้ายความเต็มของโต๊ะ: "8/10 · ว่าง" (จุดสี + ข้อความเสมอ) */
 export function FillChip({ fill, className }: { fill: SeatTableFill | undefined; className?: string }) {
   if (!fill) return null
   const label = fill.state === 'free' || fill.state === 'near' ? ` · ${FILL_STATE_LABEL[fill.state]}` : ''
   return (
-    <span className={clsx('chip', FILL_CLASS[fill.state], className)}>
+    <span className={clsx('chip !font-semibold', className)} style={fillStyle(fill.state)}>
+      <span aria-hidden="true" className="inline-block h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: STATE_STYLE[fill.state].rim }} />
       {fillText(fill)}{label}
     </span>
   )
@@ -123,7 +124,7 @@ export function GroupDot({ group }: { group: SeatGroup | undefined }) {
   return (
     <span className="inline-flex min-w-0 items-center gap-1.5">
       <span aria-hidden="true" className="inline-block h-2.5 w-2.5 shrink-0 rounded-full border border-black/10" style={{ backgroundColor: group.color }} />
-      <span className="min-w-0 truncate">{group.name}</span>
+      <span className="min-w-0 truncate leading-5">{group.name}</span>
     </span>
   )
 }
