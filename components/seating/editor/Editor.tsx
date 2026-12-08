@@ -15,7 +15,7 @@ import {
   fillState, fillText, partyNeed, tableCode, tablesOf,
   type LayoutDoc, type SeatItemType, type SeatParty, type SeatTableFill, type SeatVenue,
 } from '@/lib/seating'
-import { ITEM_CATALOG, TABLE_PRESETS, type TablePresetKey } from '@/lib/seatingItems'
+import { ITEM_CATALOG, parseTableKind, TABLE_PRESETS, type TableKind, type TablePresetKey } from '@/lib/seatingItems'
 import type { Pt } from '@/lib/seatingGeo'
 import { seatPublicUrl } from '@/components/seating/storage'
 import useEditorState from './useEditorState'
@@ -137,10 +137,11 @@ export default function Editor(props: EditorProps) {
 
   // ----- การกระทำ -----
   const addKind = useCallback((kind: string, at?: Pt) => {
-    const valid = kind in ITEM_CATALOG || TABLE_PRESETS.some(p => p.key === kind)
+    // ฟอร์มโต๊ะในแผงเลือกของส่ง "tbl:<รูปทรง>:<ที่นั่ง>" (08/12/2569) ; คีย์โต๊ะสำเร็จรูปเดิมยังรับได้
+    const valid = kind in ITEM_CATALOG || TABLE_PRESETS.some(p => p.key === kind) || parseTableKind(kind) !== null
     if (!valid) return
     const pt = at ?? canvasApi.current?.center() ?? { x: doc.room.w / 2, y: doc.room.d / 2 }
-    const r = addItemAt(doc, kind as SeatItemType | TablePresetKey, pt, snapOn ? doc.grid : 0.1)
+    const r = addItemAt(doc, kind as SeatItemType | TablePresetKey | TableKind, pt, snapOn ? doc.grid : 0.1)
     ed.commit(r.doc, [r.id])
     setSheet(null)
     const it = r.doc.items.find(i => i.id === r.id)

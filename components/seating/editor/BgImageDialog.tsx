@@ -93,11 +93,11 @@ export default function BgImageDialog({
           </div>
           <SwitchRow label="ล็อกรูป (กันเลื่อนโดยไม่ตั้งใจ)" on={bg.locked} onToggle={() => patch({ locked: !bg.locked })} />
           <fieldset className="space-y-3" disabled={bg.locked}>
-            <legend className="field-label">ตำแหน่งและขนาดรูป (เมตร)</legend>
+            <legend className="field-label">ตำแหน่งและขนาดรูป</legend>
             <div className="grid grid-cols-3 gap-3">
-              <NumField label="X" value={bg.x} min={-100} max={400} onCommit={n => n !== null && patch({ x: n })} />
-              <NumField label="Y" value={bg.y} min={-100} max={400} onCommit={n => n !== null && patch({ y: n })} />
-              <NumField label="กว้าง" value={bg.w} min={0.5} max={1000} onCommit={n => n !== null && patch({ w: n, h: r3(n / ratio) })} />
+              <NumField label="X" unit="m" value={bg.x} min={-100} max={400} onCommit={n => n !== null && patch({ x: n })} />
+              <NumField label="Y" unit="m" value={bg.y} min={-100} max={400} onCommit={n => n !== null && patch({ y: n })} />
+              <NumField label="กว้าง" unit="m" value={bg.w} min={0.5} max={1000} onCommit={n => n !== null && patch({ w: n, h: r3(n / ratio) })} />
             </div>
             <div className="grid grid-cols-2 gap-2">
               <button type="button" className="btn-secondary" onClick={() => patch(fitRoom(doc, ratio))}>

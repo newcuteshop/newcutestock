@@ -1,5 +1,5 @@
 'use client'
-// ===== ตัวแก้ผัง: มุมมองรายการโต๊ะ (แทนผืนผ้าใบ) — "A1 · โต๊ะกลม 10 ที่ · 8/10" เรียงตามรหัสแบบธรรมชาติ ; แตะ = เลือก + ไปที่โต๊ะบนผัง =====
+// ===== ตัวแก้ผัง: มุมมองรายการโต๊ะ (แทนผืนผ้าใบ) — "A1 · โต๊ะแขก · เหลี่ยม · นั่งรอบโต๊ะ · 10 ที่ · 8/10" เรียงตามรหัสแบบธรรมชาติ ; แตะ = เลือก + ไปที่โต๊ะบนผัง =====
 import { useMemo } from 'react'
 import clsx from 'clsx'
 import { tableCode, tableTitle, type LayoutDoc, type SeatTableFill } from '@/lib/seating'
@@ -39,7 +39,7 @@ export default function TableListPanel({
               <span className="min-w-[3rem] text-base font-bold text-gray-900">{code || '—'}</span>
               <span className="min-w-0 flex-1 break-words text-sm text-gray-700">
                 {named ? `${tableTitle(t)} · ` : ''}
-                {`${TABLE_ROLE_LABEL[t.role ?? 'guest']} ${TABLE_SHAPE_LABEL[t.shape ?? 'round']} ${t.seats ?? 0} ที่`}
+                {`${TABLE_ROLE_LABEL[t.role ?? 'guest']} · ${TABLE_SHAPE_LABEL[t.shape ?? 'round']} · ${t.seats ?? 0} ที่`}
                 {t.stoves ? ` · เตา ${t.stoves}` : ''}
               </span>
               {f && <FillChip f={f} />}

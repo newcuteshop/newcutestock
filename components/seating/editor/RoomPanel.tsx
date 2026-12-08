@@ -55,10 +55,10 @@ export default function RoomPanel({
       </section>
 
       <fieldset className="space-y-3">
-        <legend className="field-label">ขนาดห้อง (เมตร)</legend>
+        <legend className="field-label">ขนาดห้อง</legend>
         <div className="grid grid-cols-2 gap-3">
-          <NumField label="กว้าง" value={doc.room.w} min={L.roomMin} max={L.roomMax} onCommit={n => n !== null && commit({ ...doc, room: { ...doc.room, w: n } })} />
-          <NumField label="ลึก" value={doc.room.d} min={L.roomMin} max={L.roomMax} onCommit={n => n !== null && commit({ ...doc, room: { ...doc.room, d: n } })} />
+          <NumField label="กว้าง" unit="m" value={doc.room.w} min={L.roomMin} max={L.roomMax} onCommit={n => n !== null && commit({ ...doc, room: { ...doc.room, w: n } })} />
+          <NumField label="ลึก" unit="m" value={doc.room.d} min={L.roomMin} max={L.roomMax} onCommit={n => n !== null && commit({ ...doc, room: { ...doc.room, d: n } })} />
         </div>
       </fieldset>
 

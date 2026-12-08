@@ -115,6 +115,8 @@ export class FakeSvg extends FakeNode {
     this.captured = new Set()
     this.lost = []
     this.child = new FakeNode('text', this)
+    /** style.cursor ที่ตัวแก้ผังตั้งตรงๆ (08/12/2569 เคอร์เซอร์มือ/ลูกศรย่อขยาย) */
+    this.style = {}
   }
   getBoundingClientRect() { return { left: this.rect.left, top: this.rect.top, width: this.rect.w, height: this.rect.h } }
   addEventListener() {}

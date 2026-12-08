@@ -61,6 +61,11 @@ export interface LayoutSvgProps {
   viewBox?: BBox | string | null
   className?: string
   ariaLabel: string
+  /**
+   * <title> ของทั้งผัง (ค่าเริ่มต้น true) — ตัวแก้ผัง/หน้าจัดที่นั่งส่ง false (08/12/2569): เบราว์เซอร์โชว์ป้ายลอย
+   * "ผังสถานที่ (แตะเพื่อเลือก ลากเพื่อย้าย)" ทับผังทุกครั้งที่ชี้เมาส์ ; ชื่อสำหรับโปรแกรมอ่านจอยังอยู่ที่ aria-label
+   */
+  svgTitle?: boolean
   /** วาดเฉพาะของที่ "แสดงในแผนที่ของแขก" (ใช้กับ doc เวลาพิมพ์แผนที่ให้แขก) */
   pubOnly?: boolean
   showGrid?: boolean
@@ -468,7 +473,7 @@ const BG_SURFACE_OPACITY = 0.55
 const LayoutSvg = forwardRef<SVGSVGElement, LayoutSvgProps>(function LayoutSvg(
   {
     doc = null, publicMap = null, items: itemsOverride = null, viewRotation, fills = null, showFillText,
-    highlightId = null, highlightLabel, highlightTone = 'brand', landmark = null, onItemClick, viewBox = null, className, ariaLabel,
+    highlightId = null, highlightLabel, highlightTone = 'brand', landmark = null, onItemClick, viewBox = null, className, ariaLabel, svgTitle = true,
     pubOnly = false, showGrid = false, showDimensions = false, showEntrance = true, showLabels = true, objectLabels = true,
     bgUrl = null, pxPerM = 12, livePxPerM, cullBox = null, roomChildren, children, svgProps, style, chairMarks = null, seatNumbers = true,
     variant = 'screen', fitCodes = true, placeLabels = true, labelItems = null, zooming = false,
@@ -679,7 +684,7 @@ const LayoutSvg = forwardRef<SVGSVGElement, LayoutSvgProps>(function LayoutSvg(
       data-zooming={zooming ? '' : undefined}
       {...svgProps}
     >
-      <title>{ariaLabel}</title>
+      {svgTitle && <title>{ariaLabel}</title>}
       <MapPatterns pid={pid} keys={patKeys} variant={variant} px={pxPerM} />
       {dims}
       <g transform={view.svgTransform || undefined}>

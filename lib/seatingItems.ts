@@ -168,16 +168,83 @@ const PRESET_BY_KEY: ReadonlyMap<string, TablePreset> = new Map(TABLE_PRESETS.ma
 export const TABLE_ROLE_LABEL: Record<SeatTableRole, string> = {
   guest: 'โต๊ะแขก', head: 'โต๊ะบ่าวสาว', vip: 'โต๊ะ VIP', kids: 'โต๊ะเด็ก', cocktail: 'โต๊ะค็อกเทล', lounge: 'โซฟา/เลานจ์',
 }
-export const TABLE_SHAPE_LABEL: Record<SeatTableShape, string> = { round: 'กลม', rect: 'ยาว', square: 'สี่เหลี่ยม' }
+/** ป้ายรูปทรงโต๊ะ (08/12/2569: รูปแบบโต๊ะ + การนั่ง) */
+export const TABLE_SHAPE_LABEL: Record<SeatTableShape, string> = { round: 'กลม', rect: 'เหลี่ยม · นั่งสองฝั่ง', square: 'เหลี่ยม · นั่งรอบโต๊ะ' }
+
+// ---------------------------------------------------------------------------
+// ฟอร์มโต๊ะ (08/12/2569) บอส: "หัวข้อโต๊ะ ต้องการให้เลือกแค่รูปแบบโต๊ะและใส่จำนวนที่นั่งได้ ส่วนกว้างยาวเดี๋ยวมากำหนดเอง
+//   เลือกรูปแบบการนั่งได้ ว่าจะนั่งคนละฝั่งตรงกันข้ามตามความยาวที่ยาวที่สุด หรือให้นั่งรอบโต๊ะ"
+// ไม่แก้ฐานข้อมูล — ใช้รูปทรงเดิม 3 แบบ: กลม = 'round' · เหลี่ยม + นั่งสองฝั่ง = 'rect' · เหลี่ยม + นั่งรอบโต๊ะ = 'square'
+// ขนาดเริ่มต้นคิดจากจำนวนที่นั่ง (เก้าอี้พอดีโต๊ะ) — บอสแก้กว้าง/ยาวเองในแผงรายละเอียด
+// ---------------------------------------------------------------------------
+export type TableForm = 'round' | 'rect'
+export type TableSeating = 'facing' | 'around'
+export const TABLE_FORM_LABEL: Record<TableForm, string> = { round: 'กลม', rect: 'เหลี่ยม' }
+export const TABLE_SEATING_LABEL: Record<TableSeating, string> = { facing: 'นั่งสองฝั่งตรงข้าม (ตามด้านยาว)', around: 'นั่งรอบโต๊ะ' }
+/** ที่นั่งสูงสุด (= LAYOUT_LIMITS.seatsMax ใน lib/seating.ts — ไฟล์นี้ import ค่าตอนรันไม่ได้ ; ชุดทดสอบเทียบให้) */
+export const TABLE_SEATS_MAX = 60
+export const TABLE_SEATS_DEFAULT = 10
+
+/** รูปแบบโต๊ะ + การนั่ง → รูปทรงในผัง (กลมนั่งรอบโต๊ะเสมอ) */
+export function tableShapeOf(form: TableForm, seating: TableSeating): SeatTableShape {
+  if (form === 'round') return 'round'
+  return seating === 'around' ? 'square' : 'rect'
+}
+
+/** รูปทรงในผัง → รูปแบบโต๊ะ + การนั่ง (ไม่ระบุ = กลม เหมือน ItemShape) */
+export function tableFormOf(shape: SeatTableShape | undefined): { form: TableForm; seating: TableSeating } {
+  if (shape === 'rect') return { form: 'rect', seating: 'facing' }
+  if (shape === 'square') return { form: 'rect', seating: 'around' }
+  return { form: 'round', seating: 'around' }
+}
+
+/**
+ * ขนาดเริ่มต้น (เมตร) ให้เก้าอี้พอดีโต๊ะ — คิดเป็นเซนติเมตรจำนวนเต็ม (ไม่มีเศษทศนิยมลอย)
+ * กลม: เส้นผ่านศูนย์กลาง 0.6 + 0.12 × ที่นั่ง ปัดขึ้นทีละ 10 ซม. (8 → 1.6 · 10 → 1.8 · 12 → 2.1 = โต๊ะสำเร็จรูปเดิม)
+ * เหลี่ยม: ลึก 0.9 ม. ; ยาว = เก้าอี้ด้านยาว × 0.6 ม. อย่างน้อย 1.2 ม.
+ *   นั่งสองฝั่ง: ด้านยาวละ ⌈ที่นั่ง/2⌉ ตัว (8 ที่ → 2.4 × 0.9 = โต๊ะยาวเดิม)
+ *   นั่งรอบโต๊ะ (≥ 4 ที่): หัวโต๊ะละ 1 ตัว ที่เหลือแบ่งสองด้านยาว ⌈(ที่นั่ง − 2)/2⌉ ตัว (10 ที่ → 2.4 × 0.9 = 4-1-4-1)
+ *     ที่นั่งคี่ ≥ 11: เก้าอี้แบ่งตามความยาวด้าน (squareSideCounts ใน lib/seatingChairs.ts) — โต๊ะต้องยาวกว่า 0.36 × ที่นั่ง − 0.9 ม.
+ *     เก้าอี้ตัวเศษจึงไปอยู่ด้านยาว ไม่ใช่หัวโต๊ะ (ยาวขึ้นทีละ 10 ซม. ; ชุดทดสอบตรวจทุกจำนวน 4–60 ว่าได้หัวโต๊ะละ 1)
+ */
+export function defaultTableSize(shape: SeatTableShape, seats: number): { w: number; h: number } {
+  const n = Math.min(TABLE_SEATS_MAX, Math.max(1, Math.floor(Number.isFinite(seats) ? seats : TABLE_SEATS_DEFAULT)))
+  if (shape === 'round') {
+    const d = Math.ceil((60 + 12 * n) / 10) * 10
+    return { w: d / 100, h: d / 100 }
+  }
+  if (shape === 'square' && n >= 4) {
+    let w = Math.max(120, Math.ceil((n - 2) / 2) * 60)
+    if (n % 2 === 1) w = Math.max(w, Math.floor((36 * n - 90) / 10) * 10 + 10)
+    return { w: w / 100, h: 0.9 }
+  }
+  return { w: Math.max(120, Math.ceil(n / 2) * 60) / 100, h: 0.9 }
+}
+
+/** ชนิดของที่วางจากฟอร์มโต๊ะ: "tbl:<รูปทรง>:<ที่นั่ง>" (ส่งผ่าน onAdd/ลากวางของแผงเลือกของ) */
+export type TableKind = `tbl:${SeatTableShape}:${number}`
+const TABLE_KIND_RE = /^tbl:(round|rect|square):([1-9][0-9]?)$/
+
+export function tableKind(shape: SeatTableShape, seats: number): TableKind {
+  return `tbl:${shape}:${Math.min(TABLE_SEATS_MAX, Math.max(1, Math.floor(seats)))}`
+}
+
+/** อ่าน "tbl:<รูปทรง>:<ที่นั่ง>" — ผิดรูปแบบ/ที่นั่งนอก 1–60 = null */
+export function parseTableKind(kind: string): { shape: SeatTableShape; seats: number } | null {
+  const m = TABLE_KIND_RE.exec(kind)
+  if (!m) return null
+  const seats = Number(m[2])
+  return seats >= 1 && seats <= TABLE_SEATS_MAX ? { shape: m[1] as SeatTableShape, seats } : null
+}
 
 // ---------------------------------------------------------------------------
 // แผงเลือกของ (ตัวแก้ผัง)
 // ---------------------------------------------------------------------------
 export interface PaletteEntry {
-  key: string                 // ไม่ซ้ำ: 'table:round10' / 'stage'
+  key: string                 // ไม่ซ้ำ: 'table' / 'stage'
   label: string               // ชื่อไทยที่แสดงในแผง
   type: SeatItemType
-  preset?: TablePresetKey      // มีเฉพาะโต๊ะ
+  preset?: TablePresetKey      // (เดิม) โต๊ะสำเร็จรูป — 08/12/2569 แผงใช้ฟอร์มโต๊ะแทน ไม่มีรายการนี้แล้ว
 }
 export interface PaletteSection { category: ItemCategory; title: string; entries: PaletteEntry[] }
 
@@ -193,12 +260,12 @@ const SECTION_TITLES: Record<ItemCategory, string> = {
 }
 const SECTION_ORDER: readonly ItemCategory[] = ['tables', 'ceremony', 'av', 'food', 'desk', 'facility', 'structure', 'other']
 
+// หมวดโต๊ะ = รายการเดียว ('table') — แผงวาดเป็นฟอร์มโต๊ะ (รูปแบบโต๊ะ + ที่นั่ง + การนั่ง) แทนปุ่มโต๊ะสำเร็จรูป 11 แบบเดิม (08/12/2569)
+//   ประเภทโต๊ะ (บ่าวสาว/VIP/เด็ก/…) และเตาหมูกระทะ ตั้งในแผงรายละเอียดหลังวางโต๊ะ
 export const PALETTE_SECTIONS: readonly PaletteSection[] = SECTION_ORDER.map(category => ({
   category,
   title: SECTION_TITLES[category],
-  entries: category === 'tables'
-    ? TABLE_PRESETS.map(p => ({ key: `table:${p.key}`, label: p.th, type: 'table' as SeatItemType, preset: p.key }))
-    : SEAT_ITEM_TYPES.filter(t => ITEM_CATALOG[t].category === category).map(t => ({ key: t, label: ITEM_CATALOG[t].th, type: t })),
+  entries: SEAT_ITEM_TYPES.filter(t => ITEM_CATALOG[t].category === category).map(t => ({ key: t, label: ITEM_CATALOG[t].th, type: t })),
 }))
 
 // ---------------------------------------------------------------------------
@@ -231,13 +298,27 @@ function isPresetKey(v: string): v is TablePresetKey {
   return PRESET_BY_KEY.has(v)
 }
 
+function isTableKind(v: string): v is TableKind {
+  return v.startsWith('tbl:')
+}
+
 /**
  * ของชิ้นใหม่ วางกึ่งกลางที่ at (เมตร — ผู้เรียกดูดเข้ากริดเอง) — รหัสใหม่ (uuid) ทุกครั้ง
- * โต๊ะ ('table' = โต๊ะกลม 10 ที่ หรือคีย์โต๊ะสำเร็จรูป) ได้เลขโต๊ะถัดไปที่ว่าง ; ของที่มีชื่อได้ชื่อจากแคตตาล็อกเป็นป้ายเริ่มต้น
+ * โต๊ะ ('table' = โต๊ะกลม 10 ที่ หรือคีย์โต๊ะสำเร็จรูป หรือ "tbl:<รูปทรง>:<ที่นั่ง>" จากฟอร์มโต๊ะ) ได้เลขโต๊ะถัดไปที่ว่าง ;
+ * ของที่มีชื่อได้ชื่อจากแคตตาล็อกเป็นป้ายเริ่มต้น
  */
-export function newItem(kind: SeatItemType | TablePresetKey, at: { x: number; y: number }, existing: readonly LayoutItem[]): LayoutItem {
+export function newItem(kind: SeatItemType | TablePresetKey | TableKind, at: { x: number; y: number }, existing: readonly LayoutItem[]): LayoutItem {
   const x = Math.round(at.x * 1000) / 1000
   const y = Math.round(at.y * 1000) / 1000
+  if (isTableKind(kind)) {
+    // ฟอร์มโต๊ะ: โต๊ะแขก ขนาดตามจำนวนที่นั่ง (รูปแบบผิด = โต๊ะกลม 10 ที่ — ผู้เรียกตรวจด้วย parseTableKind ก่อนแล้ว)
+    const spec = parseTableKind(kind) ?? { shape: 'round' as SeatTableShape, seats: TABLE_SEATS_DEFAULT }
+    const size = defaultTableSize(spec.shape, spec.seats)
+    return {
+      id: uuid(), type: 'table', x, y, w: size.w, h: size.h, rot: 0,
+      shape: spec.shape, role: 'guest', seats: spec.seats, num: nextTableNum(existing, ''),
+    }
+  }
   if (kind === 'table' || isPresetKey(kind)) {
     const p = PRESET_BY_KEY.get(kind === 'table' ? 'round10' : kind) as TablePreset
     const it: LayoutItem = {

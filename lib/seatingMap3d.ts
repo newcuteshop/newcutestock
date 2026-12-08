@@ -488,10 +488,13 @@ export function buildScene3d(input: Map3dInput, deps: Map3dDeps): Scene3d {
     }
     return s
   }
-  function squareChairs(it: Item3d, n: number, r: number, seatC: string, backC: string): string {
-    const per = [0, 0, 0, 0]
-    for (let i = 0; i < n; i++) per[i % 4]++
+  function squareChairs(it: Item3d, n: number, slots: readonly Map3dChairSlot[], r: number, seatC: string, backC: string): string {
+    // จำนวนเก้าอี้ต่อด้าน [บน ขวา ล่าง ซ้าย] นับจากตำแหน่งจริงของ deps.chairSlots (08/12/2569 โต๊ะเหลี่ยมนั่งรอบโต๊ะที่ยาว
+    //   แบ่งตามความยาวด้าน — ตรงกับผัง 2 มิติทุกตัว ; โต๊ะจัตุรัส = ด้านละเท่าๆ กันเหมือนเดิม) ; ระยะในด้าน = ยาว/(จำนวน+1) แบบเดียวกับ 2 มิติ
     const hw = it.w / 2, hh = it.h / 2, g = 0.22
+    const per = [0, 0, 0, 0]
+    for (const q of slots) per[q.y < -hh ? 0 : q.x > hw ? 1 : q.y > hh ? 2 : 3]++
+    if (slots.length === 0) for (let i = 0; i < n; i++) per[i % 4]++ // ที่นั่งนอกช่วงที่ chairSlots วาด (ข้อมูลเสีย) = แบบเดิม
     let s = ''
     const sides: [number, 'x' | 'y', number, number, number][] = [[per[0], 'x', -1, it.w, -(hh + g)], [per[1], 'y', 1, it.h, hw + g], [per[2], 'x', 1, it.w, hh + g], [per[3], 'y', -1, it.h, -(hw + g)]]
     for (const [cnt, along, sign, L, rc] of sides) {
@@ -565,7 +568,7 @@ export function buildScene3d(input: Map3dInput, deps: Map3dDeps): Scene3d {
       }
     } else {
       s += boxFaces(it.w, it.h, 0, H, topBg, side, rot, { ends: it.shape === 'square' ? '' : long ? 'x' : 'y', tExtra: line, tInner: inner, sideBg: stripe })
-      if (n > 0 && !perChair) s += it.shape === 'square' && n >= 4 ? squareChairs(it, n, r, seatC, backC) : rectChairs(it, n, r, seatC, backC)
+      if (n > 0 && !perChair) s += it.shape === 'square' && n >= 4 ? squareChairs(it, n, slots, r, seatC, backC) : rectChairs(it, n, r, seatC, backC)
     }
     if (perChair) s += singleChairs(it, slots, r)
     looks[it.i] = 'table'

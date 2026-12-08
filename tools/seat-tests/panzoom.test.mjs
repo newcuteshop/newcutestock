@@ -1486,8 +1486,8 @@ export default async function (t) {
   // ---------- ตัวแก้ผัง (EditorCanvas จริงบน React/DOM ปลอม — usePanZoom ข้างในก็ตัวจริง) ----------
   const { default: EditorCanvas } = await import(`${pathToFileURL(path.join(t.repo, 'components/seating/editor/EditorCanvas.tsx')).href}?harness`)
 
-  /** ตัวแก้ผังบน <svg> ปลอม 300×450 — ห้อง 20×30 ม. โต๊ะกลม A (5,5) และ B (14,20) กว้าง 2 ม. ; onSelect/onCommit ตั้ง props ใหม่แบบ React */
-  function withEditor(fn) {
+  /** ตัวแก้ผังบน <svg> ปลอม 300×450 — ห้อง 20×30 ม. โต๊ะกลม A (5,5) และ B (14,20) กว้าง 2 ม. (+ extra) ; onSelect/onCommit ตั้ง props ใหม่แบบ React */
+  function withEditor(fn, { extra = [] } = {}) {
     return H.withDom(async dom => {
       const svg = new H.FakeSvg(R)
       const table = (id, x, y, num) => ({ id, type: 'table', x, y, w: 2, h: 2, rot: 0, shape: 'round', prefix: 'A', num, seats: 10 })
@@ -1495,7 +1495,7 @@ export default async function (t) {
       let dirty = false
       let props = null
       props = {
-        doc: { v: 1, room: { w: 20, d: 30 }, grid: 0.5, view_rot: 0, bg: null, items: [table('A', 5, 5, 1), table('B', 14, 20, 2)] },
+        doc: { v: 1, room: { w: 20, d: 30 }, grid: 0.5, view_rot: 0, bg: null, items: [table('A', 5, 5, 1), table('B', 14, 20, 2), ...extra] },
         sel: [], snapOn: false, boxMode: false, freeRotate: false, stretchRound: false, fills: null, bgUrl: null, calibrate: null,
         onSelect: ids => { log.selects.push(ids); props = { ...props, sel: ids }; dirty = true },
         onCommit: d => { log.commits.push(d); props = { ...props, doc: d }; dirty = true },
@@ -1692,6 +1692,57 @@ export default async function (t) {
       f.up(10)
       t.eq(f.log.selects.at(-1), ['A'], 'นิ้วแตะโต๊ะ A หลังปากกาค้าง = เลือก')
     })
+  })
+
+  t.test('ตัวแก้ผัง (เมาส์) 08/12/2569: เคอร์เซอร์บอกว่ากดค้างแล้วลากจะทำอะไร — มือ/มือกำ/ลูกศรย่อขยายตามมุมหมุน/ลูกศรวน/ปกติบนของที่ล็อก', async () => {
+    const locked = { id: 'L', type: 'stage', x: 10, y: 26, w: 4, h: 2, rot: 0, locked: true, label: 'เวที' }
+    await withEditor(async f => {
+      const cur = () => f.svg.style.cursor
+      t.eq(cur(), 'grab', 'เริ่มต้น = มือ (ลากที่ว่างเลื่อนผัง)')
+      const [ax, ay] = f.at(5, 5)
+      f.hover(1, ax, ay)
+      t.eq(cur(), 'grab', 'ชี้โต๊ะ A (ลากได้) = มือ')
+      f.down(1, ax, ay, { type: 'mouse' })
+      t.eq(cur(), 'grabbing', 'กดค้างบนโต๊ะ = มือกำ')
+      f.move(1, ax + 24, ay)
+      t.eq(cur(), 'grabbing', 'ระหว่างลาก = มือกำ')
+      f.up(1)
+      t.eq(cur(), 'grab', 'ปล่อยแล้ว = มือ')
+      t.eq(f.log.commits.length, 1, 'ลากโต๊ะแล้วบันทึก 1 ครั้ง (พฤติกรรมเดิม)')
+      const [lx, ly] = f.at(10, 26)
+      f.hover(1, lx, ly)
+      t.eq(cur(), 'default', 'ของที่ล็อก = ลูกศรปกติ')
+      const [ex, ey] = f.at(10, 12)
+      f.hover(1, ex, ey)
+      t.eq(cur(), 'grab', 'ที่ว่าง = มือ')
+      f.down(2, ex, ey, { type: 'mouse' })
+      t.eq(cur(), 'grabbing', 'กดค้างที่ว่าง = มือกำ (เลื่อนผัง)')
+      f.up(2)
+      t.eq(cur(), 'grab', 'ปล่อยที่ว่าง = มือ')
+    }, { extra: [locked] })
+    await withEditor(async f => {
+      const cur = () => f.svg.style.cursor
+      const [ax, ay] = f.at(5, 5)
+      f.down(1, ax, ay, { type: 'mouse' })
+      f.up(1)
+      t.eq(f.log.selects.at(-1), ['A'], 'คลิก A = เลือก (มีที่จับ)')
+      f.hover(1, ax + 30, ay + 30, { target: f.handle() })
+      t.eq(cur(), 'nwse-resize', 'ชี้ที่จับมุมขวาล่าง = ลูกศรทแยง')
+      f.down(3, ax + 30, ay + 30, { type: 'mouse', target: f.handle() })
+      t.eq(cur(), 'nwse-resize', 'กำลังย่อขยาย = ลูกศรเดิม (ลากออกนอกที่จับก็ไม่เปลี่ยน)')
+      f.move(3, ax + 50, ay + 50)
+      t.eq(cur(), 'nwse-resize')
+      f.up(3)
+    })
+    const E = await import(`${pathToFileURL(path.join(t.repo, 'components/seating/editor/EditorCanvas.tsx')).href}?harness`)
+    t.eq([E.resizeCursor(1, 1, 0), E.resizeCursor(1, -1, 0), E.resizeCursor(0, -1, 0), E.resizeCursor(-1, 0, 0)],
+      ['nwse-resize', 'nesw-resize', 'ns-resize', 'ew-resize'], 'ไม่หมุน = แบบเดิม')
+    t.eq([E.resizeCursor(1, 1, 90), E.resizeCursor(0, -1, 90), E.resizeCursor(1, 0, 45), E.resizeCursor(1, 0, 20), E.resizeCursor(1, 0, 30), E.resizeCursor(0, 1, 180)],
+      ['nesw-resize', 'ew-resize', 'nwse-resize', 'ew-resize', 'nwse-resize', 'ns-resize'], 'หมุนแล้ว = ทิศใกล้สุดตามมุมหมุน')
+    t.ok(E.ROTATE_CURSOR.startsWith('url("data:image/svg+xml,') && E.ROTATE_CURSOR.endsWith(') 12 12, grab'), 'ที่จับหมุน = ลูกศรวน (สำรอง = มือ)')
+    const canvas = t.readText('components/seating/editor/EditorCanvas.tsx')
+    t.ok(canvas.includes('svgTitle={false}'), 'ตัวแก้ผังไม่มี <title> ลอยทับผัง')
+    t.ok(canvas.includes('ariaLabel={ariaLabel}'), 'ยังมีชื่อผังสำหรับโปรแกรมอ่านจอ (aria-label)')
   })
 
   t.test('ต่อสายแล้ว: hook / แผนที่แขก / ผังจัดที่นั่ง / ตัวแก้ผัง', () => {

@@ -12,11 +12,12 @@ import {
   FILL_STATE_LABEL, fillText, LAYOUT_LIMITS, partySize, tableCode,
   type LayoutDoc, type LayoutItem, type SeatParty, type SeatTableFill, type SeatTableRole, type SeatTableShape,
 } from '@/lib/seating'
-import { ITEM_CATALOG, TABLE_PRESETS, TABLE_ROLE_LABEL, TABLE_SHAPE_LABEL, type TablePresetKey } from '@/lib/seatingItems'
-import { alignItems, applyTablePreset, distributeItems, patchItems, patchTables, type AlignMode } from './ops'
+import { ITEM_CATALOG, TABLE_ROLE_LABEL, TABLE_SHAPE_LABEL, tableFormOf, tableShapeOf } from '@/lib/seatingItems'
+import { alignItems, distributeItems, patchItems, patchTables, type AlignMode } from './ops'
 import { NumField, SwitchRow, TextField } from './fields'
 import { GlyphIcon } from './Palette'
 import SeatNumbersPanel from './SeatNumbersPanel'
+import TableFormControls from './TableFormControls'
 
 const PREFIX_RE = /^[A-Za-zก-ฮ0-9]{0,4}$/
 const COLOR_RE = /^#[0-9A-Fa-f]{6}$/
@@ -76,6 +77,17 @@ function SingleItem({ ctx, item }: { ctx: PanelCtx; item: LayoutItem }) {
     }))
   }
   const text = (key: 'label' | 'name' | 'hint') => (v: string) => (v ? set({ [key]: v }) : set({}, [key]))
+  /**
+   * เปลี่ยนรูปทรง (รูปแบบโต๊ะ/การนั่ง — 08/12/2569): กว้าง/ยาวคงเดิม (บอสกำหนดเอง) ยกเว้นเป็นกลม = ยาว = กว้าง (เว้นแต่เปิดยืดโต๊ะกลม)
+   * กลม/นั่งรอบโต๊ะ: ฐานข้อมูลรับเลขที่นั่งแบบ "วนรอบโต๊ะ" เท่านั้น (seat_check_seatno / checkSeatNo ใน lib/seating.ts)
+   *   → ฝั่งละชุด/คี่-คู่ กลับเป็นวนรอบโต๊ะ ; เก้าอี้ที่หายไปแล้วมีแขกเลือกไว้ = ฐานข้อมูลถามก่อนล้าง ตอนบันทึก (เหมือนลดที่นั่ง)
+   */
+  const setShape = (shape: SeatTableShape) => {
+    if (shape === (item.shape ?? 'round')) return
+    const patch: Partial<LayoutItem> = shape === 'round' && !ctx.stretchRound ? { shape, h: item.w } : { shape }
+    if (shape !== 'rect' && item.seatno && item.seatno.scheme !== 'around') patch.seatno = { ...item.seatno, scheme: 'around' }
+    set(patch)
+  }
   const fill = isT ? ctx.fills?.get(item.id) ?? null : null
   const parties = isT ? ctx.partiesByTable?.get(item.id) ?? [] : []
   const round = isT && item.shape === 'round'
@@ -116,21 +128,13 @@ function SingleItem({ ctx, item }: { ctx: PanelCtx; item: LayoutItem }) {
 
       {isT ? (
         <div className="space-y-3">
-          <div>
-            <label className="field-label" htmlFor={`preset-${item.id}`}>เปลี่ยนเป็น…</label>
-            <select
-              id={`preset-${item.id}`}
-              className="input"
-              value=""
-              onChange={e => {
-                const k = e.target.value as TablePresetKey
-                if (k) commit(patchItems(doc, new Set([item.id]), it => applyTablePreset(it, k)))
-              }}
-            >
-              <option value="">เลือกแบบโต๊ะ (เลขโต๊ะและแขกคงเดิม)</option>
-              {TABLE_PRESETS.map(p => <option key={p.key} value={p.key}>{p.th}</option>)}
-            </select>
-          </div>
+          {/* 08/12/2569: รูปแบบโต๊ะ + การนั่ง แทนช่อง "รูปทรง" และ "เปลี่ยนเป็น…" (โต๊ะสำเร็จรูปทับกว้าง/ยาวที่บอสตั้งเอง — เอาออก) */}
+          <TableFormControls
+            form={tableFormOf(item.shape).form}
+            seating={tableFormOf(item.shape).seating}
+            onForm={f => setShape(tableShapeOf(f, 'facing'))}
+            onSeating={s => setShape(tableShapeOf('rect', s))}
+          />
           <div className="grid grid-cols-2 gap-3">
             <TextField label="อักษรนำหน้า" value={item.prefix} max={4} placeholder="เช่น A"
               validate={v => (PREFIX_RE.test(v) ? codeClash(doc, item, v || undefined, item.num) : 'ตัวอักษร/ตัวเลข ไม่เกิน 4 ตัว')}
@@ -154,24 +158,12 @@ function SingleItem({ ctx, item }: { ctx: PanelCtx; item: LayoutItem }) {
               onCommit={n => (n ? set({ stoves: n }) : set({}, ['stoves']))} />
           </div>
           <SeatNumbersPanel item={item} doc={doc} commit={commit} parties={ctx.partiesByTable ? parties : null} />
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="field-label" htmlFor={`shape-${item.id}`}>รูปทรง</label>
-              <select id={`shape-${item.id}`} className="input" value={item.shape ?? 'round'}
-                onChange={e => {
-                  const shape = e.target.value as SeatTableShape
-                  set(shape === 'round' && !ctx.stretchRound ? { shape, h: item.w } : { shape })
-                }}>
-                {(Object.keys(TABLE_SHAPE_LABEL) as SeatTableShape[]).map(s => <option key={s} value={s}>{TABLE_SHAPE_LABEL[s]}</option>)}
-              </select>
-            </div>
-            <div>
-              <label className="field-label" htmlFor={`role-${item.id}`}>ประเภท</label>
-              <select id={`role-${item.id}`} className="input" value={item.role ?? 'guest'}
-                onChange={e => set({ role: e.target.value as SeatTableRole })}>
-                {(Object.keys(TABLE_ROLE_LABEL) as SeatTableRole[]).map(r => <option key={r} value={r}>{TABLE_ROLE_LABEL[r]}</option>)}
-              </select>
-            </div>
+          <div>
+            <label className="field-label" htmlFor={`role-${item.id}`}>ประเภท</label>
+            <select id={`role-${item.id}`} className="input" value={item.role ?? 'guest'}
+              onChange={e => set({ role: e.target.value as SeatTableRole })}>
+              {(Object.keys(TABLE_ROLE_LABEL) as SeatTableRole[]).map(r => <option key={r} value={r}>{TABLE_ROLE_LABEL[r]}</option>)}
+            </select>
           </div>
           <TextField label="คำบอกทางให้แขก" value={item.hint} max={LAYOUT_LIMITS.hintMax} placeholder="เช่น ใต้เต็นท์ ใกล้เวที" onCommit={text('hint')} />
         </div>
@@ -182,19 +174,19 @@ function SingleItem({ ctx, item }: { ctx: PanelCtx; item: LayoutItem }) {
       )}
 
       <fieldset className="space-y-3">
-        <legend className="field-label">ตำแหน่งและขนาด (เมตร)</legend>
+        <legend className="field-label">ตำแหน่งและขนาด</legend>
         <div className="grid grid-cols-2 gap-3">
-          <NumField label="X" value={item.x} min={-LAYOUT_LIMITS.margin} max={doc.room.w + LAYOUT_LIMITS.margin} onCommit={n => n !== null && set({ x: n })} />
-          <NumField label="Y" value={item.y} min={-LAYOUT_LIMITS.margin} max={doc.room.d + LAYOUT_LIMITS.margin} onCommit={n => n !== null && set({ y: n })} />
+          <NumField label="X" unit="m" value={item.x} min={-LAYOUT_LIMITS.margin} max={doc.room.w + LAYOUT_LIMITS.margin} onCommit={n => n !== null && set({ x: n })} />
+          <NumField label="Y" unit="m" value={item.y} min={-LAYOUT_LIMITS.margin} max={doc.room.d + LAYOUT_LIMITS.margin} onCommit={n => n !== null && set({ y: n })} />
           {round && !ctx.stretchRound ? (
-            <NumField label="เส้นผ่านศูนย์กลาง" value={item.w} min={0.1} max={300} onCommit={n => n !== null && set({ w: n, h: n })} />
+            <NumField label="เส้นผ่านศูนย์กลาง" unit="m" value={item.w} min={0.1} max={300} onCommit={n => n !== null && set({ w: n, h: n })} />
           ) : (
             <>
-              <NumField label="กว้าง" value={item.w} min={0.1} max={300} onCommit={n => n !== null && set({ w: n })} />
-              <NumField label="ยาว" value={item.h} min={0.1} max={300} onCommit={n => n !== null && set({ h: n })} />
+              <NumField label="กว้าง" unit="m" value={item.w} min={0.1} max={300} onCommit={n => n !== null && set({ w: n })} />
+              <NumField label="ยาว" unit="m" value={item.h} min={0.1} max={300} onCommit={n => n !== null && set({ h: n })} />
             </>
           )}
-          <NumField label="หมุน" suffix="องศา" value={item.rot} min={-360} max={720} onCommit={n => n !== null && set({ rot: Math.round((((n % 360) + 360) % 360) * 1000) / 1000 })} />
+          <NumField label="หมุน" unit="deg" value={item.rot} min={-360} max={720} onCommit={n => n !== null && set({ rot: Math.round((((n % 360) + 360) % 360) * 1000) / 1000 })} />
         </div>
         {round && (
           <SwitchRow label="ยืดโต๊ะกลมเป็นวงรีได้" on={ctx.stretchRound} onToggle={() => ctx.setStretchRound(!ctx.stretchRound)} />

@@ -7,6 +7,10 @@
 //   โต๊ะยาว (และจัตุรัส < 4 ที่)  a = ด้านยาวฝั่งบน (โต๊ะตั้ง = ฝั่งซ้าย) ได้ครึ่งปัดขึ้น, b = อีกฝั่ง ; เรียงตามแกนยาวจากซ้าย/บน
 //   (e = หัวโต๊ะ สำรองไว้ ยังไม่ใช้)
 // ตำแหน่งเก้าอี้ = จุดเดียวกับที่ ItemShape วาดมาตั้งแต่ fix-12 (พิกัดของชิ้น หน่วยเมตร จุดกึ่งกลางโต๊ะ = 0,0 ก่อนหมุน)
+//   ยกเว้นโต๊ะ "เหลี่ยม · นั่งรอบโต๊ะ" ('square' ≥ 4 ที่) ที่กว้าง ≠ ยาว (08/12/2569 บอส: "เลือกรูปแบบการนั่งได้ ... หรือให้นั่งรอบโต๊ะ"):
+//   เดิมแบ่งเก้าอี้ด้านละเท่าๆ กัน (โต๊ะยาวดูผิด) → ตอนนี้แบ่งตามความยาวของแต่ละด้าน (squareSideCounts) แล้วเรียงรหัส a1.. b1.. c1.. d1..
+//   ลงตำแหน่งตามเข็มนาฬิกาจากด้านบน — ชุดรหัสเท่าเดิมทุกตัว (ฐานข้อมูลไม่ต้องแก้) ; side ของเก้าอี้ = ด้านจริงที่เก้าอี้วางอยู่
+//   (รหัส b1 อาจอยู่ด้านบน) ; โต๊ะจัตุรัส (กว้าง = ยาว) ได้ผลเหมือนเดิมทุกตัว
 // แขกจำเก้าอี้ด้วย "รหัสเก้าอี้" ไม่ใช่ด้วยเลข → เปลี่ยนรูปแบบเลข/เลขแรก/แก้เลขเอง แขกไม่หลุดที่ ;
 //   ลดจำนวนที่นั่ง = เก้าอี้ท้ายๆ ของแต่ละฝั่งหายไป (ฐานข้อมูลถามก่อนล้างที่นั่งของแขกที่นั่งเก้าอี้นั้น)
 // เลขของเก้าอี้ทุกตัวเก็บไว้ในผัง (seatno.labels) — ตัวแก้ผังคำนวณใหม่ทุกครั้งที่แก้ (syncDocSeatNo) ; หน้าอื่นอ่าน labels ตรงๆ
@@ -32,6 +36,7 @@ type ChairItem = Pick<LayoutItem, 'w' | 'h'> & {
   id?: string; type?: string; shape?: string; seats?: number; seatno?: SeatNo; prefix?: string; num?: number; name?: string
 }
 export type ChairSide = 'a' | 'b' | 'c' | 'd' | 'r'
+/** side = ด้านที่เก้าอี้วางอยู่จริง (ไม่ใช่อักษรแรกของรหัสเสมอไป — โต๊ะเหลี่ยมนั่งรอบโต๊ะที่ยาว) ; i = ลำดับในด้านนั้น เริ่ม 1 */
 export interface ChairSlot { key: string; side: ChairSide; i: number; x: number; y: number }
 export interface SeatNoConfig { scheme: SeatNoScheme; start: string; dir: 'cw' | 'ccw'; first: number; prefix?: string; manual?: Record<string, string> }
 
@@ -72,6 +77,24 @@ export function chairKeys(shape: string | undefined, seats: number | undefined):
   return out
 }
 
+/**
+ * จำนวนเก้าอี้ต่อด้าน [บน, ขวา, ล่าง, ซ้าย] ของโต๊ะ "เหลี่ยม · นั่งรอบโต๊ะ" ('square' ≥ 4 ที่) — 08/12/2569
+ * แบ่งตามสัดส่วนความยาวด้าน ปัดแบบเศษมากสุด (เศษเท่ากัน = ด้านก่อน a → b → c → d)
+ * กว้าง = ยาว → ⌊n/4⌋ ทุกด้าน + เศษให้ด้านแรกๆ = เหมือนเดิมทุกตัว (เดิม i % 4) ; โต๊ะยาว 2.4 × 0.9 ม. 10 ที่ = [4, 1, 4, 1]
+ */
+export function squareSideCounts(w: number, h: number, seats: number): [number, number, number, number] {
+  const n = Math.max(0, Math.floor(seats))
+  const lens = [w, h, w, h].map(v => (Number.isFinite(v) && v > 0 ? v : 0))
+  const total = lens[0] + lens[1] + lens[2] + lens[3]
+  const quota = lens.map(l => (total > 0 ? (n * l) / total : n / 4))
+  const per = quota.map(q => Math.floor(q + 1e-9)) as [number, number, number, number]
+  const rest = quota.map((q, s) => q - per[s])
+  const order = [0, 1, 2, 3].sort((p, q) => (Math.abs(rest[p] - rest[q]) <= 1e-9 ? p - q : rest[q] - rest[p]))
+  let left = n - (per[0] + per[1] + per[2] + per[3])
+  for (let k = 0; left > 0; k++, left--) per[order[k % 4]]++
+  return per
+}
+
 /** ตำแหน่งเก้าอี้ทุกตัวของโต๊ะ (พิกัดของชิ้น) — ไม่ใช่โต๊ะ / ที่นั่งนอกช่วง = [] */
 export function chairSlots(item: ChairItem): ChairSlot[] {
   if (item.type !== undefined && item.type !== 'table') return []
@@ -89,15 +112,17 @@ export function chairSlots(item: ChairItem): ChairSlot[] {
     return out
   }
   if (item.shape === 'square' && seats >= 4) {
-    const per = [0, 0, 0, 0]
-    for (let i = 0; i < seats; i++) per[i % 4]++
+    // เหลี่ยม · นั่งรอบโต๊ะ (08/12/2569): จำนวนต่อด้านตามความยาวด้าน ; รหัสตามลำดับฐานข้อมูลเรียงลงตำแหน่งตามเข็มนาฬิกา
+    const per = squareSideCounts(item.w, item.h, seats)
+    const keys = chairKeys('square', seats)
     const sides: [ChairSide, number, number, number, number][] = [
       ['a', -hw, -hh - gap, hw, -hh - gap], ['b', hw + gap, -hh, hw + gap, hh], ['c', hw, hh + gap, -hw, hh + gap], ['d', -hw - gap, hh, -hw - gap, -hh],
     ]
+    let j = 0
     sides.forEach(([side, x0, y0, x1, y1], s) => {
       for (let k = 0; k < per[s]; k++) {
         const t = (k + 1) / (per[s] + 1)
-        out.push({ key: `${side}${k + 1}`, side, i: k + 1, x: r3(x0 + (x1 - x0) * t), y: r3(y0 + (y1 - y0) * t) })
+        out.push({ key: keys[j++], side, i: k + 1, x: r3(x0 + (x1 - x0) * t), y: r3(y0 + (y1 - y0) * t) })
       }
     })
     return out
@@ -128,8 +153,14 @@ export function chairRadius(item: ChairItem): number {
   const hh = item.h / 2
   let spacing: number
   if (item.shape === 'round' || !item.shape) spacing = (2 * Math.PI * Math.min(hw + CHAIR_GAP, hh + CHAIR_GAP)) / seats
-  else if (item.shape === 'square' && seats >= 4) spacing = Math.min(item.w, item.h) / Math.ceil(seats / 4)
-  else spacing = (item.w >= item.h ? item.w : item.h) / Math.ceil(seats / 2)
+  else if (item.shape === 'square' && seats >= 4) {
+    // ด้านที่เก้าอี้แน่นสุด (ความยาวด้าน ÷ จำนวนเก้าอี้ด้านนั้น) — กว้าง = ยาว ได้ค่าเดิม (ด้าน ÷ ⌈n/4⌉)
+    const per = squareSideCounts(item.w, item.h, seats)
+    spacing = Infinity
+    per.forEach((c, s) => {
+      if (c > 0) spacing = Math.min(spacing, (s % 2 === 0 ? item.w : item.h) / c)
+    })
+  } else spacing = (item.w >= item.h ? item.w : item.h) / Math.ceil(seats / 2)
   return Math.max(0.05, Math.min(CHAIR_R, r3(spacing * 0.42)))
 }
 
