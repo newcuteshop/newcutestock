@@ -1,51 +1,69 @@
 'use client'
-// ===== ร้านผังงานแต่ง: รายชื่อแขก — ตาราง (จอ ≥ md) / การ์ด (มือถือ) =====
-// - เลือกหลายรายการ: ช่องติ๊กหน้าแถว ; มือถือกดค้างที่การ์ด = เข้าโหมดเลือก (แตะการ์ดถัดไป = เลือก/เลิกเลือก)
-// - แสดงทีละ 200 รายการ (กด "แสดงเพิ่ม") ให้มือถือไม่หน่วงเมื่อแขกหลักพัน
-import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
+// ===== ร้านผังงานแต่ง: รายชื่อแขก — แถวตาราง (จอ ≥ lg) / การ์ด (มือถือ/iPad แนวตั้งแคบ) ใน DOM ชุดเดียว =====
+// 08/12/2569 บอส "การจัดแขกลงโต๊ะต้องง่ายและสะดวก สถานะต่างๆ ชัดเจนไม่ งง และลายตา":
+// - ทุกแถวมีปุ่มโต๊ะ: ยังไม่มีโต๊ะ = ปุ่มส้ม "+ เลือกโต๊ะ" · มีโต๊ะ = รหัสโต๊ะสีโซน → แตะ = หน้าต่างเลือกโต๊ะ (TablePicker)
+// - ชื่อตัวหนา + ความสำคัญ (A/B/C) ; บรรทัดล่าง = ชื่อเล่น · กลุ่ม · หมายเหตุ ; ป้าย (ชื่อซ้ำ/รอตรวจ/เช็คอิน/อาหาร) ใต้ชื่อ
+// - ช่องติ๊กทุกแถว (44px) + ติ๊กหัวตาราง = เลือกทั้งหมดที่กรองอยู่ (ไม่ใช่แค่ที่แสดง) ; หัวตารางติดบนเวลาเลื่อน
+// - แสดงทีละ 150 แถว เลื่อนใกล้ท้ายแล้วเติมเอง (แขก 800+ ไม่หน่วง) ; แถว memo — จัดโต๊ะ 1 คนวาดใหม่แค่แถวนั้น
+// - ไม่รีเซ็ตจำนวนที่แสดงเมื่อแถวหายจากรายการ (จัดโต๊ะแล้วหายจากตัวกรอง "ยังไม่มีโต๊ะ") — รีเซ็ตเฉพาะเมื่อเปลี่ยนตัวกรอง/คำค้น/การเรียง
+import { memo, useEffect, useRef, useState } from 'react'
 import clsx from 'clsx'
-import { Check } from 'lucide-react'
-import type { SeatGroup, SeatParty } from '@/lib/seating'
-import { SIDE_LABEL } from '@/lib/seating'
-import { CheckinTick, FlagChips, GroupDot, RsvpChip, sizeText } from './partyBits'
-import { useSeatEvent } from '@/components/seating/store/EventStore'
+import type { LayoutDoc, SeatGroup, SeatParty } from '@/lib/seating'
+import { CheckinTick, FlagChips, GroupDot, PriorityBadge, RsvpChip, SideTag, sizeText } from './partyBits'
+import { noteWithoutPriority } from './guestUx'
 import { seatTextOf } from './chairMoves'
+import TableButton, { type TableInfo, type TableInfoSet } from './TableButton'
 
-const PAGE = 200
+const PAGE = 150
+const COLS = 'lg:grid-cols-[2.75rem_minmax(0,2.4fr)_minmax(0,1fr)_3.5rem_minmax(0,1fr)_minmax(10.5rem,1.2fr)]'
 
 export interface GuestListProps {
   rows: readonly SeatParty[]
+  /** เปลี่ยนเมื่อเปลี่ยนตัวกรอง/คำค้น/การเรียง → กลับไปแสดงหน้าแรก */
+  resetKey: string
+  doc: LayoutDoc | null
   groupsById: ReadonlyMap<string, SeatGroup>
-  codes: ReadonlyMap<string, string>
   selected: ReadonlySet<string>
-  selectMode: boolean
   onToggle: (id: string) => void
   onToggleAll: (ids: string[], on: boolean) => void
-  onSelectMode: (on: boolean) => void
   onOpen: (p: SeatParty) => void
+  onPickTable: (id: string) => void
   pending: ReadonlySet<string>
   /** แขกที่ชื่อซ้ำทุกตัวอักษร → จำนวนรายการที่ใช้ชื่อนี้ */
   dups?: ReadonlyMap<string, number>
-}
-
-function TableText({ p, codes }: { p: SeatParty; codes: ReadonlyMap<string, string> }) {
-  const { event } = useSeatEvent()
-  if (!p.table_id) return <span className="text-gray-500">ยังไม่มีโต๊ะ</span>
-  const seat = p.chairs ? seatTextOf(event?.layout, p) : ''
-  return <span className="font-semibold text-gray-900">โต๊ะ {codes.get(p.table_id) ?? '?'}{seat ? ` · ${seat}` : ''}</span>
+  prio: ReadonlyMap<string, string>
+  info: TableInfoSet
+  locked: boolean
 }
 
 export default function GuestList(props: GuestListProps) {
-  const { rows, groupsById, codes, selected, selectMode, onToggle, onToggleAll, onOpen, pending } = props
+  const { rows, resetKey, selected, onToggleAll } = props
   const [limit, setLimit] = useState(PAGE)
-  const sig = rows.length
-  useEffect(() => { setLimit(PAGE) }, [sig])
+  const sentinel = useRef<HTMLLIElement | null>(null)
+  useEffect(() => { setLimit(PAGE) }, [resetKey])
   const shown = rows.slice(0, limit)
-  const allOn = shown.length > 0 && shown.every(p => selected.has(p.id))
+  const more = rows.length > limit
+  let picked = 0
+  for (const p of rows) if (selected.has(p.id)) picked++
+  const allOn = rows.length > 0 && picked === rows.length
+  const someOn = picked > 0 && !allOn
+  const headBox = useRef<HTMLInputElement | null>(null)
+  useEffect(() => { if (headBox.current) headBox.current.indeterminate = someOn }, [someOn])
+
+  // เลื่อนใกล้ท้ายรายการ → แสดงเพิ่มเอง
+  useEffect(() => {
+    const el = sentinel.current
+    if (!el || !more || typeof IntersectionObserver === 'undefined') return
+    const io = new IntersectionObserver(es => {
+      if (es.some(e => e.isIntersecting)) setLimit(l => l + PAGE)
+    }, { rootMargin: '800px 0px' })
+    io.observe(el)
+    return () => io.disconnect()
+  }, [more, limit])
 
   if (rows.length === 0) {
     return (
-      <div className="empty-state">
+      <div className="empty-state rounded-xl border border-dashed border-gray-300 bg-white">
         <p className="empty-state-title">ไม่พบแขกตามที่เลือก</p>
         <p className="text-sm text-gray-600">ลองเปลี่ยนตัวกรองหรือคำค้นหา</p>
       </div>
@@ -53,148 +71,126 @@ export default function GuestList(props: GuestListProps) {
   }
 
   return (
-    <div className="space-y-3">
-      {/* จอใหญ่: ตาราง */}
-      <div className="table-wrap hidden md:block">
-        <table className="table-soft w-full text-sm">
-          <thead>
-            <tr>
-              <th className="w-12">
-                <input type="checkbox" className="h-5 w-5 align-middle" aria-label="เลือกทั้งหมดที่แสดง" checked={allOn}
-                  onChange={e => onToggleAll(shown.map(p => p.id), e.target.checked)} />
-              </th>
-              <th>ชื่อ</th>
-              <th>ฝ่าย / กลุ่ม</th>
-              <th>จำนวน</th>
-              <th>ตอบรับ</th>
-              <th>โต๊ะ</th>
-              <th>ป้าย</th>
-            </tr>
-          </thead>
-          <tbody>
-            {shown.map(p => (
-              <tr key={p.id} className={clsx(selected.has(p.id) && 'bg-brand-50')}>
-                <td>
-                  <input type="checkbox" className="h-5 w-5 align-middle" aria-label={`เลือก ${p.name}`} checked={selected.has(p.id)} onChange={() => onToggle(p.id)} />
-                </td>
-                <td className="min-w-[12rem]">
-                  <button type="button" className="link text-left font-semibold break-words" onClick={() => onOpen(p)}>{p.name}</button>
-                  {p.nickname && <span className="text-gray-600"> ({p.nickname})</span>}
-                  {p.note && <div className="max-w-[20rem] truncate text-xs text-gray-600" title={p.note}>{p.note}</div>}
-                  <div className="text-xs"><CheckinTick p={p} /></div>
-                </td>
-                <td>
-                  <div>{SIDE_LABEL[p.side]}</div>
-                  <div className="text-xs text-gray-600"><GroupDot group={p.group_id ? groupsById.get(p.group_id) : undefined} /></div>
-                </td>
-                <td className="whitespace-nowrap">{sizeText(p)}</td>
-                <td><RsvpChip p={p} /></td>
-                <td className="whitespace-nowrap">
-                  {pending.has(p.id) ? <span className="text-gray-500">กำลังย้าย...</span> : <TableText p={p} codes={codes} />}
-                </td>
-                <td><div className="flex flex-wrap gap-1"><FlagChips p={p} dup={props.dups?.get(p.id)} /></div></td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+    <div className="lg:rounded-xl lg:border lg:border-gray-200 lg:bg-white">
+      {/* หัวตาราง (จอใหญ่) — ติดบนเวลาเลื่อน */}
+      <div className={clsx('sticky top-0 z-10 hidden items-center gap-x-3 rounded-t-xl border-b border-gray-200 bg-gray-50 px-3 py-1.5 text-xs font-semibold text-gray-600 lg:grid', COLS)}>
+        <label className="-my-1 flex h-11 w-11 cursor-pointer items-center justify-center">
+          <input
+            ref={headBox}
+            type="checkbox"
+            className="h-5 w-5"
+            aria-label={`เลือกทั้งหมดที่กรองอยู่ (${rows.length} รายชื่อ)`}
+            checked={allOn}
+            onChange={e => onToggleAll(rows.map(p => p.id), e.target.checked)}
+          />
+        </label>
+        <span aria-hidden="true">ชื่อ</span>
+        <span aria-hidden="true">ฝ่าย</span>
+        <span aria-hidden="true" className="text-right">คน</span>
+        <span aria-hidden="true">ตอบรับ</span>
+        <span aria-hidden="true">โต๊ะ</span>
       </div>
-
-      {/* มือถือ: การ์ด */}
-      <ul className="space-y-2 md:hidden">
+      <ul aria-label="รายชื่อแขก">
         {shown.map(p => (
-          <GuestCard key={p.id} p={p} {...props} />
+          <GuestRow
+            key={p.id}
+            p={p}
+            group={p.group_id ? props.groupsById.get(p.group_id) : undefined}
+            selected={selected.has(p.id)}
+            pending={props.pending.has(p.id)}
+            dup={props.dups?.get(p.id)}
+            prio={props.prio.get(p.id)}
+            info={p.table_id ? props.info.byId.get(p.table_id) : undefined}
+            doc={props.doc}
+            locked={props.locked}
+            onToggle={props.onToggle}
+            onOpen={props.onOpen}
+            onPickTable={props.onPickTable}
+          />
         ))}
+        {more && (
+          <li ref={sentinel} className="px-3 py-3">
+            <button type="button" className="btn-secondary w-full" onClick={() => setLimit(l => l + PAGE)}>
+              แสดงเพิ่ม ({rows.length - limit} รายชื่อ)
+            </button>
+          </li>
+        )}
       </ul>
-
-      {rows.length > limit && (
-        <button type="button" className="btn-secondary w-full" onClick={() => setLimit(l => l + PAGE)}>
-          แสดงเพิ่ม ({rows.length - limit} รายการ)
-        </button>
-      )}
-      {selectMode && (
-        <p className="text-xs text-gray-600 md:hidden">โหมดเลือก: แตะการ์ดเพื่อเลือก/เลิกเลือก — กด &quot;เลิกเลือก&quot; ที่แถบล่างเพื่อออก</p>
-      )}
-      {!selectMode && (
-        <p className="text-xs text-gray-500 md:hidden">กดค้างที่การ์ดเพื่อเลือกหลายรายการ</p>
-      )}
-      <span className="sr-only" aria-live="polite">{selected.size > 0 ? `เลือกแล้ว ${selected.size} รายการ` : ''}</span>
+      <span className="sr-only" aria-live="polite">{selected.size > 0 ? `เลือกแล้ว ${selected.size} รายชื่อ` : ''}</span>
     </div>
   )
 }
 
-function GuestCard({ p, groupsById, codes, selected, selectMode, onToggle, onSelectMode, onOpen, pending, dups }: GuestListProps & { p: SeatParty }) {
-  const timer = useRef<number | null>(null)
-  const start = useRef<{ x: number; y: number } | null>(null)
-  const longPressed = useRef(false)
-  const on = selected.has(p.id)
-
-  const clear = () => {
-    if (timer.current !== null) window.clearTimeout(timer.current)
-    timer.current = null
-  }
-  function down(e: ReactPointerEvent<HTMLDivElement>) {
-    longPressed.current = false
-    start.current = { x: e.clientX, y: e.clientY }
-    clear()
-    timer.current = window.setTimeout(() => {
-      longPressed.current = true
-      onSelectMode(true)
-      if (!selected.has(p.id)) onToggle(p.id)
-    }, 500)
-  }
-  function move(e: ReactPointerEvent<HTMLDivElement>) {
-    if (!start.current) return
-    if (Math.abs(e.clientX - start.current.x) > 8 || Math.abs(e.clientY - start.current.y) > 8) clear()
-  }
-  function click() {
-    if (longPressed.current) { longPressed.current = false; return }
-    if (selectMode) onToggle(p.id)
-    else onOpen(p)
-  }
-
+const GuestRow = memo(function GuestRow({
+  p, group, selected, pending, dup, prio, info, doc, locked, onToggle, onOpen, onPickTable,
+}: {
+  p: SeatParty
+  group: SeatGroup | undefined
+  selected: boolean
+  pending: boolean
+  dup: number | undefined
+  prio: string | undefined
+  info: TableInfo | undefined
+  doc: LayoutDoc | null
+  locked: boolean
+  onToggle: (id: string) => void
+  onOpen: (p: SeatParty) => void
+  onPickTable: (id: string) => void
+}) {
+  const note = noteWithoutPriority(p.note)
+  const seat = p.table_id && p.chairs ? seatTextOf(doc, p) : ''
   return (
-    <li>
-      <div
-        role="button"
-        tabIndex={0}
-        aria-pressed={selectMode ? on : undefined}
-        onPointerDown={down}
-        onPointerMove={move}
-        onPointerUp={clear}
-        onPointerCancel={clear}
-        onContextMenu={e => { if (timer.current !== null || longPressed.current) e.preventDefault() }}
-        onClick={click}
-        onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); click() } }}
-        className={clsx('card block w-full select-none p-3 text-left', on && 'border-brand-600 bg-brand-50')}
-      >
-        <div className="flex items-start gap-3">
-          {selectMode && (
-            <span aria-hidden="true" className={clsx('mt-0.5 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded border', on ? 'border-brand-600 bg-brand-600 text-white' : 'border-gray-400 bg-white')}>
-              {on && <Check size={14} strokeWidth={2.5} aria-hidden="true" />}
-            </span>
-          )}
-          <div className="min-w-0 flex-1 space-y-1">
-            <div className="flex items-start justify-between gap-2">
-              <p className="min-w-0 font-semibold text-gray-900 break-words">
-                {p.name}
-                {p.nickname && <span className="font-normal text-gray-600"> ({p.nickname})</span>}
-              </p>
-              <span className="shrink-0 text-sm">
-                {pending.has(p.id) ? <span className="text-gray-500">กำลังย้าย...</span> : <TableText p={p} codes={codes} />}
-              </span>
-            </div>
-            <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-gray-600">
-              <span>{SIDE_LABEL[p.side]}</span>
-              <GroupDot group={p.group_id ? groupsById.get(p.group_id) : undefined} />
-              <span>{sizeText(p)} คน</span>
-              <RsvpChip p={p} />
-            </p>
-            {p.note && <p className="line-clamp-2 break-words text-xs text-gray-600">{p.note}</p>}
-            <div className="flex flex-wrap gap-1"><FlagChips p={p} compact dup={dups?.get(p.id)} /></div>
-            <div className="text-xs"><CheckinTick p={p} /></div>
-          </div>
+    <li
+      className={clsx(
+        'mb-2 grid grid-cols-[2.75rem_minmax(0,1fr)_auto] items-start gap-x-2 gap-y-1.5 rounded-xl border px-1.5 py-2.5 sm:px-2',
+        'lg:mb-0 lg:items-center lg:gap-x-3 lg:rounded-none lg:border-0 lg:border-b lg:border-gray-150 lg:px-3 lg:py-2 lg:last:border-b-0',
+        COLS,
+        selected ? 'border-brand-300 bg-brand-50' : 'border-gray-200 bg-white',
+      )}
+    >
+      <label className="row-span-2 -my-1 flex h-11 w-11 cursor-pointer items-center justify-center lg:col-start-1 lg:row-span-1 lg:row-start-1">
+        <input type="checkbox" className="h-5 w-5" aria-label={`เลือก ${p.name}`} checked={selected} onChange={() => onToggle(p.id)} />
+      </label>
+
+      <div className="col-start-2 row-start-1 min-w-0 space-y-0.5 lg:col-start-2">
+        <div className="flex min-w-0 items-start gap-1.5">
+          <button type="button" className="min-w-0 break-words text-left text-[15px] font-bold leading-snug text-gray-900 [@media(hover:hover)]:hover:underline" onClick={() => onOpen(p)}>
+            {p.name}
+          </button>
+          <PriorityBadge prio={prio} />
         </div>
+        {(p.nickname || group || note) && (
+          <p className="flex min-w-0 flex-wrap items-center gap-x-2 text-xs text-gray-600">
+            {p.nickname && <span className="font-medium text-gray-700">({p.nickname})</span>}
+            {group && <GroupDot group={group} />}
+            {note && <span className="min-w-0 max-w-full truncate" title={note}>{note}</span>}
+          </p>
+        )}
+        <FlagsLine p={p} dup={dup} />
+      </div>
+
+      <div className="col-start-3 row-start-1 w-[9.25rem] sm:w-[11rem] lg:col-start-6 lg:w-auto">
+        <TableButton p={p} info={info} seatText={seat} pending={pending} onPick={onPickTable} disabled={locked} />
+      </div>
+
+      <div className="col-span-2 col-start-2 row-start-2 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-sm lg:contents">
+        <span className="min-w-0 lg:col-start-3 lg:row-start-1"><SideTag side={p.side} /></span>
+        <span className="font-semibold tabular-nums text-gray-900 lg:col-start-4 lg:row-start-1 lg:text-right">
+          {sizeText(p)}<span className="font-normal text-gray-600 lg:hidden"> คน</span>
+        </span>
+        <span className="lg:col-start-5 lg:row-start-1"><RsvpChip p={p} /></span>
       </div>
     </li>
+  )
+})
+
+function FlagsLine({ p, dup }: { p: SeatParty; dup: number | undefined }) {
+  const has = (dup && dup > 1) || p.needs_review || p.vip || p.no_pork || p.vegetarian || p.allergy || p.high_chair > 0 || p.wheelchair || p.checked_in_at
+  if (!has) return null
+  return (
+    <div className="flex flex-wrap gap-1 pt-0.5">
+      <FlagChips p={p} compact dup={dup} />
+      <CheckinTick p={p} />
+    </div>
   )
 }

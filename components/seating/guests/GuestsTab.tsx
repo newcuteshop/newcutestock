@@ -2,17 +2,24 @@
 // ===== ร้านผังงานแต่ง: แท็บ "แขก" — สรุปตอบรับ · รอตรวจ · รายชื่อ (กรอง/ค้นหา/เลือกหลายรายการ) · จัดที่นั่ง =====
 // อยู่ใน SeatEventProvider (useSeatEvent) ; active = แท็บนี้กำลังแสดง → อัปเดตข้อมูลทุก 60 วินาที
 // ทุกการเขียนผ่าน RPC แล้วรวมผลเข้า store ทันที (ไม่ต้องรอรอบอัปเดต) ; งานเก็บถาวร/ลบข้อมูลส่วนตัวแล้ว = ดูอย่างเดียว
-import { useCallback, useEffect, useMemo, useState } from 'react'
+// 08/12/2569 (บอส: "การจัดแขกลงโต๊ะต้องง่ายและสะดวก สถานะต่างๆชัดเจนไม่งง"):
+// - การ์ดสรุป = ตัวกรอง (แตะแล้วรายการตรงกับตัวเลขบนการ์ด) ; ตัวกรองแบ่งกลุ่ม ตอบรับ / โต๊ะ / ฝ่าย / อื่นๆ (guestUx)
+// - เริ่มที่ "ยังไม่มีโต๊ะ" (WORK_FACETS) = คิวงานจัดที่นั่ง ; ไม่มีใครค้างแล้ว = เริ่มที่ทั้งหมด
+// - จัดโต๊ะจากแถว/จากที่เลือกไว้ผ่านหน้าต่างเดียวกัน (TablePicker) → แสดงผลทันที (optimistic) + แถบ "ย้อนกลับ"
+// - โต๊ะมีเลขที่นั่ง: ระบบเลือกที่นั่งติดกันให้ (withSuggestedChairs) ; อยากเลือกเอง = ปุ่ม "เลือกที่นั่ง" ในแถบแจ้ง
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import clsx from 'clsx'
-import { AlertTriangle, Armchair, ListChecks, List, Upload, UserPlus, Users } from 'lucide-react'
+import { AlertTriangle, Armchair, CheckSquare, FilterX, List, Search, Upload, UserPlus, Users } from 'lucide-react'
 import PageToast, { useToast } from '@/components/wedding/settings/PageToast'
 import { ICON_SM, ICON_XS } from '@/components/theme/icons'
 import type { SeatParty } from '@/lib/seating'
 import { useSeatEvent } from '@/components/seating/store/EventStore'
+import ActionToast, { type ActionToastValue } from './ActionToast'
 import BulkBar from './BulkBar'
+import ChairPickerDialog from './ChairPickerDialog'
 import DeleteDialog from './DeleteDialog'
 import ExportMenu from './ExportMenu'
-import FilterBar, { applyGuestView, type GuestFilter, type GuestSort } from './FilterBar'
+import FilterBar, { applyFacetView, type GuestSort } from './FilterBar'
 import GroupsDialog from './GroupsDialog'
 import GuestList from './GuestList'
 import ImportDialog from './ImportDialog'
@@ -21,6 +28,13 @@ import PartyDialog from './PartyDialog'
 import ReviewList from './ReviewList'
 import RsvpSummary from './RsvpSummary'
 import AssignBoard from './AssignBoard'
+import TablePicker from './TablePicker'
+import { useTableInfo } from './TableButton'
+import { seatTextOf, withSuggestedChairs } from './chairMoves'
+import {
+  ALL_FACETS, WORK_FACETS, countText, facetCounts, isUnseated, notePriority, peopleOf, sameFacets, undoMoves,
+  type GuestFacets, type SeatSnap,
+} from './guestUx'
 import { partyWords, tableCodeMap } from './partyBits'
 import { dupNameCounts } from '@/lib/seatingSearch'
 import { useSeatAssign } from './useAssign'
@@ -35,6 +49,11 @@ type Dlg =
 
 const POLL_MS = 60000
 
+/** ตัวกรองตอนเปิดแท็บ: ยังมีคนรอโต๊ะ = คิวงาน "ยังไม่มีโต๊ะ" ; จัดครบแล้ว = ทั้งหมด */
+function startFacets(parties: readonly SeatParty[]): GuestFacets {
+  return parties.some(isUnseated) ? { ...WORK_FACETS } : { ...ALL_FACETS }
+}
+
 export default function GuestsTab(props: { active: boolean }): JSX.Element {
   const { active } = props
   const store = useSeatEvent()
@@ -45,32 +64,63 @@ export default function GuestsTab(props: { active: boolean }): JSX.Element {
 
   const [sub, setSub] = useState<'list' | 'assign'>('list')
   const [assignVisited, setAssignVisited] = useState(false)
-  const [filter, setFilter] = useState<GuestFilter>('all')
+  const [facets, setFacets] = useState<GuestFacets>(() => startFacets(parties))
+  const startedRef = useRef(parties.length > 0)
   const [query, setQuery] = useState('')
   const [sort, setSort] = useState<GuestSort>('name')
   const [selected, setSelected] = useState<ReadonlySet<string>>(() => new Set())
-  const [selectMode, setSelectMode] = useState(false)
+  const [pickFor, setPickFor] = useState<string[] | null>(null)
+  const [chairFor, setChairFor] = useState<{ tableId: string; partyId: string } | null>(null)
+  const [action, setAction] = useState<ActionToastValue | null>(null)
   const [dlg, setDlg] = useState<Dlg>(null)
+  const actionKey = useRef(0)
 
   // แท็บที่แสดงอยู่เป็นผู้ตั้งระยะอัปเดต
   useEffect(() => {
     if (active) setPollMs(POLL_MS)
   }, [active, setPollMs])
 
+  // รายชื่อมาถึงหลังเปิดแท็บ (โหลดครั้งแรก) → ตั้งตัวกรองเริ่มต้นครั้งเดียว
+  useEffect(() => {
+    if (startedRef.current || parties.length === 0) return
+    startedRef.current = true
+    setFacets(startFacets(parties))
+  }, [parties])
+
   const groupsById = useMemo(() => new Map(groups.map(g => [g.id, g])), [groups])
   const codes = useMemo(() => tableCodeMap(event?.layout), [event?.layout])
+  const info = useTableInfo(event?.layout)
   const words = useMemo(() => new Map(parties.map(p => [p.id, partyWords(p)])), [parties])
   const dups = useMemo(() => dupNameCounts(parties), [parties])
-  const view = useMemo(() => applyGuestView(parties, filter, query, sort, words, codes, dups), [parties, filter, query, sort, words, codes, dups])
+  const prio = useMemo(() => {
+    const m = new Map<string, string>()
+    for (const p of parties) {
+      const v = notePriority(p.note)
+      if (v) m.set(p.id, v)
+    }
+    return m
+  }, [parties])
+  const prioLetters = useMemo(() => Array.from(new Set(prio.values())).sort(), [prio])
+  const ctx = useMemo(() => ({ dups, prio }), [dups, prio])
+  const counts = useMemo(() => facetCounts(parties, facets, ctx), [parties, facets, ctx])
+  const totals = useMemo(() => facetCounts(parties, ALL_FACETS, ctx), [parties, ctx])
+  const view = useMemo(() => applyFacetView(parties, facets, ctx, query, sort, words, codes), [parties, facets, ctx, query, sort, words, codes])
+  const viewPeople = useMemo(() => view.rows.reduce((s, p) => s + peopleOf(p), 0), [view.rows])
+  // ค้นหาอยู่แต่ตัวกรองซ่อนบางคน (เช่น ค้นคนที่มีโต๊ะแล้วในคิว "ยังไม่มีโต๊ะ") → บอกจำนวน + ปุ่มค้นทุกรายชื่อ
+  const outside = useMemo(() => {
+    if (!view.searching || sameFacets(facets, ALL_FACETS)) return 0
+    return applyFacetView(parties, ALL_FACETS, ctx, query, sort, words, codes).rows.length - view.rows.length
+  }, [view, facets, parties, ctx, query, sort, words, codes])
   const selectedParties = useMemo(
     () => Array.from(selected).map(id => partiesById.get(id)).filter((p): p is SeatParty => !!p),
     [selected, partiesById],
   )
+  const resetKey = `${JSON.stringify(facets)}|${query}|${sort}`
 
-  // กลุ่มที่ถูกลบหายจากรายการ → ตัวกรองกลุ่มนั้นกลับเป็นทั้งหมด
+  // กลุ่มที่ถูกลบหายจากรายการ → ตัวกรองกลุ่มกลับเป็นทั้งหมด
   useEffect(() => {
-    if (filter.startsWith('g:') && !groupsById.has(filter.slice(2))) setFilter('all')
-  }, [filter, groupsById])
+    if (facets.group !== 'all' && facets.group !== 'none' && !groupsById.has(facets.group)) setFacets(f => ({ ...f, group: 'all' }))
+  }, [facets.group, groupsById])
 
   const toggle = useCallback((id: string) => {
     setSelected(cur => {
@@ -90,18 +140,63 @@ export default function GuestsTab(props: { active: boolean }): JSX.Element {
       return next
     })
   }, [])
-  const clearSelection = useCallback(() => {
-    setSelected(new Set())
-    setSelectMode(false)
-  }, [])
+  const clearSelection = useCallback(() => setSelected(new Set()), [])
+  const openParty = useCallback((p: SeatParty) => setDlg({ kind: 'party', party: p }), [])
+  const pickTable = useCallback((id: string) => setPickFor([id]), [])
+  const closeAction = useCallback(() => setAction(null), [])
 
   if (!event) return <div />
-  const locked = event.archived || !!event.purged_at
-  const filtered = filter !== 'all' || query.trim() !== ''
+  const ev = event
+  const locked = ev.archived || !!ev.purged_at
+  const filtered = !sameFacets(facets, ALL_FACETS) || query.trim() !== ''
+  // ลิงก์ส่วนตัว: คิวงานเริ่มต้นไม่นับเป็น "กรอง" (จัดครบแล้วคิวว่าง — ไม่ให้หน้าลิงก์ว่างตาม)
+  const linksFiltered = query.trim() !== '' || !(sameFacets(facets, ALL_FACETS) || sameFacets(facets, WORK_FACETS))
+  const allShownSelected = view.rows.length > 0 && view.rows.every(p => selected.has(p.id))
 
   function openSub(s: 'list' | 'assign') {
     setSub(s)
     if (s === 'assign') setAssignVisited(true)
+  }
+
+  function pickFacets(f: GuestFacets) {
+    setFacets({ ...f })
+    setQuery('')
+    openSub('list')
+  }
+
+  /** จัด (หรือเอาออก) แล้วแจ้งพร้อมปุ่มย้อนกลับ — แถวขยับทันที ไม่สำเร็จ = กลับที่เดิม */
+  async function runAssign(ids: string[], tableId: string | null) {
+    setPickFor(null)
+    const moving = ids.map(id => partiesById.get(id)).filter((p): p is SeatParty => !!p)
+    if (moving.length === 0 || locked) return
+    const snaps: SeatSnap[] = moving.map(p => ({ party_id: p.id, table_id: p.table_id, chairs: p.chairs }))
+    const moves = withSuggestedChairs(ev.layout, parties, moving.map(p => ({ party_id: p.id, table_id: tableId })), ev.kids_take_seat)
+    const out = await assign(moves, undefined, { optimistic: true })
+    if (out !== 'applied') return
+    const movedIds = new Set(moving.map(p => p.id))
+    setSelected(cur => (Array.from(cur).some(id => movedIds.has(id)) ? new Set(Array.from(cur).filter(id => !movedIds.has(id))) : cur))
+    const people = moving.reduce((s, p) => s + peopleOf(p), 0)
+    const who = moving.length === 1 ? moving[0].name : countText(moving.length, people)
+    const t = tableId ? info.byId.get(tableId) : undefined
+    const single = moving.length === 1 ? moving[0] : null
+    const seat = single && tableId ? seatTextOf(ev.layout, { table_id: tableId, chairs: moves[0].chairs ?? null }) : ''
+    const text = tableId
+      ? `จัด ${who} ลงโต๊ะ ${t?.code ?? codes.get(tableId) ?? ''}${seat ? ` · ที่นั่ง ${seat}` : ''} แล้ว`
+      : `เอา ${who} ออกจากโต๊ะแล้ว`
+    const changed = snaps.some(s => s.table_id !== tableId)
+    actionKey.current += 1
+    setAction({
+      key: actionKey.current,
+      text,
+      undo: changed ? () => {
+        setAction(null)
+        void assign(undoMoves(snaps), 'ย้อนกลับแล้ว', { optimistic: true })
+      } : undefined,
+      seat: single && tableId && t?.numbered ? () => {
+        setAction(null)
+        setChairFor({ tableId, partyId: single.id })
+      } : undefined,
+    })
   }
 
   return (
@@ -109,14 +204,14 @@ export default function GuestsTab(props: { active: boolean }): JSX.Element {
       {locked && (
         <div className="alert-warn" role="status">
           <AlertTriangle {...ICON_SM} />
-          <p>{event.purged_at ? 'ลบข้อมูลส่วนตัวของงานนี้ไปแล้ว — ดูได้อย่างเดียว' : 'งานนี้เก็บถาวรแล้ว — เปิดกลับในแท็บ "สรุป & ตั้งค่างาน" ก่อนแก้ไข'}</p>
+          <p>{ev.purged_at ? 'ลบข้อมูลส่วนตัวของงานนี้ไปแล้ว — ดูได้อย่างเดียว' : 'งานนี้เก็บถาวรแล้ว — เปิดกลับในแท็บ "สรุป & ตั้งค่างาน" ก่อนแก้ไข'}</p>
         </div>
       )}
 
-      <RsvpSummary parties={parties} />
+      <RsvpSummary parties={parties} totals={totals} facets={facets} onPick={pickFacets} />
 
       <ReviewList
-        onOpen={p => setDlg({ kind: 'party', party: p })}
+        onOpen={openParty}
         onDelete={ps => setDlg({ kind: 'delete', parties: ps })}
         notify={notify}
         locked={locked}
@@ -155,7 +250,7 @@ export default function GuestsTab(props: { active: boolean }): JSX.Element {
             กลุ่ม ({groups.length})
           </button>
           <ExportMenu
-            event={event}
+            event={ev}
             parties={parties}
             filtered={filtered ? view.rows : null}
             groupsById={groupsById}
@@ -184,46 +279,67 @@ export default function GuestsTab(props: { active: boolean }): JSX.Element {
         ) : (
           <>
             <FilterBar
-              parties={parties}
-              dups={dups}
+              facets={facets}
+              onFacets={f => setFacets({ ...f })}
+              counts={counts}
+              totals={totals}
               groups={groups}
-              filter={filter}
-              onFilter={setFilter}
+              prioLetters={prioLetters}
               query={query}
               onQuery={setQuery}
               sort={sort}
               onSort={setSort}
             />
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <p className="text-sm text-gray-600" aria-live="polite">
-                แสดง {view.rows.length} จาก {parties.length} รายการ{view.searching ? ' (เรียงตามความตรงของชื่อ)' : ''}
+            <div className="flex flex-wrap items-center gap-2">
+              <p className="min-w-0 flex-1 text-sm text-gray-700" aria-live="polite">
+                แสดง <span className="font-semibold text-gray-900 tabular-nums">{countText(view.rows.length, viewPeople)}</span>
+                <span className="text-gray-500"> จาก {parties.length} รายชื่อ</span>
+                {view.searching ? <span className="text-gray-500"> (เรียงตามความตรงของชื่อ)</span> : null}
               </p>
-              <button type="button" className="btn-ghost md:hidden" aria-pressed={selectMode}
-                onClick={() => (selectMode ? clearSelection() : setSelectMode(true))}>
-                <ListChecks {...ICON_SM} />
-                {selectMode ? 'เลิกเลือก' : 'เลือกหลายรายการ'}
-              </button>
+              {filtered && (
+                <button type="button" className="btn-ghost" onClick={() => { setFacets({ ...ALL_FACETS }); setQuery('') }}>
+                  <FilterX {...ICON_SM} />
+                  ล้างตัวกรอง
+                </button>
+              )}
+              {view.rows.length > 0 && (
+                <button type="button" className="btn-secondary" aria-pressed={allShownSelected}
+                  onClick={() => toggleAll(view.rows.map(p => p.id), !allShownSelected)}>
+                  <CheckSquare {...ICON_SM} />
+                  {allShownSelected ? 'เลิกเลือกที่แสดง' : `เลือกทั้งหมดที่แสดง (${view.rows.length})`}
+                </button>
+              )}
             </div>
+            {outside > 0 && (
+              <div className="alert-info flex flex-wrap items-center gap-2" role="status">
+                <Search {...ICON_SM} />
+                <p className="min-w-0 flex-1">พบชื่อนี้อีก {outside} รายชื่อที่ตัวกรองซ่อนไว้</p>
+                <button type="button" className="btn-secondary" onClick={() => setFacets({ ...ALL_FACETS })}>ค้นทุกรายชื่อ</button>
+              </div>
+            )}
             <GuestList
               rows={view.rows}
-              dups={dups}
+              resetKey={resetKey}
+              doc={ev.layout ?? null}
               groupsById={groupsById}
-              codes={codes}
               selected={selected}
-              selectMode={selectMode}
               onToggle={toggle}
               onToggleAll={toggleAll}
-              onSelectMode={setSelectMode}
-              onOpen={p => setDlg({ kind: 'party', party: p })}
+              onOpen={openParty}
+              onPickTable={pickTable}
               pending={pending}
+              dups={dups}
+              prio={prio}
+              info={info}
+              locked={locked}
             />
             {selectedParties.length > 0 && (
               <BulkBar
                 parties={selectedParties}
                 onClear={clearSelection}
                 onDelete={ps => setDlg({ kind: 'delete', parties: ps })}
+                onMoveTable={() => setPickFor(selectedParties.map(p => p.id))}
                 notify={notify}
-                assign={assign}
                 locked={locked}
               />
             )}
@@ -237,6 +353,25 @@ export default function GuestsTab(props: { active: boolean }): JSX.Element {
         </div>
       )}
 
+      {pickFor && (
+        <TablePicker
+          ids={pickFor}
+          prio={prio}
+          info={info}
+          onPick={(ids, tableId) => void runAssign(ids, tableId)}
+          onClose={() => setPickFor(null)}
+          locked={locked}
+        />
+      )}
+      {chairFor && (
+        <ChairPickerDialog
+          tableId={chairFor.tableId}
+          focusPartyId={chairFor.partyId}
+          assign={assign}
+          locked={locked}
+          onClose={() => setChairFor(null)}
+        />
+      )}
       {dlg?.kind === 'party' && (
         <PartyDialog
           key={dlg.party?.id ?? 'new'}
@@ -262,13 +397,14 @@ export default function GuestsTab(props: { active: boolean }): JSX.Element {
       {dlg?.kind === 'groups' && <GroupsDialog onClose={() => setDlg(null)} notify={notify} locked={locked} />}
       {dlg?.kind === 'links' && (
         <LinksDialog
-          parties={filtered ? view.rows : parties}
-          filteredCount={filtered ? view.rows.length : null}
+          parties={linksFiltered ? view.rows : parties}
+          filteredCount={linksFiltered ? view.rows.length : null}
           codes={codes}
           onClose={() => setDlg(null)}
         />
       )}
       {assignDialog}
+      <ActionToast value={action} onClose={closeAction} raised={sub === 'list' && selectedParties.length > 0} />
       <PageToast toast={toast} onClose={() => setToast(null)} />
     </div>
   )

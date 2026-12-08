@@ -1,28 +1,31 @@
 'use client'
-// ===== ร้านผังงานแต่ง: แถบทำพร้อมกันหลายรายการ (แสดงเมื่อเลือกแขก) =====
-// ย้ายไปโต๊ะ (seat_assign) · ตั้งฝ่าย / กลุ่ม / ป้าย / สถานะตอบรับ / อนุมัติ (seat_bulk_update_parties) · ลบ (DeleteDialog)
+// ===== ร้านผังงานแต่ง: แถบทำพร้อมกันหลายรายการ (แสดงเมื่อเลือกแขก — ติดล่างจอ) =====
+// ย้ายไปโต๊ะ… (หน้าต่างเลือกโต๊ะเดียวกับในแถว — TablePicker) · ตั้งฝ่าย / กลุ่ม / ป้าย / สถานะตอบรับ / อนุมัติ (seat_bulk_update_parties) · ลบ (DeleteDialog)
 // seat_bulk_update_parties ตอบแค่จำนวน → หลังสำเร็จอัปเดตข้อมูลจากเซิร์ฟเวอร์ (sync) ก่อนแจ้ง
+// 08/12/2569: "เลือก N รายชื่อ · X คน" + ปุ่มหลัก "ย้ายไปโต๊ะ…" ใหญ่ชัด (iPad) ; มือถือ คำสั่งอื่นพับไว้ใต้ "คำสั่งอื่น"
 import { useMemo, useRef, useState } from 'react'
-import { CheckCheck, Flag, FolderInput, MoveRight, Tags, Trash2, Users, X } from 'lucide-react'
+import clsx from 'clsx'
+import { CheckCheck, ChevronDown, Flag, FolderInput, MoreHorizontal, MoveRight, Tags, Trash2, Users, X } from 'lucide-react'
 import DialogShell, { DialogMessage } from '@/components/rental/booking/DialogShell'
 import { ICON, ICON_SM } from '@/components/theme/icons'
 import { createClient } from '@/lib/supabase/client'
 import { RSVP_LABEL, SIDE_LABEL, type SeatParty, type SeatRsvp, type SeatSide } from '@/lib/seating'
 import { UNSURE_MSG, seatErrorText, seatRpc } from '@/components/seating/rpc'
 import { useSeatEvent } from '@/components/seating/store/EventStore'
-import TableSelect, { useTableOptions } from './TableSelect'
-import type { AssignMove, AssignOutcome, Notify } from './useAssign'
+import { countText, peopleOf } from './guestUx'
+import type { Notify } from './useAssign'
 
-type Kind = 'table' | 'side' | 'group' | 'flags' | 'rsvp'
+type Kind = 'side' | 'group' | 'flags' | 'rsvp'
 
 export default function BulkBar({
-  parties, onClear, onDelete, notify, assign, locked,
+  parties, onClear, onDelete, onMoveTable, notify, locked,
 }: {
   parties: SeatParty[]
   onClear: () => void
   onDelete: (parties: SeatParty[]) => void
+  /** เปิดหน้าต่างเลือกโต๊ะสำหรับรายชื่อที่เลือก */
+  onMoveTable: () => void
   notify: Notify
-  assign: (moves: AssignMove[], successText?: string) => Promise<AssignOutcome>
   locked: boolean
 }) {
   const store = useSeatEvent()
@@ -30,8 +33,10 @@ export default function BulkBar({
   const [kind, setKind] = useState<Kind | null>(null)
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState<{ tone: 'err' | 'warn'; text: string } | null>(null)
+  const [more, setMore] = useState(false)
   const busyRef = useRef(false)
   const reviewCount = parties.filter(p => p.needs_review).length
+  const people = parties.reduce((s, p) => s + peopleOf(p), 0)
 
   async function patch(p: Record<string, unknown>, label: string): Promise<boolean> {
     if (busyRef.current || !store.event || locked) return false
@@ -67,40 +72,46 @@ export default function BulkBar({
   return (
     <>
       <div
-        className="bottom-bar sticky bottom-0 z-20 -mx-3 px-3 pt-2 sm:-mx-4 sm:px-4 md:mx-0 md:rounded-xl md:border md:px-3"
-        style={{ paddingBottom: 'max(0.5rem, env(safe-area-inset-bottom))' }}
+        className="bottom-bar sticky bottom-0 z-20 -mx-3 px-3 pt-2.5 sm:-mx-4 sm:px-4 md:mx-0 md:rounded-xl md:border md:border-brand-300 md:px-3"
+        style={{ paddingBottom: 'max(0.625rem, env(safe-area-inset-bottom))' }}
         role="region"
         aria-label="ทำกับแขกที่เลือก"
       >
-        <div className="flex items-center justify-between gap-2 pb-2">
-          <p className="text-sm font-semibold text-gray-900">เลือกแล้ว {parties.length} รายการ</p>
+        <div className="flex flex-wrap items-center gap-2">
+          <p className="min-w-0 flex-1 text-base font-bold text-gray-900 tabular-nums">
+            เลือก {countText(parties.length, people)}
+          </p>
+          <button type="button" className="btn-primary min-h-[48px] px-5 text-base" disabled={locked} onClick={onMoveTable}>
+            <MoveRight {...ICON_SM} />ย้ายไปโต๊ะ…
+          </button>
+          <button type="button" className="btn-secondary md:hidden" aria-expanded={more} onClick={() => setMore(v => !v)}>
+            <MoreHorizontal {...ICON_SM} />คำสั่งอื่น
+            <ChevronDown {...ICON_SM} className={clsx('transition-transform', more && 'rotate-180')} />
+          </button>
           <button type="button" className="btn-ghost" onClick={onClear}>
             <X {...ICON_SM} />
             เลิกเลือก
           </button>
         </div>
-        <div className="flex gap-2 overflow-x-auto pb-1">
-          <button type="button" className="btn-secondary shrink-0" disabled={locked} onClick={() => setKind('table')}>
-            <MoveRight {...ICON_SM} />ย้ายไปโต๊ะ…
-          </button>
-          <button type="button" className="btn-secondary shrink-0" disabled={locked} onClick={() => setKind('side')}>
+        <div className={clsx('flex-wrap gap-2 pt-2', more ? 'flex' : 'hidden md:flex')}>
+          <button type="button" className="btn-secondary" disabled={locked} onClick={() => setKind('side')}>
             <Users {...ICON_SM} />ตั้งฝ่าย
           </button>
-          <button type="button" className="btn-secondary shrink-0" disabled={locked} onClick={() => setKind('group')}>
+          <button type="button" className="btn-secondary" disabled={locked} onClick={() => setKind('group')}>
             <FolderInput {...ICON_SM} />ตั้งกลุ่ม
           </button>
-          <button type="button" className="btn-secondary shrink-0" disabled={locked} onClick={() => setKind('flags')}>
+          <button type="button" className="btn-secondary" disabled={locked} onClick={() => setKind('flags')}>
             <Tags {...ICON_SM} />ป้าย
           </button>
-          <button type="button" className="btn-secondary shrink-0" disabled={locked} onClick={() => setKind('rsvp')}>
+          <button type="button" className="btn-secondary" disabled={locked} onClick={() => setKind('rsvp')}>
             <Flag {...ICON_SM} />ตอบรับ
           </button>
           {reviewCount > 0 && (
-            <button type="button" className="btn-secondary shrink-0" disabled={locked || busy} onClick={() => void approve()}>
+            <button type="button" className="btn-secondary" disabled={locked || busy} onClick={() => void approve()}>
               <CheckCheck {...ICON_SM} />อนุมัติ ({reviewCount})
             </button>
           )}
-          <button type="button" className="btn-danger-soft shrink-0" disabled={locked} onClick={() => onDelete(parties)}>
+          <button type="button" className="btn-danger-soft" disabled={locked} onClick={() => onDelete(parties)}>
             <Trash2 {...ICON_SM} />ลบ
           </button>
         </div>
@@ -115,15 +126,6 @@ export default function BulkBar({
           msg={msg}
           onClose={() => { if (!busy) { setKind(null); setMsg(null) } }}
           onPatch={(p, label) => void patch(p, label)}
-          onMove={async tableId => {
-            setBusy(true)
-            try {
-              const out = await assign(parties.map(p => ({ party_id: p.id, table_id: tableId })), tableId ? 'ย้ายโต๊ะแล้ว' : 'เอาออกจากโต๊ะแล้ว')
-              if (out === 'applied') { setKind(null); onClear() }
-            } finally {
-              setBusy(false)
-            }
-          }}
         />
       )}
     </>
@@ -131,7 +133,7 @@ export default function BulkBar({
 }
 
 function BulkDialog({
-  kind, count, busy, msg, onClose, onPatch, onMove,
+  kind, count, busy, msg, onClose, onPatch,
 }: {
   kind: Kind
   count: number
@@ -139,14 +141,11 @@ function BulkDialog({
   msg: { tone: 'err' | 'warn'; text: string } | null
   onClose: () => void
   onPatch: (p: Record<string, unknown>, label: string) => void
-  onMove: (tableId: string | null) => Promise<void>
 }) {
-  const { event, groups, fills } = useSeatEvent()
-  const options = useTableOptions(event?.layout, fills)
-  const [table, setTable] = useState<string | null>(null)
+  const { groups } = useSeatEvent()
   const [group, setGroup] = useState<string>('')
   const titles: Record<Kind, string> = {
-    table: 'ย้ายไปโต๊ะ', side: 'ตั้งฝ่าย', group: 'ตั้งกลุ่ม', flags: 'ตั้งป้าย', rsvp: 'ตั้งสถานะตอบรับ',
+    side: 'ตั้งฝ่าย', group: 'ตั้งกลุ่ม', flags: 'ตั้งป้าย', rsvp: 'ตั้งสถานะตอบรับ',
   }
   const flagRows: { key: 'vip' | 'no_pork' | 'vegetarian'; label: string }[] = [
     { key: 'vip', label: 'VIP' }, { key: 'no_pork', label: 'ไม่ทานหมู' }, { key: 'vegetarian', label: 'มังสวิรัติ' },
@@ -161,17 +160,14 @@ function BulkDialog({
       footer={
         <>
           {msg && <DialogMessage tone={msg.tone} text={msg.text} />}
-          {(kind === 'table' || kind === 'group') ? (
+          {kind === 'group' ? (
             <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
               <button type="button" className="btn-secondary" onClick={onClose} disabled={busy}>ยกเลิก</button>
               <button
                 type="button"
                 className="btn-primary"
                 disabled={busy}
-                onClick={() => {
-                  if (kind === 'table') void onMove(table)
-                  else onPatch({ group_id: group || null }, group ? 'ตั้งกลุ่ม' : 'เอาออกจากกลุ่ม')
-                }}
+                onClick={() => onPatch({ group_id: group || null }, group ? 'ตั้งกลุ่ม' : 'เอาออกจากกลุ่ม')}
               >
                 {busy ? 'กำลังบันทึก...' : 'บันทึก'}
               </button>
@@ -184,13 +180,6 @@ function BulkDialog({
         </>
       }
     >
-      {kind === 'table' && (
-        <div>
-          <label className="field-label" htmlFor="bulk-table">โต๊ะปลายทาง</label>
-          <TableSelect id="bulk-table" value={table} onChange={setTable} options={options} noneLabel="เอาออกจากโต๊ะ (ยังไม่มีโต๊ะ)" />
-          <p className="field-hint">โต๊ะจะเกินที่นั่ง ระบบจะถามก่อนบันทึก</p>
-        </div>
-      )}
       {kind === 'side' && (
         <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
           {(['groom', 'bride', 'both'] as SeatSide[]).map(s => (

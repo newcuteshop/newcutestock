@@ -1,39 +1,33 @@
 'use client'
-// ===== ร้านผังงานแต่ง: ตัวกรอง (ชิปพร้อมจำนวน) + ค้นหาชื่อ/ชื่อเล่น/ชื่อคนในกลุ่ม/เบอร์ + เรียงลำดับ =====
+// ===== ร้านผังงานแต่ง: ตัวกรองแบบกลุ่ม + ค้นหาชื่อ/ชื่อเล่น/ชื่อคนในกลุ่ม/เบอร์ + เรียงลำดับ =====
 // ค้นหาด้วยกติกาเดียวกับหน้าแขก (วรรณยุกต์ผิดก็เจอ) — เรียงตามความตรงก่อน ; ไม่ค้นหา = เรียงตามที่เลือก (ค่าเริ่มต้น ก–ฮ)
-import { useMemo } from 'react'
-import { Search, X } from 'lucide-react'
+// 08/12/2569 บอส "สถานะต่างๆ ชัดเจนไม่ งง และลายตา": เลิกแถวชิปยาวที่ต้องเลื่อนข้าง → ตัวกรอง 5 กลุ่มที่เห็นครบ (ตัดบรรทัดเอง)
+//   ตอบรับ · โต๊ะ · ฝ่าย (+ กลุ่ม) · ความสำคัญ (จากหมายเหตุ) · อื่นๆ (ชื่อซ้ำ/รอตรวจ/เช็คอิน/VIP/อาหาร/มีเด็ก)
+//   เลือกได้กลุ่มละ 1 ค่า ทุกกลุ่มต้องตรงพร้อมกัน ; ตัวเลขในชิป = จำนวน "คน" ถ้าเลือกชิปนั้น (guestUx.facetCounts)
+//   สีชิป = สีสถานะชุดเดียวกับป้ายในแถว (guestUx.TONE) ; เลือกอยู่ = พื้นสี + ขอบเข้ม ; มือถือ: ฝ่าย/ความสำคัญ/อื่นๆ พับไว้
+// matchFilter/applyGuestView (ตัวกรองค่าเดียวแบบเดิม) ยังใช้ในหน้าต่างโต๊ะ (TableGuestsDialog)
+import { useState, type ReactNode } from 'react'
+import clsx from 'clsx'
+import {
+  AlertTriangle, Armchair, Check, CheckCircle2, ChevronDown, HelpCircle, Crown, Eye, Leaf, Plus, Search, SlidersHorizontal, Baby, X, Ban,
+} from 'lucide-react'
+import type { LucideIcon } from 'lucide-react'
 import { ICON_SM } from '@/components/theme/icons'
 import type { SeatGroup, SeatParty } from '@/lib/seating'
 import { searchParties, seatQueryKey, thaiCollator } from '@/lib/seatingSearch'
 import { naturalCompare } from './plan'
 import { partyCounts } from './partyBits'
+import {
+  ALL_FACETS, TONE, facetPeople, matchFacets,
+  type FacetCounts, type FacetCtx, type FacetKey, type GuestFacets, type ToneKey,
+} from './guestUx'
 
 export type GuestFilter =
   | 'all' | 'unassigned' | 'assigned' | 'yes' | 'no' | 'pending' | 'checked' | 'review' | 'dupname'
   | 'groom' | 'bride' | 'both' | 'vip' | 'no_pork' | 'veg' | 'kids' | 'nogroup' | `g:${string}`
-export type GuestSort = 'name' | 'table' | 'recent'
+export type GuestSort = 'name' | 'table' | 'recent' | 'prio'
 
-const BASE_FILTERS: { key: GuestFilter; label: string }[] = [
-  { key: 'all', label: 'ทั้งหมด' },
-  { key: 'unassigned', label: 'ยังไม่มีโต๊ะ' },
-  { key: 'assigned', label: 'มีโต๊ะแล้ว' },
-  { key: 'yes', label: 'มา' },
-  { key: 'no', label: 'ไม่มา' },
-  { key: 'pending', label: 'ยังไม่ตอบ' },
-  { key: 'checked', label: 'เช็คอินแล้ว' },
-  { key: 'review', label: 'รอตรวจ' },
-  { key: 'dupname', label: 'ชื่อซ้ำ' },
-  { key: 'groom', label: 'ฝ่ายเจ้าบ่าว' },
-  { key: 'bride', label: 'ฝ่ายเจ้าสาว' },
-  { key: 'both', label: 'ทั้งสองฝ่าย' },
-  { key: 'vip', label: 'VIP' },
-  { key: 'no_pork', label: 'ไม่ทานหมู' },
-  { key: 'veg', label: 'มังสวิรัติ' },
-  { key: 'kids', label: 'มีเด็ก' },
-]
-
-/** dups = แขกที่ชื่อซ้ำทุกตัวอักษร (dupNameCounts) */
+/** dups = แขกที่ชื่อซ้ำทุกตัวอักษร (dupNameCounts) — ตัวกรองค่าเดียวแบบเดิม (หน้าต่างโต๊ะ) */
 export function matchFilter(p: SeatParty, f: GuestFilter, dups?: ReadonlyMap<string, number>): boolean {
   switch (f) {
     case 'all': return true
@@ -57,17 +51,23 @@ export function matchFilter(p: SeatParty, f: GuestFilter, dups?: ReadonlyMap<str
   }
 }
 
-/** กรอง + ค้นหา + เรียง (ค้นหาอยู่ = เรียงตามความตรง) */
-export function applyGuestView(
-  parties: readonly SeatParty[],
-  filter: GuestFilter,
+/** คำค้นนี้ค้นจริงไหม (เบอร์ ≥ 3 หลัก / ชื่อ ≥ 2 ตัว) */
+export function isSearching(query: string): boolean {
+  const q = query.trim()
+  if (!q) return false
+  if (/^[\d\s+-]{3,}$/.test(q) && q.replace(/\D/g, '').length >= 3) return true
+  return seatQueryKey(q).length >= 2
+}
+
+/** ค้นหา + เรียง (ค้นหาอยู่ = เรียงตามความตรง) ; prio = id → อักษรความสำคัญ (เรียง 'prio') */
+export function searchAndSort(
+  base: readonly SeatParty[],
   query: string,
   sort: GuestSort,
   words: ReadonlyMap<string, readonly string[]>,
   codes: ReadonlyMap<string, string>,
-  dups?: ReadonlyMap<string, number>,
+  prio?: ReadonlyMap<string, string>,
 ): { rows: SeatParty[]; searching: boolean } {
-  const base = parties.filter(p => matchFilter(p, filter, dups))
   const q = query.trim()
   if (q) {
     if (/^[\d\s+-]{3,}$/.test(q)) {
@@ -83,7 +83,10 @@ export function applyGuestView(
   const rows = base.slice()
   if (sort === 'name') rows.sort(byName)
   else if (sort === 'recent') rows.sort((a, b) => (a.created_at < b.created_at ? 1 : a.created_at > b.created_at ? -1 : 0) || byName(a, b))
-  else {
+  else if (sort === 'prio') {
+    const k = (p: SeatParty) => prio?.get(p.id) ?? '~'
+    rows.sort((a, b) => (k(a) < k(b) ? -1 : k(a) > k(b) ? 1 : 0) || byName(a, b))
+  } else {
     rows.sort((a, b) => {
       const ca = a.table_id ? codes.get(a.table_id) ?? '?' : ''
       const cb = b.table_id ? codes.get(b.table_id) ?? '?' : ''
@@ -93,38 +96,132 @@ export function applyGuestView(
   return { rows, searching: false }
 }
 
+/** กรอง (ค่าเดียวแบบเดิม) + ค้นหา + เรียง */
+export function applyGuestView(
+  parties: readonly SeatParty[],
+  filter: GuestFilter,
+  query: string,
+  sort: GuestSort,
+  words: ReadonlyMap<string, readonly string[]>,
+  codes: ReadonlyMap<string, string>,
+  dups?: ReadonlyMap<string, number>,
+): { rows: SeatParty[]; searching: boolean } {
+  return searchAndSort(parties.filter(p => matchFilter(p, filter, dups)), query, sort, words, codes)
+}
+
+/** กรองแบบกลุ่ม + ค้นหา + เรียง — ค้นหาอยู่ = รายชื่อรอตรวจโผล่ได้ (ไม่ให้หาชื่อไม่เจอ) */
+export function applyFacetView(
+  parties: readonly SeatParty[],
+  facets: GuestFacets,
+  ctx: FacetCtx,
+  query: string,
+  sort: GuestSort,
+  words: ReadonlyMap<string, readonly string[]>,
+  codes: ReadonlyMap<string, string>,
+): { rows: SeatParty[]; searching: boolean } {
+  const searching = isSearching(query)
+  return searchAndSort(parties.filter(p => matchFacets(p, facets, ctx, searching)), query, sort, words, codes, ctx.prio)
+}
+
 function byName(a: SeatParty, b: SeatParty): number {
   return thaiCollator.compare(a.name, b.name) || (a.id < b.id ? -1 : 1)
 }
 
+// ---------------------------------------------------------------------------
+type IconT = LucideIcon
+interface ChipDef { value: string; label: string; tone: ToneKey; icon?: IconT; dot?: boolean }
+
+const RSVP_CHIPS: ChipDef[] = [
+  { value: 'all', label: 'ทั้งหมด', tone: 'neutral' },
+  { value: 'yes', label: 'มา', tone: 'yes', icon: Check },
+  { value: 'no', label: 'ไม่มา', tone: 'no', icon: X },
+  { value: 'pending', label: 'ยังไม่ตอบ', tone: 'pending', icon: HelpCircle },
+]
+const TABLE_CHIPS: ChipDef[] = [
+  { value: 'all', label: 'ทั้งหมด', tone: 'neutral' },
+  { value: 'unseated', label: 'ยังไม่มีโต๊ะ', tone: 'unseated', icon: Plus },
+  { value: 'seated', label: 'มีโต๊ะแล้ว', tone: 'seated', icon: Armchair },
+]
+const SIDE_CHIPS: ChipDef[] = [
+  { value: 'all', label: 'ทั้งหมด', tone: 'neutral' },
+  { value: 'groom', label: 'เจ้าบ่าว', tone: 'groom', dot: true },
+  { value: 'bride', label: 'เจ้าสาว', tone: 'bride', dot: true },
+  { value: 'both', label: 'ทั้งสองฝ่าย', tone: 'both', dot: true },
+]
+const OTHER_CHIPS: ChipDef[] = [
+  { value: 'dup', label: 'ชื่อซ้ำ', tone: 'dup', icon: AlertTriangle },
+  { value: 'review', label: 'รอตรวจ', tone: 'review', icon: Eye },
+  { value: 'checked', label: 'เช็คอินแล้ว', tone: 'checked', icon: CheckCircle2 },
+  { value: 'vip', label: 'VIP', tone: 'vip', icon: Crown },
+  { value: 'no_pork', label: 'ไม่ทานหมู', tone: 'neutral', icon: Ban },
+  { value: 'veg', label: 'มังสวิรัติ', tone: 'neutral', icon: Leaf },
+  { value: 'kids', label: 'มีเด็ก', tone: 'neutral', icon: Baby },
+]
+
+function FacetChip({ def, on, n, onClick }: { def: ChipDef; on: boolean; n: number; onClick: () => void }) {
+  const tone = TONE[def.tone]
+  const Icon = def.icon
+  return (
+    <button
+      type="button"
+      aria-pressed={on}
+      onClick={onClick}
+      className={clsx(
+        'inline-flex min-h-[44px] items-center gap-1.5 whitespace-nowrap rounded-lg border px-3 text-sm transition-colors [@media(pointer:fine)]:min-h-[36px]',
+        on ? clsx(tone.on, 'font-semibold') : 'border-gray-300 bg-white font-medium text-gray-700 active:bg-gray-100 [@media(hover:hover)]:hover:bg-gray-50',
+      )}
+    >
+      {def.dot && <span aria-hidden="true" className={clsx('inline-block h-2.5 w-2.5 shrink-0 rounded-full', tone.dot)} />}
+      {Icon && <Icon size={15} strokeWidth={2.4} aria-hidden="true" className={clsx('shrink-0', !on && tone.text)} />}
+      {def.label}
+      <span className={clsx('min-w-[1.5rem] rounded-full px-1.5 text-center text-xs font-semibold tabular-nums', on ? 'bg-white/80' : 'bg-gray-100 text-gray-600')}>
+        {n}
+      </span>
+    </button>
+  )
+}
+
+function Row({ label, children, className }: { label: string; children: ReactNode; className?: string }) {
+  return (
+    <div role="group" aria-label={label} className={clsx('flex flex-wrap items-center gap-1.5', className)}>
+      <span className="w-full shrink-0 text-xs font-semibold text-gray-600 sm:w-[4.5rem]">{label}</span>
+      {children}
+    </div>
+  )
+}
+
 export default function FilterBar({
-  parties, groups, filter, onFilter, query, onQuery, sort, onSort, dups,
+  facets, onFacets, counts, totals, groups, prioLetters, query, onQuery, sort, onSort,
 }: {
-  parties: readonly SeatParty[]
-  dups?: ReadonlyMap<string, number>
+  facets: GuestFacets
+  onFacets: (f: GuestFacets) => void
+  /** จำนวนตามตัวกรองที่เลือกอยู่ */
+  counts: FacetCounts
+  /** จำนวนเมื่อไม่กรอง (ซ่อนชิป "อื่นๆ" ที่เป็น 0 เสมอ) */
+  totals: FacetCounts
   groups: readonly SeatGroup[]
-  filter: GuestFilter
-  onFilter: (f: GuestFilter) => void
+  prioLetters: readonly string[]
   query: string
   onQuery: (q: string) => void
   sort: GuestSort
   onSort: (s: GuestSort) => void
 }) {
-  const chips = useMemo(() => {
-    const list: { key: GuestFilter; label: string; dot?: string; n: number }[] = [
-      ...BASE_FILTERS.map(f => ({ ...f, n: 0 })),
-      ...groups.map(g => ({ key: `g:${g.id}` as GuestFilter, label: g.name, dot: g.color, n: 0 })),
-      ...(groups.length > 0 ? [{ key: 'nogroup' as GuestFilter, label: 'ไม่มีกลุ่ม', n: 0 }] : []),
-    ]
-    for (const c of list) c.n = parties.reduce((s, p) => s + (matchFilter(p, c.key, dups) ? 1 : 0), 0)
-    return list.filter(c => c.key !== 'dupname' || c.n > 0 || filter === 'dupname')
-  }, [parties, groups, dups, filter])
-  const short = query.trim() !== '' && seatQueryKey(query).length < 2 && !/^[\d\s+-]{3,}$/.test(query.trim())
+  const [more, setMore] = useState(false)
+  const short = query.trim() !== '' && !isSearching(query) && seatQueryKey(query).length < 2
+  const set = (k: FacetKey, v: string) => onFacets({ ...facets, [k]: v } as GuestFacets)
+  const moreActive = (['side', 'group', 'prio', 'other'] as FacetKey[]).filter(k => facets[k] !== ALL_FACETS[k]).length
+  const openMore = more || moreActive > 0
+  const others = OTHER_CHIPS.filter(c => facets.other === c.value || facetPeople(totals, 'other', c.value) > 0)
+  const prioChips: ChipDef[] = prioLetters.length === 0 ? [] : [
+    { value: 'all', label: 'ทั้งหมด', tone: 'neutral' },
+    ...prioLetters.map(l => ({ value: l, label: l, tone: (l === 'A' ? 'prioA' : l === 'B' ? 'prioB' : 'prioC') as ToneKey, dot: true })),
+    ...(facetPeople(totals, 'prio', 'none') > 0 ? [{ value: 'none', label: 'ไม่ระบุ', tone: 'neutral' as ToneKey }] : []),
+  ]
 
   return (
-    <div className="space-y-2">
+    <div className="space-y-3">
       <div className="flex flex-col gap-2 sm:flex-row">
-        <div className="relative flex-1 min-w-0">
+        <div className="relative min-w-0 flex-1">
           <Search {...ICON_SM} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-gray-500" />
           <input
             type="search"
@@ -142,30 +239,70 @@ export default function FilterBar({
             </button>
           )}
         </div>
-        <select className="input sm:w-48" aria-label="เรียงลำดับ" value={sort} onChange={e => onSort(e.target.value as GuestSort)}>
+        <select className="input sm:w-52" aria-label="เรียงลำดับ" value={sort} onChange={e => onSort(e.target.value as GuestSort)}>
           <option value="name">เรียงชื่อ ก–ฮ</option>
+          {prioLetters.length > 0 && <option value="prio">เรียงความสำคัญ A → C</option>}
           <option value="table">เรียงตามโต๊ะ</option>
           <option value="recent">เพิ่มล่าสุดก่อน</option>
         </select>
       </div>
       {short && <p className="text-xs text-gray-600">พิมพ์อย่างน้อย 2 ตัวอักษร</p>}
-      <div className="lift-scroll -mx-1 flex gap-2 overflow-x-auto px-1 pb-1 [--lift-scroll-pt:6px]" role="group" aria-label="ตัวกรองแขก">
-        {chips.map(c => {
-          const on = filter === c.key
-          return (
-            <button
-              key={c.key}
-              type="button"
-              aria-pressed={on}
-              onClick={() => onFilter(c.key)}
-              className="chip-toggle lift-hover lift-tab shrink-0"
+
+      <div className="grid gap-x-6 gap-y-2.5 rounded-xl border border-gray-200 bg-white p-3 xl:grid-cols-2" aria-label="ตัวกรองแขก">
+        <Row label="ตอบรับ">
+          {RSVP_CHIPS.map(c => (
+            <FacetChip key={c.value} def={c} on={facets.rsvp === c.value} n={facetPeople(counts, 'rsvp', c.value)} onClick={() => set('rsvp', c.value)} />
+          ))}
+        </Row>
+        <Row label="โต๊ะ">
+          {TABLE_CHIPS.map(c => (
+            <FacetChip key={c.value} def={c} on={facets.table === c.value} n={facetPeople(counts, 'table', c.value)} onClick={() => set('table', c.value)} />
+          ))}
+        </Row>
+
+        <button
+          type="button"
+          className="btn-ghost justify-start sm:hidden"
+          aria-expanded={openMore}
+          onClick={() => setMore(v => !v)}
+        >
+          <SlidersHorizontal {...ICON_SM} />
+          ตัวกรองเพิ่มเติม (ฝ่าย · ความสำคัญ · อื่นๆ){moreActive > 0 ? ` — เลือกอยู่ ${moreActive}` : ''}
+          <ChevronDown {...ICON_SM} className={clsx('transition-transform', openMore && 'rotate-180')} />
+        </button>
+
+        <Row label="ฝ่าย" className={clsx(!openMore && 'hidden sm:flex')}>
+          {SIDE_CHIPS.map(c => (
+            <FacetChip key={c.value} def={c} on={facets.side === c.value} n={facetPeople(counts, 'side', c.value)} onClick={() => set('side', c.value)} />
+          ))}
+          {groups.length > 0 && (
+            <select
+              className="input min-h-[44px] w-auto min-w-[11rem] max-w-full [@media(pointer:fine)]:min-h-[36px] [@media(pointer:fine)]:py-1"
+              aria-label="กลุ่ม"
+              value={facets.group}
+              onChange={e => set('group', e.target.value)}
             >
-              {c.dot && <span aria-hidden="true" className="inline-block h-2.5 w-2.5 rounded-full border border-black/10" style={{ backgroundColor: c.dot }} />}
-              {c.label}
-              <span className="text-gray-500">({c.n})</span>
-            </button>
-          )
-        })}
+              <option value="all">ทุกกลุ่ม</option>
+              {groups.map(g => <option key={g.id} value={g.id}>{g.name} ({facetPeople(counts, 'group', g.id)} คน)</option>)}
+              <option value="none">ไม่มีกลุ่ม ({facetPeople(counts, 'group', 'none')} คน)</option>
+            </select>
+          )}
+        </Row>
+        {prioChips.length > 0 && (
+          <Row label="ความสำคัญ" className={clsx(!openMore && 'hidden sm:flex')}>
+            {prioChips.map(c => (
+              <FacetChip key={c.value} def={c} on={facets.prio === c.value} n={facetPeople(counts, 'prio', c.value)} onClick={() => set('prio', c.value)} />
+            ))}
+          </Row>
+        )}
+        {others.length > 0 && (
+          <Row label="อื่นๆ" className={clsx(!openMore && 'hidden sm:flex', 'xl:col-span-2')}>
+            {others.map(c => (
+              <FacetChip key={c.value} def={c} on={facets.other === c.value} n={facetPeople(counts, 'other', c.value)}
+                onClick={() => set('other', facets.other === c.value ? 'none' : c.value)} />
+            ))}
+          </Row>
+        )}
       </div>
     </div>
   )

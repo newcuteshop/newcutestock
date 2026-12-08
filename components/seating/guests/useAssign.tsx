@@ -1,12 +1,13 @@
 'use client'
 // ===== ร้านผังงานแต่ง: จัด/ย้าย/เอาออกจากโต๊ะ (seat_assign) ใช้ร่วมกันทุกจุดของแท็บแขก =====
 // - แสดงผลที่หน้าจอหลังเซิร์ฟเวอร์ยืนยันเท่านั้น (ระหว่างรอ แขกที่กำลังย้ายขึ้นสถานะ "กำลังย้าย")
+//   ยกเว้นผู้เรียกที่ส่ง optimistic (รายชื่อแขก 08/12/2569) = แสดงผลทันที ไม่สำเร็จ = คืนค่าเดิม
 // - โต๊ะจะเกิน → ถามก่อน (OverCapacityDialog) → ยืนยัน = ส่งซ้ำแบบ p_force
 // - fix-14: move มี chairs ได้ (array = เลือกที่นั่ง, null/[] = ล้าง, ไม่ส่ง = ไม่แตะ) ; เก้าอี้ชนกับกลุ่มอื่น (chair_taken) = ไม่บันทึกอะไร + โหลดใหม่
 // - ไม่รู้ผล (เน็ตหลุด) → แจ้ง + อัปเดตข้อมูลจากเซิร์ฟเวอร์ (การย้ายไปโต๊ะเดิมซ้ำไม่มีผลเสีย กดใหม่ได้)
 import { useCallback, useMemo, useRef, useState } from 'react'
 import { createClient } from '@/lib/supabase/client'
-import { parseSeatList, parseSeatParty } from '@/lib/seating'
+import { parseSeatList, parseSeatParty, type SeatParty } from '@/lib/seating'
 import { UNSURE_MSG, isChairTaken, seatErrorText, seatRpc } from '@/components/seating/rpc'
 import { useSeatEvent } from '@/components/seating/store/EventStore'
 import OverCapacityDialog, { type OverRow } from './OverCapacityDialog'
@@ -26,8 +27,12 @@ function sameChairs(a: readonly string[] | null | undefined, b: readonly string[
 }
 export type AssignOutcome = 'applied' | 'cancelled' | 'failed'
 export type Notify = (t: { ok: boolean; text: string }) => void
-/** ตัวเลือกเพิ่มของ assign: notify = ส่งข้อความผล/ผิดพลาดไปที่ผู้เรียกแทนโทสต์ของหน้า (หน้าต่างที่บังโทสต์อยู่ เช่น หน้าต่างโต๊ะ) */
-export interface AssignOpts { notify?: Notify }
+/**
+ * ตัวเลือกเพิ่มของ assign: notify = ส่งข้อความผล/ผิดพลาดไปที่ผู้เรียกแทนโทสต์ของหน้า (หน้าต่างที่บังโทสต์อยู่ เช่น หน้าต่างโต๊ะ)
+ * optimistic (08/12/2569 รายชื่อแขก) = แสดงผลทันทีก่อนเซิร์ฟเวอร์ตอบ (ตัวเลข/ความเต็มโต๊ะเปลี่ยนทันที)
+ *   ยกเลิก (ไม่จัดเกิน) / ผิดพลาด / ไม่รู้ผล = คืนข้อมูลเดิมของแถวนั้น (ถ้ายังไม่มีข้อมูลใหม่กว่าจากเซิร์ฟเวอร์) แล้วค่อยอัปเดตตามเดิม
+ */
+export interface AssignOpts { notify?: Notify; optimistic?: boolean }
 export type AssignFn = (moves: AssignMove[], successText?: string, opts?: AssignOpts) => Promise<AssignOutcome>
 
 function parseOver(raw: unknown): OverRow[] {
@@ -87,6 +92,20 @@ export function useSeatAssign(notify: Notify) {
     if (real.length === 0) return 'applied'
     const realIds = real.map(m => m.party_id)
     mark(realIds, true)
+    // แสดงผลทันที (เฉพาะผู้เรียกที่ขอ) — เก็บแถวเดิมไว้คืนเมื่อไม่สำเร็จ ; updated_at เดิม → ข้อมูลจริงจากเซิร์ฟเวอร์ทับได้เสมอ
+    const before: SeatParty[] = []
+    if (opts?.optimistic) {
+      const now: SeatParty[] = []
+      for (const m of real) {
+        const cur = st.partiesById.get(m.party_id)
+        if (!cur) continue
+        before.push(cur)
+        const chairs = m.table_id === null ? null : m.chairs !== undefined ? m.chairs : cur.table_id === m.table_id ? cur.chairs : null
+        now.push({ ...cur, table_id: m.table_id, chairs })
+      }
+      st.applyParties(now)
+    }
+    let done = false
     try {
       let res = await call(real, false)
       if (res.ok) {
@@ -110,6 +129,7 @@ export function useSeatAssign(notify: Notify) {
       if (res.ok) {
         const data = (res.data ?? {}) as Record<string, unknown>
         if (data.applied === true) {
+          done = true
           storeRef.current.applyParties(parseSeatList(data.parties, parseSeatParty))
           if (successText) say({ ok: true, text: successText })
           return 'applied'
@@ -126,6 +146,8 @@ export function useSeatAssign(notify: Notify) {
       }
       return 'failed'
     } finally {
+      // ไม่สำเร็จ (ยกเลิก/ผิดพลาด/ไม่รู้ผล) → คืนแถวเดิม ; ถ้าระหว่างนั้นได้ข้อมูลใหม่กว่าจากเซิร์ฟเวอร์ applyParties ไม่ทับ
+      if (!done && before.length > 0) storeRef.current.applyParties(before)
       mark(realIds, false)
     }
   }, [call, mark])

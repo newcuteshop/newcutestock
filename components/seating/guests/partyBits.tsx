@@ -1,21 +1,20 @@
 'use client'
 // ===== ร้านผังงานแต่ง (แท็บแขก): ชิ้นเล็กที่ใช้ซ้ำ — ป้ายตอบรับ/ป้ายอาหาร/จำนวนคน/จุดสีกลุ่ม/สีความเต็มของโต๊ะ =====
 // ทุกป้ายมีข้อความเสมอ (ไม่ใช้สีอย่างเดียว)
+// 08/12/2569 สีสถานะชุดเดียวทั้งแท็บ (guestUx.ts TONE): ตอบรับ เขียว✓/แดง✕/อำพัน? · เช็คอิน ฟ้าอมเขียว · รอตรวจ ม่วง · ชื่อซ้ำ ส้ม
 import clsx from 'clsx'
-import { CheckCircle2 } from 'lucide-react'
-import { ICON_XS } from '@/components/theme/icons'
+import { AlertTriangle, Check, CheckCircle2, HelpCircle, Eye, X } from 'lucide-react'
 import { formatThaiDayLong, formatThaiTime } from '@/lib/format'
 import {
   FILL_STATE_LABEL, RSVP_LABEL, SIDE_LABEL, coupleTitle, fillText, tableCode, tablesOf,
   type LayoutDoc, type SeatEvent, type SeatFillState, type SeatGroup, type SeatParty, type SeatTableFill,
 } from '@/lib/seating'
 import { seatSearchWords } from '@/lib/seatingSearch'
+import { SIDE_SHORT, TONE, peopleCounts, prioTone, rsvpTone, sideTone } from './guestUx'
 
 /** จำนวนคนที่รู้ล่าสุด (มาจริง > ตอบรับ > เชิญ) → [ผู้ใหญ่, เด็ก] — กติกาเดียวกับ partyNeed */
 export function partyCounts(p: SeatParty): [number, number] {
-  if (p.arrived_adults !== null || p.arrived_kids !== null) return [p.arrived_adults ?? 0, p.arrived_kids ?? 0]
-  if (p.rsvp === 'yes' && p.rsvp_adults !== null) return [p.rsvp_adults, p.rsvp_kids ?? 0]
-  return [p.adults, p.kids]
+  return peopleCounts(p)
 }
 
 /** "3 (เด็ก 1)" / "2" */
@@ -57,24 +56,49 @@ export function FillChip({ fill, className }: { fill: SeatTableFill | undefined;
   )
 }
 
-const RSVP_CLASS: Record<SeatParty['rsvp'], string> = {
-  pending: 'bg-gray-100 text-gray-700 border-gray-200',
-  yes: 'bg-green-50 text-green-700 border-green-200',
-  no: 'bg-red-50 text-red-700 border-red-200',
-  maybe: 'bg-amber-50 text-amber-800 border-amber-200',
+const RSVP_ICON = { yes: Check, no: X, pending: HelpCircle } as const
+
+/** ป้ายตอบรับ: มา ✓ เขียว · ไม่มา ✕ แดง · ยังไม่ตอบ/ยังไม่แน่ใจ ? อำพัน */
+export function RsvpChip({ p }: { p: Pick<SeatParty, 'rsvp'> }) {
+  const tone = rsvpTone(p.rsvp)
+  const Icon = RSVP_ICON[tone as keyof typeof RSVP_ICON]
+  return (
+    <span className={clsx('chip', TONE[tone].chip)}>
+      <Icon size={13} strokeWidth={2.6} aria-hidden="true" className="-ml-0.5 shrink-0" />
+      {RSVP_LABEL[p.rsvp]}
+    </span>
+  )
 }
 
-export function RsvpChip({ p }: { p: SeatParty }) {
-  return <span className={clsx('chip', RSVP_CLASS[p.rsvp])}>{RSVP_LABEL[p.rsvp]}</span>
+/** ฝ่าย: จุดสี + ชื่อฝ่ายสีเดียวกัน (เจ้าบ่าว น้ำเงิน · เจ้าสาว ชมพู · ทั้งสองฝ่าย เทา) */
+export function SideTag({ side, full = false }: { side: SeatParty['side']; full?: boolean }) {
+  const tone = TONE[sideTone(side)]
+  return (
+    <span className={clsx('inline-flex min-w-0 items-center gap-1.5 font-medium', tone.text)}>
+      <span aria-hidden="true" className={clsx('inline-block h-2.5 w-2.5 shrink-0 rounded-full', tone.dot)} />
+      <span className="truncate">{full ? SIDE_LABEL[side] : SIDE_SHORT[side]}</span>
+    </span>
+  )
+}
+
+/** ป้ายความสำคัญ (จากหมายเหตุ "ความสำคัญ A") — A ทึบเข้ม · B อ่อน · C ขาว ; มีคำว่า "สำคัญ" ให้โปรแกรมอ่านจอ */
+export function PriorityBadge({ prio }: { prio: string | null | undefined }) {
+  if (!prio) return null
+  return (
+    <span className={clsx('inline-flex h-6 min-w-[1.5rem] shrink-0 items-center justify-center rounded-md border px-1 text-xs font-bold', TONE[prioTone(prio)].chip)}
+      title={`ความสำคัญ ${prio}`}>
+      <span className="sr-only">ความสำคัญ </span>{prio}
+    </span>
+  )
 }
 
 /** ป้ายความต้องการ (VIP / ไม่ทานหมู / มังสวิรัติ / แพ้ / เก้าอี้เด็ก / วีลแชร์ / รอตรวจ) */
 // dup = จำนวนรายการที่ชื่อตรงกันทุกตัวอักษร (ป้าย "ชื่อซ้ำ" สีแดงอยู่หน้าสุด)
 export function FlagChips({ p, compact = false, dup }: { p: SeatParty; compact?: boolean; dup?: number }) {
   const flags: { key: string; text: string; cls?: string }[] = []
-  if (dup && dup > 1) flags.push({ key: 'dup', text: `ชื่อซ้ำ ${dup} รายการ`, cls: 'bg-red-50 text-red-700 border-red-200' })
-  if (p.needs_review) flags.push({ key: 'review', text: 'รอตรวจ', cls: 'bg-amber-50 text-amber-800 border-amber-200' })
-  if (p.vip) flags.push({ key: 'vip', text: 'VIP', cls: 'bg-brand-100 text-brand-700 border-brand-200' })
+  if (dup && dup > 1) flags.push({ key: 'dup', text: `ชื่อซ้ำ ${dup} รายการ`, cls: TONE.dup.chip })
+  if (p.needs_review) flags.push({ key: 'review', text: 'รอตรวจ', cls: TONE.review.chip })
+  if (p.vip) flags.push({ key: 'vip', text: 'VIP', cls: TONE.vip.chip })
   if (p.no_pork) flags.push({ key: 'pork', text: 'ไม่ทานหมู' })
   if (p.vegetarian) flags.push({ key: 'veg', text: 'มังสวิรัติ' })
   if (p.allergy) flags.push({ key: 'allergy', text: compact ? 'แพ้อาหาร' : `แพ้: ${p.allergy}` })
@@ -85,6 +109,8 @@ export function FlagChips({ p, compact = false, dup }: { p: SeatParty; compact?:
     <>
       {flags.map(f => (
         <span key={f.key} className={clsx('chip max-w-full', f.cls)}>
+          {f.key === 'dup' && <AlertTriangle size={13} strokeWidth={2.4} aria-hidden="true" className="-ml-0.5 shrink-0" />}
+          {f.key === 'review' && <Eye size={13} strokeWidth={2.4} aria-hidden="true" className="-ml-0.5 shrink-0" />}
           <span className="truncate">{f.text}</span>
         </span>
       ))}
@@ -109,8 +135,8 @@ export function SideText({ side }: { side: SeatParty['side'] }) {
 export function CheckinTick({ p }: { p: SeatParty }) {
   if (!p.checked_in_at) return null
   return (
-    <span className="inline-flex items-center gap-1 text-green-700">
-      <CheckCircle2 {...ICON_XS} />
+    <span className={clsx('chip', TONE.checked.chip)}>
+      <CheckCircle2 size={13} strokeWidth={2.4} aria-hidden="true" className="-ml-0.5 shrink-0" />
       <span>เช็คอิน {formatThaiTime(p.checked_in_at)}</span>
     </span>
   )

@@ -1,0 +1,152 @@
+// ===== แท็บแขก (ทำใหม่ 08/12/2569 — บอส: "การจัดแขกลงโต๊ะต้องง่ายและสะดวก สถานะต่างๆชัดเจนไม่งง") =====
+// เรนเดอร์ของจริง (react-dom/server) ด้วยข้อมูลสมมติ — ไม่แตะเน็ต/ฐานข้อมูล
+// ตรวจ: การ์ดสรุป = ตัวกรอง (ตัวเลขตรง + การ์ดที่เลือกอยู่กดค้าง) · ตัวกรองแบ่งกลุ่ม ไม่มีแถบเลื่อนแนวนอน
+//       แถวรายชื่อ: ปุ่มส้ม "เลือกโต๊ะ" / ป้ายโต๊ะสีโซน · ตอบรับมีไอคอน+ข้อความ · ความสำคัญเป็นป้าย ไม่ใช่ข้อความหมายเหตุ
+//       หน้าต่างเลือกโต๊ะ: "ทั้งกลุ่ม (N คน)" · แนะนำ (ตามไฟล์/กลุ่มเดียวกัน) · แบ่งโซน · ที่ว่าง/ไม่พอ · งานล็อก = กดไม่ได้
+import { createRequire } from 'node:module'
+import path from 'node:path'
+import { Writable } from 'node:stream'
+import { installTsxHooks } from './lib/tsx-hooks.mjs'
+
+export default async function (t) {
+  installTsxHooks()
+  const req = createRequire(path.join(t.repo, 'package.json'))
+  const React = req('react')
+  const { renderToPipeableStream } = req('react-dom/server')
+  const h = React.createElement
+
+  function render(el) {
+    return new Promise((resolve, reject) => {
+      const chunks = []
+      const sink = new Writable({
+        write(chunk, _enc, cb) { chunks.push(Buffer.from(chunk)); cb() },
+        final(cb) { resolve(Buffer.concat(chunks).toString('utf8').replace(/\u0000/g, '')); cb() },
+      })
+      const s = renderToPipeableStream(el, { onAllReady() { s.pipe(sink) }, onShellError: reject, onError(err) { reject(err) } })
+      setTimeout(() => reject(new Error('render timeout')), 10000).unref()
+    })
+  }
+  const text = html => html.replace(/<!-- -->/g, '').replace(/<[^>]+>/g, ' ').replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#x27;/g, "'").replace(/\s+/g, ' ')
+
+  const { SeatEventContext } = await t.load('components/seating/store/EventStore.tsx')
+  const { default: RsvpSummary } = await t.load('components/seating/guests/RsvpSummary.tsx')
+  const { default: FilterBar } = await t.load('components/seating/guests/FilterBar.tsx')
+  const { default: GuestList } = await t.load('components/seating/guests/GuestList.tsx')
+  const { default: TablePicker } = await t.load('components/seating/guests/TablePicker.tsx')
+  const { tableInfoOf } = await t.load('components/seating/guests/TableButton.tsx')
+  const ux = await t.load('components/seating/guests/guestUx.ts')
+
+  const tbl = (id, code, x, seats = 10) => ({ id, type: 'table', x, y: 5, w: 1.8, h: 1.8, rot: 0, shape: 'round', code, seats })
+  const items = [tbl('tA1', 'A1', 3), tbl('tA2', 'A2', 6), tbl('tA3', 'A3', 9), tbl('tB1', 'B1', 14, 8), tbl('tB2', 'B2', 17, 8)]
+  const layout = { room: { w: 30, d: 20 }, view_rot: 0, items }
+  const info = tableInfoOf(layout)
+
+  let n = 0
+  const party = (name, o = {}) => ({
+    id: `p${String(++n).padStart(4, '0')}`, event_id: 'e1', name, nickname: null, side: 'groom', group_id: null,
+    adults: 1, kids: 0, members: null, phone: null, line_name: null, note: null,
+    vip: false, no_pork: false, vegetarian: false, wheelchair: false, allergy: null, high_chair: 0,
+    rsvp: 'pending', rsvp_adults: null, rsvp_kids: null, rsvp_message: null, rsvp_at: null, rsvp_source: null,
+    needs_review: false, dup_of: null, source: 'import', token: 't', table_id: null, chairs: null,
+    checked_in_at: null, arrived_adults: null, arrived_kids: null, checkin_desk: null, checked_in_by_name: null,
+    created_at: '2026-12-01T00:00:00Z', updated_at: '2026-12-01T00:00:00Z', ...o,
+  })
+  const G = 'g-work'
+  const parties = [
+    party('สมชาย ทดสอบ', { table_id: 'tA1', adults: 2, rsvp: 'yes', rsvp_adults: 2, rsvp_kids: 0, group_id: G, note: 'ความสำคัญ A' }),
+    party('สมศรี ทดสอบ', { group_id: G, rsvp: 'yes', rsvp_adults: 3, rsvp_kids: 0, adults: 3, note: 'ความสำคัญ A · โต๊ะในไฟล์ B2' }),
+    party('สมปอง ทดสอบ', { group_id: G, note: 'ความสำคัญ B' }),
+    party('มานี ไม่มา', { rsvp: 'no', side: 'bride' }),
+    party('ปิติ รอตรวจ', { needs_review: true }),
+    party('ชูใจ ยังไม่ตอบ', { side: 'bride', kids: 1, nickname: 'ใจ' }),
+  ]
+  const byId = new Map(parties.map(p => [p.id, p]))
+  const groups = [{ id: G, event_id: 'e1', name: 'เพื่อนที่ทำงาน', color: '#3B82F6', sort: 0 }]
+  const fills = new Map(items.map(it => [it.id, { seats: it.seats, fill: it.id === 'tA1' ? 2 : 0, free: it.seats - (it.id === 'tA1' ? 2 : 0), state: 'free' }]))
+  const store = {
+    event: { id: 'e1', kids_take_seat: true, layout, archived: false, purged_at: null },
+    parties, partiesById: byId, groups, fills,
+  }
+  const prio = new Map(parties.map(p => [p.id, ux.notePriority(p.note)]).filter(([, v]) => v))
+  const ctx = { dups: new Map(), prio }
+  const totals = ux.facetCounts(parties, ux.ALL_FACETS, ctx)
+  const inStore = el => h(SeatEventContext.Provider, { value: store }, el)
+
+  t.test('การ์ดสรุป = ตัวกรอง: ตัวเลข (คน) ตรงกับข้อมูล · การ์ด "ยังไม่มีโต๊ะ" กดค้างตอนใช้ตัวกรองเริ่มต้น', async () => {
+    const html = await render(h(RsvpSummary, { parties, totals, facets: { ...ux.WORK_FACETS }, onPick() {} }))
+    const v = text(html)
+    t.ok(/แขกทั้งหมด 9 คน/.test(v), `แขกทั้งหมด 9 คน (ไม่นับรอตรวจ) — ${v.slice(0, 200)}`)
+    t.ok(/ไม่นับไม่มา 8 คน/.test(v), 'ไม่นับไม่มา 8 คน')
+    t.ok(/มา 5\b/.test(v), 'มา 5 คน')
+    t.ok(/ไม่มา 1\b/.test(v), 'ไม่มา 1 คน')
+    t.ok(/ยังไม่ตอบ 3\b/.test(v), 'ยังไม่ตอบ 3 คน (สมปอง 1 + ชูใจ 2)')
+    t.ok(/ยังไม่มีโต๊ะ 6\b/.test(v), 'ยังไม่มีโต๊ะ 6 คน (สมศรี 3 + สมปอง 1 + ชูใจ 2)')
+    t.ok(/มีโต๊ะแล้ว 2\b/.test(v), 'มีโต๊ะแล้ว 2 คน')
+    const pressed = Array.from(html.matchAll(/<button[^>]*aria-pressed="true"[^>]*>([\s\S]*?)<\/button>/g)).map(m => text(m[1]))
+    t.eq(pressed.length, 1, 'กดค้างการ์ดเดียว')
+    t.ok(pressed[0].includes('ยังไม่มีโต๊ะ'), 'การ์ดที่กดค้าง = ยังไม่มีโต๊ะ')
+  })
+
+  t.test('ตัวกรองแบ่งกลุ่ม (ตอบรับ/โต๊ะ/ฝ่าย/ความสำคัญ) มีจำนวนในชิป · ไม่มีแถบเลื่อนแนวนอน', async () => {
+    const facets = { ...ux.WORK_FACETS }
+    const html = await render(h(FilterBar, {
+      facets, onFacets() {}, counts: ux.facetCounts(parties, facets, ctx), totals, groups, prioLetters: ['A', 'B'],
+      query: '', onQuery() {}, sort: 'name', onSort() {},
+    }))
+    const v = text(html)
+    for (const label of ['ตอบรับ', 'โต๊ะ', 'ฝ่าย', 'ความสำคัญ']) t.ok(v.includes(label), `มีกลุ่ม ${label}`)
+    t.ok(!/overflow-x-auto|overflow-x-scroll/.test(html), 'ไม่มีแถบเลื่อนแนวนอน')
+    const on = Array.from(html.matchAll(/<button[^>]*aria-pressed="true"[^>]*>([\s\S]*?)<\/button>/g)).map(m => text(m[1]).trim())
+    t.ok(on.some(s => s.startsWith('ยังไม่มีโต๊ะ') && /\b6\b/.test(s)), `ชิป "ยังไม่มีโต๊ะ 6" กดค้าง — ${on.join(' | ')}`)
+    t.ok(on.some(s => s.startsWith('ทั้งหมด')), 'ตอบรับ = ทั้งหมด กดค้าง')
+  })
+
+  t.test('แถวรายชื่อ: ปุ่มส้ม "เลือกโต๊ะ" · ป้ายโต๊ะ A1 สีโซน · ตอบรับมีข้อความ · ความสำคัญเป็นป้าย', async () => {
+    const rows = parties.filter(p => !p.needs_review)
+    const html = await render(h(GuestList, {
+      rows, resetKey: 'k', doc: layout, groupsById: new Map(groups.map(g => [g.id, g])), selected: new Set([parties[1].id]),
+      onToggle() {}, onToggleAll() {}, onOpen() {}, onPickTable() {}, pending: new Set(), dups: new Map(), prio, info, locked: false,
+    }))
+    const v = text(html)
+    t.eq((v.match(/เลือกโต๊ะ/g) ?? []).length >= 3, true, 'ปุ่มเลือกโต๊ะ ≥ 3 (สมศรี สมปอง ชูใจ)')
+    t.ok(/โต๊ะ A1\b/.test(v), 'ป้ายโต๊ะ A1')
+    const a1 = info.byId.get('tA1')
+    t.ok(html.includes(a1.colors.text) || html.includes(a1.colors.text.toLowerCase()), 'ป้ายโต๊ะใช้สีโซน')
+    t.ok(/bg-orange-/.test(html), 'ปุ่มยังไม่มีโต๊ะเป็นสีส้ม')
+    t.ok(v.includes('มา') && v.includes('ไม่มา') && v.includes('ยังไม่ตอบ'), 'ตอบรับเป็นข้อความ')
+    t.ok(!v.includes('ความสำคัญ A ·') && !/หมายเหตุ[^]*ความสำคัญ A/.test(v), 'ไม่โชว์ "ความสำคัญ A" เป็นข้อความหมายเหตุ')
+    t.ok(/ความสำคัญ\s*A/.test(v), 'มีป้ายความสำคัญ A (อ่านด้วยโปรแกรมอ่านจอได้)')
+    t.ok(v.includes('โต๊ะในไฟล์ B2'), 'หมายเหตุอื่นยังอยู่')
+    t.ok(/aria-label="เลือก สมศรี ทดสอบ"[^>]*checked=""|checked=""[^>]*aria-label="เลือก สมศรี ทดสอบ"/.test(html), 'ช่องติ๊กของที่เลือกไว้ถูกติ๊ก')
+    t.ok(v.includes('(ใจ)'), 'ชื่อเล่นอยู่ใต้ชื่อ')
+  })
+
+  t.test('หน้าต่างเลือกโต๊ะ: ทั้งกลุ่ม (N คน) · แนะนำตามไฟล์ก่อน + กลุ่มเดียวกัน · แบ่งโซน · ที่ว่าง', async () => {
+    const somsri = parties[1]
+    const html = await render(inStore(h(TablePicker, { ids: [somsri.id], prio, info, onPick() {}, onClose() {}, locked: false })))
+    const v = text(html)
+    t.ok(v.includes('เลือกโต๊ะ — สมศรี ทดสอบ'), 'หัวเรื่องมีชื่อ')
+    t.ok(/ทั้งกลุ่ม \(4 คน\)/.test(v), `ทั้งกลุ่ม (4 คน) = สมศรี 3 + สมปอง 1 (ไม่รวมคนที่มีโต๊ะแล้ว) — ${v.slice(0, 300)}`)
+    const sug = html.match(/<section aria-label="โต๊ะแนะนำ"[\s\S]*?<\/section>/)
+    t.ok(!!sug, 'มีส่วนแนะนำ')
+    const sv = text(sug[0])
+    const first = sv.indexOf('B2')
+    const second = sv.indexOf('A1')
+    t.ok(first >= 0 && second > first, `แนะนำ B2 (ตามไฟล์) ก่อน A1 (กลุ่มเดียวกัน) — ${sv}`)
+    t.ok(sv.includes('ตามไฟล์') && sv.includes('กลุ่มเดียวกัน'), 'บอกเหตุผลที่แนะนำ')
+    t.ok(/โซน A/.test(v) && /โซน B/.test(v), 'แบ่งโซน A / B')
+    t.ok(/ว่าง 8 ที่/.test(v), 'A1 ว่าง 8 ที่')
+    t.ok(!/disabled=""/.test(html.replace(/<input[^>]*>/g, '')), 'งานไม่ล็อก = ปุ่มกดได้')
+  })
+
+  t.test('หน้าต่างเลือกโต๊ะ: ที่นั่งไม่พอบอก "ไม่พอ" · งานล็อก = ปุ่มโต๊ะกดไม่ได้', async () => {
+    const big = party('กลุ่มใหญ่ ทดสอบ', { adults: 9, rsvp: 'yes', rsvp_adults: 9, rsvp_kids: 0 })
+    const s2 = { ...store, parties: [...parties, big], partiesById: new Map([...byId, [big.id, big]]) }
+    const html = await render(h(SeatEventContext.Provider, { value: s2 }, h(TablePicker, { ids: [big.id], prio, info, onPick() {}, onClose() {}, locked: true })))
+    const v = text(html)
+    t.ok(/ไม่พอ ขาด 1 ที่/.test(v), `B1 (8 ที่) ขาด 1 ที่ — ${v.slice(0, 400)}`)
+    const tiles = Array.from(html.matchAll(/<button[^>]*aria-label="โต๊ะ [^"]*"[^>]*>/g)).map(m => m[0])
+    t.ok(tiles.length >= 5, 'มีปุ่มโต๊ะครบ')
+    t.ok(tiles.every(b => /disabled=""/.test(b)), 'งานล็อก = ทุกปุ่มโต๊ะกดไม่ได้')
+  })
+}
