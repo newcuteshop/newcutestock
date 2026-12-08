@@ -3,6 +3,8 @@
 // โต๊ะที่เน้น (กรอบ/ลาย/หมุด/เก้าอี้ของแขก) · ทิศเริ่มต้น = view_rot · ตัดชิ้นนอกจอ · ป้ายตามความสำคัญ + ชนกันแล้วหลบ
 // ช่วงกันสลับ (ความคม/หลังคา/เก้าอี้แบน) · เปิดหลังคาอาคารที่มีโต๊ะของแขก · จำนวนหน้าของงานขนาดจริงไม่บวม
 // + 07/12/2569 ข้อความไทยล้วน · ต่อสายกับแผนที่ 2 มิติ (ทิ้งนิ้วค้างตอนเปิด) · หน้าถูกซูม · ฉากหลังร้านช่องเดียว · ปุ่มล่องหนตอน SSR
+// + 08/12/2569 หน้าแขกใช้ผัง 3 มิติในหน้าเท่านั้น (ไม่มีปุ่ม "ดู 3 มิติ" / ปุ่มสลับ) — ปุ่มกับกรอบเต็มจอเหลือแต่หลังร้าน ; ผังในหน้าทดสอบใน map3d-inline.test.mjs
+import fs from 'node:fs'
 import { createRequire } from 'node:module'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -415,16 +417,31 @@ export default async function (t) {
 
   t.test('ข้อความบนจอของผัง 3 มิติเป็นภาษาไทยล้วน (หน้าแขกห้ามคำอังกฤษ — เดิมคำแนะนำบนคอมพิวเตอร์มี "Ctrl")', () => {
     t.eq(thaiWithLatin("const a = 'คลิกขวาลาก หรือ Ctrl+ลาก'\n// คอมเมนต์ Ctrl ไม่นับ\nconsole.error('[map3d] เปิดไม่ได้')"), ["1: Ctrl :: คลิกขวาลาก หรือ Ctrl+ลาก"], 'ตัวตรวจเจอคำละตินในข้อความไทย (ไม่นับคอมเมนต์/console)')
-    for (const f of ['components/seating/map3d/Map3dButton.tsx', 'components/seating/map3d/Map3dViewer.tsx', 'components/seating/map3d/engine.ts', 'components/seating/map3d/styles.ts']) {
+    for (const f of ['components/seating/map3d/Map3dButton.tsx', 'components/seating/map3d/Map3dViewer.tsx', 'components/seating/map3d/engine.ts', 'components/seating/map3d/styles.ts',
+      'components/seating/map3d/load.ts', 'components/seating/guest/GuestMap3d.tsx', 'components/seating/guest/MapBlock.tsx', 'components/seating/guest/GuestMap.tsx', 'lib/seatingMap3dGuard.ts']) {
       t.eq(thaiWithLatin(t.readText(f)), [], `${f}: มีคำภาษาอังกฤษในข้อความที่ผู้ใช้เห็น`)
     }
   })
 
-  t.test('ต่อสายแล้ว: เปิดผัง 3 มิติ = แผนที่ 2 มิติทิ้งนิ้วค้าง ; หน้าถูกซูม = กรอบตามส่วนที่เห็น ; ฉากหลังร้านช่องเดียว ; ซ่อมนิ้วค้างในผัง 3 มิติ', () => {
-    const guest = t.readText('components/seating/guest/GuestMap.tsx')
-    t.ok(/<Map3dButton[\s\S]*?onOpen=\{pz\.releaseAll\}/.test(guest), 'หน้าแขกส่ง onOpen={pz.releaseAll} (นิ้วที่แตะค้างไม่เลื่อนแผนที่ที่ถูกบัง)')
+  t.test('ต่อสายแล้ว: หน้าแขกไม่มีปุ่ม "ดู 3 มิติ" (08/12/2569) ; หลังร้านยังมีปุ่ม + กรอบเต็มจอ ; หน้าถูกซูม = กรอบตามส่วนที่เห็น ; ฉากหลังร้านช่องเดียว ; ซ่อมนิ้วค้างในผัง 3 มิติ', () => {
+    // หน้าแขก: ไม่มีไฟล์ไหนใช้ปุ่ม "ดู 3 มิติ" / กรอบเต็มจอ — ผังในหน้า (GuestMap3d) เท่านั้น
+    const dir = path.join(t.repo, 'components/seating/guest')
+    for (const f of fs.readdirSync(dir).filter(n => /\.tsx?$/.test(n))) {
+      const lines = t.readText('components/seating/guest/' + f).split(/\r?\n/).filter(l => !l.trim().startsWith('//'))
+      t.ok(!lines.some(l => l.includes('Map3dButton')), `components/seating/guest/${f}: หน้าแขกห้ามใช้ปุ่ม "ดู 3 มิติ" (Map3dButton)`)
+      t.ok(!lines.some(l => l.includes('ดู 3 มิติ')), `components/seating/guest/${f}: หน้าแขกห้ามมีคำ "ดู 3 มิติ"`)
+    }
+    const block = t.readText('components/seating/guest/MapBlock.tsx')
+    t.ok(block.includes("import GuestMap3d from './GuestMap3d'") && !/import GuestMap from/.test(block), 'MapBlock ใช้ผัง 3 มิติในหน้า (ผัง 2 มิติไม่อยู่ในก้อนแผนที่)')
+    const host = t.readText('components/seating/guest/GuestMap3d.tsx')
+    t.ok(/lazy\(load2d\)/.test(host) && host.includes("import('./GuestMap')") && !/^import GuestMap\b/m.test(host), 'ผัง 2 มิติสำรองโหลดแยก เฉพาะตอนต้องใช้')
+    t.ok(host.includes('variant="inline"') && !/<button/.test(host), 'ผังในหน้าแบบ inline ; ตัววางผังไม่มีปุ่มสลับ')
+    for (const f of ['components/seating/editor/Editor.tsx', 'components/seating/editor/LayoutTab.tsx']) {
+      t.ok(/<Map3dButton source=\{\{ kind: 'staff'/.test(t.readText(f)), `${f}: หลังร้านยังมีปุ่ม "ดู 3 มิติ" (กรอบเต็มจอ)`)
+    }
     const btn = t.readText('components/seating/map3d/Map3dButton.tsx')
     t.ok(/setSnap\(source\)\s*\r?\n\s*try \{ onOpen\?\.\(\) \}/.test(btn), 'ปุ่มเรียก onOpen ตอนกดเปิด')
+    t.ok(!/variant=/.test(btn), 'กรอบเต็มจอของหลังร้านใช้แบบเดิม (ไม่ส่ง variant)')
     t.ok(btn.includes('window.visualViewport') && /v\.scale > 1\.01/.test(btn) && btn.includes("addEventListener('scroll', onVv)") && btn.includes('style={box}'),
       'หน้าถูกถ่างซูม = กรอบวางทับส่วนที่เห็นบนจอ และตามเมื่อเลื่อน/ซูม')
     t.ok(/zoom: vv \? 1 \/ vv\.scale : undefined/.test(btn) && /\['--m3d-z' as string\]: String\(1 \/ vv\.scale\)/.test(btn) &&

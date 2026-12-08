@@ -1,10 +1,12 @@
 'use client'
 // ===== ร้านผังงานแต่ง: ส่วนแผนที่ของหน้าแขก = ปุ่ม "อยู่ตรงไหน" + แผนที่ (โหลดแยกจากหน้าแรกด้วย React.lazy) =====
-// ตัววาดผัง (LayoutSvg/ItemShape/usePanZoom + lib ผัง) ใหญ่ที่สุดของหน้า → แยกเป็นก้อนที่เริ่มโหลดทันทีตอนหน้าเปิด
-// (เซิร์ฟเวอร์วาด SVG มาใน HTML แล้ว แขกเห็นผังก่อน JavaScript มาถึง) ; ช่องค้นหา/การ์ดโต๊ะใช้งานได้โดยไม่ต้องรอก้อนนี้
+// ช่องค้นหา/การ์ดโต๊ะใช้งานได้โดยไม่ต้องรอก้อนนี้
+// 08/12/2569 (บอสสั่ง "ผังของแขกให้โชว์เป็น 3D เท่านั้นครับ ไม่ต้องมีปุ่มกดเปลี่ยนรูปแบบ"): แผนที่ = GuestMap3d (ผัง 3 มิติในหน้า)
+//   ก้อนนี้เหลือแค่ปุ่ม "อยู่ตรงไหน" + ตัววางผัง ; ตัวผัง 3 มิติเป็นก้อนแยกที่ GuestApp เริ่มโหลดทันทีตอนหน้ามีผัง (prefetchGuestMap3d)
+//   ผัง 2 มิติเดิม (GuestMap) โหลดเฉพาะตอนต้องใช้แทน 3 มิติ ; เซิร์ฟเวอร์วาดโครงรอโหลดขนาดเท่ากล่องผังมาใน HTML
 import type { PublicMap } from '@/components/seating/map/LayoutSvg'
 import type { SeatLandmark, SeatPublicChair } from '@/lib/seating'
-import GuestMap from './GuestMap'
+import GuestMap3d from './GuestMap3d'
 import WhereIsBar from './WhereIsBar'
 
 export default function MapBlock({
@@ -30,7 +32,7 @@ export default function MapBlock({
   return (
     <div className="space-y-3">
       <WhereIsBar items={map.items} value={landmark} onChange={onLandmark} />
-      <GuestMap
+      <GuestMap3d
         map={map}
         highlightId={highlightId}
         highlightLabel={highlightLabel}

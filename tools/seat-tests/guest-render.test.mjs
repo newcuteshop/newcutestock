@@ -2,6 +2,9 @@
 //   1) ค้นชื่อแล้วขึ้นโต๊ะ → กรอบสีแดงรอบโต๊ะในแผนที่ + ป้ายแดง "โต๊ะของคุณ" ; หน้าหลังร้าน (ไม่ส่ง highlightTone) หน้าตาเดิม
 //   2) ต้องขึ้นว่ามีใครนั่งโต๊ะร่วมกับเรา → "เพื่อนร่วมโต๊ะ (N)" + ชื่อสั้น + "และอีก N รายชื่อ" เมื่อเกิน 12 ชื่อ
 //   3) ลิงก์หาโต๊ะมีเฉพาะภาษาไทย → ทุกหน้า/ทุกสถานะ/ฟอร์ม/แผนที่ ไม่มีคำภาษาอังกฤษที่แขกเห็น และไม่แสดงช่อง *_en ของงาน
+// 08/12/2569 บอสสั่ง "ผังของแขกให้โชว์เป็น 3D เท่านั้นครับ ไม่ต้องมีปุ่มกดเปลี่ยนรูปแบบ" → หน้าแขกจากเซิร์ฟเวอร์มีโครงกล่องผัง 3 มิติ
+//   (data-guest-map="wait" — เลือก 3 มิติ/2 มิติหลังเปิดในเบราว์เซอร์) ไม่มีผัง 2 มิติใน HTML แล้ว ; ผัง 2 มิติสำรอง (GuestMap) ตรวจด้วยการเรนเดอร์ตรง
+//   ทุกหน้าห้ามมีปุ่ม "ดู 3 มิติ" / ปุ่มสลับแบบผัง
 // ไม่แตะเน็ต/ฐานข้อมูล — ข้อมูลงานเป็นข้อมูลสมมติที่ผ่านตัวอ่านคำตอบ (parse.ts) แบบเดียวกับของจริง
 import { createRequire } from 'node:module'
 import path from 'node:path'
@@ -57,6 +60,22 @@ export default async function (t) {
     t.eq(words, [], `${where}: มีคำภาษาอังกฤษที่แขกเห็น`)
     t.ok(!/\slang="en"/.test(html), `${where}: มี lang="en"`)
     for (const s of EN_DATA) t.ok(!html.includes(s), `${where}: แสดงช่องภาษาอังกฤษของงาน "${s}"`)
+  }
+  // ปุ่ม/คำที่หมายถึงการสลับแบบผัง — หน้าแขกต้องไม่มี (ผัง 3 มิติเท่านั้น สำรอง 2 มิติเองเงียบๆ)
+  const TOGGLE_WORDS = ['ดู 3 มิติ', 'ดู 2 มิติ', 'แบบ 2 มิติ', 'ผัง 2 มิติ', 'สลับมุมมอง', 'สลับเป็น', 'เปลี่ยนรูปแบบ', 'มุมเอียง']
+  function noToggle(html, where) {
+    const v = visible(html)
+    for (const w of TOGGLE_WORDS) t.ok(!v.includes(w), `${where}: หน้าแขกมี "${w}" (ห้ามมีปุ่มสลับแบบผัง)`)
+    t.ok(!/aria-haspopup="dialog"/.test(html), `${where}: หน้าแขกมีปุ่มเปิดกรอบผัง`)
+  }
+  /** กล่องผัง 3 มิติจากเซิร์ฟเวอร์: โครงรอโหลดขนาดเท่ากล่องจริง + คำแนะนำนิ้วใต้กล่อง */
+  function box3d(html, where) {
+    t.eq((html.match(/data-guest-map="wait"/g) ?? []).length, 1, `${where}: ต้องมีกล่องผัง 3 มิติ 1 กล่อง`)
+    const tag = /<div[^>]*data-guest-map="wait"[^>]*>/.exec(html)?.[0] ?? ''
+    t.ok(tag.includes('h-[min(66dvh,620px)]') && tag.includes('min-h-[360px]'), `${where}: กล่องผังต้องสูงตาม MAP3D_BOX: ${tag}`)
+    t.ok(visible(html).includes('นิ้วเดียวลากเลื่อนผัง'), `${where}: ไม่มีคำแนะนำใต้ผัง 3 มิติ`)
+    t.ok(!html.includes('data-guest-frame'), `${where}: ไม่ควรมีผัง 2 มิติใน HTML (ผัง 3 มิติเท่านั้น)`)
+    noToggle(html, where)
   }
 
   const parse = await t.load('components/seating/guest/parse.ts')
@@ -119,10 +138,16 @@ export default async function (t) {
     t.ok(v.includes('และอีก 2 รายชื่อ'), 'ไม่มี "และอีก 2 รายชื่อ"')
     const order = [...html.matchAll(/>(เพื่อน\d\d)</g)].map(m => m[1])
     t.eq(order, [...mates14].sort((a, b) => a.localeCompare(b, 'th')), 'ชื่อเพื่อนร่วมโต๊ะไม่เรียงตามชื่อ')
-    t.ok(/<rect[^>]*data-guest-frame=""[^>]*>/.test(html) && /<rect[^>]*data-guest-frame=""[^>]*stroke:#DC2626/.test(html), 'ไม่มีกรอบแดงรอบโต๊ะ')
-    t.eq((html.match(/data-guest-frame/g) ?? []).length, 1, 'กรอบแดงต้องมี 1 กรอบ (โต๊ะของแขก)')
+    box3d(html, 'ลิงก์ส่วนตัว')
     t.ok(v.includes('โต๊ะของคุณ'), 'ไม่มีป้าย "โต๊ะของคุณ"')
-    t.ok(v.includes('ทางเข้า'), 'ไม่มีหมุด "ทางเข้า"')
+    // ผัง 2 มิติสำรอง (เครื่องที่ใช้ 3 มิติไม่ได้): กรอบแดงรอบโต๊ะ A1 + หมุดทางเข้า + ไม่มีปุ่ม "ดู 3 มิติ"
+    const { default: GuestMap } = await t.load('components/seating/guest/GuestMap.tsx')
+    const flat = await render(h(GuestMap, { map: ev.map, highlightId: T1, landmark: null, ariaLabel: 'ผังสถานที่จัดงาน' }))
+    t.ok(/<rect[^>]*data-guest-frame=""[^>]*>/.test(flat) && /<rect[^>]*data-guest-frame=""[^>]*stroke:#DC2626/.test(flat), 'ผัง 2 มิติสำรอง: ไม่มีกรอบแดงรอบโต๊ะ')
+    t.eq((flat.match(/data-guest-frame/g) ?? []).length, 1, 'ผัง 2 มิติสำรอง: กรอบแดงต้องมี 1 กรอบ (โต๊ะของแขก)')
+    t.ok(visible(flat).includes('โต๊ะของคุณ') && visible(flat).includes('ทางเข้า'), 'ผัง 2 มิติสำรอง: ไม่มีป้าย "โต๊ะของคุณ" / หมุด "ทางเข้า"')
+    noToggle(flat, 'ผัง 2 มิติสำรอง')
+    thaiOnly(flat, 'ผัง 2 มิติสำรอง')
     t.ok(v.includes('วันเสาร์ที่ 12 ธ.ค. 2569'), 'วันงานต้องเป็น พ.ศ.')
     t.ok(v.includes('ตอบได้ถึง 01/12/2569'), 'วันปิดตอบรับต้องเป็น พ.ศ.')
     t.ok(v.includes('ปลา & ต้นกล้า'), 'ชื่อบ่าวสาวภาษาไทย')
@@ -140,9 +165,16 @@ export default async function (t) {
     const v = visible(html)
     t.ok(v.includes('ที่นั่งของคุณ') && v.includes('5–6'), 'ไม่มี "ที่นั่งของคุณ 5–6"')
     t.ok(v.includes('เก้าอี้สีแดง = ที่นั่งของคุณ'), 'ไม่มีคำอธิบายเก้าอี้สีแดง')
+    // หน้าจากเซิร์ฟเวอร์: รูปโต๊ะ (2 ตัว) ; ผังเป็นกล่อง 3 มิติ (เก้าอี้แดงในผัง 3 มิติตรวจใน map3d.test.mjs)
     const red = html.match(/<g data-chair-key="r[56]"><circle[^>]*fill:#DC2626/g) ?? []
-    t.eq(red.length, 4, 'เก้าอี้ของแขกต้องเป็นสีแดงทั้งในรูปโต๊ะและในแผนที่ (2 ตัว × 2 ที่)')
+    t.eq(red.length, 2, 'เก้าอี้ของแขกต้องเป็นสีแดงในรูปโต๊ะ (2 ตัว)')
     t.ok(!/data-chair-key="r[1-47-9]0?"><circle[^>]*fill:#DC2626/.test(html), 'เก้าอี้ของคนอื่นต้องไม่เป็นสีแดง')
+    box3d(html, 'ลิงก์ส่วนตัว (เลขที่นั่ง)')
+    const { default: GuestMap } = await t.load('components/seating/guest/GuestMap.tsx')
+    const flat = await render(h(GuestMap, { map: ev.map, highlightId: T1, landmark: null, ariaLabel: 'ผัง', chairs: seated.chairs }))
+    const redMap = flat.match(/<g data-chair-key="r[56]"><circle[^>]*fill:#DC2626/g) ?? []
+    t.eq(redMap.length, 2, 'ผัง 2 มิติสำรอง: เก้าอี้ของแขกต้องเป็นสีแดง (2 ตัว)')
+    t.ok(!/data-chair-key="r[1-47-9]0?"><circle[^>]*fill:#DC2626/.test(flat), 'ผัง 2 มิติสำรอง: เก้าอี้ของคนอื่นต้องไม่เป็นสีแดง')
     thaiOnly(html, 'ลิงก์ส่วนตัว (เลขที่นั่ง)')
     const plain = visible(await render(h(GuestApp, { slug: SLUG, mode: 'party', initial: ev, logoUrl: null, token: TOKEN, initialParty: party })))
     t.ok(!plain.includes('ที่นั่งของคุณ'), 'กลุ่มที่ยังไม่เลือกที่นั่ง ต้องไม่มีบรรทัดที่นั่ง')
@@ -174,9 +206,17 @@ export default async function (t) {
     for (const [name, props] of cases) {
       const html = await render(h(GuestApp, { slug: SLUG, logoUrl: null, ...props }))
       thaiOnly(html, name)
+      noToggle(html, name)
+      if (name === 'หน้าค้นหา') box3d(html, name)
       if (name === 'จบแล้ว') t.ok(visible(html).includes('12/12/2569'), 'จบแล้ว: วันที่ต้องเป็น พ.ศ.')
       if (name === 'QR โต๊ะ') {
-        t.ok(visible(html).includes('คุณอยู่ที่โต๊ะ A1') && html.includes('data-guest-frame'), 'QR โต๊ะ: ต้องมีหัวข้อ + กรอบแดง')
+        t.ok(visible(html).includes('คุณอยู่ที่โต๊ะ A1'), 'QR โต๊ะ: ต้องมีหัวข้อ')
+        box3d(html, name)
+        const { default: GuestMap } = await t.load('components/seating/guest/GuestMap.tsx')
+        const flat = await render(h(GuestMap, { map: ev.map, highlightId: T1, highlightLabel: 'โต๊ะ A1', landmark: 'restroom', ariaLabel: 'ผัง' }))
+        t.ok(flat.includes('data-guest-frame') && visible(flat).includes('โต๊ะ A1'), 'QR โต๊ะ (ผัง 2 มิติสำรอง): ต้องมีกรอบแดง + ป้ายโต๊ะ')
+        noToggle(flat, 'QR โต๊ะ (ผัง 2 มิติสำรอง)')
+        thaiOnly(flat, 'QR โต๊ะ (ผัง 2 มิติสำรอง)')
       }
     }
   })

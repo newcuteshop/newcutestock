@@ -10,12 +10,21 @@
 //   (เดิมนิ้วค้าง 1 นิ้ว = ลากนิ้วเดียวกลายเป็นซูม/หมุนรอบจุดค้าง ; ค้าง 2 นิ้ว = เลื่อนไม่ได้จนปิดผัง)
 //   รุ่นของรายชื่อนับต่อรายงานนิ้วของเครื่อง (TouchEvent ที่เวลาเท่ากัน = รายงานเดียว — เบราว์เซอร์แยกส่งตามชิ้นที่นิ้วแตะ) ;
 //   ตัดสินหลัง touchend ด้วยตำแหน่งนิ้ว ณ เวลานั้น — ชุดทดสอบรันตัวนี้จริงบน DOM ปลอม (tools/seat-tests/map3d-engine.test.mjs)
+// - 08/12/2569 ผังในหน้าแขก (inline — บอสสั่งให้หน้าแขกเหลือแต่ผัง 3 มิติ ไม่มีปุ่มสลับ) ต่างจากกรอบเต็มจอ:
+//   · ล้อเมาส์ซูมเฉพาะกด Ctrl/⌘ (หรือถ่างทัชแพด — ส่ง ctrlKey) ; เลื่อนล้อเฉยๆ = เลื่อนหน้าเว็บ (แบบผัง 2 มิติ wheel:'ctrl')
+//   · กันซูมทั้งหน้าของ Safari (gesturestart/gesturechange) เฉพาะตอนมีนิ้วอยู่บนผัง — สองนิ้วนอกผังถ่างซูมหน้าเว็บได้ตามปกติ
+//   · นิ้วที่วางนอกกล่องผังระหว่างมีนิ้วบนผัง (หรือวางก่อนนิ้วบนผังไม่เกิน 350ms และยังไม่ขยับ) ร่วมถ่าง — กล่องเตี้ยกว่าจอ ถ่างออกนิ้วมักเลยขอบ
+//     (แบบเดียวกับ outsideTouches ของผัง 2 มิติ: ติดป้าย out ; นิ้วบนผังถูกทิ้งเพราะค้างจนเหลือแต่นิ้วนอกผัง = ทิ้งด้วย ; นิ้วในหน้าต่าง modal อื่นไม่ร่วม)
+//   · ไม่ดึงโฟกัสเอง ; คลิกเมาส์ที่ผัง = โฟกัสผัง (ไม่เลื่อนหน้า) ให้คีย์บอร์ดใช้ได้ ; มีโต๊ะของแขก = เปิดมาที่โต๊ะทุกความกว้าง (FitCtx.focus)
+//   · ปุ่ม "อยู่ตรงไหน" (setLandmark): หมุดสีน้ำเงิน + วงบนพื้นทุกจุดของประเภทนั้น เปิดหลังคาอาคารที่มีจุดนั้น แล้วขยับกล้องให้เห็นครบ
+//   · onFirstFrame: วาดเฟรมแรกแล้ว (ตัวกันหน้าเว็บดับซ้ำของหน้าแขกล้างธง)
 import {
-  clampState, cullOff, defYaw, fitAllZ, hiddenSides, layoutLabels, levelsFor, mineCam, openCam, perspOf, pickLevel, project, roofCss,
-  safePad, tiltCam, topCam, unproject, viewModes, xrayBuildings, yawOff, zMaxFor,
+  clampState, cullOff, defYaw, fitAllZ, hiddenSides, INLINE_PAD, landmarkBuildings, landmarkCam, landmarkHits, landmarkLabels, landmarkRingHtml,
+  layoutLabels, levelsFor, mineCam, openCam, perspOf, pickLevel, project, roofCss, safePad, tiltCam, topCam, unproject, viewModes, xrayBuildings,
+  yawOff, zMaxFor,
   type Box, type Cam, type FitCtx, type Frame, type LabelRt, type MineRt, type Scene3d,
 } from '@/lib/seatingMap3d'
-import { judgeTouchList, type TouchPt } from '@/lib/seatingPanZoomCore'
+import { judgeTouchList, OUTSIDE_JOIN_MS, type TouchPt } from '@/lib/seatingPanZoomCore'
 
 const RAD = Math.PI / 180
 const r3 = (n: number): number => Math.round(n * 1000) / 1000
@@ -34,6 +43,12 @@ export interface EngineOpts {
   onTap: (text: string | null) => void
   onInteract: () => void
   onError: (e: unknown) => void
+  /** ผังในหน้าแขก (ดูหัวไฟล์) — ไม่ส่ง = กรอบเต็มจอของปุ่ม "ดู 3 มิติ" (หลังร้าน) แบบเดิม */
+  inline?: boolean
+  /** จุด "อยู่ตรงไหน" ที่เลือกไว้ตอนเปิด → มุมแรก = เห็นทุกจุดนั้น */
+  landmark?: string | null
+  /** วาดเฟรมแรกเสร็จ */
+  onFirstFrame?: () => void
 }
 export interface Engine {
   zoomBy(f: number): void
@@ -44,6 +59,8 @@ export interface Engine {
   mine(): void
   /** ปุ่ม/แผงบนแผนที่เปลี่ยน (เปิดปิดคำอธิบายสี/ข้อความ) → คำนวณที่หลบของป้ายใหม่ */
   hudChanged(): void
+  /** ปุ่ม "อยู่ตรงไหน": เน้นทุกจุดของประเภทนั้นแล้วขยับกล้องให้เห็นครบ ; null = เลิกเน้น (กล้องอยู่ที่เดิม) ; ค่าเดิม = ไม่ทำอะไร */
+  setLandmark(key: string | null): void
   destroy(): void
 }
 
@@ -51,8 +68,11 @@ export interface Engine {
 const CS_STEPS: [number, number][] = [[0, 12], [15, 13], [22, 14], [31, 16], [45, 18]]
 const csFor = (Z: number): number => { let k = 0; for (let i = 0; i < CS_STEPS.length; i++) if (Z >= CS_STEPS[i][0]) k = i; return k }
 
-/** tv = จำนวน TouchEvent ที่เห็นแล้วตอนนิ้วนี้ลง (นิ้วที่ลงก่อน TouchEvent ครั้งก่อน = นิ้วเก่า จับคู่กับนิ้วที่เพิ่งวางไม่ได้) */
-type Ptr = { x: number; y: number; type: string; btn: number; mod: boolean; mv?: number; tv: number }
+/**
+ * tv = จำนวน TouchEvent ที่เห็นแล้วตอนนิ้วนี้ลง (นิ้วที่ลงก่อน TouchEvent ครั้งก่อน = นิ้วเก่า จับคู่กับนิ้วที่เพิ่งวางไม่ได้)
+ * out = นิ้วนอกกล่องผังที่ร่วมถ่าง (ผังในหน้าเท่านั้น) — เหตุการณ์ของนิ้วนี้มาทางตัวฟังที่ window
+ */
+type Ptr = { x: number; y: number; type: string; btn: number; mod: boolean; mv?: number; tv: number; out?: boolean }
 type Gest =
   | { kind: 'orbit'; x0: number; y0: number; s0: Cam }
   | { kind: 'pan'; g0: { x: number; y: number } | null }
@@ -121,8 +141,21 @@ export function createEngine(o: EngineOpts): Engine {
     labelsEl.textContent = ''
     labelsEl.appendChild(frag)
   }
+  // ----- จุด "อยู่ตรงไหน" ที่เลือก (หมุด + วงบนพื้น — สร้างตอนเลือก ถอดตอนเลิก) -----
+  let LM: { key: string; lbs: LbEl[]; blds: number[]; hide: Set<number>; ring: HTMLElement } | null = null
+  let lmKey: string | null = null
+  function pinEl(cls: string, text: string): HTMLElement {
+    const el = document.createElement('div')
+    el.className = 'm3d-pin ' + cls
+    const pill = document.createElement('div'); pill.className = 'pill'; pill.textContent = text
+    const stem = document.createElement('div'); stem.className = 'stem'
+    const dot = document.createElement('div'); dot.className = 'dot'
+    el.append(pill, stem, dot)
+    return el
+  }
   function measureLabels(codesOnly = false): void {
     for (const l of LB) { if (codesOnly && l.spec.kind !== 'code') continue; l.w = l.el.offsetWidth; l.h = l.el.offsetHeight }
+    if (LM && !codesOnly) for (const l of LM.lbs) { l.w = l.el.offsetWidth; l.h = l.el.offsetHeight }
     if (MINE && !codesOnly) { MINE.w = MINE.pill.offsetWidth; MINE.h = MINE.pill.offsetHeight }
   }
 
@@ -131,7 +164,10 @@ export function createEngine(o: EngineOpts): Engine {
   let VW = 1, VH = 1
   let rect = stage.getBoundingClientRect()
   const frame = (): Frame => ({ vw: VW, vh: VH, W, D })
-  const ctx = (): FitCtx => ({ vw: VW, vh: VH, W, D, pad: safePad(VW, o.legendOver()), viewRot: scene.viewRot })
+  // ผังในหน้า: ระยะเผื่อปุ่มแบบมือถือทุกความกว้าง + เปิดมาที่โต๊ะของแขกเสมอ
+  const ctx = (): FitCtx => (o.inline
+    ? { vw: VW, vh: VH, W, D, pad: INLINE_PAD, viewRot: scene.viewRot, focus: true }
+    : { vw: VW, vh: VH, W, D, pad: safePad(VW, o.legendOver()), viewRot: scene.viewRot })
   const DPR = Math.max(1, Math.min(3, window.devicePixelRatio || 1))
   const LEVELS = levelsFor(DPR)
   const Z_MAX = zMaxFor(LEVELS)
@@ -171,6 +207,7 @@ export function createEngine(o: EngineOpts): Engine {
     roofOn = m.roof; lod0 = m.lod0
     setCls('rf', roofOn); setCls('cut', m.cut); setCls('lod0', lod0)
     const xr = xrayBuildings(scene, S, f, Pv, roofOn, XR)
+    if (roofOn && LM) for (const b of LM.blds) xr.add(b) // อาคารที่มีจุดที่เลือก = เปิดหลังคา
     XR.forEach(i => { if (!xr.has(i)) setCls('x' + i, false) })
     xr.forEach(i => { if (!XR.has(i)) setCls('x' + i, true) })
     XR = xr
@@ -189,8 +226,9 @@ export function createEngine(o: EngineOpts): Engine {
     placeLabels(Pv)
   }
   function placeLabels(Pv: number): void {
-    layoutLabels(scene, LB, MINE, { st: S, f: frame(), Pv, roofOn, lod0, xray: XR, hud: hudRects() })
-    for (const l of LB) {
+    const all = LM ? LB.concat(LM.lbs) : LB
+    layoutLabels(scene, all, MINE, { st: S, f: frame(), Pv, roofOn, lod0, xray: XR, hud: hudRects(), hideObj: LM ? LM.hide : undefined })
+    for (const l of all) {
       if (l.on) {
         const tf = 'translate3d(' + Math.round(l.x) + 'px,' + Math.round(l.y) + 'px,0)'
         if (tf !== l.tf) { l.el.style.transform = tf; l.tf = tf }
@@ -220,6 +258,7 @@ export function createEngine(o: EngineOpts): Engine {
   let tween: { a: Cam; b: Cam; t0: number; ms: number } | null = null
   const RM = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches
   const invalidate = (): void => { if (!dirty && !dead) { dirty = true; raf = requestAnimationFrame(onFrame) } }
+  let framed = false
   const onFrame = guard((t: number): void => {
     dirty = false
     if (tween) {
@@ -229,6 +268,7 @@ export function createEngine(o: EngineOpts): Engine {
       if (k >= 1) { tween = null; settleSoon() } else { dirty = true; raf = requestAnimationFrame(onFrame) }
     }
     applyCamera()
+    if (!framed) { framed = true; try { o.onFirstFrame?.() } catch (e) { console.error('[map3d] onFirstFrame', e) } }
   })
   function animateTo(b0: Partial<Cam>, ms?: number): void {
     const b = clamp({ ...S, ...b0 })
@@ -297,6 +337,10 @@ export function createEngine(o: EngineOpts): Engine {
     try { stage.setPointerCapture(e.pointerId) } catch { /* นิ้วที่ปล่อยแล้ว */ }
     ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY, type: e.pointerType, btn: e.button, mod: e.ctrlKey || e.metaKey || e.altKey, tv: tver })
     if (ptrs.size === 1) { moved = 0; downT = performance.now() }
+    // ผังในหน้า: นิ้วแรกบนผัง → นิ้วนอกผังที่เพิ่งวาง (≤ 350ms ยังไม่ขยับ) ร่วมถ่างด้วย
+    if (o.inline && e.pointerType === 'touch' && ptrs.size === 1) joinOutside(e.timeStamp)
+    // ผังในหน้า + เมาส์: โฟกัสผัง (คีย์บอร์ดใช้ได้) โดยไม่เลื่อนหน้า — pointerdown ที่กันไว้ข้างล่างทำให้เบราว์เซอร์ไม่โฟกัสให้
+    if (o.inline && e.pointerType === 'mouse') { try { stage.focus({ preventScroll: true }) } catch { /* เบราว์เซอร์เก่า */ } }
     stage.classList.add('drag')
     interact()
     startGesture()
@@ -374,6 +418,8 @@ export function createEngine(o: EngineOpts): Engine {
       ptrs.delete(id)
       try { stage.releasePointerCapture(id) } catch { /* นิ้วนั้นไม่อยู่แล้ว */ }
     }
+    // เหลือแต่นิ้วนอกผังที่ร่วมถ่าง (นิ้วบนผังค้าง/หายหมด) = ทิ้งด้วย — นิ้วพวกนี้ไม่เลื่อนผังเอง
+    if (ptrs.size && Array.from(ptrs.values()).every(p => p.out)) ptrs.clear()
     if (ptrs.size) {
       // เหลือนิ้วเดียวที่เพิ่งวางในเหตุการณ์นี้ = ท่าใหม่จริง: นับแตะใหม่จากนิ้วนี้ (ระยะลากของท่าเก่าไม่ทำให้แตะแรกไม่ติด)
       const rest = Array.from(ptrs.values())
@@ -401,8 +447,54 @@ export function createEngine(o: EngineOpts): Engine {
     const id = setTimeout(guard(() => { timers.delete(id); dropStale(list, v, at) }), 0)
     timers.add(id)
   })
+  // ----- นิ้วนอกกล่องผัง (ผังในหน้าเท่านั้น — ดูหัวไฟล์) -----
+  const box = o.hudRoot || stage // กล่องผังทั้งกล่อง: นิ้วบนปุ่ม/แถบ/แผงในกล่องไม่นับเป็น "นอกผัง"
+  const outside = new Map<number, { x: number; y: number; x0: number; y0: number; t: number; tv: number }>()
+  const onMap = (): boolean => { let yes = false; ptrs.forEach(p => { if (p.type === 'touch' && !p.out) yes = true }); return yes }
+  const inForeignModal = (t: EventTarget | null): boolean => {
+    const m = (t as Element | null)?.closest?.('[aria-modal="true"]')
+    return !!m && !m.contains(stage)
+  }
+  function joinOutside(now: number): void {
+    let n = 0
+    outside.forEach((q, id) => {
+      outside.delete(id)
+      if (now - q.t > OUTSIDE_JOIN_MS || Math.hypot(q.x - q.x0, q.y - q.y0) > 12) return
+      ptrs.set(id, { x: q.x, y: q.y, type: 'touch', btn: 0, mod: false, tv: q.tv, out: true })
+      n++
+    })
+    if (n) moved = 99 // ท่าสองนิ้ว — ไม่ใช่แตะ
+  }
+  const onDownAny = guard((e: PointerEvent): void => {
+    if (e.pointerType !== 'touch') return
+    const t = e.target as Node | null
+    if (t && box.contains(t)) return // ในกล่องผัง: stage จัดการเอง / ปุ่มในกล่อง
+    if (inForeignModal(e.target)) return
+    if (onMap()) {
+      // มีนิ้วบนผังอยู่แล้ว → นิ้วนี้ร่วมถ่าง
+      ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY, type: 'touch', btn: 0, mod: false, tv: tver, out: true })
+      moved = 99
+      startGesture()
+      invalidate()
+    } else {
+      outside.forEach((q, id) => { if (e.timeStamp - q.t > 10000) outside.delete(id) })
+      outside.set(e.pointerId, { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, t: e.timeStamp, tv: tver })
+    }
+  })
+  const onMoveAny = guard((e: PointerEvent): void => {
+    const q = outside.get(e.pointerId)
+    if (q) { q.x = e.clientX; q.y = e.clientY }
+    if (ptrs.get(e.pointerId)?.out) onMove(e)
+  })
+  const onUpAny = guard((e: PointerEvent): void => {
+    outside.delete(e.pointerId)
+    if (ptrs.get(e.pointerId)?.out) onUp(e)
+  })
+
   const onContext = (e: Event): void => e.preventDefault()
   const onWheel = guard((e: WheelEvent): void => {
+    // ผังในหน้า: ล้อเฉยๆ = เลื่อนหน้าเว็บ (ไม่กัน) ; Ctrl/⌘ + ล้อ หรือถ่างทัชแพด (ctrlKey) = ซูมผัง
+    if (o.inline && !e.ctrlKey && !e.metaKey) return
     e.preventDefault()
     interact()
     tween = null
@@ -414,7 +506,8 @@ export function createEngine(o: EngineOpts): Engine {
     if (g0) anchorPan(g0, mx, my)
     clamp(S); invalidate(); settleSoon()
   })
-  const onGesture = (e: Event): void => e.preventDefault() // Safari: กันซูมทั้งหน้า
+  // Safari: กันซูมทั้งหน้า — กรอบเต็มจอ = เสมอ ; ผังในหน้า = เฉพาะตอนมีนิ้วบนผัง (สองนิ้วนอกผังถ่างซูมหน้าเว็บได้)
+  const onGesture = (e: Event): void => { if (!o.inline || onMap()) e.preventDefault() }
   const onKey = guard((e: KeyboardEvent): void => {
     if (e.target !== stage) return
     const k = e.key, st: Partial<Cam> = {}
@@ -448,11 +541,43 @@ export function createEngine(o: EngineOpts): Engine {
     o.onTap(best >= 0 && scene.info[best] ? scene.info[best] : null)
   }
 
+  // ----- จุด "อยู่ตรงไหน" -----
+  /** เน้นจุดประเภท key (move = ขยับกล้องให้เห็นครบ) — คืนกล้องที่ควรไป (null = ไม่มีจุด/เลิกเน้น) */
+  function applyLandmark(key: string | null): Cam | null {
+    if (LM) {
+      for (const l of LM.lbs) l.el.remove()
+      LM.ring.remove()
+      LM = null
+      HUD = null
+    }
+    lmKey = key || null
+    const idx = landmarkHits(scene, lmKey)
+    if (!idx.length) return null
+    const ring = document.createElement('b')
+    ring.className = 'g lmring'
+    ring.innerHTML = landmarkRingHtml(scene, idx)
+    world.appendChild(ring)
+    const lbs: LbEl[] = []
+    for (const spec of landmarkLabels(scene, idx)) {
+      const el = pinEl('lm', spec.text)
+      labelsEl.appendChild(el)
+      lbs.push({ spec, el, w: 0, h: 0, on: false, x: 0, y: 0, alt: -1, tf: '', shown: false })
+    }
+    LM = { key: lmKey as string, lbs, blds: landmarkBuildings(scene, idx), hide: new Set(idx), ring }
+    for (const l of lbs) { l.w = l.el.offsetWidth; l.h = l.el.offsetHeight }
+    return landmarkCam(scene, idx, ctx(), S)
+  }
+
   // ----- เริ่ม -----
   resize()
   measureLabels()
   ZFIT = fitAllZ(scene, ctx())
   Object.assign(S, openCam(scene, ctx()))
+  if (o.landmark) {
+    // เปิดมาพร้อมจุดที่เลือก (หน้าแขกเลือก "ลงทะเบียน" ให้เองเมื่อยังไม่มีโต๊ะ) → มุมแรก = เห็นทุกจุดนั้น ทิศเริ่มต้น
+    const cam = applyLandmark(o.landmark)
+    if (cam) Object.assign(S, cam)
+  }
   clamp(S)
   BAKE = pickLevel(S.Z, 0, LEVELS)
   world.style.setProperty('--m', BAKE + 'px')
@@ -468,8 +593,16 @@ export function createEngine(o: EngineOpts): Engine {
   stage.addEventListener('wheel', onWheel, { passive: false })
   stage.addEventListener('keydown', onKey)
   document.addEventListener('gesturestart', onGesture)
+  if (o.inline) document.addEventListener('gesturechange', onGesture)
   const TOUCH_OPT: AddEventListenerOptions = { capture: true, passive: true }
   for (const t of ['touchstart', 'touchend', 'touchcancel'] as const) window.addEventListener(t, onTouchList, TOUCH_OPT)
+  const CAP: AddEventListenerOptions = { capture: true }
+  if (o.inline) {
+    window.addEventListener('pointerdown', onDownAny, CAP)
+    window.addEventListener('pointermove', onMoveAny, CAP)
+    window.addEventListener('pointerup', onUpAny, CAP)
+    window.addEventListener('pointercancel', onUpAny, CAP)
+  }
   const ro = typeof ResizeObserver === 'function' ? new ResizeObserver(guard(() => {
     const ow = VW, oh = VH
     resize()
@@ -500,6 +633,8 @@ export function createEngine(o: EngineOpts): Engine {
     pinRect: () => { if (!MINE) return null; const r = MINE.pill.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height, vis: MINE.on, edge: MINE.edge, text: MINE.pill.textContent } },
     project: (x: number, y: number, z = 0) => { const p = project(x, y, z, S, frame()); return p && { x: p.x + rect.left, y: p.y + rect.top, s: p.s } },
     hl: () => scene.hl,
+    lm: () => (LM ? { key: LM.key, pins: LM.lbs.filter(l => l.on).map(l => l.spec.text), all: LM.lbs.map(l => l.spec.text), blds: LM.blds.slice(), xray: Array.from(XR) } : null),
+    outside: () => Array.from(ptrs.values()).filter(p => p.out).length,
     set: (st: Partial<Cam>) => { Object.assign(S, st); clamp(S); invalidate() },
     goMine: () => { const m = mineCam(scene, S, frame(), Z_MAX); if (m) animateTo(m, 0) },
     bake: () => { BAKE = pickLevel(S.Z, BAKE, LEVELS); world.style.setProperty('--m', BAKE + 'px'); invalidate(); return BAKE },
@@ -523,11 +658,26 @@ export function createEngine(o: EngineOpts): Engine {
     tilt: guard(() => animateTo(tiltCam(scene, ctx()))),
     mine: guard(() => { const m = mineCam(scene, S, frame(), Z_MAX); if (m) animateTo(m) }),
     hudChanged: guard(() => { HUD = null; invalidate() }),
+    setLandmark: guard((key: string | null) => {
+      if ((key || null) === lmKey) return
+      const cam = applyLandmark(key)
+      if (cam) animateTo(cam, 520)
+      else invalidate()
+    }),
     destroy() {
       dead = true
       cancelAnimationFrame(raf)
       clearTimeout(settleT)
       ro?.disconnect()
+      if (o.inline) {
+        document.removeEventListener('gesturechange', onGesture)
+        window.removeEventListener('pointerdown', onDownAny, CAP)
+        window.removeEventListener('pointermove', onMoveAny, CAP)
+        window.removeEventListener('pointerup', onUpAny, CAP)
+        window.removeEventListener('pointercancel', onUpAny, CAP)
+      }
+      outside.clear()
+      LM = null
       stage.removeEventListener('pointerdown', onDown)
       stage.removeEventListener('pointermove', onMove)
       stage.removeEventListener('pointerup', onUp)

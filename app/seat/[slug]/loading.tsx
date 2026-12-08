@@ -14,7 +14,8 @@ export default function SeatLoading() {
           <div className="skeleton h-5 w-48" />
           <div className="skeleton h-11 w-full rounded-lg" />
         </div>
-        <div className="skeleton h-[min(56dvh,560px)] min-h-[300px] w-full rounded-xl" />
+        {/* ขนาดเดียวกับกล่องผัง 3 มิติ (MAP3D_BOX ใน components/seating/guest/ui.tsx — 08/12/2569) */}
+        <div className="skeleton h-[min(66dvh,620px)] min-h-[360px] w-full rounded-xl" />
       </div>
     </div>
   )

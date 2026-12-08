@@ -23,7 +23,8 @@
 //   บนมือถือรุ่นเก่า (วัด 07/12/2569 CPU ช้าลง 4 เท่า: ไม่ซ่อน = ถ่างจากทั้งผังถึงสุดช้ากว่าแบบเดิม 1.3–2 เท่า) ;
 //   แบบเดิม (ก่อนผังสี) ก็ไม่มีรหัสบนโต๊ะตอนดูทั้งผัง — กรอบแดง/ป้ายโต๊ะของคุณ/เก้าอี้แดง/หมุดทางเข้ายังอยู่ตลอด
 // - 07/12/2569 หน้าตาผังแบบ "2 มิติ สีสันชัด" (บอสเลือก) + คำอธิบายสีใต้ปุ่ม (MapLegend: มือถือ = แถบย่อ + ปุ่มดูทั้งหมด)
-// - ปุ่ม "ดู 3 มิติ": เปิดแล้วแผนที่นี้ทิ้งนิ้วที่ยังแตะค้าง (pz.releaseAll) — นิ้วนั้นไม่เลื่อน/ซูมแผนที่ที่ถูกผัง 3 มิติบังอยู่
+// - 08/12/2569 บอสสั่ง "ผังของแขกให้โชว์เป็น 3D เท่านั้นครับ ไม่ต้องมีปุ่มกดเปลี่ยนรูปแบบ" → หน้าแขกใช้ผัง 3 มิติในหน้า (GuestMap3d)
+//   ไฟล์นี้เหลือเป็นผังสำรองที่ GuestMap3d สลับมาใช้เองเงียบๆ (เครื่องไม่รองรับ/ผัง 3 มิติพัง) — เอาปุ่ม "ดู 3 มิติ" ออกแล้ว ห้ามใส่ปุ่มสลับกลับมา
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { LayoutItem, SeatLandmark, SeatPublicChair } from '@/lib/seating'
 import { itemLandmark } from '@/lib/seatingItems'
@@ -37,7 +38,6 @@ import MapLegend from '@/components/seating/map/MapLegend'
 import usePanZoom from '@/components/seating/map/usePanZoom'
 import { t } from './i18n'
 import { BTN_SECONDARY, Icon, ICON_BTN } from './ui'
-import Map3dButton from '@/components/seating/map3d/Map3dButton'
 
 type Size = { w: number; h: number }
 
@@ -322,11 +322,6 @@ export default function GuestMap({
             {t('back_to_table')}
           </button>
         )}
-        <Map3dButton
-          source={{ kind: 'guest', map, highlightId: target ? target.id : null, highlightLabel, chairs: hasChairs ? chairs : null }}
-          className={BTN_SECONDARY}
-          onOpen={pz.releaseAll}
-        />
       </div>
       <MapLegend
         items={map.items}

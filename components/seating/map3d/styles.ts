@@ -4,6 +4,8 @@
 // ลำดับกฎสำคัญ: .g (แสดง) ต้องมาก่อน .roofg/.pc/.off (ซ่อน) เพราะความเฉพาะเท่ากัน
 // touch-action: แผนที่/แถบล่าง = none, แผงคำอธิบายสี = pan-y (เลื่อนได้แต่บีบซูมทั้งหน้าไม่ได้ — Android ไม่มี gesturestart)
 // คำอธิบายสีติดข้างแผนที่เฉพาะจอ ≥ 1180px (iPad แนวตั้ง 1024 = แผงเปิดปิด ไม่กินที่แผนที่) — ต้องตรงกับ NARROW_Q ใน Map3dViewer.tsx
+// 08/12/2569 ผังในหน้าแขก (.m3d-v.inl): คำอธิบายสีเป็นแผงเปิดปิดทุกความกว้าง · แถบล่างปัดขึ้นลง = เลื่อนหน้าเว็บ (pan-y — ถ่างซูมหน้าไม่ได้)
+//   ขอบล่างไม่ต้องเผื่อขอบปลอดภัยของจอ (กล่องอยู่กลางหน้า) ; หมุด/วงของปุ่ม "อยู่ตรงไหน" สีน้ำเงิน (แดง = โต๊ะของแขก, เขียว = ทางเข้า)
 export const M3D_CSS = `
 .m3d-v{--ink:#241D17;--canvas:#FAF7F3;--brass:#CC9A5C;--brass-ink:#26170C;--focus:#6E4520;--red:#DC2626;--line:#E6DED4;
   position:relative;flex:1 1 auto;min-height:0;display:flex;flex-direction:column;background:var(--canvas);color:var(--ink);
@@ -49,6 +51,10 @@ export const M3D_CSS = `
 .m3d-pin.gate .pill{background:#216641;color:#FFFFFF;font-weight:800;font-size:13px;line-height:1.2;padding:4px 10px;border-radius:999px;border:2px solid #FFFFFF;white-space:nowrap}
 .m3d-pin.gate .stem{width:3px;height:14px;background:#216641}
 .m3d-pin.gate .dot{width:12px;height:12px;margin-top:-3px;border-radius:50%;background:#216641;border:2px solid #FFFFFF}
+.m3d-pin.lm{display:flex;flex-direction:column;align-items:center;will-change:transform;z-index:3}
+.m3d-pin.lm .pill{background:#1D4ED8;color:#FFFFFF;font-weight:800;font-size:13px;line-height:1.2;padding:4px 10px;border-radius:999px;border:2px solid #FFFFFF;white-space:nowrap}
+.m3d-pin.lm .stem{width:3px;height:14px;background:#1D4ED8}
+.m3d-pin.lm .dot{width:12px;height:12px;margin-top:-3px;border-radius:50%;background:#1D4ED8;border:2px solid #FFFFFF}
 .m3d-pin.mine{width:0;height:0;z-index:4}
 .m3d-pin.mine>*{position:absolute;left:0;top:0;will-change:transform}
 .m3d-pin.mine .pill{background:var(--red);color:#FFFFFF;font-weight:800;font-size:14px;line-height:1.2;padding:6px 12px;border-radius:999px;border:2px solid #FFFFFF;white-space:nowrap}
@@ -89,6 +95,12 @@ export const M3D_CSS = `
 .m3d-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;margin:0}
 .m3d-load{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:14px;color:#5E5245}
 @media (min-width:1180px){ .m3d-legbtn,.m3d-legend .close{display:none} .m3d-v .m3d-legend[hidden]{display:block} }
+.m3d-v.inl .m3d-bar{touch-action:pan-y;padding-bottom:8px}
+@media (min-width:1180px){
+  .m3d-v.inl .m3d-legbtn,.m3d-v.inl .m3d-legend .close{display:inline-flex}
+  .m3d-v.inl .m3d-legend[hidden]{display:none}
+  .m3d-v.inl .m3d-legend{position:absolute;left:8px;top:8px;width:252px;max-height:calc(100% - 16px);border:1px solid #D3C8BB;border-radius:14px}
+}
 @media (max-width:1179px){
   .m3d-legend{position:absolute;left:max(8px,env(safe-area-inset-left));top:8px;width:252px;max-height:calc(100% - 16px);border:1px solid #D3C8BB;border-radius:14px}
 }

@@ -21,13 +21,15 @@ import { guestEventPath as seatEventPath, guestPartyPath as seatPartyPath, guest
 import ResultCard from './ResultCard'
 import SchedulePanel from './SchedulePanel'
 import SearchBox, { searchKey } from './SearchBox'
-import { BTN_PRIMARY, BTN_SECONDARY, CARD, Icon } from './ui'
+import { BTN_PRIMARY, BTN_SECONDARY, CARD, Icon, MAP3D_BOX } from './ui'
+import { prefetchGuestMap3d } from '@/components/seating/map3d/load'
 import useGuestCache from './useGuestCache'
 import usePrefs from './usePrefs'
 
 // ฟอร์มตอบรับโหลดแยก (React.lazy — ไม่ใช้ next/dynamic เพื่อประหยัดขนาดหน้าแรก) ; หน้าที่ไม่มีฟอร์มไม่ต้องโหลดเลย
 const RsvpForm = lazy(() => import('./RsvpForm'))
-// แผนที่ (ตัววาดผัง + lib ผัง) = ก้อนใหญ่สุด → โหลดแยก เริ่มโหลดทันทีตอนหน้าเปิด (เซิร์ฟเวอร์วาด SVG ใน HTML มาแล้ว)
+// แผนที่ = ปุ่ม "อยู่ตรงไหน" + ผัง 3 มิติในหน้า (08/12/2569) → โหลดแยก เริ่มโหลดทันทีตอนหน้าเปิด
+//   ตัวผัง 3 มิติ (ก้อนใหญ่สุด) เริ่มโหลดพร้อมกันเลยใน effect ข้างล่าง (prefetchGuestMap3d) — ไม่ต้องรอก้อนแผนที่มาก่อน
 const MapBlock = lazy(() => import('./MapBlock'))
 const OpenRsvpForm = lazy(() => import('./OpenRsvpForm'))
 const formSkeleton = <div className="skeleton mt-4 h-48 w-full rounded-xl" />
@@ -95,6 +97,9 @@ export default function GuestApp({
 
   const ok = ev?.state === 'ok'
   const items = useMemo(() => (ev?.map?.items ?? []), [ev])
+  // หน้านี้มีผัง → เริ่มโหลดก้อนผัง 3 มิติทันที (เครื่องที่จะใช้ 2 มิติแทน = ไม่โหลด)
+  const hasMap = ok && !!ev?.map && mode !== 'rsvp'
+  useEffect(() => { if (hasMap) prefetchGuestMap3d() }, [hasMap])
   const hasRegistration = useMemo(() => items.some(i => i.type === 'registration'), [items])
 
   const showResult = useCallback((m: GuestResult | null, scroll: boolean) => {
@@ -219,7 +224,7 @@ export default function GuestApp({
     if (!ev?.map) return null
     const code = highlightId ? items.find(i => i.id === highlightId)?.code ?? '' : ''
     return (
-      <Suspense fallback={<div className="skeleton h-[min(56dvh,560px)] min-h-[300px] w-full rounded-xl" role="status" aria-label={t('loading')} />}>
+      <Suspense fallback={<div className={`skeleton w-full rounded-xl ${MAP3D_BOX}`} role="status" aria-label={t('loading')} />}>
         <MapBlock
           map={ev.map}
           highlightId={highlightId}

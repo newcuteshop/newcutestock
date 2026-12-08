@@ -17,7 +17,11 @@ const RAD = Math.PI / 180
 // ข้อมูลเข้า
 // ---------------------------------------------------------------------------
 export type Map3dSourceItem = LayoutItem | SeatPublicItem
-export interface Map3dCatalogEntry { th: string; category: string; pub: boolean; named: boolean }
+export interface Map3dCatalogEntry {
+  th: string; category: string; pub: boolean; named: boolean
+  /** ปุ่ม "อยู่ตรงไหน" ที่ของชนิดนี้นับเป็น (ห้องน้ำ/อาหาร/…) — 08/12/2569 เน้นในผัง 3 มิติ */
+  landmark?: string | null
+}
 export interface Map3dChairSlot { key: string; x: number; y: number }
 export interface Map3dChairItem { type?: string; shape?: string; seats?: number; w: number; h: number }
 export interface Map3dDeps {
@@ -252,7 +256,8 @@ export const H3 = {
   closed: 2.8, panel: 2.4, arch: 2.6, booth: 2.3, gate: 3.0, awning: 2.35,
 } as const
 
-export type LabelKind = 'code' | 'obj' | 'bld' | 'seat' | 'gate'
+/** lm = หมุดจุด "อยู่ตรงไหน" ที่แขกเลือก (ตัวขับสร้างตอนเลือก — ไม่อยู่ใน scene.labels) */
+export type LabelKind = 'code' | 'obj' | 'bld' | 'seat' | 'gate' | 'lm'
 export interface Label3d {
   /** ของชิ้นไหน (ดัชนีใน items) ; -1 = ไม่ผูก */
   i: number
@@ -307,7 +312,11 @@ export interface Scene3d {
   bldOf: number[]
   /** ข้อความเมื่อแตะชิ้นนั้น (ชื่อโต๊ะ + จำนวนที่นั่ง / ชื่อของ) — '' = ไม่แสดง */
   info: string[]
+  /** จุด "อยู่ตรงไหน" ของแต่ละชิ้น (ตรงกับ items ; ทางเข้า/ของอื่น = null) — ปุ่มในหน้าแขกเน้นทุกชิ้นของประเภทนั้น */
+  lm: (Lm3d | null)[]
 }
+/** ชิ้นที่เป็นจุด "อยู่ตรงไหน": key = ประเภท (restroom/food/…) ; text = ป้ายหมุด (ชื่อสั้นของชิ้น หรือชื่อชนิด) ; z = ความสูงที่ปักหมุด */
+export interface Lm3d { key: string; text: string; z: number }
 
 /** ข้อความเลขที่นั่ง: ตัวเลขเรียงกัน 3 ตัวขึ้นไปย่อเป็นช่วง ("ที่ 1–4") นอกนั้นคั่นด้วยจุลภาค */
 export function seatText(labels: readonly string[]): string {
@@ -957,10 +966,16 @@ export function buildScene3d(input: Map3dInput, deps: Map3dDeps): Scene3d {
     const yr = viewRot * RAD, cx = (CORE.x0 + CORE.x1) / 2, cy = (CORE.y0 + CORE.y1) / 2
     fromGate = (gate0.x - cx) * Math.sin(yr) + (gate0.y - cy) * Math.cos(yr) > 0.5
   }
+  // จุด "อยู่ตรงไหน" (08/12/2569): ประเภทตามแคตตาล็อก (ทางเข้ามีหมุด "ทางเข้า" ของตัวเองอยู่แล้ว — ไม่มีปุ่ม) ; ป้าย = ชื่อสั้นของชิ้น
+  const lm = ITEMS.map((it): Lm3d | null => {
+    const key = CAT(it.type)?.landmark
+    if (!key || key === 'entrance') return null
+    return { key, text: shortLabel(it.label) || thOf(it.type) || it.type, z: Math.max(0.3, (HEIGHT[it.i] || 0) + 0.2) }
+  })
   return {
     W, D, viewRot, items: ITEMS, looks, worldHtml, labels: LABELS, paints: PAINTS, heights: HEIGHT, cull,
     buildings: BINFO, tables, hl: hlNow, gate: gate0 ? { x: gate0.x, y: gate0.y } : null, fromGate,
-    core: CORE, faces: (worldHtml.match(/<i class="f/g) ?? []).length, bldOf: BLDOF, info,
+    core: CORE, faces: (worldHtml.match(/<i class="f/g) ?? []).length, bldOf: BLDOF, info, lm,
   }
 }
 
@@ -1121,11 +1136,21 @@ export function xrayBuildings(scene: Scene3d, st: Cam, f: Frame, Pv: number, roo
 // จัดมุมกล้อง (พอดีจอ)
 // ---------------------------------------------------------------------------
 export interface Pad { l: number; r: number; t: number; b: number }
-export interface FitCtx extends Frame { pad: Pad; viewRot: number }
+export interface FitCtx extends Frame {
+  pad: Pad; viewRot: number
+  /**
+   * มีโต๊ะที่เน้น → เปิดมา/มุมบน = รอบโต๊ะของแขก (ไม่ส่ง = เฉพาะจอแคบ ≤ 700px แบบกรอบเต็มจอเดิม)
+   * ผังในหน้าแขก (08/12/2569) ส่ง true เสมอ — จอคอมพิวเตอร์ก็เปิดมาที่โต๊ะของแขก (กล่องผังกว้างแค่ ~720px)
+   */
+  focus?: boolean
+}
 /** ระยะเผื่อของปุ่มบนแผนที่: มือถือ = ปุ่มคำอธิบายสีซ้ายบน + คอลัมน์ปุ่มขวา ; จอกว้าง = แผงคำอธิบายสีลอย (จอแคบกว่า 1000) */
 export function safePad(vw: number, legendOver: boolean): Pad {
   return vw <= 700 ? { l: 8, r: 60, t: 58, b: 12 } : { l: legendOver ? 276 : 16, r: 64, t: 16, b: 16 }
 }
+/** ผังในหน้าแขก: ปุ่ม "คำอธิบายสี" ซ้ายบน + คอลัมน์ปุ่มขวาเสมอ (ทุกความกว้าง — แผงคำอธิบายสีเป็นแผงเปิดปิดลอยทับ ไม่กินที่) */
+export const INLINE_PAD: Pad = { l: 8, r: 60, t: 58, b: 12 }
+const focusMine = (ctx: FitCtx): boolean => ctx.focus ?? ctx.vw <= 700
 export const defYaw = (viewRot: number, vw: number): number => viewRot + (vw <= 700 ? 10 : 15)
 
 function boxOf(st: Cam, f: Frame, pts: readonly (Pt | [number, number, number])[]): Box | null {
@@ -1210,7 +1235,7 @@ function minePts(scene: Scene3d, minW: number, zoneToo: boolean): Pt[] {
 /** มุมที่เปิดมา: มือถือ + มีโต๊ะที่เน้น = รอบโต๊ะ + ทางเข้า (เอียง 46°) ; นอกนั้น = ทั้งงาน เอียง 50° — ทิศ = view_rot (มองจากทางเข้า) */
 export function openCam(scene: Scene3d, ctx: FitCtx): Cam {
   const yaw = defYaw(scene.viewRot, ctx.vw)
-  if (ctx.vw <= 700 && scene.hl) {
+  if (focusMine(ctx) && scene.hl) {
     const pts = minePts(scene, 18, false)
     const st = fitCam(pts, { tilt: 46, yaw }, ctx)
     st.Z = Math.min(st.Z, 24)
@@ -1220,7 +1245,7 @@ export function openCam(scene: Scene3d, ctx: FitCtx): Cam {
 }
 /** มุมบน (มองตรงลง ทิศ = view_rot) */
 export function topCam(scene: Scene3d, ctx: FitCtx): Cam {
-  if (ctx.vw <= 700 && scene.hl) { const pts = minePts(scene, 16, true); return settleView(fitCam(pts, { tilt: 0, yaw: scene.viewRot }, ctx), pts, ctx, scene.core) }
+  if (focusMine(ctx) && scene.hl) { const pts = minePts(scene, 16, true); return settleView(fitCam(pts, { tilt: 0, yaw: scene.viewRot }, ctx), pts, ctx, scene.core) }
   return fitCam(boxPts(scene.core), { tilt: 0, yaw: scene.viewRot }, ctx)
 }
 /** มุมเอียง (ทั้งงาน) */
@@ -1239,6 +1264,65 @@ export function yawOff(yaw: number, viewRot: number, vw: number): number {
 }
 
 // ---------------------------------------------------------------------------
+// ปุ่ม "อยู่ตรงไหน" ในผัง 3 มิติ (08/12/2569 — หน้าแขกเหลือแต่ผัง 3 มิติ) : เน้นทุกชิ้นของประเภทนั้น = หมุดสีน้ำเงิน + วงบนพื้น
+// แล้วขยับกล้องให้เห็นครบ (+ โต๊ะของแขกถ้ามี ให้เห็นทางระหว่างกัน — แบบเดียวกับผัง 2 มิติ) ; แตะซ้ำ = เลิกเน้น กล้องอยู่ที่เดิม
+// ---------------------------------------------------------------------------
+/** ดัชนีของชิ้นที่เป็นจุดประเภท key */
+export function landmarkHits(scene: Pick<Scene3d, 'lm'>, key: string | null | undefined): number[] {
+  const out: number[] = []
+  if (!key) return out
+  scene.lm.forEach((m, i) => { if (m && m.key === key) out.push(i) })
+  return out
+}
+/** หมุดของจุดที่เลือก (ความสำคัญเหนือป้ายอื่นทุกตัว ยกเว้นหมุดโต๊ะของแขก — ดู layoutLabels) */
+export function landmarkLabels(scene: Pick<Scene3d, 'lm' | 'items' | 'bldOf'>, idx: readonly number[]): Label3d[] {
+  const out: Label3d[] = []
+  for (const i of idx) {
+    const m = scene.lm[i], it = scene.items[i]
+    if (!m || !it) continue
+    out.push({ i, text: m.text, kind: 'lm', x: it.x, y: it.y, z: m.z, pri: 940, anchor: 'pin', bi: scene.bldOf[i] ?? -1 })
+  }
+  return out
+}
+/** อาคารที่มีจุดที่เลือกอยู่ข้างใน — ตัวขับเปิดหลังคาอาคารพวกนี้ (ไม่งั้นหลังคาบังทั้งวงและของข้างใน) */
+export function landmarkBuildings(scene: Pick<Scene3d, 'bldOf'>, idx: readonly number[]): number[] {
+  const out: number[] = []
+  for (const i of idx) { const b = scene.bldOf[i]; if (b >= 0 && !out.includes(b)) out.push(b) }
+  return out
+}
+export const LM_COLOR = '#1D4ED8'
+/** วงบนพื้นรอบชิ้นที่เลือก (ขาว-น้ำเงิน เห็นได้บนหญ้า/พื้น/กรวด) — HTML ของกลุ่ม 3 มิติ วางเพิ่มในโลกตอนเลือก */
+export function landmarkRingHtml(scene: Pick<Scene3d, 'items'>, idx: readonly number[]): string {
+  let s = ''
+  for (const i of idx) {
+    const it = scene.items[i]
+    if (!it) continue
+    const g = 0.45, w = it.w + 2 * g, h = it.h + 2 * g
+    const outer = F(w + 0.28, h + 0.28, T3(-(w + 0.28) / 2, -(h + 0.28) / 2, 0.05), 'transparent', 'f2 lmr', 'box-sizing:border-box;border:' + M(0.14) + ' solid #FFFFFF;border-radius:' + M(0.6))
+    const ring = F(w, h, T3(-w / 2, -h / 2, 0.06), 'rgba(29,78,216,.14)', 'f2 lmr', 'box-sizing:border-box;border:' + M(0.24) + ' solid ' + LM_COLOR + ';border-radius:' + M(0.5))
+    s += G(it.x, it.y, it.rot, outer + ring, ' data-lm="' + i + '"')
+  }
+  return s
+}
+/**
+ * กล้องที่เห็นทุกจุดที่เลือก (+ โต๊ะของแขก) — อย่างน้อย 14 × 14 ม. (จุดเดียวไม่ซูมจนไม่รู้ว่าอยู่ตรงไหน) ซูมไม่เกิน 30 px/ม.
+ * ทิศ = ทิศที่แขกหันอยู่ (cur) ไม่หมุนให้งง ; ดูมุมบนอยู่ = มุมบนต่อ ; นอกนั้นเอียงแบบมุมเริ่มต้น
+ */
+export function landmarkCam(scene: Scene3d, idx: readonly number[], ctx: FitCtx, cur: Cam): Cam | null {
+  let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9
+  const add = (b: Box): void => { x0 = Math.min(x0, b.x0); y0 = Math.min(y0, b.y0); x1 = Math.max(x1, b.x1); y1 = Math.max(y1, b.y1) }
+  for (const i of idx) if (scene.items[i]) add(bbox(scene.items[i], 0.8))
+  if (!(x1 > x0)) return null
+  if (scene.hl && scene.items[scene.hl.i]) add(bbox(scene.items[scene.hl.i], 1.2))
+  const gx = Math.max(0, 14 - (x1 - x0)) / 2, gy = Math.max(0, 14 - (y1 - y0)) / 2
+  const b: Box = { x0: x0 - gx, y0: y0 - gy, x1: x1 + gx, y1: y1 + gy }
+  const top = cur.tilt < 4
+  const st = fitCam(boxPts(b), { tilt: top ? 0 : ctx.vw <= 700 ? 46 : 50, yaw: cur.yaw }, ctx)
+  st.Z = Math.min(st.Z, 30)
+  return st
+}
+
+// ---------------------------------------------------------------------------
 // ป้ายบนจอ (2 มิติ ทับภาพ 3 มิติ) — ความสำคัญ + หลบกัน
 // ---------------------------------------------------------------------------
 /** สถานะป้ายตอนวาง (ขนาดวัดจาก DOM) — layoutLabels เขียน on/x/y/alt */
@@ -1250,7 +1334,11 @@ export interface MineRt {
   lead: { x: number; y: number; ang: number; len: number } | null
   dot: { x: number; y: number } | null
 }
-export interface LabelCtx { st: Cam; f: Frame; Pv: number; roofOn: boolean; lod0: boolean; xray: ReadonlySet<number>; hud: readonly Box[] }
+export interface LabelCtx {
+  st: Cam; f: Frame; Pv: number; roofOn: boolean; lod0: boolean; xray: ReadonlySet<number>; hud: readonly Box[]
+  /** ชิ้นที่ป้ายชื่อ (obj) ซ่อนไว้ — ชิ้นที่มีหมุด "อยู่ตรงไหน" อยู่แล้ว (ข้อความเดียวกันไม่ขึ้นสองที่) */
+  hideObj?: ReadonlySet<number>
+}
 
 const ov = (a: Box, b: Box): boolean => a.x0 < b.x1 && a.x1 > b.x0 && a.y0 < b.y1 && a.y1 > b.y0
 // หมุดโต๊ะที่เน้น: ลองวางป้ายรอบโต๊ะ 6 ทิศ เลือกทิศที่ไม่บังโต๊ะอื่น (มีเส้นโยงไปที่โต๊ะ)
@@ -1389,26 +1477,39 @@ function bldAnchors(b: Item3d, yaw: number): [number, number, 'b' | 't'][] {
 /**
  * วางป้ายทุกตัว: หมุดโต๊ะที่เน้นก่อน แล้วเรียงตามความสำคัญ (ป้ายที่แสดงอยู่ได้เปรียบ +30 กันกระพริบตอนหมุน)
  * ป้ายที่ชนป้ายที่วางแล้ว/ปุ่มบนจอ/ล้นจอ = ซ่อน ; ใต้หลังคา = ซ่อน ; รหัสโต๊ะเล็กกว่า 7 px/ม. = ซ่อน ; เลขที่นั่งต้องซูมใกล้
+ * 08/12/2569 หมุดจุด "อยู่ตรงไหน" (lm): วางต่อจากหมุดโต๊ะของแขก แสดงเสมอเมื่อจุดอยู่ในจอ (ไม่ซ่อนเพราะชนกันเอง — แขกต้องเห็นครบทุกจุด)
+ *   หมุดโต๊ะของแขกเลี่ยงไม่ทับหมุดพวกนี้ (แบบหมุดทางเข้า) ; ป้ายอื่นหลบหมุด ; ป้ายชื่อของชิ้นเดียวกัน (hideObj) ซ่อน
  */
 export function layoutLabels(scene: Scene3d, lbs: LabelRt[], mine: MineRt | null, c: LabelCtx): void {
   const { st, f, Pv } = c
   const placed: Box[] = c.hud.slice()
   const roofed = (bi: number) => bi >= 0 && c.roofOn && !c.xray.has(bi)
   const hit = (r: Box, m: number, skip: readonly Box[] | null): boolean => { for (const q of placed) if (!(skip && skip.includes(q)) && r.x0 - m < q.x1 && r.x1 + m > q.x0 && r.y0 - m < q.y1 && r.y1 + m > q.y0) return true; return false }
-  // หมุดทางเข้าบนจอ (วางทีหลังหมุดของแขก) — หมุดของแขกเลี่ยงไม่ทับ
+  // หมุดทางเข้า + หมุดจุดที่เลือก บนจอ — หมุดของแขกเลี่ยงไม่ทับ
+  const pinBox = (l: LabelRt, q: Proj): Box => ({ x0: q.x - l.w / 2 - 2, y0: q.y - l.h + 5, x1: q.x + l.w / 2 + 2, y1: q.y + 9 })
   const gateBox: Box[] = []
   if (mine && scene.hl) {
     for (const l of lbs) {
-      if (l.spec.kind !== 'gate') continue
+      if (l.spec.kind !== 'gate' && l.spec.kind !== 'lm') continue
       const q = project(l.spec.x, l.spec.y, l.spec.z, st, f, Pv)
-      if (q) gateBox.push({ x0: q.x - l.w / 2 - 2, y0: q.y - l.h + 5, x1: q.x + l.w / 2 + 2, y1: q.y + 9 })
+      if (q) gateBox.push(pinBox(l, q))
     }
   }
   const hlSoft = mine && scene.hl ? placeMine(scene, mine, c, placed, gateBox) : null
+  // หมุดจุดที่เลือก: อยู่ในจอ = แสดงเสมอ แล้วจองที่ให้ป้ายอื่นหลบ
+  for (const l of lbs) {
+    if (l.spec.kind !== 'lm') continue
+    const q = project(l.spec.x, l.spec.y, l.spec.z, st, f, Pv)
+    if (!q || q.x < 0 || q.x > f.vw || q.y < 0 || q.y > f.vh) { l.on = false; continue }
+    l.on = true; l.x = q.x - l.w / 2; l.y = q.y - l.h + 7
+    placed.push(pinBox(l, q))
+  }
   type Alt = { p: Proj; an: 'b' | 't' } | null
   const cand: { pri: number; l: LabelRt; p: Proj | null; alts: Alt[] | null; k0: number }[] = []
   for (const l of lbs) {
     const s = l.spec
+    if (s.kind === 'lm') continue
+    if (s.kind === 'obj' && c.hideObj && c.hideObj.has(s.i)) { l.on = false; continue }
     let pri = s.pri, x = s.x, y = s.y, z = s.z
     if (s.kind === 'bld') {
       const own = s.own ?? -1

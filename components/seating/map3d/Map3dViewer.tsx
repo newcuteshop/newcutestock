@@ -11,6 +11,14 @@
 // - ข้อความบนจอเป็นภาษาไทยล้วน (หน้าแขกห้ามคำอังกฤษ — ชุดทดสอบ map3d ตรวจ)
 // - หลังร้านเปิดในทิศเดียวกับผัง 2 มิติของหลังร้าน (ตัวแก้ผัง/แท็บผัง/หน้าจัดที่นั่ง วาดแบบไม่หมุน) ; หน้าแขก = view_rot ของผัง
 // - error ตอนสร้างฉาก → onError ; error ใน render → ErrorBoundary ของ Map3dButton ; ตอนทำงาน (เฟรม/นิ้ว) → onError
+// - 08/12/2569 บอสสั่ง "ผังของแขกให้โชว์เป็น 3D เท่านั้นครับ ไม่ต้องมีปุ่มกดเปลี่ยนรูปแบบ" → variant="inline" = ผังในหน้าแขก
+//   (GuestMap3d.tsx เป็นตัววาง ; กรอบเต็มจอของปุ่ม "ดู 3 มิติ" เหลือแต่หลังร้าน — variant ไม่ส่ง = แบบเดิมทุกอย่าง) ต่างกัน:
+//   · ไม่ดึงโฟกัสไปที่ผังตอนเปิด (หน้าไม่กระโดด) ; คำอธิบายสี = แผงเปิดปิดทุกความกว้าง (กล่องผังกว้างแค่ ~720px บนคอมพิวเตอร์)
+//   · รอกล่องเข้าใกล้จอ (≤ 300px) ก่อนสร้างฉาก/ต่อ DOM — ผังทั้งหมดใต้ช่องค้นหาไม่กินเครื่องตอนแขกยังพิมพ์ชื่อ
+//   · คำแนะนำนิ้ว: นับเวลาเมื่อกล่องเห็นบนจอครึ่งหนึ่งแล้ว (เดิม 4 วิ นับตั้งแต่เปิด — ผังที่อยู่ล่างจอหมดเวลาก่อนแขกเลื่อนมาเห็น) ; แตะผัง = หายทันที
+//   · แถบล่าง: "โต๊ะของคุณ" · "ทั้งผัง" (กลับไปเห็นทั้งงาน — แทนปุ่ม "ดูผังทั้งหมด" ของผัง 2 มิติ) · "มุมบน" (กดซ้ำ = กลับมุมเอียง)
+//   · landmark (ปุ่ม "อยู่ตรงไหน") ส่งต่อให้ตัวขับ — เปลี่ยนจุดไม่สร้างฉากใหม่ ; ฉากสร้างใหม่เมื่อ source เปลี่ยน (โต๊ะ/ที่นั่ง/ผัง) — ตัวขับเดิมถูกทำลาย
+//   · onBuild = ก่อนสร้างฉาก/ต่อ DOM ; onFirstFrame = วาดเฟรมแรกแล้ว (ตัวกันหน้าเว็บดับซ้ำของหน้าแขก)
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { ITEM_CATALOG } from '@/lib/seatingItems'
 import { chairRadius, chairSlots } from '@/lib/seatingChairs'
@@ -64,32 +72,83 @@ const isNarrow = (): boolean => typeof window !== 'undefined' && typeof window.m
 const SVG = { viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeLinecap: 'round', 'aria-hidden': true, focusable: false } as const
 const IconX = () => (<svg {...SVG} strokeWidth={2.4}><path d="M6 6l12 12M18 6L6 18" /></svg>)
 
-interface ViewerProps { source: Map3dSource; onError: (e: unknown) => void; onHeading?: (h: Map3dHeading) => void }
+interface ViewerProps {
+  source: Map3dSource
+  onError: (e: unknown) => void
+  onHeading?: (h: Map3dHeading) => void
+  /** 'inline' = ผังในหน้าแขก (ดูหัวไฟล์) ; ไม่ส่ง = กรอบเต็มจอของปุ่ม "ดู 3 มิติ" */
+  variant?: 'modal' | 'inline'
+  /** ปุ่ม "อยู่ตรงไหน" ที่เลือกอยู่ (ผังในหน้า) */
+  landmark?: string | null
+  /** ก่อนสร้างฉาก/ต่อ DOM 3 มิติ */
+  onBuild?: () => void
+  /** วาดเฟรมแรกของฉากแล้ว */
+  onFirstFrame?: () => void
+  /** ชื่อผังสำหรับโปรแกรมอ่านหน้าจอ (ผังในหน้า: "ผังสถานที่จัดงาน เน้นโต๊ะ A21") */
+  ariaLabel?: string
+}
 
-export default function Map3dViewer({ source, onError, onHeading }: ViewerProps) {
-  const [scene, setScene] = useState<Scene3d | null>(null)
+const LOADING_TEXT = 'กำลังเปิดผัง 3 มิติ'
+
+export default function Map3dViewer({ source, onError, onHeading, variant = 'modal', landmark = null, onBuild, onFirstFrame, ariaLabel }: ViewerProps) {
+  const inline = variant === 'inline'
+  const [built, setBuilt] = useState<{ src: Map3dSource; scene: Scene3d } | null>(null)
+  // ผังในหน้า: สร้างฉากเมื่อกล่องเข้าใกล้จอ (กรอบเต็มจอ = ทันที)
+  const [near, setNear] = useState(!inline)
+  const holdRef = useRef<HTMLDivElement>(null)
   const errRef = useRef(onError)
   errRef.current = onError
-  // ยังไม่มีฉาก: รอให้กรอบ + ข้อความกำลังเปิดขึ้นจอก่อน (rAF → setTimeout) แล้วจึงสร้าง ; สำรอง 150ms กันแท็บที่ไม่วาด rAF
+  const buildRef = useRef(onBuild)
+  buildRef.current = onBuild
+  const ready = !!built && built.src === source
   useEffect(() => {
-    if (scene) return
+    if (near) return
+    const el = holdRef.current
+    if (!el || typeof IntersectionObserver !== 'function') { setNear(true); return }
+    const io = new IntersectionObserver(es => { if (es.some(e => e.isIntersecting)) setNear(true) }, { rootMargin: '300px 0px' })
+    io.observe(el)
+    return () => io.disconnect()
+  }, [near])
+  // ยังไม่มีฉาก (หรือ source เปลี่ยน): รอให้กรอบ + ข้อความกำลังเปิดขึ้นจอก่อน (rAF → setTimeout) แล้วจึงสร้าง ; สำรอง 150ms กันแท็บที่ไม่วาด rAF
+  useEffect(() => {
+    if (ready || !near) return
     let done = false, t1: ReturnType<typeof setTimeout> | undefined
     const go = (): void => {
       if (done) return
       done = true
-      try { setScene(sceneFor(source)) } catch (e) { errRef.current(e) }
+      try {
+        buildRef.current?.()
+        setBuilt({ src: source, scene: sceneFor(source) })
+      } catch (e) { errRef.current(e) }
     }
     const raf = requestAnimationFrame(() => { t1 = setTimeout(go, 0) })
     const t2 = setTimeout(go, 150)
     return () => { done = true; cancelAnimationFrame(raf); clearTimeout(t1); clearTimeout(t2) }
-  }, [scene, source])
-  if (!scene) {
-    return <div className="flex flex-1 touch-none items-center justify-center bg-[#FAF7F3] text-[15px] text-[#5E5245]" role="status">กำลังเปิดผัง 3 มิติ</div>
+  }, [ready, near, source])
+  if (!built || !ready) {
+    // ผังในหน้า: ไม่กันนิ้ว (ปัดผ่านกล่องที่ยังโหลดอยู่ = เลื่อนหน้าได้)
+    return <div ref={holdRef} className={'flex flex-1 items-center justify-center bg-[#FAF7F3] text-[15px] text-[#5E5245]' + (inline ? '' : ' touch-none')} role="status">{LOADING_TEXT}</div>
   }
-  return <Map3dScene scene={scene} guest={source.kind === 'guest'} onError={onError} onHeading={onHeading} />
+  return (
+    <Map3dScene
+      scene={built.scene} guest={source.kind === 'guest'} inline={inline} landmark={landmark}
+      onError={onError} onHeading={onHeading} onFirstFrame={onFirstFrame} ariaLabel={ariaLabel}
+    />
+  )
 }
 
-function Map3dScene({ scene, guest, onError, onHeading }: { scene: Scene3d; guest: boolean; onError: (e: unknown) => void; onHeading?: (h: Map3dHeading) => void }) {
+interface SceneProps {
+  scene: Scene3d
+  guest: boolean
+  inline: boolean
+  landmark: string | null
+  onError: (e: unknown) => void
+  onHeading?: (h: Map3dHeading) => void
+  onFirstFrame?: () => void
+  ariaLabel?: string
+}
+
+function Map3dScene({ scene, guest, inline, landmark, onError, onHeading, onFirstFrame, ariaLabel }: SceneProps) {
   const legend = useMemo(() => ({ rows: legendRows().filter(r => scene.hl || !r.text.startsWith('โต๊ะของคุณ')), floor: floorSwatches() }), [scene])
   const rootRef = useRef<HTMLDivElement>(null)
   const stageRef = useRef<HTMLDivElement>(null)
@@ -102,11 +161,19 @@ function Map3dScene({ scene, guest, onError, onHeading }: { scene: Scene3d; gues
   errRef.current = onError
   const headRef = useRef(onHeading)
   headRef.current = onHeading
+  const frameRef = useRef(onFirstFrame)
+  frameRef.current = onFirstFrame
+  const lmRef = useRef(landmark)
+  lmRef.current = landmark
+  // ผังในหน้า: คำอธิบายสีเป็นแผงเปิดปิดลอยทับทุกความกว้าง
+  const narrow = (): boolean => inline || isNarrow()
   const [view, setView] = useState<EngineView>({ top: false, rotated: false })
-  const [legOpen, setLegOpen] = useState(() => !isNarrow())
+  const [legOpen, setLegOpen] = useState(() => !narrow())
   const legOpenRef = useRef(legOpen)
   legOpenRef.current = legOpen
   const [hint, setHint] = useState(true)
+  // ผังในหน้า: เริ่มนับเวลาคำแนะนำเมื่อกล่องผังเห็นบนจออย่างน้อยครึ่งหนึ่ง ; กรอบเต็มจอ = เห็นทันที
+  const [seen, setSeen] = useState(!inline)
   const [info, setInfo] = useState<string | null>(null)
   const touch = useMemo(() => typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches, [])
   const srId = useId()
@@ -118,27 +185,45 @@ function Map3dScene({ scene, guest, onError, onHeading }: { scene: Scene3d; gues
     try {
       eng = createEngine({
         stage, world, labels, scene, hudRoot: root,
-        legendOver: () => legOpenRef.current && isNarrow(),
+        legendOver: () => legOpenRef.current && narrow(),
         onView: v => setView(p => (p.top === v.top && p.rotated === v.rotated ? p : v)),
         onTap: t => setInfo(t),
         onInteract: () => setHint(false),
         onError: e => errRef.current(e),
+        inline,
+        landmark: lmRef.current,
+        onFirstFrame: () => frameRef.current?.(),
       })
     } catch (e) {
       errRef.current(e)
       return
     }
     engRef.current = eng
-    stage.focus({ preventScroll: true })
+    // กรอบเต็มจอ: โฟกัสที่ผัง (คีย์บอร์ดใช้ได้ทันที) ; ผังในหน้า: ไม่ดึงโฟกัส (หน้าไม่กระโดด — แขกกด Tab/คลิกเองได้)
+    if (!inline) stage.focus({ preventScroll: true })
     return () => { eng?.destroy(); engRef.current = null }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- inline คงที่ตลอดอายุของผัง
   }, [scene])
 
-  // คำแนะนำหายเองใน 4 วินาที (หรือเมื่อแตะแผนที่)
+  // ปุ่ม "อยู่ตรงไหน" เปลี่ยน → ตัวขับเน้นจุดใหม่ + ขยับกล้อง (ค่าเดิม = ไม่ทำอะไร — ตอนเปิดส่งไปกับ createEngine แล้ว)
+  useEffect(() => { engRef.current?.setLandmark(landmark ?? null) }, [landmark])
+
+  // ผังในหน้า: กล่องเห็นบนจอครึ่งหนึ่ง = แขกเห็นคำแนะนำแล้ว เริ่มนับเวลา
   useEffect(() => {
-    if (!hint) return
-    const t = setTimeout(() => setHint(false), 4000)
+    if (seen) return
+    const el = rootRef.current
+    if (!el || typeof IntersectionObserver !== 'function') { setSeen(true); return }
+    const io = new IntersectionObserver(es => { if (es.some(e => e.isIntersecting)) setSeen(true) }, { threshold: 0.5 })
+    io.observe(el)
+    return () => io.disconnect()
+  }, [seen])
+
+  // คำแนะนำหายเองใน 4 วินาที (ผังในหน้า 6 วินาทีหลังเห็นบนจอ) หรือเมื่อแตะแผนที่
+  useEffect(() => {
+    if (!hint || !seen) return
+    const t = setTimeout(() => setHint(false), inline ? 6000 : 4000)
     return () => clearTimeout(t)
-  }, [hint])
+  }, [hint, seen, inline])
 
   // ปุ่ม/แผงบนแผนที่เปลี่ยน → ป้ายหลบใหม่
   useLayoutEffect(() => { engRef.current?.hudChanged() }, [legOpen, hint, info, view.rotated])
@@ -150,17 +235,20 @@ function Map3dScene({ scene, guest, onError, onHeading }: { scene: Scene3d; gues
   const setLegend = (open: boolean): void => {
     setLegOpen(open)
     requestAnimationFrame(() => {
-      if (open && isNarrow()) legCloseRef.current?.focus({ preventScroll: true })
+      if (open && narrow()) legCloseRef.current?.focus({ preventScroll: true })
       else if (!open) legBtnRef.current?.focus({ preventScroll: true })
     })
   }
   const hl = scene.hl
   const srText = hl
-    ? (hl.codeText ? 'โต๊ะของคุณคือ ' + hl.codeText : hl.title) + ' มีกรอบสีแดงขาวและหมุดสีแดงในแผนผัง ใช้ปุ่ม "โต๊ะของคุณ" เพื่อซูมไปที่โต๊ะ'
-    : 'ใช้ปุ่มซูม หมุน มุมบน และมุมเอียง เพื่อดูแผนผัง'
+    ? (hl.codeText ? 'โต๊ะของคุณคือ ' + hl.codeText : hl.title) + ' มีกรอบสีแดงขาวและหมุดสีแดงในแผนผัง ใช้ปุ่ม "โต๊ะของคุณ" เพื่อซูมไปที่โต๊ะ' + (inline ? ' และปุ่ม "ทั้งผัง" เพื่อดูทั้งงาน' : '')
+    : inline ? 'ใช้ปุ่มซูม หมุน ทั้งผัง และมุมบน เพื่อดูแผนผัง' : 'ใช้ปุ่มซูม หมุน มุมบน และมุมเอียง เพื่อดูแผนผัง'
+  const hintText = touch
+    ? 'นิ้วเดียว = เลื่อน · สองนิ้ว = ซูม/หมุน · สองนิ้วลากขึ้นลง = เอียง'
+    : inline ? 'ลากเมาส์ = เลื่อน · คลิกขวาลาก = หมุน/เอียง · ปุ่ม + − = ซูม' : 'ลากเมาส์ = เลื่อน · คลิกขวาลาก = หมุน/เอียง · ล้อเมาส์ = ซูม'
 
   return (
-    <div className="m3d-v" ref={rootRef}>
+    <div className={inline ? 'm3d-v inl' : 'm3d-v'} ref={rootRef}>
       <style>{M3D_CSS}</style>
       <div className="m3d-wrap">
         <aside className="m3d-legend" id={srId + 'leg'} aria-label="คำอธิบายสี" hidden={!legOpen} data-hud="">
@@ -196,7 +284,7 @@ function Map3dScene({ scene, guest, onError, onHeading }: { scene: Scene3d; gues
           tabIndex={0}
           role="application"
           aria-roledescription="แผนผัง 3 มิติ"
-          aria-label="แผนผังสถานที่จัดงานแบบ 3 มิติ"
+          aria-label={inline && ariaLabel ? ariaLabel + ' แบบ 3 มิติ' : 'แผนผังสถานที่จัดงานแบบ 3 มิติ'}
           aria-describedby={srId}
         >
           <div ref={worldRef} className="m3d-world" />
@@ -225,7 +313,7 @@ function Map3dScene({ scene, guest, onError, onHeading }: { scene: Scene3d; gues
             </button>
           </div>
           <div className="m3d-hint" hidden={!hint || !!info} data-hud="">
-            {touch ? 'นิ้วเดียว = เลื่อน · สองนิ้ว = ซูม/หมุน · สองนิ้วลากขึ้นลง = เอียง' : 'ลากเมาส์ = เลื่อน · คลิกขวาลาก = หมุน/เอียง · ล้อเมาส์ = ซูม'}
+            {hintText}
           </div>
           <div className="m3d-info" hidden={!info} data-hud="" aria-live="polite">
             <span>{info}</span>
@@ -243,14 +331,22 @@ function Map3dScene({ scene, guest, onError, onHeading }: { scene: Scene3d; gues
             โต๊ะของคุณ
           </button>
         )}
-        <button className="m3d-btn" type="button" aria-pressed={view.top} onClick={() => eng()?.top()}>
+        {inline && (
+          <button className="m3d-btn" type="button" onClick={() => eng()?.tilt()}>
+            <svg {...SVG} strokeWidth={2} strokeLinejoin="round"><path d="M4 9V5a1 1 0 0 1 1-1h4M15 4h4a1 1 0 0 1 1 1v4M20 15v4a1 1 0 0 1-1 1h-4M9 20H5a1 1 0 0 1-1-1v-4" /></svg>
+            ทั้งผัง
+          </button>
+        )}
+        <button className="m3d-btn" type="button" aria-pressed={view.top} onClick={() => (inline && view.top ? eng()?.tilt() : eng()?.top())}>
           <svg {...SVG} strokeWidth={2}><rect x="4" y="4" width="16" height="16" rx="2" /><path d="M4 12h16M12 4v16" /></svg>
           มุมบน
         </button>
-        <button className="m3d-btn" type="button" aria-pressed={!view.top} onClick={() => eng()?.tilt()}>
-          <svg {...SVG} strokeWidth={2} strokeLinejoin="round"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z" /><path d="M12 12l8-4.5M12 12v9M12 12L4 7.5" /></svg>
-          มุมเอียง
-        </button>
+        {!inline && (
+          <button className="m3d-btn" type="button" aria-pressed={!view.top} onClick={() => eng()?.tilt()}>
+            <svg {...SVG} strokeWidth={2} strokeLinejoin="round"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z" /><path d="M12 12l8-4.5M12 12v9M12 12L4 7.5" /></svg>
+            มุมเอียง
+          </button>
+        )}
       </nav>
     </div>
   )

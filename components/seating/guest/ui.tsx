@@ -18,6 +18,12 @@ export const ICON_BTN =
   'inline-flex h-11 w-11 items-center justify-center rounded-lg border border-gray-300 bg-white text-gray-800 hover:bg-gray-50 ' +
   'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600 disabled:opacity-50'
 export const LABEL = 'mb-1.5 block text-sm text-gray-700'
+/**
+ * ความสูงกล่องผัง 3 มิติของหน้าแขก (รวมแถบปุ่มล่าง ~60px) — 08/12/2569 ; โครงรอโหลด (GuestApp, loading.tsx) ใช้ขนาดเดียวกัน
+ * 66dvh: iPhone ในแอป LINE (จอใช้ได้ ~750px) = ~495px → พื้นที่ผัง ~435px ≥ ผัง 2 มิติเดิม (56dvh) และยังเหลือหน้าเว็บนอกกล่อง ≥ 1/3 จอไว้ปัดเลื่อนหน้า
+ * 620px: จอสูง (iPad/คอมพิวเตอร์) ไม่ให้กล่องยาวเกิน ; min 360px: มือถือแนวนอน/จอเตี้ยยังเห็นผังพอใช้ (ปัดเลื่อนหน้าที่ขอบซ้ายขวาของการ์ด)
+ */
+export const MAP3D_BOX = 'h-[min(66dvh,620px)] min-h-[360px]'
 export const CARD = 'rounded-xl border border-gray-200 bg-white'
 
 type IconName = 'search' | 'refresh' | 'share' | 'fit' | 'target' | 'plus' | 'minus' | 'qr' | 'alert' | 'check' | 'back' | 'pin' | 'clock' | 'wifi'
