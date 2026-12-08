@@ -121,6 +121,38 @@ export default async function (t) {
     t.ok(v.includes('(ใจ)'), 'ชื่อเล่นอยู่ใต้ชื่อ')
   })
 
+  t.test('ชื่อซ้ำ: ป้ายเป็นปุ่มดร็อปดาวน์ (ปิดอยู่) · กางแล้วเห็นทุกรายการ + จุดต่าง + ปุ่มแก้ไข', async () => {
+    const { DupPanel } = await t.load('components/seating/guests/GuestList.tsx')
+    const { dupNameGroups, dupNameCounts } = await t.load('lib/seatingSearch.ts')
+    const d1 = party('แชมป์', { table_id: 'tA1', rsvp: 'yes', phone: '0812345678', created_at: '2026-12-01T03:00:00Z' })
+    const d2 = party('แชมป์', { side: 'bride', nickname: 'แชมป์เล็ก', source: 'rsvp_open', created_at: '2026-12-05T10:30:00Z' })
+    const all = [...parties, d1, d2]
+    const dupGroups = dupNameGroups(all)
+    const gm = new Map(groups.map(g => [g.id, g]))
+    const html = await render(h(GuestList, {
+      rows: [d1, d2], resetKey: 'k', doc: layout, groupsById: gm, selected: new Set(),
+      onToggle() {}, onToggleAll() {}, onOpen() {}, onPickTable() {}, pending: new Set(), dups: dupNameCounts(all), dupGroups, prio, info, locked: false,
+    }))
+    const btns = html.match(/<button[^>]*aria-expanded="false"[^>]*>[\s\S]*?<\/button>/g) ?? []
+    t.eq(btns.filter(b => text(b).includes('ชื่อซ้ำ 2 รายการ')).length, 2, 'ป้ายชื่อซ้ำเป็นปุ่ม aria-expanded=false ทั้ง 2 แถว')
+    t.ok(btns.every(b => /aria-controls="dup-/.test(b)), 'ปุ่มชี้ไปที่แผงรายการซ้ำ')
+    t.ok(!html.includes('รายการที่ 1'), 'ยังไม่กาง = ไม่มีแผง')
+    const opened = []
+    const panel = text(await render(h(DupPanel, { id: 'dup-x', self: d2, rows: dupGroups.get(d2.id), groupsById: gm, infoSet: info, locked: false, onOpen: p => opened.push(p.id) })))
+    t.ok(panel.includes('รายการที่ 1') && panel.includes('รายการที่ 2'), 'เห็นทุกรายการ')
+    t.eq((panel.match(/แถวนี้/g) ?? []).length, 1, 'บอกว่ารายการไหนคือแถวนี้')
+    t.ok(/รายการที่ 2 แถวนี้/.test(panel), 'แถวนี้ = รายการที่ 2')
+    t.ok(panel.includes('โต๊ะ A1') && panel.includes('ยังไม่มีโต๊ะ'), 'โต๊ะของแต่ละรายการ')
+    t.ok(panel.includes('โทร 0812345678'), 'เบอร์โทร')
+    t.ok(panel.includes('(แชมป์เล็ก)'), 'ชื่อเล่น')
+    t.ok(panel.includes('แขกลงชื่อเองจากลิงก์') && panel.includes('นำเข้าจากไฟล์'), 'เพิ่มจากไหน')
+    t.ok(panel.includes('เจ้าบ่าว') && panel.includes('เจ้าสาว'), 'ฝ่าย')
+    t.eq((panel.match(/แก้ไข/g) ?? []).length, 2, 'ปุ่มแก้ไขทุกรายการ')
+    t.ok(panel.includes('คนเดียวกัน') && panel.includes('คนละคน'), 'คำแนะนำ ลบ/แก้ชื่อ')
+    const locked = text(await render(h(DupPanel, { id: 'dup-y', self: d1, rows: dupGroups.get(d1.id), groupsById: gm, infoSet: info, locked: true, onOpen() {} })))
+    t.ok(!locked.includes('แก้ไข') && (locked.match(/ดู/g) ?? []).length >= 2, 'งานล็อก = ปุ่ม "ดู"')
+  })
+
   t.test('หน้าต่างเลือกโต๊ะ: ทั้งกลุ่ม (N คน) · แนะนำตามไฟล์ก่อน + กลุ่มเดียวกัน · แบ่งโซน · ที่ว่าง', async () => {
     const somsri = parties[1]
     const html = await render(inStore(h(TablePicker, { ids: [somsri.id], prio, info, onPick() {}, onClose() {}, locked: false })))

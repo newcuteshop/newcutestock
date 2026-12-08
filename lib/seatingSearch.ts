@@ -115,3 +115,20 @@ export function dupNameCounts(rows: readonly { id: string; name: string }[]): Ma
   })
   return out
 }
+
+/** แขกที่ชื่อซ้ำทุกตัวอักษร → id → ทุกรายการที่ใช้ชื่อนี้ (รวมตัวเอง เรียงตามลำดับเดิม, ≥ 2) — ใช้เปิดดู/แก้รายการที่ซ้ำกัน (08/12/2569) */
+export function dupNameGroups<T extends { id: string; name: string }>(rows: readonly T[]): Map<string, readonly T[]> {
+  const byKey = new Map<string, T[]>()
+  for (const r of rows) {
+    const k = exactNameKey(r.name)
+    if (!k) continue
+    const list = byKey.get(k)
+    if (list) list.push(r)
+    else byKey.set(k, [r])
+  }
+  const out = new Map<string, readonly T[]>()
+  byKey.forEach(list => {
+    if (list.length > 1) for (const r of list) out.set(r.id, list)
+  })
+  return out
+}

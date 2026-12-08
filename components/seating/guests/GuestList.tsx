@@ -6,11 +6,16 @@
 // - ช่องติ๊กทุกแถว (44px) + ติ๊กหัวตาราง = เลือกทั้งหมดที่กรองอยู่ (ไม่ใช่แค่ที่แสดง) ; หัวตารางติดบนเวลาเลื่อน
 // - แสดงทีละ 150 แถว เลื่อนใกล้ท้ายแล้วเติมเอง (แขก 800+ ไม่หน่วง) ; แถว memo — จัดโต๊ะ 1 คนวาดใหม่แค่แถวนั้น
 // - ไม่รีเซ็ตจำนวนที่แสดงเมื่อแถวหายจากรายการ (จัดโต๊ะแล้วหายจากตัวกรอง "ยังไม่มีโต๊ะ") — รีเซ็ตเฉพาะเมื่อเปลี่ยนตัวกรอง/คำค้น/การเรียง
+// 08/12/2569 บอส "ชื่อนี้ซ้ำกับอะไร ... มีชื่อซ้ำต้องมีปุ่มกดเป็นดร็อปดาวน์ลงมา เพื่อจะได้เข้าไปแก้ไขได้":
+// - ป้าย "ชื่อซ้ำ N รายการ ▾" เป็นปุ่ม → กางรายการทุกรายการที่ชื่อเดียวกัน (รวมรายการนี้) ใต้แถว
+//   แต่ละรายการบอกจุดต่าง (ชื่อเล่น/กลุ่ม/ฝ่าย/คน/ตอบรับ/โต๊ะ/เบอร์/หมายเหตุ/เพิ่มจากไหน เมื่อไร) + ปุ่ม "แก้ไข" (หน้าต่างแขกเดิม — แก้ชื่อ/ลบได้)
 import { memo, useEffect, useRef, useState } from 'react'
 import clsx from 'clsx'
+import { AlertTriangle, ChevronDown, Pencil } from 'lucide-react'
 import type { LayoutDoc, SeatGroup, SeatParty } from '@/lib/seating'
+import { formatThaiDateTime } from '@/lib/format'
 import { CheckinTick, FlagChips, GroupDot, PriorityBadge, RsvpChip, SideTag, sizeText } from './partyBits'
-import { noteWithoutPriority } from './guestUx'
+import { TONE, noteWithoutPriority } from './guestUx'
 import { seatTextOf } from './chairMoves'
 import TableButton, { type TableInfo, type TableInfoSet } from './TableButton'
 
@@ -31,6 +36,8 @@ export interface GuestListProps {
   pending: ReadonlySet<string>
   /** แขกที่ชื่อซ้ำทุกตัวอักษร → จำนวนรายการที่ใช้ชื่อนี้ */
   dups?: ReadonlyMap<string, number>
+  /** แขกที่ชื่อซ้ำทุกตัวอักษร → ทุกรายการที่ใช้ชื่อนี้ (dupNameGroups — จากแขกทั้งงาน ไม่ใช่แค่ที่กรองอยู่) */
+  dupGroups?: ReadonlyMap<string, readonly SeatParty[]>
   prio: ReadonlyMap<string, string>
   info: TableInfoSet
   locked: boolean
@@ -99,6 +106,9 @@ export default function GuestList(props: GuestListProps) {
             selected={selected.has(p.id)}
             pending={props.pending.has(p.id)}
             dup={props.dups?.get(p.id)}
+            dupRows={props.dupGroups?.get(p.id)}
+            groupsById={props.groupsById}
+            infoSet={props.info}
             prio={props.prio.get(p.id)}
             info={p.table_id ? props.info.byId.get(p.table_id) : undefined}
             doc={props.doc}
@@ -122,13 +132,16 @@ export default function GuestList(props: GuestListProps) {
 }
 
 const GuestRow = memo(function GuestRow({
-  p, group, selected, pending, dup, prio, info, doc, locked, onToggle, onOpen, onPickTable,
+  p, group, selected, pending, dup, dupRows, groupsById, infoSet, prio, info, doc, locked, onToggle, onOpen, onPickTable,
 }: {
   p: SeatParty
   group: SeatGroup | undefined
   selected: boolean
   pending: boolean
   dup: number | undefined
+  dupRows: readonly SeatParty[] | undefined
+  groupsById: ReadonlyMap<string, SeatGroup>
+  infoSet: TableInfoSet
   prio: string | undefined
   info: TableInfo | undefined
   doc: LayoutDoc | null
@@ -139,6 +152,10 @@ const GuestRow = memo(function GuestRow({
 }) {
   const note = noteWithoutPriority(p.note)
   const seat = p.table_id && p.chairs ? seatTextOf(doc, p) : ''
+  const [dupOpen, setDupOpen] = useState(false)
+  const dupList = dupRows && dupRows.length > 1 ? dupRows : undefined
+  const showDups = dupOpen && !!dupList
+  const dupPanelId = `dup-${p.id}`
   return (
     <li
       className={clsx(
@@ -166,7 +183,7 @@ const GuestRow = memo(function GuestRow({
             {note && <span className="min-w-0 max-w-full truncate" title={note}>{note}</span>}
           </p>
         )}
-        <FlagsLine p={p} dup={dup} />
+        <FlagsLine p={p} dup={dup} dupCount={dupList?.length} dupOpen={showDups} dupPanelId={dupPanelId} onDupToggle={() => setDupOpen(o => !o)} />
       </div>
 
       <div className="col-start-3 row-start-1 w-[9.25rem] sm:w-[11rem] lg:col-start-6 lg:w-auto">
@@ -180,17 +197,99 @@ const GuestRow = memo(function GuestRow({
         </span>
         <span className="lg:col-start-5 lg:row-start-1"><RsvpChip p={p} /></span>
       </div>
+
+      {showDups && dupList && (
+        <DupPanel id={dupPanelId} self={p} rows={dupList} groupsById={groupsById} infoSet={infoSet} locked={locked} onOpen={onOpen} />
+      )}
     </li>
   )
 })
 
-function FlagsLine({ p, dup }: { p: SeatParty; dup: number | undefined }) {
+function FlagsLine({ p, dup, dupCount, dupOpen, dupPanelId, onDupToggle }: {
+  p: SeatParty
+  dup: number | undefined
+  /** มีรายการที่ชื่อซ้ำให้กางดู → ป้ายชื่อซ้ำเป็นปุ่มดร็อปดาวน์ (ไม่มี = ป้ายธรรมดาแบบเดิม) */
+  dupCount: number | undefined
+  dupOpen: boolean
+  dupPanelId: string
+  onDupToggle: () => void
+}) {
   const has = (dup && dup > 1) || p.needs_review || p.vip || p.no_pork || p.vegetarian || p.allergy || p.high_chair > 0 || p.wheelchair || p.checked_in_at
   if (!has) return null
   return (
     <div className="flex flex-wrap gap-1 pt-0.5">
-      <FlagChips p={p} compact dup={dup} />
+      {dupCount && (
+        <button
+          type="button"
+          className={clsx('chip max-w-full cursor-pointer [@media(hover:hover)]:hover:bg-orange-100 [@media(pointer:coarse)]:min-h-[2.25rem]', dupOpen ? TONE.dup.on : TONE.dup.chip)}
+          aria-expanded={dupOpen}
+          aria-controls={dupPanelId}
+          onClick={onDupToggle}
+          title="ดูรายการที่ชื่อซ้ำกัน"
+        >
+          <AlertTriangle size={13} strokeWidth={2.4} aria-hidden="true" className="-ml-0.5 shrink-0" />
+          <span className="truncate">ชื่อซ้ำ {dupCount} รายการ</span>
+          <ChevronDown size={14} strokeWidth={2.4} aria-hidden="true" className={clsx('-mr-0.5 shrink-0 transition-transform', dupOpen && 'rotate-180')} />
+        </button>
+      )}
+      <FlagChips p={p} compact dup={dupCount ? undefined : dup} />
       <CheckinTick p={p} />
+    </div>
+  )
+}
+
+const SOURCE_TEXT: Record<SeatParty['source'], string> = {
+  staff: 'ทีมงานเพิ่ม',
+  import: 'นำเข้าจากไฟล์',
+  walkin: 'เพิ่มหน้างาน',
+  rsvp_open: 'แขกลงชื่อเองจากลิงก์',
+}
+
+/** รายการที่ชื่อซ้ำกัน (กางใต้แถว) — บอกจุดต่างของแต่ละรายการ + ปุ่มแก้ไข (เปลี่ยนชื่อ/ลบ ในหน้าต่างแขกเดิม) */
+export function DupPanel({ id, self, rows, groupsById, infoSet, locked, onOpen }: {
+  id: string
+  self: SeatParty
+  rows: readonly SeatParty[]
+  groupsById: ReadonlyMap<string, SeatGroup>
+  infoSet: TableInfoSet
+  locked: boolean
+  onOpen: (p: SeatParty) => void
+}) {
+  return (
+    <div id={id} className="col-span-full row-start-3 mt-1 rounded-lg border border-orange-200 bg-orange-50/70 p-2 lg:row-start-2 lg:mb-1 lg:mt-0">
+      <p className="px-1 pb-2 text-xs leading-relaxed text-orange-900">
+        ชื่อ <b>“{self.name}”</b> มี {rows.length} รายการ — ถ้าเป็น<b>คนเดียวกัน</b> ให้ลบรายการที่ซ้ำ · ถ้าเป็น<b>คนละคน</b> ให้แก้ชื่อให้ต่างกัน (เช่น เติมนามสกุลหรือชื่อเล่น)
+      </p>
+      <ol className="space-y-1.5">
+        {rows.map((d, i) => {
+          const g = d.group_id ? groupsById.get(d.group_id) : undefined
+          const t = d.table_id ? infoSet.byId.get(d.table_id) : undefined
+          const note = noteWithoutPriority(d.note)
+          const me = d.id === self.id
+          return (
+            <li key={d.id} className={clsx('flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-md border bg-white px-2.5 py-2 text-sm', me ? 'border-orange-300' : 'border-gray-200')}>
+              <span className="flex min-w-0 items-center gap-1.5">
+                <span className="whitespace-nowrap font-semibold text-gray-900">รายการที่ {i + 1}</span>
+                {me && <span className={clsx('chip', TONE.dup.chip)}>แถวนี้</span>}
+              </span>
+              <span className="min-w-0 font-medium text-gray-900">
+                {d.name}{d.nickname && <span className="font-normal text-gray-700"> ({d.nickname})</span>}
+              </span>
+              <SideTag side={d.side} />
+              {g && <span className="min-w-0 text-xs text-gray-700"><GroupDot group={g} /></span>}
+              <span className="whitespace-nowrap tabular-nums text-gray-800">{sizeText(d)} คน</span>
+              <RsvpChip p={d} />
+              <span className="whitespace-nowrap text-gray-800">{t ? `โต๊ะ ${t.code}` : 'ยังไม่มีโต๊ะ'}</span>
+              {d.phone && <span className="whitespace-nowrap tabular-nums text-gray-700">โทร {d.phone}</span>}
+              {note && <span className="min-w-0 max-w-full truncate text-xs text-gray-600" title={note}>{note}</span>}
+              <span className="whitespace-nowrap text-xs text-gray-500">{SOURCE_TEXT[d.source] ?? ''} · {formatThaiDateTime(d.created_at)}</span>
+              <button type="button" className="btn-secondary ml-auto !min-h-[2.25rem] !px-3 !py-1 text-sm" onClick={() => onOpen(d)}>
+                <Pencil size={14} aria-hidden="true" />{locked ? 'ดู' : 'แก้ไข'}
+              </button>
+            </li>
+          )
+        })}
+      </ol>
     </div>
   )
 }

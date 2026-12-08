@@ -36,7 +36,7 @@ import {
   type GuestFacets, type SeatSnap,
 } from './guestUx'
 import { partyWords, tableCodeMap } from './partyBits'
-import { dupNameCounts } from '@/lib/seatingSearch'
+import { dupNameCounts, dupNameGroups } from '@/lib/seatingSearch'
 import { useSeatAssign } from './useAssign'
 
 type Dlg =
@@ -92,6 +92,7 @@ export default function GuestsTab(props: { active: boolean }): JSX.Element {
   const info = useTableInfo(event?.layout)
   const words = useMemo(() => new Map(parties.map(p => [p.id, partyWords(p)])), [parties])
   const dups = useMemo(() => dupNameCounts(parties), [parties])
+  const dupGroups = useMemo(() => dupNameGroups(parties), [parties])
   const prio = useMemo(() => {
     const m = new Map<string, string>()
     for (const p of parties) {
@@ -329,6 +330,7 @@ export default function GuestsTab(props: { active: boolean }): JSX.Element {
               onPickTable={pickTable}
               pending={pending}
               dups={dups}
+              dupGroups={dupGroups}
               prio={prio}
               info={info}
               locked={locked}
