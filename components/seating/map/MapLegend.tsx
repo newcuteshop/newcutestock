@@ -163,7 +163,7 @@ function MapLegend({ items, mode, mine = false, mineText, layout = 'full', varia
   const [open, setOpen] = useState(false)
   const plan = mapPlan(items)
   const input = useMemo<LegendInput>(
-    () => ({ kinds: plan.kinds, surfaces: plan.surfaces, letters: plan.letters, hasHead: plan.hasHead, types: plan.types, letterNames: plan.letterNames }),
+    () => ({ kinds: plan.kinds, surfaces: plan.legendSurfaces, letters: plan.letters, hasHead: plan.hasHead, types: plan.types, letterNames: plan.letterNames }),
     [plan],
   )
   const groups = useMemo(() => {
@@ -175,7 +175,7 @@ function MapLegend({ items, mode, mine = false, mineText, layout = 'full', varia
     [mode, groups, input],
   )
   const letters = useMemo(() => (['A', 'B', 'C', 'D', 'E', 'F'] as AccentKey[]).filter(l => plan.letters.has(l)), [plan])
-  const patKeys = useMemo(() => [...Array.from(plan.surfaces), ...(groups.some(g => g.rows.some(r => r.key === 'water')) ? ['water'] : [])].sort().join(','), [plan, groups])
+  const patKeys = useMemo(() => [...Array.from(plan.legendSurfaces), ...(groups.some(g => g.rows.some(r => r.key === 'water')) ? ['water'] : [])].sort().join(','), [plan, groups])
   if (!groups.length) return null
 
   const stripEl = strip.length > 0 && (

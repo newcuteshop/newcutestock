@@ -33,6 +33,13 @@ export type SeatItemType = 'table' | 'stage' | 'aisle' | 'arch' | 'dance-floor' 
   | 'led-screen' | 'speaker' | 'dj' | 'buffet' | 'food-station' | 'bar' | 'dessert' | 'refill' | 'dish-return' | 'cake'
   | 'registration' | 'gift' | 'souvenir' | 'guestbook' | 'sign' | 'entrance' | 'exit' | 'emergency-exit' | 'restroom' | 'parking'
   | 'kitchen' | 'cashier' | 'smoking' | 'playground' | 'building' | 'wall' | 'pillar' | 'door' | 'tree' | 'plant' | 'water' | 'zone' | 'label'
+  // 08/12/2569 +50 ชนิด (supabase-fix-16-seating-more-items.sql)
+  | 'road' | 'garden-path' | 'lawn' | 'flower-bed' | 'fence' | 'gate' | 'fountain' | 'bench' | 'umbrella' | 'tent' | 'pavilion' | 'bridge'
+  | 'lamp-post' | 'string-lights' | 'palm'
+  | 'window' | 'stairs' | 'ramp' | 'elevator' | 'canopy' | 'partition' | 'room' | 'storeroom'
+  | 'counter' | 'hand-sink' | 'fridge' | 'water-station' | 'ice-bucket' | 'trash' | 'staff-point' | 'grill' | 'service-station' | 'high-chair' | 'coffee'
+  | 'money-gate' | 'altar' | 'elders-seat' | 'bride-room' | 'prewedding' | 'podium' | 'band' | 'champagne' | 'wedding-car' | 'bouquet-toss'
+  | 'first-aid' | 'nursing-room' | 'charging' | 'security' | 'generator' | 'cooling-fan'
 export type SeatLandmark = 'restroom' | 'food' | 'drinks' | 'photo' | 'stage' | 'registration' | 'parking' | 'exit' | 'entrance'
 
 export interface LayoutItem {
@@ -157,6 +164,13 @@ const ITEM_TYPE_LIST: readonly SeatItemType[] = [
   'entrance', 'exit', 'emergency-exit', 'restroom', 'parking', 'kitchen', 'cashier', 'smoking', 'playground',
   'building', 'wall', 'pillar', 'door', 'tree', 'plant', 'water',
   'zone', 'label',
+  // 08/12/2569 +50 ชนิด (ต่อท้าย ลำดับเดียวกับ SEAT_ITEM_TYPES และ public.seat_item_types() ของ fix-16)
+  'road', 'garden-path', 'lawn', 'flower-bed', 'fence', 'gate', 'fountain', 'bench', 'umbrella', 'tent', 'pavilion', 'bridge',
+  'lamp-post', 'string-lights', 'palm',
+  'window', 'stairs', 'ramp', 'elevator', 'canopy', 'partition', 'room', 'storeroom',
+  'counter', 'hand-sink', 'fridge', 'water-station', 'ice-bucket', 'trash', 'staff-point', 'grill', 'service-station', 'high-chair', 'coffee',
+  'money-gate', 'altar', 'elders-seat', 'bride-room', 'prewedding', 'podium', 'band', 'champagne', 'wedding-car', 'bouquet-toss',
+  'first-aid', 'nursing-room', 'charging', 'security', 'generator', 'cooling-fan',
 ]
 const ITEM_TYPE_SET: ReadonlySet<string> = new Set(ITEM_TYPE_LIST)
 /** สำเนารายการชนิด (สำหรับชุดทดสอบเทียบกับ lib/seatingItems.ts) */

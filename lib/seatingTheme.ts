@@ -16,7 +16,7 @@ export type MapKind =
   | 'table' | 'zone' | 'water' | 'building' | 'label' | 'wall' | 'pillar' | 'door'
   | 'tree' | 'plant' | 'entrance' | 'backroom' | 'ceremony' | 'food' | 'desk' | 'facility'
 
-/** แบบวาดของทุกชนิด (42 ชนิด) — ต้นไม้/กระถางที่ยาว = แนวพุ่มไม้ (ดู mapKind) */
+/** แบบวาดของทุกชนิด (92 ชนิด) — ต้นไม้/กระถางที่ยาว = แนวพุ่มไม้ (ดู mapKind) */
 export const TYPE_KIND: Readonly<Record<SeatItemType, MapKind>> = {
   table: 'table',
   stage: 'ceremony', aisle: 'ceremony', arch: 'ceremony', 'dance-floor': 'ceremony', backdrop: 'ceremony',
@@ -28,7 +28,21 @@ export const TYPE_KIND: Readonly<Record<SeatItemType, MapKind>> = {
   restroom: 'facility', parking: 'facility', kitchen: 'backroom', cashier: 'facility', smoking: 'facility', playground: 'facility',
   building: 'building', wall: 'wall', pillar: 'pillar', door: 'door', tree: 'tree', plant: 'plant', water: 'water',
   zone: 'zone', label: 'label',
+  // 08/12/2569 +50 ชนิด → แบบวาดที่มีอยู่ (สีตามหมวดเดิม ; พื้นถนน/ทางเดิน/หญ้า = พื้นผิวโซนตามชนิด TYPE_SURFACE)
+  road: 'zone', 'garden-path': 'zone', lawn: 'zone', 'flower-bed': 'plant', fence: 'wall', gate: 'door', fountain: 'water',
+  bench: 'facility', umbrella: 'facility', tent: 'building', pavilion: 'building', bridge: 'facility', 'lamp-post': 'pillar',
+  'string-lights': 'facility', palm: 'tree',
+  window: 'door', stairs: 'facility', ramp: 'facility', elevator: 'facility', canopy: 'building', partition: 'wall',
+  room: 'backroom', storeroom: 'backroom',
+  counter: 'food', 'hand-sink': 'facility', fridge: 'food', 'water-station': 'food', 'ice-bucket': 'food', trash: 'facility',
+  'staff-point': 'facility', grill: 'food', 'service-station': 'food', 'high-chair': 'facility', coffee: 'food',
+  'money-gate': 'ceremony', altar: 'ceremony', 'elders-seat': 'ceremony', 'bride-room': 'backroom', prewedding: 'ceremony',
+  podium: 'ceremony', band: 'ceremony', champagne: 'ceremony', 'wedding-car': 'ceremony', 'bouquet-toss': 'ceremony',
+  'first-aid': 'facility', 'nursing-room': 'backroom', charging: 'facility', security: 'facility', generator: 'facility', 'cooling-fan': 'facility',
 }
+
+/** พื้นผิวตามชนิด (08/12/2569) — ชนิดที่วาดแบบโซนแต่รู้พื้นผิวจากชนิดเลย ไม่ต้องพึ่งคำในชื่อ */
+export const TYPE_SURFACE: Readonly<Partial<Record<string, SurfaceKey>>> = { road: 'parking', 'garden-path': 'path', lawn: 'lawn' }
 
 /** ต้นไม้/กระถางที่ยาว (≥ 2 ม. และยาวกว่ากว้าง 3 เท่า) = แนวพุ่มไม้ */
 export function isHedge(item: { type: string; w: number; h: number }): boolean {
@@ -300,12 +314,14 @@ function surfaceWord(s: string): SurfaceKey | null {
  * พื้นผิวของโซน ('plain' = โซนธรรมดา เส้นประสีโซน) ; indoor = โซนนี้อยู่ในอาคาร
  * สีที่เลือกเองซึ่งไม่ใช่สีขอบของพื้นผิว (และไม่ใช่สีเริ่มต้นของโซนใหม่) = โซนธรรมดาสีนั้น — เหมือนก่อน 07/12/2569 (ช่อง "สี" ยังมีผล)
  */
-export function zoneSurface(zone: { label?: string; color?: string }, indoor = false): SurfaceKey | 'plain' {
+export function zoneSurface(zone: { label?: string; color?: string; type?: string }, indoor = false): SurfaceKey | 'plain' {
   const c = typeof zone.color === 'string' ? zone.color.toUpperCase() : ''
   const byColor = SURFACE_BY_COLOR[c]
   if (byColor) return byColor
   if (HEX6.test(c) && c !== DEFAULT_ZONE_COLOR) return 'plain'
   if (indoor) return 'floor'
+  const byType = zone.type ? TYPE_SURFACE[zone.type] : undefined
+  if (byType) return byType
   const label = zone.label ?? ''
   return surfaceWord(shortLabel(label)) ?? surfaceWord(label) ?? 'plain'
 }

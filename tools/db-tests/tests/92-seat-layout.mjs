@@ -1,7 +1,7 @@
 // ผังงานแต่ง: ตรวจผัง (seat_check_layout) + จัดรูป, บันทึกผังกันชน (rev), โต๊ะที่ถูกลบแต่มีแขก (unassign_required:N),
 // ใช้ผังต้นแบบ, ผังต้นแบบแยกจากงาน, เก็บผังงานเป็นต้นแบบ, เวอร์ชันข้อมูลงาน/ผังแยกกัน, รายชื่อชนิดของในผัง
 import { eq, ok, expectErr, uuid } from '../run.mjs';
-import { makeUsers, seedEvent, party, table, item, layout, ITEM_TYPES, SEED_VENUE_ID, reloadEvent } from './lib/seat.js';
+import { makeUsers, seedEvent, party, table, item, layout, ITEM_TYPES, HIDDEN_TYPES, SEED_VENUE_ID, reloadEvent } from './lib/seat.js';
 
 const check = (ctx, doc) => ctx.pg.one(`select public.seat_check_layout($1::jsonb) as d`, [JSON.stringify(doc)]).then((r) => r.d);
 
@@ -10,11 +10,12 @@ export async function setup(ctx, st) {
 }
 
 export function register(test) {
-  test('รายชื่อชนิดของในผังใน SQL = รายการในสเปก §4.10 ทุกตัว ลำดับเดียวกัน (42 ชนิด — สเปกเขียนว่า 45 แต่รายการจริงมี 42)', async (ctx) => {
+  // 42 ชนิดแรกตามรายการในสเปก §4.10 (สเปกเขียนว่า 45 แต่รายการจริงมี 42) + 50 ชนิดของ fix-16 (08/12/2569) ต่อท้าย
+  test('รายชื่อชนิดของในผังใน SQL = SEAT_ITEM_TYPES ทุกตัว ลำดับเดียวกัน (42 ชนิดของ fix-12 + 50 ชนิดของ fix-16 = 92)', async (ctx) => {
     const r = await ctx.pg.one(`select public.seat_item_types() as t, public.seat_item_hidden_types() as h`);
     eq(r.t, ITEM_TYPES);
-    eq(r.t.length, 42);
-    eq(r.h, ['speaker', 'kitchen', 'cashier']);
+    eq(r.t.length, 92);
+    eq(r.h, HIDDEN_TYPES);
   });
 
   test('seat_check_layout: error ภาษาไทยบอกลำดับรายการ', async (ctx) => {

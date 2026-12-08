@@ -548,4 +548,45 @@ export default async function chairsTests(t) {
       t.ok(!/\(เมตร\)<\/label>/.test(src), `${p}: ป้ายไม่มี "(เมตร)" ซ้ำ`)
     }
   })
+
+  // บอส 08/12/2569: "ให้แถบทางซ้ายถูกย่อเก็บไว้เป็นไอคอนเพิ่มวัตถุ แล้วสามารถกดพิมค้นหาได้ ... อยากได้การจัดผังให้เกือบเต็มจอ"
+  t.test('08/12 แผงเพิ่มวัตถุ: ย่อเก็บเป็นปุ่มโดยค่าเริ่มต้น · แผงลอยค้นหาได้ (ฟอร์มโต๊ะบนสุด) · ปักข้างผังได้ · เต็มจอ · ผังเก็บถาวรไม่มีปุ่มเพิ่ม', async () => {
+    const ed = t.readText('components/seating/editor/Editor.tsx')
+    const tb = t.readText('components/seating/editor/Toolbar.tsx')
+    const pal = t.readText('components/seating/editor/Palette.tsx')
+    // ไม่มีแถบซ้ายถาวรแบบเดิม ; ค่าเริ่มต้น = ปิดแผง / ไม่ปัก / ไม่เต็มจอ ; จำในเครื่อง
+    t.ok(!ed.includes('xl:grid-cols-[12rem') && !ed.includes("sheet === 'palette'"), 'ไม่มีแถบของซ้ายถาวร/ชีตแผงของเดิม')
+    t.ok(/const \[paletteOpen, setPaletteOpen\] = useState\(false\)/.test(ed) && /const \[docked, setDocked\] = useState\(false\)/.test(ed) && /const \[fullscreen, setFullscreen\] = useState\(false\)/.test(ed), 'ค่าเริ่มต้น: ย่อเก็บ ไม่เต็มจอ')
+    t.ok(ed.includes("PREF_PALETTE = 'seat-editor-palette'") && ed.includes("PREF_FULLSCREEN = 'seat-editor-fullscreen'") && ed.includes("readPref(PREF_PALETTE) === 'docked'"), 'จำการปัก/เต็มจอไว้ในเครื่อง')
+    t.ok(ed.includes('<PalettePopover') && ed.includes('<PaletteDock') && /setSheet\(null\)\s*setPaletteOpen\(false\)/.test(ed), 'เพิ่มของแล้วแผงลอยปิด')
+    t.ok(ed.includes("fixed inset-0 z-[45]") && ed.includes('{!fs && props.renderTop') && ed.includes('const fs = fullscreen && active'), 'เต็มจอ: ทับเมนูแอป (ต่ำกว่ากล่องโต้ตอบ z-60 / 3 มิติ z-1000) ซ่อนแถบบน เฉพาะแท็บที่แสดง')
+    const esc = ed.indexOf("if (e.key === 'Escape' && paletteOpen)")
+    t.ok(esc > 0 && esc < ed.indexOf("t.closest('input, textarea"), 'Esc ปิดแผงก่อนอย่างอื่น')
+    t.ok(ed.includes("if (e.key === 'Escape') { if (sel.length) ed.select([]); else if (fs) setFull(false); return }"), 'Esc: เลิกเลือก → ออกจากเต็มจอ')
+    t.ok(!/className="[^"]*xl:hidden/.test(tb) && tb.includes('เพิ่มวัตถุ') && tb.includes('aria-expanded={p.addOpen}') && tb.includes("p.addDocked && 'lg:hidden'"), 'ปุ่มเพิ่มวัตถุทุกขนาดจอ (ซ่อนเมื่อปักข้างผังบนจอกว้าง)')
+    t.ok(tb.includes('aria-pressed={p.fullscreen}') && tb.includes("'ออกจากเต็มจอ' : 'เต็มจอ'"), 'ปุ่มเต็มจอ')
+    t.ok(pal.includes('searchPalette(q)') && !pal.includes('TABLE_WORDS'), 'ค้นหาด้วย searchPalette (ไทย/อังกฤษ/หมวด/คำพ้อง)')
+    t.ok(pal.includes("dragging && 'pointer-events-none opacity-40'") && pal.includes("addEventListener('pointerdown', onDown, true)") && pal.includes("matchMedia('(pointer: fine)')"), 'ลากแล้วแผงจาง · แตะนอกแผงปิด · โฟกัสค้นหาเฉพาะเมาส์')
+    // ผังเก็บถาวร/ลบข้อมูลแล้ว: ดูอย่างเดียว ไม่มีปุ่มเพิ่ม
+    const lt = t.readText('components/seating/editor/LayoutTab.tsx')
+    const ro = lt.slice(lt.indexOf('if (event.archived || event.purged_at)'), lt.indexOf('<Editor'))
+    t.ok(ro.includes('<LayoutSvg') && !/Palette|เพิ่ม|<Toolbar/.test(ro), 'ผังเก็บถาวร: ไม่มีปุ่ม/แผงเพิ่มวัตถุ')
+    // เรนเดอร์แผงลอยจริง: ช่องค้นหา + ฟอร์มโต๊ะบนสุด + ของครบทุกชนิด (ยกเว้นโต๊ะ = ฟอร์ม)
+    const { installTsxHooks } = await import('./lib/tsx-hooks.mjs')
+    installTsxHooks()
+    const { createRequire } = await import('node:module')
+    const req = createRequire(t.repo + '/package.json')
+    const React = req('react')
+    const { renderToStaticMarkup } = req('react-dom/server')
+    const P = await t.load('components/seating/editor/Palette.tsx')
+    const { SEAT_ITEM_TYPES } = await t.load('lib/seatingItems.ts')
+    const noop = () => {}
+    const html = renderToStaticMarkup(React.createElement(P.PalettePopover, { id: 'p', anchorRef: { current: null }, onAdd: noop, onClose: noop, onDock: noop }))
+    t.ok(html.includes('role="dialog"') && html.includes('aria-label="เพิ่มวัตถุ"') && html.includes('type="search"'), 'แผงลอยมีช่องค้นหา')
+    t.ok(html.indexOf('เพิ่มโต๊ะ') > 0 && html.indexOf('เพิ่มโต๊ะ') < html.indexOf('aria-label="เพิ่ม '), 'ฟอร์มโต๊ะอยู่บนสุด')
+    t.eq((html.match(/aria-label="เพิ่ม [^"]+"/g) || []).length, SEAT_ITEM_TYPES.length - 1, 'ปุ่มของครบทุกชนิด (โต๊ะ = ฟอร์ม)')
+    t.ok(html.includes('ปักไว้ข้างผัง') && html.includes('aria-label="ปิดแผงเพิ่มวัตถุ"'), 'ปุ่มปักข้างผัง + ปิด')
+    const dock = renderToStaticMarkup(React.createElement(P.PaletteDock, { onAdd: noop, onCollapse: noop }))
+    t.ok(dock.includes('ย่อเก็บ') && dock.includes('grid-cols-1'), 'แผงปักข้างผัง: ปุ่มย่อเก็บ + คอลัมน์เดียว')
+  })
 }

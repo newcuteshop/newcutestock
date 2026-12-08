@@ -101,6 +101,8 @@ export interface MapPlan {
   buildings: readonly BuildingEdge[]
   kinds: ReadonlySet<MapKind>
   surfaces: ReadonlySet<SurfaceKey>
+  /** พื้นผิวที่ขึ้นในคำอธิบายสี (ไม่นับพื้นของถนน) */
+  legendSurfaces: ReadonlySet<SurfaceKey>
   letters: ReadonlySet<AccentKey>
   /** ชื่อโซนจริงต่อสีเก้าอี้ (อักษรนำหน้ารหัส / อักษร "โซน X") — คำอธิบายสีหลังร้าน */
   letterNames: ReadonlyMap<AccentKey, readonly string[]>
@@ -138,6 +140,7 @@ export function mapPlan(items: readonly PlanItem[]): MapPlan {
   const layers: PlanItem[][] = [[], [], [], [], [], []]
   const kinds = new Set<MapKind>()
   const surfaces = new Set<SurfaceKey>()
+  const legendSurfaces = new Set<SurfaceKey>()
   const letters = new Set<AccentKey>()
   const names = new Map<AccentKey, Set<string>>()
   const types = new Set<string>()
@@ -154,8 +157,12 @@ export function mapPlan(items: readonly PlanItem[]): MapPlan {
       const inB = buildings.find(b => insideItem(it, b)) ?? null
       indoor = !!inB
       if (inB) zoneBuilding.set(it.id, inB.id)
-      surface = zoneSurface({ label: it.label, color: it.color }, indoor)
-      if (surface !== 'plain') surfaces.add(surface)
+      surface = zoneSurface({ label: it.label, color: it.color, type: it.type }, indoor)
+      if (surface !== 'plain') {
+        surfaces.add(surface)
+        // ถนน (08/12/2569) ใช้สีพื้นแบบลานจอดรถ แต่ไม่ขึ้นคำอธิบายสี "ลานจอดรถ" (เข้าใจผิด)
+        if (it.type !== 'road') legendSurfaces.add(surface)
+      }
     } else if (kind === 'table') {
       if (it.role === 'head') hasHead = true
       let zl: string | null = null
@@ -206,7 +213,7 @@ export function mapPlan(items: readonly PlanItem[]): MapPlan {
   })
   const letterNames = new Map<AccentKey, readonly string[]>()
   names.forEach((s, k) => letterNames.set(k, Array.from(s).sort((a, b) => a.length - b.length || (a < b ? -1 : a > b ? 1 : 0))))
-  const plan: MapPlan = { byId, layers, buildings: edges, kinds, surfaces, letters, letterNames, types, hasHead, hasDance }
+  const plan: MapPlan = { byId, layers, buildings: edges, kinds, surfaces, legendSurfaces, letters, letterNames, types, hasHead, hasDance }
   PLAN_CACHE.set(items, plan)
   return plan
 }

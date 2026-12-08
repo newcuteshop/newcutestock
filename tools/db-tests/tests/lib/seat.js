@@ -18,7 +18,19 @@ export const ITEM_TYPES = [
   'entrance', 'exit', 'emergency-exit', 'restroom', 'parking', 'kitchen', 'cashier', 'smoking', 'playground',
   'building', 'wall', 'pillar', 'door', 'tree', 'plant', 'water',
   'zone', 'label',
+  // fix-16 (08/12/2569): +50 ชนิดต่อท้าย (ที่ดิน/อาคาร/ร้านอาหาร/งานแต่ง/บริการแขก)
+  'road', 'garden-path', 'lawn', 'flower-bed', 'fence', 'gate', 'fountain', 'bench', 'umbrella', 'tent', 'pavilion', 'bridge',
+  'lamp-post', 'string-lights', 'palm',
+  'window', 'stairs', 'ramp', 'elevator', 'canopy', 'partition', 'room', 'storeroom',
+  'counter', 'hand-sink', 'fridge', 'water-station', 'ice-bucket', 'trash', 'staff-point', 'grill', 'service-station', 'high-chair', 'coffee',
+  'money-gate', 'altar', 'elders-seat', 'bride-room', 'prewedding', 'podium', 'band', 'champagne', 'wedding-car', 'bouquet-toss',
+  'first-aid', 'nursing-room', 'charging', 'security', 'generator', 'cooling-fan',
 ];
+/** 42 ชนิดแรก (fix-12) */
+export const ITEM_TYPES_FIX12 = ITEM_TYPES.slice(0, 42);
+/** ชนิดที่ค่าเริ่มต้นไม่แสดงให้แขก: fix-12 (3) + fix-16 (9) */
+export const HIDDEN_TYPES = ['speaker', 'kitchen', 'cashier',
+  'storeroom', 'fridge', 'ice-bucket', 'trash', 'staff-point', 'service-station', 'bride-room', 'generator', 'cooling-fan'];
 
 // ฟังก์ชันของหน้าจอ 32 ตัว (สเปก §7) / หน้าแขก 5 ตัว (§8.1)
 export const STAFF_FNS = [

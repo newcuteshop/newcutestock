@@ -251,6 +251,9 @@ function localOf(b: Rect, x: number, y: number): Pt {
 // ฉาก
 // ---------------------------------------------------------------------------
 /** ความสูง (เมตร) */
+/** ชนิดที่เป็นอาคาร/หลังคาเปิดโล่ง (พื้น + เสา + หลังคาที่ซ่อนเองเมื่อซูมเข้า) — 08/12/2569 + เต็นท์/ศาลา/กันสาด */
+export const BLD_TYPES: ReadonlySet<string> = new Set(['building', 'tent', 'pavilion', 'canopy'])
+
 export const H3 = {
   table: 0.75, seat: 0.45, back: 0.92, counter: 0.9, bar: 1.1, desk: 0.75, stage: 0.8, hedge: 1.15,
   closed: 2.8, panel: 2.4, arch: 2.6, booth: 2.3, gate: 3.0, awning: 2.35,
@@ -374,14 +377,14 @@ export function buildScene3d(input: Map3dInput, deps: Map3dDeps): Scene3d {
   const myKeys = new Map<string, string>()
   for (const c of input.chairs ?? []) if (c && typeof c.key === 'string') myKeys.set(c.key, String(c.label ?? ''))
 
-  // ----- อาคาร -----
-  const BLDS = ITEMS.filter(it => it.type === 'building')
+  // ----- อาคาร ----- (08/12/2569: เต็นท์/ศาลา/กันสาด = อาคารเปิดโล่งแบบเดียวกัน — โต๊ะข้างในเห็นได้เมื่อซูมเข้า)
+  const BLDS = ITEMS.filter(it => BLD_TYPES.has(it.type))
   const BINFO: Bld3d[] = []
   const bldOfPoint = (x: number, y: number): number => {
     for (let k = 0; k < BLDS.length; k++) { const b = BLDS[k]; const [u, v] = localOf(b, x, y); if (Math.abs(u) <= b.w / 2 && Math.abs(v) <= b.h / 2) return k }
     return -1
   }
-  const bldOf = (it: Item3d): number => (it.type === 'building' || it.type === 'zone' ? -1 : bldOfPoint(it.x, it.y))
+  const bldOf = (it: Item3d): number => (BLD_TYPES.has(it.type) || it.type === 'zone' ? -1 : bldOfPoint(it.x, it.y))
   const BLDOF = ITEMS.map(bldOf)
   const inCls = (bi: number): string => (bi >= 0 ? 'inB i' + bi : '')
   const dataI = (it: Item3d): string => ' data-i="' + it.i + '"'
@@ -400,7 +403,7 @@ export function buildScene3d(input: Map3dInput, deps: Map3dDeps): Scene3d {
     const w = it.w, h = it.h, rot = it.rot
     const big = w * h > 150
     const H = big ? 3.4 : 3.0
-    const white = /หลังคาขาว/.test(it.label)
+    const white = /หลังคาขาว/.test(it.label) || it.type === 'tent' || it.type === 'canopy'
     const roofC = it.color ?? (white ? '#E6E9EC' : '#C65D36')
     const POST = '#F4E9D4', CAP = white ? '#AEB5BE' : '#8E4426', SLAB = '#9C8164', CUT = '#5A3F2C'
     let s = ''
@@ -625,15 +628,17 @@ export function buildScene3d(input: Map3dInput, deps: Map3dDeps): Scene3d {
     looks[it.i] = 'tree'
     return G(it.x, it.y, 0, s, dataI(it))
   }
-  function plantHtml(it: Item3d): string {
+  function plantHtml(it: Item3d, flowers = false): string {
     const long = Math.max(it.w, it.h) / Math.max(0.01, Math.min(it.w, it.h)) >= 3 && Math.max(it.w, it.h) >= 2
+    // แปลงดอกไม้ (08/12/2569) = จุดดอกสีชมพู/เหลืองบนพุ่ม
+    const bloom = flowers ? 'radial-gradient(circle,#F48FB1 0 20%,transparent 24%) 0 0/' + M(0.45) + ' ' + M(0.45) + ',radial-gradient(circle,#FFD54F 0 18%,transparent 22%) ' + M(0.22) + ' ' + M(0.22) + '/' + M(0.45) + ' ' + M(0.45) + ',' : ''
     if (!long) { // กระถาง
       const Dm = Math.max(it.w, it.h)
       HEIGHT[it.i] = 1.0
       looks[it.i] = 'pot'
-      return G(it.x, it.y, 0, boxFaces(Dm * 0.6, Dm * 0.6, 0, 0.45, '#B86B45', '#A55A36', 0) + F(Dm, Dm, T3(-Dm / 2, -Dm / 2, 0.95), 'radial-gradient(circle closest-side,#6DBA65 0 60%,#4E9A4E 100%)', 'rd'), dataI(it))
+      return G(it.x, it.y, 0, boxFaces(Dm * 0.6, Dm * 0.6, 0, 0.45, '#B86B45', '#A55A36', 0) + F(Dm, Dm, T3(-Dm / 2, -Dm / 2, 0.95), bloom + 'radial-gradient(circle closest-side,#6DBA65 0 60%,#4E9A4E 100%)', 'rd'), dataI(it))
     }
-    const leaf = 'radial-gradient(circle,rgba(255,255,255,.14) 0 28%,transparent 32%) 0 0/' + M(0.55) + ' ' + M(0.55) + ',#4F9A47'
+    const leaf = bloom + 'radial-gradient(circle,rgba(255,255,255,.14) 0 28%,transparent 32%) 0 0/' + M(0.55) + ' ' + M(0.55) + ',#4F9A47'
     HEIGHT[it.i] = H3.hedge; addShadow(it, H3.hedge)
     looks[it.i] = 'hedge'
     return G(it.x, it.y, it.rot, boxFaces(it.w, it.h, 0, H3.hedge, leaf, '#3A7A37', it.rot), dataI(it))
@@ -678,13 +683,16 @@ export function buildScene3d(input: Map3dInput, deps: Map3dDeps): Scene3d {
   }
   /** ซุ้มประตู: เสากล่อง 2 ต้น + คานกล่อง */
   function gateHtml(it: Item3d): string {
-    const long = it.w >= it.h, L = long ? it.w : it.h, H = H3.gate, col = it.type === 'emergency-exit' ? '#B45309' : '#216641', rot = it.rot, pw = 0.34
+    // ประตูรั้ว = ไม้สีน้ำตาล เตี้ยกว่า ; ประตูเงินประตูทอง = สีทอง (08/12/2569)
+    const t = it.type, low = t === 'gate'
+    const long = it.w >= it.h, L = long ? it.w : it.h, H = low ? 2.0 : H3.gate, rot = it.rot, pw = low ? 0.22 : 0.34
+    const col = t === 'emergency-exit' ? '#B45309' : t === 'gate' ? '#7A5C3A' : t === 'money-gate' ? '#C9A227' : '#216641'
     let s = ''
     for (const u of [-L / 2, L / 2]) s += long ? boxPost(u, 0, pw, H - 0.45, col, rot) : boxPost(0, u, pw, H - 0.45, col, rot)
     s += long ? G0(0, 0, boxFaces(L + pw + 0.3, 0.42, H - 0.45, 0.45, shade(col, 1.3), shade(col, 1.05), rot))
       : G0(0, 0, boxFaces(0.42, L + pw + 0.3, H - 0.45, 0.45, shade(col, 1.3), shade(col, 1.05), rot))
     HEIGHT[it.i] = H
-    if (it.type !== 'entrance') objLabel(it, shortLabel(it.label) || thOf(it.type), H + 0.2, it.type === 'emergency-exit' ? 520 : 500, 'facility')
+    if (t !== 'entrance') objLabel(it, shortLabel(it.label) || thOf(t), H + 0.2, t === 'emergency-exit' ? 520 : t === 'money-gate' ? 440 : 500, t === 'money-gate' ? 'ceremony' : 'facility')
     looks[it.i] = 'gate'
     return G(it.x, it.y, rot, s, dataI(it))
   }
@@ -815,7 +823,7 @@ export function buildScene3d(input: Map3dInput, deps: Map3dDeps): Scene3d {
         looks[it.i] = 'zone'
         break
       }
-      case 'building': {
+      case 'building': case 'tent': case 'pavilion': case 'canopy': {
         const bi = BLDS.indexOf(it)
         ground += rectSvg(it, 'url(#m3d-floor)', ' stroke="#8C735A" stroke-width="0.08"')
         nosing += rectSvg({ ...it, w: it.w - 0.2, h: it.h - 0.2 }, 'none', ' stroke="#F7F1E6" stroke-width="0.2"')
@@ -823,9 +831,18 @@ export function buildScene3d(input: Map3dInput, deps: Map3dDeps): Scene3d {
         looks[it.i] = 'pavilion'
         break
       }
-      case 'water': {
+      case 'water': case 'fountain': {
         const rx = Math.min(it.w, it.h) * 0.32
         ground += rectSvg(it, 'url(#m3d-water)', ' stroke="#3F7FB0" stroke-width="0.18"', rx) + rectSvg(it, 'url(#m3d-ripple)', '', rx)
+        if (t === 'fountain') {
+          // น้ำพุ: เสากลาง + จานน้ำ 2 ชั้น (ชื่อเป็นป้ายลอย — บ่อเล็กทาชื่อบนน้ำไม่พอ)
+          const d = Math.min(it.w, it.h)
+          html3d += G(it.x, it.y, 0, boxPost(0, 0, 0.24, 1.3, '#D9D4CC') + F(d * 0.5, d * 0.5, T3(-d * 0.25, -d * 0.25, 0.8), 'radial-gradient(circle closest-side,#9FD3F1 0 70%,#E7E2DA 72%)', 'rd') + F(d * 0.28, d * 0.28, T3(-d * 0.14, -d * 0.14, 1.3), 'radial-gradient(circle closest-side,#BFE3F7 0 65%,#E7E2DA 68%)', 'rd'), dataI(it))
+          HEIGHT[it.i] = 1.3
+          objLabel(it, shortLabel(it.label) || thOf(t), 1.5, 420, 'water')
+          looks[it.i] = 'fountain'
+          break
+        }
         zones.push({ it, name: shortLabel(it.label) || 'บ่อน้ำ', sf: { paint: '#FFFFFF', po: 0.88 }, water: true })
         looks[it.i] = 'water'
         break
@@ -833,6 +850,8 @@ export function buildScene3d(input: Map3dInput, deps: Map3dDeps): Scene3d {
       case 'table': html3d += tableHtml(it); break
       case 'tree': html3d += treeHtml(it, treeK++); break
       case 'plant': html3d += plantHtml(it); break
+      case 'flower-bed': html3d += plantHtml(it, true); break
+      case 'palm': html3d += treeHtml(it, treeK++); break
       case 'stage': case 'dance-floor': case 'monk-seats': {
         const H = t === 'stage' ? H3.stage : t === 'monk-seats' ? 0.45 : 0.12
         const top = t === 'dance-floor' ? 'repeating-conic-gradient(#FBE3EA 0 25%,#F2B3C4 0 50%) 0 0/' + M(1.2) + ' ' + M(1.2)
@@ -856,6 +875,7 @@ export function buildScene3d(input: Map3dInput, deps: Map3dDeps): Scene3d {
       case 'bar': html3d += lowBox(it, 'food', H3.bar, 620, '#F7C26B', 'counter'); break
       case 'refill': case 'dish-return': case 'cake': html3d += lowBox(it, 'food', H3.counter, 560, undefined, 'counter'); break
       case 'registration': case 'gift': case 'souvenir': case 'guestbook': html3d += lowBox(it, 'desk', H3.desk, t === 'registration' ? 600 : 540, undefined, 'desk'); break
+      case 'gate': case 'money-gate': html3d += gateHtml(it); break
       case 'entrance': case 'exit': case 'emergency-exit':
         ground += rectSvg(it, t === 'emergency-exit' ? '#FCE7C8' : '#D7EEDD', ' stroke="' + (t === 'emergency-exit' ? '#B45309' : '#2E8B57') + '" stroke-width="0.1"')
         html3d += gateHtml(it)
@@ -879,6 +899,73 @@ export function buildScene3d(input: Map3dInput, deps: Map3dDeps): Scene3d {
       case 'wall': html3d += lowBox(it, 'av', 2.2, 0, undefined, 'wall'); break
       case 'pillar': html3d += lowBox(it, 'structure', 3.0, 0, undefined, 'pillar'); break
       case 'door': ground += rectSvg(it, '#8A6A3D'); looks[it.i] = 'door'; break
+      // ----- 08/12/2569: ชนิดใหม่ (ที่ดิน/อาคาร/ร้านอาหาร/งานแต่ง/บริการ) — ใช้หน้าตาชุดเดิม (กล่อง/ห้องปิด/ซุ้ม/แผ่นตั้ง/พื้น) -----
+      case 'road': case 'garden-path': case 'lawn': {
+        const sf = SURF[t === 'road' ? 'parking' : t === 'lawn' ? 'lawn' : 'path']
+        ground += rectSvg(it, sf.fill, ' stroke="' + sf.stroke + '" stroke-width="0.12"', t === 'road' ? 0.1 : 0.25)
+        const name = shortLabel(it.label)
+        if (name) zones.push({ it, name, sf })
+        looks[it.i] = 'ground'
+        break
+      }
+      case 'bouquet-toss':
+        ground += rectSvg(it, '#FBE3EA', ' stroke="#D9789A" stroke-width="0.1" stroke-dasharray="0.4 0.3"', Math.min(it.w, it.h) / 2)
+        objLabel(it, shortLabel(it.label) || thOf(t), 0.4, 420, 'ceremony')
+        looks[it.i] = 'ground'
+        break
+      case 'window': ground += rectSvg(it, '#BFDDF2', ' stroke="#5B8DB8" stroke-width="0.04"'); looks[it.i] = 'door'; break
+      case 'fence': html3d += lowBox(it, 'structure', 1.2, 0, '#B08B5B', 'wall'); break
+      case 'partition': html3d += lowBox(it, 'av', 1.8, 0, undefined, 'wall'); break
+      case 'bench': html3d += lowBox(it, 'structure', 0.45, 0, '#B9875A'); break
+      case 'bridge': html3d += lowBox(it, 'structure', 0.35, 300, '#C9A27A'); break
+      case 'stairs':
+        html3d += lowBox(it, 'structure', 0.6, 300, 'repeating-linear-gradient(' + (it.w >= it.h ? '90deg' : '0deg') + ',#E9DCC4 0 ' + M(0.28) + ',#C4AE86 ' + M(0.28) + ' ' + M(0.3) + ')')
+        break
+      case 'ramp': html3d += lowBox(it, 'structure', 0.2, 300); break
+      case 'umbrella': case 'lamp-post': {
+        // ร่มสนาม = เสา + ผ้าร่มกลม ; เสาไฟ = เสาสูง + โคม
+        const um = t === 'umbrella', d = um ? Math.max(it.w, it.h) : 0.45, H = um ? 2.3 : 3.2
+        html3d += G(it.x, it.y, 0, boxPost(0, 0, um ? 0.08 : 0.14, H, um ? '#8C96A1' : '#4B5563') +
+          F(d, d, T3(-d / 2, -d / 2, H), um ? 'repeating-conic-gradient(#F7F4EE 0 30deg,#E9A4B7 30deg 60deg)' : 'radial-gradient(circle closest-side,#FFF3B0 0 55%,#F2C94C 100%)', 'rd'), dataI(it))
+        HEIGHT[it.i] = H + 0.05
+        looks[it.i] = t
+        break
+      }
+      case 'string-lights': {
+        // ไฟประดับ = เสา 2 ต้นที่หัวท้าย + สายไฟจุดเหลืองที่ความสูง 2.8 ม.
+        const long = it.w >= it.h, L = long ? it.w : it.h, e = L / 2
+        const dots = 'radial-gradient(circle,#FFE680 0 35%,#F59E0B 45%,transparent 50%) 0 0/' + M(0.5) + ' 100%,#6B7280'
+        let sl = long ? boxPost(-e, 0, 0.1, 2.9, '#6B7280', it.rot) + boxPost(e, 0, 0.1, 2.9, '#6B7280', it.rot) : boxPost(0, -e, 0.1, 2.9, '#6B7280', it.rot) + boxPost(0, e, 0.1, 2.9, '#6B7280', it.rot)
+        sl += G0(0, 0, boxFaces(long ? L : 0.08, long ? 0.08 : L, 2.8, 0.06, dots, '#F59E0B', it.rot))
+        html3d += G(it.x, it.y, it.rot, sl, dataI(it))
+        HEIGHT[it.i] = 2.9
+        looks[it.i] = 'lights'
+        break
+      }
+      case 'elevator': html3d += closedHtml(it, '#D9DEE5', '#8995A8', H3.closed, 'facility', 420); break
+      case 'room': case 'storeroom': html3d += closedHtml(it, '#F1E3C8', '#A9A39A', H3.closed, 'facility', t === 'room' ? 420 : 380); break
+      case 'bride-room': html3d += closedHtml(it, '#FBE3EA', '#D9789A', H3.closed, 'ceremony', 420); break
+      case 'nursing-room': html3d += closedHtml(it, '#D5EAE7', '#4E9C95', H3.closed, 'facility', 640); break
+      case 'fridge': html3d += closedHtml(it, '#E5E9EE', '#B8C0CA', 1.9, 'food', 380); break
+      case 'counter': case 'service-station': html3d += lowBox(it, 'food', t === 'counter' ? 1.05 : H3.counter, t === 'counter' ? 560 : 420, undefined, 'counter'); break
+      case 'water-station': html3d += lowBox(it, 'food', H3.counter, 600, '#BFE3F5', 'counter'); break
+      case 'grill': html3d += lowBox(it, 'food', H3.counter, 600, 'repeating-linear-gradient(90deg,#4B5563 0 ' + M(0.08) + ',#9CA3AF ' + M(0.08) + ' ' + M(0.14) + ')', 'counter'); break
+      case 'coffee': html3d += stallHtml(it); break
+      case 'ice-bucket': html3d += lowBox(it, 'food', 0.7, 0, '#DDF0FA'); break
+      case 'champagne': html3d += lowBox(it, 'food', 1.2, 420, '#F7E7A1'); break
+      case 'hand-sink': html3d += lowBox(it, 'facility', 0.85, 420, '#E8F1F5'); break
+      case 'trash': html3d += lowBox(it, 'facility', 0.9, 0, '#6B7280'); break
+      case 'high-chair': html3d += lowBox(it, 'facility', 0.9, 0); break
+      case 'staff-point': case 'security': case 'first-aid': html3d += lowBox(it, 'facility', H3.desk, t === 'first-aid' ? 600 : 420, t === 'first-aid' ? '#FFFFFF' : undefined, 'desk'); break
+      case 'charging': html3d += lowBox(it, 'facility', 1.1, 420); break
+      case 'generator': html3d += lowBox(it, 'av', 1.3, 300, '#6B7280'); break
+      case 'cooling-fan': html3d += lowBox(it, 'av', 1.6, 0, '#9CA3AF'); break
+      case 'altar': html3d += lowBox(it, 'ceremony', 1.2, 420, '#F2C94C'); break
+      case 'elders-seat': html3d += lowBox(it, 'ceremony', 0.45, 420, undefined, 'platform'); break
+      case 'prewedding': ground += rectSvg(it, '#FBE3EA'); html3d += standingHtml(it, 'panel'); break
+      case 'wedding-car': html3d += lowBox(it, 'other', 1.4, 420, '#FFFFFF'); break
+      case 'podium': html3d += lowBox(it, 'av', 1.1, 300); break
+      case 'band': html3d += lowBox(it, 'av', 0.5, 420, undefined, 'platform'); break
       case 'label':
         if (it.label) zones.push({ it: { ...it, w: Math.max(it.w, textW(it.label, 1.2) + 1.4), h: Math.max(it.h, 2.2) }, name: it.label, sf: SURF.plain, free: true })
         looks[it.i] = 'label'
@@ -899,7 +986,7 @@ export function buildScene3d(input: Map3dInput, deps: Map3dDeps): Scene3d {
     if (!(CORE.x1 - CORE.x0 > 1 && CORE.y1 - CORE.y0 > 1)) CORE = { x0: 0, y0: 0, x1: W, y1: D }
   }
   // ชื่อโซน → ทาสีบนพื้น ; หลบโต๊ะ/ของ/บ่อน้ำ และโซนที่วาดทับทีหลัง
-  const solids = ITEMS.filter(it => !['zone', 'building', 'aisle', 'label', 'door'].includes(it.type)).map(it => bbox(it, it.type === 'table' ? 0.6 : it.type === 'tree' ? 1.2 : 0.2))
+  const solids = ITEMS.filter(it => !['zone', 'building', 'aisle', 'label', 'door', 'road', 'garden-path', 'lawn', 'window', 'bouquet-toss', 'tent', 'pavilion', 'canopy'].includes(it.type)).map(it => bbox(it, it.type === 'table' ? 0.6 : it.type === 'tree' ? 1.2 : 0.2))
   const waterB = ITEMS.filter(it => it.type === 'water').map(it => bbox(it, 0.3))
   for (const zo of zones) {
     const z = zo.it
@@ -946,7 +1033,7 @@ export function buildScene3d(input: Map3dInput, deps: Map3dDeps): Scene3d {
   for (let m = GRP_RE.exec(worldHtml); m; m = GRP_RE.exec(worldHtml)) withGroup.add(Number(m[1]))
   for (const it of ITEMS) {
     if (!withGroup.has(it.i)) continue
-    const grow = it.type === 'table' ? 0.8 : it.type === 'tree' ? Math.max(it.w, it.h) * 1.5 : it.type === 'building' ? 1.0 : 0.5
+    const grow = it.type === 'table' ? 0.8 : it.type === 'tree' || it.type === 'palm' ? Math.max(it.w, it.h) * 1.5 : BLD_TYPES.has(it.type) ? 1.0 : 0.5
     const H = HEIGHT[it.i] || 1
     const pts: [number, number, number][] = []
     for (const [x, y] of corners(it, grow)) pts.push([x, y, 0], [x, y, H])

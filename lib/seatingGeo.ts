@@ -89,7 +89,10 @@ export function pointInItem(item: ItemGeom, pt: Pt): boolean {
   return Math.abs(dx) <= hw && Math.abs(dy) <= hh
 }
 
-const BACKDROP_TYPES = new Set(['zone', 'building', 'water', 'label'])
+// พื้นหลัง (แตะทีหลังของอื่น / ไม่นับว่าชิดกัน) — 08/12/2569 + พื้นถนน/ทางเดินสวน/สนามหญ้า/จุดโยนช่อดอกไม้ และหลังคา (เต็นท์/ศาลา/กันสาด)
+const BACKDROP_TYPES = new Set(['zone', 'building', 'water', 'label', 'road', 'garden-path', 'lawn', 'bouquet-toss', 'tent', 'pavilion', 'canopy'])
+/** ชิ้นที่เป็น "พื้นที่" ที่โต๊ะตั้งอยู่ข้างใน (คำบอกทาง "อยู่ใน …") — 08/12/2569 + เต็นท์/ศาลา/กันสาด/สนามหญ้า */
+const AREA_TYPES = new Set(['zone', 'building', 'tent', 'pavilion', 'canopy', 'lawn'])
 
 /**
  * ชิ้นที่แตะโดนที่จุด pt: โต๊ะมาก่อน → ของทั่วไป → โซน/อาคาร/บ่อน้ำ/ข้อความ (พื้นหลัง)
@@ -199,6 +202,8 @@ export const GEO_LANDMARK_OF: Readonly<Partial<Record<string, SeatLandmark>>> = 
   buffet: 'food', 'food-station': 'food', dessert: 'food', refill: 'food', bar: 'drinks',
   registration: 'registration', entrance: 'entrance', exit: 'exit', 'emergency-exit': 'exit',
   restroom: 'restroom', parking: 'parking',
+  // 08/12/2569 ชนิดใหม่ที่เป็นจุดหมายตาชัดเจน
+  'water-station': 'drinks', coffee: 'drinks', grill: 'food', prewedding: 'photo',
 }
 // ชื่อจุดหมายตา (ใช้เมื่อชิ้นนั้นไม่มีป้าย) — ตรงกับ LANDMARK_BUTTONS (+ ทางเข้า)
 export const GEO_LANDMARK_NAME: Readonly<Record<SeatLandmark, { th: string; en: string }>> = {
@@ -224,7 +229,7 @@ export function zoneOf<T extends GeoItem>(item: Pick<LayoutItem, 'x' | 'y'> & { 
   let best: T | null = null
   let bestArea = Infinity
   for (const z of items) {
-    if ((z.type !== 'zone' && z.type !== 'building') || z.id === item.id) continue
+    if (!AREA_TYPES.has(z.type) || z.id === item.id) continue
     if (!pointInItem(z, { x: item.x, y: item.y })) continue
     const area = z.w * z.h
     if (area < bestArea) { best = z; bestArea = area }

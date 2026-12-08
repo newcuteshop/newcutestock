@@ -1,5 +1,5 @@
 // ===== หน้าตาผังแบบ "2 มิติ สีสันชัด (มองจากด้านบน)" — บอสเลือก 07/12/2569 =====
-// ตรวจ: ชนิดชิ้นทั้ง 42 ชนิด → แบบวาด/ชั้นการวาด/สีหมวด ตรงกับหมวดในแคตตาล็อก · สีไม่ซ้ำกับร้านอื่น · สีสถานะ (ว่าง/ใกล้เต็ม/เต็ม/เกิน) คงความหมาย
+// ตรวจ: ชนิดชิ้นทั้ง 92 ชนิด (08/12/2569 +50) → แบบวาด/ชั้นการวาด/สีหมวด ตรงกับหมวดในแคตตาล็อก · สีไม่ซ้ำกับร้านอื่น · สีสถานะ (ว่าง/ใกล้เต็ม/เต็ม/เกิน) คงความหมาย
 //       ชุดสีงานพิมพ์ (ไม่มีเงา พื้นห้องขาว พื้นผิวอ่อนลง) · คำอธิบายสี (เฉพาะหมวดที่มีในผัง ภาษาไทยล้วนบนหน้าแขก)
 //       เรนเดอร์จริง (react-dom/server): ลำดับชั้น พื้น → หลังคา → ต้นไม้ → ของ → โต๊ะ · ลวดลายใช้ id ไม่ซ้ำ ทุก url(#…) มีปลายทาง
 //       ชิปโต๊ะตอนย่อ · ไม่มี filter/เงาเรือง/แอนิเมชัน · ทุกชนิดวาดได้ทุกระดับซูมทั้งจอและใบพิมพ์
@@ -46,10 +46,13 @@ export default async function (t) {
   // ---------------------------------------------------------------------------
   const CAT_KINDS = {
     tables: ['table'], ceremony: ['ceremony'], av: ['ceremony'], food: ['food'], desk: ['desk'],
-    facility: ['facility', 'entrance', 'backroom'], structure: ['building', 'wall', 'pillar', 'door', 'tree', 'plant', 'water'], other: ['zone', 'label'],
+    facility: ['facility', 'entrance', 'backroom'], structure: ['building', 'wall', 'pillar', 'door', 'facility', 'backroom'], other: ['zone', 'label'],
+    // 08/12/2569 หมวดที่ดินและสวน (ต้นไม้/ไม้ประดับ/น้ำย้ายมาอยู่หมวดนี้) ; พิธี: ห้องแต่งตัวเจ้าสาว = ห้องหลังร้าน
+    outdoor: ['zone', 'plant', 'tree', 'water', 'wall', 'door', 'building', 'pillar', 'facility'],
   }
-  t.test('ทุกชนิดในแคตตาล็อก (42) มีแบบวาด และแบบวาดตรงกับหมวดของแคตตาล็อก', () => {
-    t.eq(TYPES.length, 42, 'แคตตาล็อก 42 ชนิด')
+  CAT_KINDS.ceremony = ['ceremony', 'backroom']
+  t.test('ทุกชนิดในแคตตาล็อก (92) มีแบบวาด และแบบวาดตรงกับหมวดของแคตตาล็อก', () => {
+    t.eq(TYPES.length, 92, 'แคตตาล็อก 92 ชนิด')
     t.eq(Object.keys(Th.TYPE_KIND).sort(), [...TYPES].sort(), 'TYPE_KIND ครบทุกชนิด ไม่เกิน')
     for (const ty of TYPES) {
       const kind = Th.mapKind({ type: ty })
@@ -83,6 +86,15 @@ export default async function (t) {
     t.eq(Th.zoneSurface({ label: 'ฝั่งซ้าย' }), 'plain', 'ไม่มีคำบอกพื้นผิว = โซนธรรมดา')
     t.eq(Th.zoneSurface({ label: 'ฝั่งซ้าย' }, true), 'floor', 'อยู่ในอาคาร = พื้นใต้หลังคา')
     t.eq(Th.zoneSurface({ label: 'สนามหญ้า', color: S.surface.gravel.edge }), 'gravel', 'สีที่เลือกชนะคำในชื่อ')
+    // 08/12/2569 ชนิดใหม่ที่วาดแบบโซน: พื้นผิวตามชนิดเลย (ไม่ต้องพึ่งคำในชื่อ) ; สีที่เลือก/อยู่ในอาคาร ยังชนะเหมือนโซน
+    t.eq(['road', 'garden-path', 'lawn'].map(type => Th.zoneSurface({ type, label: 'ฝั่งซ้าย' })), ['parking', 'path', 'lawn'], 'ถนน/ทางเดินในสวน/สนามหญ้า')
+    t.eq(Th.zoneSurface({ type: 'lawn' }, true), 'floor', 'สนามหญ้าในอาคาร = พื้นใต้หลังคา')
+    t.eq(Th.zoneSurface({ type: 'road', color: S.surface.gravel.edge }), 'gravel', 'สีที่เลือกชนะชนิด')
+    t.eq(Th.zoneSurface({ type: 'zone', label: 'ฝั่งซ้าย' }), 'plain', 'โซนธรรมดายังเหมือนเดิม')
+    const road = P.mapPlan([{ id: 'r', type: 'road', x: 10, y: 10, w: 12, h: 4, rot: 0 }])
+    t.ok(road.surfaces.has('parking') && !road.legendSurfaces.has('parking'), 'ถนน: มีลายพื้น (ลวดลาย) แต่ไม่ขึ้นคำอธิบาย "ลานจอดรถ"')
+    const lawn = P.mapPlan([{ id: 'l', type: 'lawn', x: 10, y: 10, w: 10, h: 8, rot: 0 }])
+    t.ok(lawn.legendSurfaces.has('lawn'), 'สนามหญ้าขึ้นคำอธิบาย')
     t.eq(Th.tableAccent({ role: 'guest' }, 'B12'), 'B', 'อักษรรหัสโต๊ะ')
     t.eq(Th.tableAccent({ role: 'head' }, 'A1'), 'head', 'โต๊ะบ่าวสาว')
     t.eq(Th.tableAccent({ role: 'guest' }, '12', 'สนามหญ้า โซน C ฝั่งตะวันตก'), 'C', 'ไม่มีอักษร = อักษรโซน')
