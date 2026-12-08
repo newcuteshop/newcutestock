@@ -8,9 +8,44 @@ function fmt(n: number, decimals: number): string {
   return String(Math.round(n * 10 ** decimals) / 10 ** decimals)
 }
 
+/**
+ * หน่วยท้ายช่อง (08/12/2569 บอส: "ขนาดกว้างยาวต้องเพิ่มหน่วยที่ท้ายสุด … หน่วยเดียวไปเลย")
+ * ความยาว/ตำแหน่งทุกช่องในตัวแก้ผัง = เมตร "ม." ; มุมหมุน = "°" ; จำนวน (ที่นั่ง/เลขโต๊ะ/เตา) = ไม่มีหน่วย
+ * ค่าที่เก็บ/ทศนิยมไม่เปลี่ยน — แค่แสดงหน่วยในช่องด้านขวา + บอกโปรแกรมอ่านจอผ่านข้อความในป้าย "(เมตร)"
+ */
+export const FIELD_UNITS = {
+  m: { short: 'ม.', sr: 'เมตร', pad: 'pr-9' },
+  deg: { short: '°', sr: 'องศา', pad: 'pr-7' },
+} as const
+export type FieldUnit = keyof typeof FIELD_UNITS
+
+/** คลาสช่องกรอกที่มีหน่วยท้ายช่อง — เว้นขวาให้ตัวเลขไม่ไปอยู่ใต้หน่วย */
+export function unitInputClass(unit?: FieldUnit): string {
+  return unit ? `input ${FIELD_UNITS[unit].pad}` : 'input'
+}
+
+/** ข้อความหน่วยสำหรับโปรแกรมอ่านจอ ต่อท้ายป้ายช่อง (ตาเห็นหน่วยในช่องแล้ว) */
+export function UnitSr({ unit }: { unit?: FieldUnit }) {
+  return unit ? <span className="sr-only">{` (${FIELD_UNITS[unit].sr})`}</span> : null
+}
+
+/** ครอบช่องกรอก → หน่วยอยู่ในช่องชิดขวา (แตะผ่านได้ ไม่บังการแตะช่อง) */
+export function UnitBox({ unit, children }: { unit?: FieldUnit; children: ReactNode }) {
+  if (!unit) return <>{children}</>
+  return (
+    <div className="relative">
+      {children}
+      <span aria-hidden="true" data-unit={unit}
+        className="pointer-events-none absolute inset-y-0 right-0 flex select-none items-center pr-3 text-sm text-gray-500">
+        {FIELD_UNITS[unit].short}
+      </span>
+    </div>
+  )
+}
+
 /** ช่องตัวเลข (เมตร/องศา/จำนวน) — ค่าผิดช่วง = แสดงข้อความ ไม่บันทึก ; ออกจากช่อง = กลับเป็นค่าเดิม */
 export function NumField({
-  label, value, onCommit, min, max, decimals = 2, integer = false, suffix, allowEmpty = false, className, hint,
+  label, value, onCommit, min, max, decimals = 2, integer = false, unit, allowEmpty = false, className, hint,
 }: {
   label: string
   value: number | null
@@ -19,7 +54,8 @@ export function NumField({
   max?: number
   decimals?: number
   integer?: boolean
-  suffix?: string
+  /** หน่วยในช่องด้านขวา: 'm' = เมตร (ม.) · 'deg' = องศา (°) · ไม่ใส่ = จำนวน */
+  unit?: FieldUnit
   allowEmpty?: boolean
   className?: string
   hint?: string
@@ -57,37 +93,39 @@ export function NumField({
 
   return (
     <div className={className}>
-      <label htmlFor={id} className="field-label">{label}{suffix ? <span className="font-normal text-gray-500"> ({suffix})</span> : null}</label>
-      <input
-        id={id}
-        className="input"
-        inputMode="decimal"
-        value={draft}
-        aria-invalid={err ? true : undefined}
-        aria-describedby={err || hint ? `${id}-h` : undefined}
-        onFocus={() => { setFocused(true); setDirty(false) }}
-        onChange={e => { setDraft(e.target.value); setDirty(true) }}
-        onBlur={() => {
-          setFocused(false)
-          const typed = dirty
-          setDirty(false)
-          if (!typed) { setErr(null); return }
-          if (!commit()) {
-            setDraft(shown)
-          }
-        }}
-        onKeyDown={e => {
-          if (e.key === 'Enter') {
-            e.preventDefault()
-            if (commit()) setDirty(false)
-          }
-          if (e.key === 'Escape') {
-            setDraft(shown)
-            setErr(null)
+      <label htmlFor={id} className="field-label">{label}<UnitSr unit={unit} /></label>
+      <UnitBox unit={unit}>
+        <input
+          id={id}
+          className={unitInputClass(unit)}
+          inputMode="decimal"
+          value={draft}
+          aria-invalid={err ? true : undefined}
+          aria-describedby={err || hint ? `${id}-h` : undefined}
+          onFocus={() => { setFocused(true); setDirty(false) }}
+          onChange={e => { setDraft(e.target.value); setDirty(true) }}
+          onBlur={() => {
+            setFocused(false)
+            const typed = dirty
             setDirty(false)
-          }
-        }}
-      />
+            if (!typed) { setErr(null); return }
+            if (!commit()) {
+              setDraft(shown)
+            }
+          }}
+          onKeyDown={e => {
+            if (e.key === 'Enter') {
+              e.preventDefault()
+              if (commit()) setDirty(false)
+            }
+            if (e.key === 'Escape') {
+              setDraft(shown)
+              setErr(null)
+              setDirty(false)
+            }
+          }}
+        />
+      </UnitBox>
       {(err || hint) && <p id={`${id}-h`} className={clsx('field-hint', err && '!text-red-700')}>{err ?? hint}</p>}
     </div>
   )

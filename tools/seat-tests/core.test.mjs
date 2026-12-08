@@ -169,11 +169,62 @@ export default async function core(t) {
   })
 
   // -------------------------------------------------------------------------
+  // 08/12/2569 ของเพิ่ม 50 ชนิด — บอส: "ใส่วัตถุทุกอย่างที่เกี่ยวกับที่ดิน อาคาร ร้านอาหาร เกี่ยวกับงานแต่งเพิ่มมาให้ครบๆ"
+  //   รายชื่อในแอป = supabase-fix-16 (ฐานข้อมูลรับ) ทุกตัว ลำดับเดียวกัน ; ชนิดที่ซ่อนจากแขก = pub:false ; ไม่มีชื่อไทยซ้ำ
+  const NEW50 = ['road', 'garden-path', 'lawn', 'flower-bed', 'fence', 'gate', 'fountain', 'bench', 'umbrella', 'tent', 'pavilion', 'bridge',
+    'lamp-post', 'string-lights', 'palm', 'window', 'stairs', 'ramp', 'elevator', 'canopy', 'partition', 'room', 'storeroom',
+    'counter', 'hand-sink', 'fridge', 'water-station', 'ice-bucket', 'trash', 'staff-point', 'grill', 'service-station', 'high-chair', 'coffee',
+    'money-gate', 'altar', 'elders-seat', 'bride-room', 'prewedding', 'podium', 'band', 'champagne', 'wedding-car', 'bouquet-toss',
+    'first-aid', 'nursing-room', 'charging', 'security', 'generator', 'cooling-fan']
+  t.test('08/12 ของเพิ่ม 50 ชนิด: รายชื่อ = supabase-fix-16 ทุกตัว ลำดับเดียวกัน ; 42 ชนิดแรก = fix-12 ; ชนิดที่ซ่อน = pub:false ; ชื่อไทยไม่ซ้ำ', () => {
+    const sqlArr = (sql, fn) => {
+      const i = sql.indexOf(`create or replace function public.${fn}()`)
+      t.ok(i >= 0, `มีฟังก์ชัน ${fn}`)
+      const body = sql.slice(i, sql.indexOf('$$;', i)).replace(/--[^\n]*/g, '')
+      return [...body.slice(body.indexOf('array[')).matchAll(/'([a-z-]+)'/g)].map(m => m[1])
+    }
+    const f12 = t.readText('supabase-fix-12-seating.sql').replace(/\r\n/g, '\n')
+    const f16 = t.readText('supabase-fix-16-seating-more-items.sql').replace(/\r\n/g, '\n')
+    t.eq(I.SEAT_ITEM_TYPES.slice(42), NEW50, '50 ชนิดใหม่ต่อท้าย ลำดับตามที่ส่งบอส')
+    t.eq(sqlArr(f16, 'seat_item_types'), [...I.SEAT_ITEM_TYPES], 'fix-16 seat_item_types() = SEAT_ITEM_TYPES')
+    t.eq(sqlArr(f12, 'seat_item_types'), I.SEAT_ITEM_TYPES.slice(0, 42), '42 ชนิดแรกไม่เปลี่ยน (fix-12)')
+    const hidden = I.SEAT_ITEM_TYPES.filter(ty => I.ITEM_CATALOG[ty].pub === false)
+    t.eq(hidden.length, 12, 'ซ่อนจากแขก 12 ชนิด')
+    t.eq(sqlArr(f16, 'seat_item_hidden_types'), hidden, 'fix-16 seat_item_hidden_types() = ชนิดที่ pub:false ตามลำดับ')
+    t.eq(sqlArr(f12, 'seat_item_hidden_types'), ['speaker', 'kitchen', 'cashier'], 'fix-12 ซ่อน 3 ชนิดเดิม')
+    const ths = I.SEAT_ITEM_TYPES.map(ty => I.ITEM_CATALOG[ty].th)
+    t.eq(ths.filter((x, i) => ths.indexOf(x) !== i), [], 'ชื่อไทยไม่ซ้ำกัน')
+    for (const ty of NEW50) t.ok(I.ITEM_CATALOG[ty].w <= 12 && I.ITEM_CATALOG[ty].h <= 12, `${ty} ขนาดเริ่มต้นไม่เกินห้อง`)
+    t.eq(['water-station', 'coffee', 'grill', 'prewedding'].map(ty => I.ITEM_CATALOG[ty].landmark), ['drinks', 'drinks', 'food', 'photo'], 'จุดหมายตาของชนิดใหม่')
+    t.eq(NEW50.filter(ty => I.ITEM_CATALOG[ty].landmark).length, 4, 'ชนิดใหม่อื่นไม่มีจุดหมายตา')
+    const db = t.readText('tools/db-tests/tests/lib/seat.js')
+    for (const ty of NEW50) t.ok(db.includes(`'${ty}'`), `db-tests ITEM_TYPES มี ${ty}`)
+  })
+
+  t.test('08/12 ค้นหาในแผงเพิ่มวัตถุ (searchPalette): ชื่อไทย/อังกฤษ/ชื่อหมวด/คำพ้อง ; ทุกคำต้องเจอ ; ว่าง = ครบ ; ไม่เจอ = []', () => {
+    const types = q => I.searchPalette(q).flatMap(s => s.category === 'tables' ? ['<โต๊ะ>'] : s.entries.map(e => e.type))
+    t.eq(I.searchPalette('').map(s => s.title), I.PALETTE_SECTIONS.map(s => s.title), 'ว่าง = ทุกหมวด')
+    t.eq(I.searchPalette('   ').length, I.PALETTE_SECTIONS.length, 'ช่องว่างล้วน = ทุกหมวด')
+    t.ok(types('ห้องน้ำ').includes('restroom'), 'ห้องน้ำ')
+    t.ok(types('สุขา').includes('restroom') && types('toilet').includes('restroom'), 'คำพ้องห้องน้ำ')
+    t.eq(types('รั้ว'), ['fence', 'gate'], 'รั้ว = รั้ว + ประตูรั้ว')
+    const tb = types('โต๊ะ')
+    t.eq(tb[0], '<โต๊ะ>', 'โต๊ะ = ฟอร์มโต๊ะขึ้นก่อน')
+    t.ok(tb.includes('altar'), 'โต๊ะหมู่บูชาก็เจอ')
+    t.eq(types('กลม'), ['<โต๊ะ>'], 'รูปแบบโต๊ะ')
+    t.eq(types('TENT'), ['tent'], 'ภาษาอังกฤษไม่สนตัวพิมพ์')
+    t.eq(types('เต้นท์'), ['tent'], 'สะกดผิดที่พบบ่อย')
+    t.eq(types('ประตู ทอง'), ['money-gate'], 'หลายคำ = ต้องเจอทุกคำ')
+    t.ok(types('ที่ดินและสวน').length >= 18, 'ชื่อหมวด = ทั้งหมวด')
+    t.eq(I.searchPalette('ไม่มีของชิ้นนี้แน่นอน'), [], 'ไม่เจอ = []')
+  })
+
+  // -------------------------------------------------------------------------
   // หมายเหตุ: สเปก §4.10 เขียนว่า "45 ชนิด" แต่รายการที่ระบุจริง (และชนิด SeatItemType) มี 42 ชนิด
-  // ยึดรายการจริง (ฐานข้อมูลต้องตรงกับรายการนี้ทุกตัว — db-test 92) จึงตรวจ 42
-  t.test('แคตตาล็อก 42 ชนิด (รายการ §4.10) + ข้อมูลที่ต้องตรงกันระหว่างไฟล์', () => {
-    t.eq(I.SEAT_ITEM_TYPES.length, 42, 'SEAT_ITEM_TYPES 42 ชนิดตามรายการ §4.10')
-    t.eq(new Set(I.SEAT_ITEM_TYPES).size, 42, 'ไม่ซ้ำ')
+  // ยึดรายการจริง (ฐานข้อมูลต้องตรงกับรายการนี้ทุกตัว — db-test 92) ; 08/12/2569 เพิ่ม 50 ชนิดต่อท้าย (supabase-fix-16) = 92
+  t.test('แคตตาล็อก 92 ชนิด (42 ชนิด §4.10 + 50 ชนิด 08/12/2569) + ข้อมูลที่ต้องตรงกันระหว่างไฟล์', () => {
+    t.eq(I.SEAT_ITEM_TYPES.length, 92, 'SEAT_ITEM_TYPES 92 ชนิด')
+    t.eq(new Set(I.SEAT_ITEM_TYPES).size, 92, 'ไม่ซ้ำ')
     t.eq([...I.SEAT_ITEM_TYPES], [...S.SEAT_ITEM_TYPE_LIST], 'lib/seating.ts มีรายการชนิดชุดเดียวกัน (ลำดับเดียวกัน)')
     for (const type of I.SEAT_ITEM_TYPES) {
       const d = I.ITEM_CATALOG[type]
@@ -182,14 +233,14 @@ export default async function core(t) {
       t.ok(d && d.w > 0 && d.h > 0, `${type} มีขนาดเริ่มต้น`)
       t.eq(G.GEO_LANDMARK_OF[type] ?? null, d.landmark, `จุดหมายตาของ ${type} ตรงกับ lib/seatingGeo.ts`)
     }
-    t.eq(Object.keys(I.ITEM_CATALOG).length, 42, 'แคตตาล็อกไม่มีชนิดเกิน')
+    t.eq(Object.keys(I.ITEM_CATALOG).length, 92, 'แคตตาล็อกไม่มีชนิดเกิน')
     t.eq(I.ITEM_CATALOG.speaker.pub, false, 'ลำโพงไม่แสดงให้แขก')
     t.eq(I.ITEM_CATALOG.kitchen.pub, false, 'ครัวไม่แสดงให้แขก')
     for (const b of I.LANDMARK_BUTTONS) t.eq({ th: b.th, en: b.en }, G.GEO_LANDMARK_NAME[b.key], `ชื่อปุ่ม ${b.key} ตรงกับ lib/seatingGeo.ts`)
     t.eq(I.LANDMARK_BUTTONS.map(b => b.key), ['restroom', 'food', 'drinks', 'photo', 'stage', 'registration', 'parking', 'exit'], 'ลำดับปุ่มอยู่ตรงไหน')
-    t.eq(I.PALETTE_SECTIONS.map(s => s.title), ['โต๊ะ', 'เวทีและพิธี', 'แสงสีเสียง', 'อาหารและเครื่องดื่ม', 'จุดต้อนรับ', 'สิ่งอำนวยความสะดวก', 'โครงสร้าง', 'อื่นๆ'], 'หัวข้อแผงเลือกของ')
+    t.eq(I.PALETTE_SECTIONS.map(s => s.title), ['โต๊ะ', 'เวทีและพิธี', 'แสงสีเสียง', 'อาหารและเครื่องดื่ม', 'จุดต้อนรับ', 'สิ่งอำนวยความสะดวก', 'อาคารและโครงสร้าง', 'ที่ดินและสวน', 'อื่นๆ'], 'หัวข้อแผงเลือกของ')
     const inPalette = new Set(I.PALETTE_SECTIONS.flatMap(s => s.entries.map(e => e.type)))
-    t.eq(inPalette.size, 42, 'แผงเลือกของมีครบทุกชนิด')
+    t.eq(inPalette.size, 92, 'แผงเลือกของมีครบทุกชนิด')
     t.eq(I.TABLE_PRESETS.find(p => p.key === 'grill8'), { key: 'grill8', th: 'โต๊ะหมูกระทะ', en: 'Grill table (8)', shape: 'rect', role: 'guest', w: 1.6, h: 1.4, seats: 8, stoves: 2 }, 'โต๊ะหมูกระทะ')
     const existing = [
       { id: uuidN(1), type: 'table', x: 0, y: 0, w: 1, h: 1, rot: 0, num: 1 },

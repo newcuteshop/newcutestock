@@ -445,7 +445,7 @@ function ItemShapeImpl({
     const withName = showLabel && objectLabels
     switch (kind) {
       case 'zone': {
-        const surf = surfaceProp !== undefined && surfaceProp !== null ? surfaceProp : zoneSurface({ label: item.label, color: color ?? undefined }, indoor)
+        const surf = surfaceProp !== undefined && surfaceProp !== null ? surfaceProp : zoneSurface({ label: item.label, color: color ?? undefined, type: item.type }, indoor)
         if (surf !== 'plain') {
           const S = T.surface[surf]
           parts.push(

@@ -2,11 +2,15 @@
 // ===== ตัวแก้ผัง (ใช้ได้ทั้งผังของงานและผังสถานที่ต้นแบบ) =====
 // <Editor doc rev onSave onLoadLatest mode parties? canManage .../>
 // - เอกสาร + ย้อนกลับ/ทำซ้ำ: useEditorState ; บันทึกอัตโนมัติ: useAutosave (ผู้เรียกส่ง onSave ที่คุยกับฐานข้อมูล)
-// - จอกว้าง (≥ xl): แผงของซ้าย · ผืนผ้าใบกลาง · แผงรายละเอียดขวา ; ≥ lg: ผืนผ้าใบ + แผงขวา (ปุ่ม "เพิ่ม" เปิดแผงของ) ; แท็บเล็ต/มือถือ: ชีตล่าง
+// - ≥ lg: ผืนผ้าใบ + แผงรายละเอียดขวา ; แท็บเล็ต/มือถือ: ผืนผ้าใบ + ชีตล่าง (รายละเอียด)
+// - แผงเพิ่มวัตถุ (08/12/2569 บอส: "ให้แถบทางซ้ายถูกย่อเก็บไว้เป็นไอคอนเพิ่มวัตถุ ... อยากได้การจัดผังให้เกือบเต็มจอ"):
+//   ค่าเริ่มต้นย่อเก็บเป็นปุ่ม "เพิ่มวัตถุ" → แผงลอยทับมุมซ้ายผัง (ค้นหาได้) ; จอกว้างปักไว้ซ้ายผังได้ — จำไว้ในเครื่อง (localStorage)
+// - ปุ่ม "เต็มจอ": ตัวแก้ทั้งชุดเต็มหน้าต่าง ซ่อนเมนู/หัวของแอป (Esc = ปิดแผง → เลิกเลือก → ออกจากเต็มจอ) — จำไว้ในเครื่อง
 // - ผังถูกบันทึกจากเครื่องอื่นระหว่างที่เครื่องนี้ไม่มีที่แก้ค้าง → ใช้ผังใหม่ให้เลย (ล้างประวัติย้อนกลับ) ; มีที่แก้ค้าง → ชนตอนบันทึก → ConflictDialog
 // - คีย์ลัด (เฉพาะตอนแท็บนี้แสดง และไม่ได้พิมพ์ในช่องกรอก): Ctrl/⌘+Z, Ctrl/⌘+Shift+Z, Ctrl+Y, Ctrl/⌘+D, Delete/Backspace, Esc, ลูกศร (Shift = 1 ม.)
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { Copy, Download, ImageDown, ListOrdered, Loader2, LogOut, Map as MapIcon, Plus, Save, SlidersHorizontal, Trash2 } from 'lucide-react'
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
+import clsx from 'clsx'
+import { Copy, Download, ImageDown, ListOrdered, Loader2, LogOut, Map as MapIcon, Save, SlidersHorizontal, Trash2 } from 'lucide-react'
 import DialogShell from '@/components/rental/booking/DialogShell'
 import PageToast, { useToast } from '@/components/wedding/settings/PageToast'
 import { ICON, ICON_SM } from '@/components/theme/icons'
@@ -15,14 +19,14 @@ import {
   fillState, fillText, partyNeed, tableCode, tablesOf,
   type LayoutDoc, type SeatItemType, type SeatParty, type SeatTableFill, type SeatVenue,
 } from '@/lib/seating'
-import { ITEM_CATALOG, TABLE_PRESETS, type TablePresetKey } from '@/lib/seatingItems'
+import { ITEM_CATALOG, parseTableKind, TABLE_PRESETS, type TableKind, type TablePresetKey } from '@/lib/seatingItems'
 import type { Pt } from '@/lib/seatingGeo'
 import { seatPublicUrl } from '@/components/seating/storage'
 import useEditorState from './useEditorState'
 import useAutosave, { type LayoutSaveFn } from './useAutosave'
 import { addItemAt, changedChairTables, deleteItems, duplicateItems, layoutHash, moveItems, removedTableIds, restoreItems, revertItems, type LayoutRev } from './ops'
 import EditorCanvas, { type CalibrateState, type CanvasApi } from './EditorCanvas'
-import Palette from './Palette'
+import { PaletteDock, PalettePopover } from './Palette'
 import PropertiesPanel from './PropertiesPanel'
 import RoomPanel from './RoomPanel'
 import TableListPanel from './TableListPanel'
@@ -79,7 +83,17 @@ export interface EditorProps {
 }
 
 type Dialog = 'renumber' | 'bg' | 'apply' | 'saveas' | 'export' | 'conflict' | 'remove' | null
-type Sheet = 'palette' | 'details' | null
+type Sheet = 'details' | null
+
+// ค่าที่จำไว้ในเครื่อง (08/12/2569) — อ่านไม่ได้ (โหมดส่วนตัว/ปิดพื้นที่เก็บ) = ค่าเริ่มต้น
+export const PREF_PALETTE = 'seat-editor-palette' // 'docked' | 'collapsed' (ค่าเริ่มต้น = ย่อเก็บ)
+export const PREF_FULLSCREEN = 'seat-editor-fullscreen' // '1' | '0'
+function readPref(key: string): string | null {
+  try { return window.localStorage.getItem(key) } catch { return null }
+}
+function writePref(key: string, value: string) {
+  try { window.localStorage.setItem(key, value) } catch { /* เก็บไม่ได้ = ไม่จำ */ }
+}
 
 export default function Editor(props: EditorProps) {
   const { mode, canManage, parties } = props
@@ -101,6 +115,25 @@ export default function Editor(props: EditorProps) {
   const [removeInfo, setRemoveInfo] = useState<{ tables: RemovedTableInfo[]; count: number; pending: string[] | null; kind?: 'tables' | 'chairs'; chairsAlso?: number } | null>(null)
   const [announce, setAnnounce] = useState('')
   const [applyPreset, setApplyPreset] = useState<string | null>(null)
+  // แผงเพิ่มวัตถุ (ลอย/ปักข้างผัง) + เต็มจอ — 08/12/2569
+  const [paletteOpen, setPaletteOpen] = useState(false)
+  const [docked, setDocked] = useState(false)
+  const [fullscreen, setFullscreen] = useState(false)
+  const addBtnRef = useRef<HTMLButtonElement>(null)
+  const paletteId = useId()
+  useEffect(() => {
+    setDocked(readPref(PREF_PALETTE) === 'docked')
+    setFullscreen(readPref(PREF_FULLSCREEN) === '1')
+  }, [])
+  const dockPalette = useCallback((on: boolean) => {
+    setDocked(on)
+    setPaletteOpen(false)
+    writePref(PREF_PALETTE, on ? 'docked' : 'collapsed')
+  }, [])
+  const setFull = useCallback((on: boolean) => {
+    setFullscreen(on)
+    writePref(PREF_FULLSCREEN, on ? '1' : '0')
+  }, [])
 
   const { doc, sel } = ed
   const eventMode = mode === 'event'
@@ -137,12 +170,14 @@ export default function Editor(props: EditorProps) {
 
   // ----- การกระทำ -----
   const addKind = useCallback((kind: string, at?: Pt) => {
-    const valid = kind in ITEM_CATALOG || TABLE_PRESETS.some(p => p.key === kind)
+    // ฟอร์มโต๊ะในแผงเลือกของส่ง "tbl:<รูปทรง>:<ที่นั่ง>" (08/12/2569) ; คีย์โต๊ะสำเร็จรูปเดิมยังรับได้
+    const valid = kind in ITEM_CATALOG || TABLE_PRESETS.some(p => p.key === kind) || parseTableKind(kind) !== null
     if (!valid) return
     const pt = at ?? canvasApi.current?.center() ?? { x: doc.room.w / 2, y: doc.room.d / 2 }
-    const r = addItemAt(doc, kind as SeatItemType | TablePresetKey, pt, snapOn ? doc.grid : 0.1)
+    const r = addItemAt(doc, kind as SeatItemType | TablePresetKey | TableKind, pt, snapOn ? doc.grid : 0.1)
     ed.commit(r.doc, [r.id])
     setSheet(null)
+    setPaletteOpen(false)
     const it = r.doc.items.find(i => i.id === r.id)
     if (it) setAnnounce(`เพิ่ม ${it.type === 'table' ? `โต๊ะ ${tableCode(it)}` : ITEM_CATALOG[it.type].th} แล้ว`)
   }, [doc, ed, snapOn])
@@ -215,6 +250,15 @@ export default function Editor(props: EditorProps) {
 
   // ----- คีย์ลัด -----
   const active = props.active !== false
+  // เต็มจอเฉพาะตอนแท็บนี้แสดง (แท็บอื่นของงานไม่ถูกบัง)
+  const fs = fullscreen && active
+  useEffect(() => {
+    if (!fs) return
+    const el = document.documentElement
+    const prev = el.style.overflow
+    el.style.overflow = 'hidden'
+    return () => { el.style.overflow = prev }
+  }, [fs])
   useEffect(() => {
     if (!active) return
     const onKey = (e: KeyboardEvent) => {
@@ -222,6 +266,8 @@ export default function Editor(props: EditorProps) {
         if (calibrate && e.key === 'Escape') setCalibrate(null)
         return
       }
+      // Esc: ปิดแผงเพิ่มวัตถุก่อน (แม้โฟกัสอยู่ในช่องกรอกอื่น)
+      if (e.key === 'Escape' && paletteOpen) { setPaletteOpen(false); return }
       const t = e.target as HTMLElement | null
       if (t && t.closest && t.closest('input, textarea, select, [contenteditable="true"], [role="dialog"]')) return
       const mod = e.ctrlKey || e.metaKey
@@ -231,7 +277,7 @@ export default function Editor(props: EditorProps) {
       if (mod && k === 'd') { e.preventDefault(); duplicateSel(); return }
       if (mod) return
       if ((e.key === 'Delete' || e.key === 'Backspace') && sel.length) { e.preventDefault(); deleteSel(); return }
-      if (e.key === 'Escape') { if (sel.length) ed.select([]); return }
+      if (e.key === 'Escape') { if (sel.length) ed.select([]); else if (fs) setFull(false); return }
       const step = e.shiftKey ? 1 : 0.1
       const dir: Record<string, [number, number]> = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }
       const d = dir[e.key]
@@ -242,7 +288,7 @@ export default function Editor(props: EditorProps) {
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [active, dialog, sheet, calibrate, sel, doc, ed, duplicateSel, deleteSel])
+  }, [active, dialog, sheet, calibrate, paletteOpen, fs, setFull, sel, doc, ed, duplicateSel, deleteSel])
 
   // ----- ประกาศสิ่งที่เลือก (โปรแกรมอ่านจอ) -----
   useEffect(() => {
@@ -341,8 +387,13 @@ export default function Editor(props: EditorProps) {
     : single ? (single.type === 'table' ? `โต๊ะ ${tableCode(single)}` : single.label || ITEM_CATALOG[single.type].th) : ''
 
   return (
-    <div className="space-y-3">
-      {props.renderTop?.({ openApply: (venueId) => { setSheet(null); setApplyPreset(venueId ?? null); setDialog('apply') }, clean })}
+    <div
+      className={fs
+        ? 'fixed inset-0 z-[45] !mt-0 flex flex-col gap-2 overflow-hidden overscroll-contain bg-gray-50 px-2 pb-[calc(0.5rem_+_env(safe-area-inset-bottom))] pt-[calc(0.5rem_+_env(safe-area-inset-top))]'
+        : 'space-y-3'}
+      data-editor-fullscreen={fs ? 'on' : undefined}
+    >
+      {!fs && props.renderTop?.({ openApply: (venueId) => { setSheet(null); setApplyPreset(venueId ?? null); setDialog('apply') }, clean })}
       <Toolbar
         status={auto.status} savedAt={auto.savedAt} unassignKind={auto.unassignKind} onStatusClick={onStatusClick}
         canUndo={ed.canUndo} canRedo={ed.canRedo} onUndo={ed.undo} onRedo={ed.redo}
@@ -352,7 +403,11 @@ export default function Editor(props: EditorProps) {
         boxMode={boxMode} onBox={() => setBoxMode(v => !v)}
         freeRotate={freeRotate} onFreeRotate={() => setFreeRotate(v => !v)}
         listView={listView} onList={() => setListView(v => !v)}
-        onAdd={() => setSheet('palette')}
+        onAdd={() => {
+          if (listView) { setListView(false); setPaletteOpen(true) } else setPaletteOpen(v => !v)
+        }}
+        addOpen={paletteOpen} addControls={paletteId} addRef={addBtnRef} addDocked={docked}
+        fullscreen={fs} onFullscreen={() => setFull(!fs)}
         extra={<Map3dButton source={{ kind: 'staff', doc, title: props.exportTitle }} className="btn-secondary" />}
       />
 
@@ -372,13 +427,23 @@ export default function Editor(props: EditorProps) {
         </button>
       )}
 
-      <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_18rem] xl:grid-cols-[12rem_minmax(0,1fr)_18rem]">
-        <aside className="card hidden max-h-[calc(100dvh-13rem)] min-h-[480px] overflow-y-auto overscroll-contain p-3 xl:block" aria-label="เพิ่มของในผัง">
-          <Palette onAdd={k => addKind(k)} />
-        </aside>
+      <div className={clsx(
+        'grid',
+        docked ? 'lg:grid-cols-[14rem_minmax(0,1fr)_18rem]' : 'lg:grid-cols-[minmax(0,1fr)_18rem]',
+        fs ? 'min-h-0 flex-1 grid-rows-[minmax(0,1fr)] gap-2' : 'gap-3',
+      )}>
+        {docked && (
+          <PaletteDock
+            onAdd={k => addKind(k)} onCollapse={() => dockPalette(false)}
+            className={clsx('hidden lg:flex', fs ? 'min-h-0' : 'max-h-[calc(100dvh-13rem)] min-h-[480px]')}
+          />
+        )}
 
-        <div className="min-w-0 space-y-2">
-          <div className={listView ? 'hidden' : 'relative h-[60dvh] min-h-[320px] overflow-hidden rounded-xl border border-gray-200 bg-gray-100 lg:h-[calc(100dvh-13rem)] lg:min-h-[480px]'}>
+        <div className={fs ? 'flex min-h-0 min-w-0 flex-col gap-2' : 'min-w-0 space-y-2'}>
+          <div className={listView ? 'hidden' : clsx(
+            'relative overflow-hidden rounded-xl border border-gray-200 bg-gray-100',
+            fs ? 'min-h-0 flex-1' : 'h-[60dvh] min-h-[320px] lg:h-[calc(100dvh-13rem)] lg:min-h-[480px]',
+          )}>
             <EditorCanvas
               doc={doc} sel={sel} onSelect={ed.select} onCommit={ed.commit}
               snapOn={snapOn} showNames={showNames} boxMode={boxMode} freeRotate={freeRotate} stretchRound={stretchRound}
@@ -388,6 +453,12 @@ export default function Editor(props: EditorProps) {
               ariaLabel={mode === 'event' ? 'ผังของงาน (แตะเพื่อเลือก ลากเพื่อย้าย)' : 'ผังสถานที่ (แตะเพื่อเลือก ลากเพื่อย้าย)'}
             />
             {calibrate && <CalibrateOverlay state={calibrate} onCancel={() => setCalibrate(null)} onApply={applyCalibrate} />}
+            {paletteOpen && !calibrate && (
+              <PalettePopover
+                id={paletteId} anchorRef={addBtnRef}
+                onAdd={k => addKind(k)} onClose={() => setPaletteOpen(false)} onDock={() => dockPalette(true)}
+              />
+            )}
             {!calibrate && single && single.type === 'table' && singleFill && (
               <div className="pointer-events-none absolute inset-x-2 bottom-2 rounded-lg border border-gray-200 bg-white/95 px-3 py-2 text-sm text-gray-800">
                 <p className="font-semibold text-gray-900">{`โต๊ะ ${tableCode(single)} · ${fillText(singleFill)}`}</p>
@@ -401,7 +472,7 @@ export default function Editor(props: EditorProps) {
             )}
           </div>
           {listView && (
-            <div className="card max-h-[70dvh] overflow-y-auto overscroll-contain lg:max-h-[calc(100dvh-13rem)]">
+            <div className={clsx('card overflow-y-auto overscroll-contain', fs ? 'min-h-0 flex-1' : 'max-h-[70dvh] lg:max-h-[calc(100dvh-13rem)]')}>
               <TableListPanel doc={doc} sel={sel} fills={fills} onPick={focusItem} />
             </div>
           )}
@@ -423,18 +494,13 @@ export default function Editor(props: EditorProps) {
           </div>
         </div>
 
-        <aside className="card hidden max-h-[calc(100dvh-13rem)] min-h-[480px] overflow-y-auto overscroll-contain p-4 lg:block" aria-label={sel.length ? 'รายละเอียดของที่เลือก' : 'ห้องและเครื่องมือ'}>
+        <aside className={clsx('card hidden overflow-y-auto overscroll-contain p-4 lg:block', fs ? 'min-h-0' : 'max-h-[calc(100dvh-13rem)] min-h-[480px]')} aria-label={sel.length ? 'รายละเอียดของที่เลือก' : 'ห้องและเครื่องมือ'}>
           {panel}
         </aside>
       </div>
 
       <p className="sr-only" aria-live="polite">{announce}</p>
 
-      {sheet === 'palette' && (
-        <DialogShell title="เพิ่มของในผัง" subtitle="แตะเพื่อวางกลางจอ แล้วลากไปตำแหน่งที่ต้องการ" icon={<Plus {...ICON} />} wide onClose={() => setSheet(null)}>
-          <Palette onAdd={k => addKind(k)} compact />
-        </DialogShell>
-      )}
       {sheet === 'details' && (
         <DialogShell title={sel.length ? `รายละเอียด: ${selLabel}` : 'ห้องและเครื่องมือ'} icon={<SlidersHorizontal {...ICON} />} onClose={() => setSheet(null)}>
           {panel}

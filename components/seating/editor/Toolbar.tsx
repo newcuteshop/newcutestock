@@ -1,9 +1,11 @@
 'use client'
-// ===== ตัวแก้ผัง: แถบเครื่องมือ — เพิ่ม (มือถือ), ย้อนกลับ/ทำซ้ำ, ซูม/พอดีจอ, ดูดเข้ากริด, เลือกหลายชิ้น, หมุนอิสระ, มุมมองรายการ + สถานะบันทึก =====
+// ===== ตัวแก้ผัง: แถบเครื่องมือ — เพิ่มวัตถุ, ย้อนกลับ/ทำซ้ำ, ซูม/พอดีจอ, ดูดเข้ากริด, เลือกหลายชิ้น, หมุนอิสระ, มุมมองรายการ, เต็มจอ + สถานะบันทึก =====
 // ปุ่มไอคอนทุกปุ่มมี aria-label ภาษาไทย ; ปุ่มเปิด/ปิดใช้ aria-pressed
+// 08/12/2569: ปุ่ม "เพิ่มวัตถุ" แสดงทุกขนาดจอ (แผงซ้ายย่อเก็บเป็นปุ่มนี้ — aria-expanded) ; ปุ่ม "เต็มจอ" = ผังเต็มหน้าต่าง ซ่อนเมนูของแอป (Esc ออก)
+import type { Ref } from 'react'
 import clsx from 'clsx'
 import {
-  AlertTriangle, BoxSelect, Check, CloudOff, Grid3x3, List, Loader2, Magnet, Type, Maximize, Plus, Redo2, RotateCw, Undo2, ZoomIn, ZoomOut,
+  AlertTriangle, BoxSelect, Check, CloudOff, Grid3x3, List, Loader2, Magnet, Type, Maximize, Maximize2, Minimize2, Plus, Redo2, RotateCw, Undo2, ZoomIn, ZoomOut,
 } from 'lucide-react'
 import { ICON_SM } from '@/components/theme/icons'
 import { formatThaiTime } from '@/lib/format'
@@ -54,6 +56,15 @@ export default function Toolbar(p: {
   listView: boolean
   onList: () => void
   onAdd: () => void
+  /** แผงเพิ่มวัตถุ (แบบลอย) เปิดอยู่ */
+  addOpen: boolean
+  /** id ของแผงเพิ่มวัตถุ (aria-controls) */
+  addControls: string
+  addRef: Ref<HTMLButtonElement>
+  /** แผงปักไว้ข้างผังแล้ว → จอกว้างไม่ต้องมีปุ่มนี้ */
+  addDocked: boolean
+  fullscreen: boolean
+  onFullscreen: () => void
   /** ปุ่มเพิ่มต่อท้าย (ปุ่ม "ดู 3 มิติ") */
   extra?: React.ReactNode
 }) {
@@ -68,8 +79,16 @@ export default function Toolbar(p: {
 
   return (
     <div className="flex flex-wrap items-center gap-1.5" role="toolbar" aria-label="เครื่องมือแก้ผัง">
-      <button type="button" className="btn-primary xl:hidden" onClick={p.onAdd}>
-        <Plus {...ICON_SM} />เพิ่ม
+      <button
+        ref={p.addRef}
+        type="button"
+        className={clsx('btn-primary', p.addDocked && 'lg:hidden')}
+        aria-expanded={p.addOpen}
+        aria-controls={p.addOpen ? p.addControls : undefined}
+        aria-haspopup="dialog"
+        onClick={p.onAdd}
+      >
+        <Plus {...ICON_SM} />เพิ่มวัตถุ
       </button>
       <button type="button" className="btn-icon" aria-label="ย้อนกลับ" title="ย้อนกลับ (Ctrl+Z)" disabled={!p.canUndo} onClick={p.onUndo}><Undo2 {...ICON_SM} /></button>
       <button type="button" className="btn-icon" aria-label="ทำซ้ำ" title="ทำซ้ำ (Ctrl+Shift+Z)" disabled={!p.canRedo} onClick={p.onRedo}><Redo2 {...ICON_SM} /></button>
@@ -84,6 +103,16 @@ export default function Toolbar(p: {
       <Toggle on={p.freeRotate} onClick={p.onFreeRotate} label="หมุนอิสระ (ไม่ล็อกทีละ 15°)"><RotateCw {...ICON_SM} /></Toggle>
       <Toggle on={p.listView} onClick={p.onList} label="มุมมองรายการโต๊ะ">{p.listView ? <Grid3x3 {...ICON_SM} /> : <List {...ICON_SM} />}</Toggle>
       {p.extra}
+      <button
+        type="button"
+        className={clsx('btn-secondary', p.fullscreen && '!border-brand-500 !bg-brand-100 !text-brand-700')}
+        aria-pressed={p.fullscreen}
+        title={p.fullscreen ? 'ออกจากเต็มจอ (Esc)' : 'ผังเต็มหน้าจอ — ซ่อนเมนูของแอป'}
+        onClick={p.onFullscreen}
+      >
+        {p.fullscreen ? <Minimize2 {...ICON_SM} /> : <Maximize2 {...ICON_SM} />}
+        {p.fullscreen ? 'ออกจากเต็มจอ' : 'เต็มจอ'}
+      </button>
       <button
         type="button"
         onClick={p.onStatusClick}

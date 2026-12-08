@@ -18,6 +18,7 @@ import { coupleTitle, parseSeatEvent, parseSeatEventBrief, seatLinkFlashKey, typ
 import LayoutSvg from '@/components/seating/map/LayoutSvg'
 import { UNSURE_MSG, seatErrorText, seatRpc } from '@/components/seating/rpc'
 import CoupleNamesField from './CoupleNamesField'
+import { UnitBox, UnitSr, unitInputClass } from '@/components/seating/editor/fields'
 
 type Source = 'venue' | 'blank' | 'copy'
 
@@ -265,12 +266,16 @@ export default function NewEventForm({
         {source === 'blank' && (
           <div className="grid grid-cols-2 gap-3 sm:max-w-sm">
             <div>
-              <label htmlFor="new-w" className="field-label">กว้าง (เมตร)</label>
-              <input id="new-w" className="input" inputMode="decimal" value={roomW} onChange={e => setRoomW(e.target.value)} disabled={busy} />
+              <label htmlFor="new-w" className="field-label">กว้าง<UnitSr unit="m" /></label>
+              <UnitBox unit="m">
+                <input id="new-w" className={unitInputClass('m')} inputMode="decimal" value={roomW} onChange={e => setRoomW(e.target.value)} disabled={busy} />
+              </UnitBox>
             </div>
             <div>
-              <label htmlFor="new-d" className="field-label">ลึก (เมตร)</label>
-              <input id="new-d" className="input" inputMode="decimal" value={roomD} onChange={e => setRoomD(e.target.value)} disabled={busy} />
+              <label htmlFor="new-d" className="field-label">ลึก<UnitSr unit="m" /></label>
+              <UnitBox unit="m">
+                <input id="new-d" className={unitInputClass('m')} inputMode="decimal" value={roomD} onChange={e => setRoomD(e.target.value)} disabled={busy} />
+              </UnitBox>
             </div>
           </div>
         )}

@@ -131,7 +131,8 @@ export default function LayoutTab(props: { active: boolean }): JSX.Element {
           <span>{event.archived ? 'งานนี้ถูกเก็บถาวรแล้ว — เปิดกลับในแท็บ "สรุป & ตั้งค่างาน" ก่อนแก้ผัง' : 'ลบข้อมูลส่วนตัวของงานนี้ไปแล้ว — ดูผังได้อย่างเดียว'}</span>
         </p>
         <div className="relative h-[60dvh] min-h-[320px] overflow-hidden rounded-xl border border-gray-200 bg-gray-100">
-          <LayoutSvg doc={event.layout} viewRotation={0} fills={store.fills} showGrid ariaLabel={`ผังของงาน ${title}`} className="absolute inset-0 h-full w-full" />
+          {/* ดูอย่างเดียว: ลากไม่ได้ = เคอร์เซอร์ปกติ ; ไม่มี <title> ลอยทับผัง (08/12/2569) — ชื่อผังอยู่ที่ aria-label */}
+          <LayoutSvg doc={event.layout} viewRotation={0} fills={store.fills} showGrid ariaLabel={`ผังของงาน ${title}`} svgTitle={false} className="absolute inset-0 h-full w-full" />
         </div>
         <Map3dButton source={{ kind: 'staff', doc: event.layout, title }} className="btn-secondary" />
       </div>

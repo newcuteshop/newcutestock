@@ -8,6 +8,7 @@ import { ICON, ICON_SM } from '@/components/theme/icons'
 import type { LayoutBg } from '@/lib/seating'
 import type { Pt } from '@/lib/seatingGeo'
 import { r3 } from './ops'
+import { UnitBox, UnitSr, unitInputClass } from './fields'
 import type { CalibrateState } from './EditorCanvas'
 
 /** ย่อ/ขยายรูปให้ระยะ A–B บนรูป = realM เมตร โดยจุด A อยู่กับที่ */
@@ -59,8 +60,10 @@ export default function CalibrateOverlay({
             </>
           }
         >
-          <label className="field-label" htmlFor="cal-dist">ระยะจริง (เมตร)</label>
-          <input id="cal-dist" className="input" inputMode="decimal" value={dist} onChange={e => setDist(e.target.value)} placeholder="เช่น 12.5" />
+          <label className="field-label" htmlFor="cal-dist">ระยะจริง<UnitSr unit="m" /></label>
+          <UnitBox unit="m">
+            <input id="cal-dist" className={unitInputClass('m')} inputMode="decimal" value={dist} onChange={e => setDist(e.target.value)} placeholder="เช่น 12.5" />
+          </UnitBox>
         </DialogShell>
       )}
     </>

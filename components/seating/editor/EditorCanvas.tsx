@@ -12,6 +12,7 @@
 //   เมาส์/ปากกาขยับโดยไม่กดปุ่มระหว่างลาก = ปล่อยไปแล้วแต่ pointerup หาย → เลิกท่า (ไม่บันทึก) ; กดครั้งถัดไปที่ล้างท่าค้างที่แสดงผลชั่วคราวอยู่
 //   = เลื่อนผังเท่านั้น (ที่จุดกดอาจเป็นภาพชั่วคราวของท่าค้าง เช่น ที่จับของชิ้นที่ลากค้าง — เดิมกดแล้วย่อขยายชิ้นนั้นผิดตัวและบันทึกลงฐานข้อมูล)
 // ซูมใกล้ = วาดชื่อ/เก้าอี้เฉพาะรอบจอ (pz.cullBox) — ระดับรายละเอียด/ช่วงที่วาดคงที่ระหว่างนิ้วแตะ
+// เคอร์เซอร์เมาส์บอกว่ากดค้างแล้วลากจะทำอะไร (08/12/2569 — ดู RESIZE_CURSORS) ; ไม่มี <title> ทั้งผัง (ป้ายลอยทับผังทุกครั้งที่ชี้เมาส์) — ชื่อผังอยู่ที่ aria-label
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type MutableRefObject, type PointerEvent as ReactPointerEvent } from 'react'
 import type { LayoutDoc, LayoutItem, SeatTableFill } from '@/lib/seating'
 import { docBBox, focusViewBox, hitTest, itemBBox, rotatePoint, snap, type BBox, type Pt } from '@/lib/seatingGeo'
@@ -55,11 +56,24 @@ type DownInfo = {
 }
 
 const HANDLES: readonly [number, number][] = [[-1, -1], [0, -1], [1, -1], [1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0]]
-const CURSORS: Record<string, string> = {
-  '-1,-1': 'nwse-resize', '1,1': 'nwse-resize', '1,-1': 'nesw-resize', '-1,1': 'nesw-resize',
-  '0,-1': 'ns-resize', '0,1': 'ns-resize', '-1,0': 'ew-resize', '1,0': 'ew-resize',
-}
 const LOCK_PATH = 'M7 11V8a5 5 0 0 1 10 0v3M5 11h14v10H5z'
+
+// ----- เคอร์เซอร์เมาส์ (08/12/2569) บอส: "ในการที่จะคลิ๊กค้างแล้วจะเลื่อนไปในทิศทางไหน ตรงลูกศรเม้าท์ต้องเปลี่ยนเป็นสัญลักรูปมือด้วย
+//   ถึงจะรู้ว่าคือตำแหน่งที่กดข้างแล้วเลื่อนวัตถุได้นะ" -----
+// ของที่ลากได้ = มือ (grab) · กำลังลาก = มือกำ (grabbing) · ที่จับย่อขยาย = ลูกศรตามทิศ (คิดมุมหมุนของชิ้น) · ที่จับหมุน = ลูกศรวน
+// ของที่ล็อก = ลูกศรปกติ · ที่ว่าง = มือ (ลากเลื่อนผัง) · โหมดลากกรอบ / กด Shift บนที่ว่าง / เทียบสเกล = กากบาท
+const RESIZE_CURSORS = ['ew-resize', 'nwse-resize', 'ns-resize', 'nesw-resize'] as const
+/** เคอร์เซอร์ของที่จับย่อขยาย (hx, hy) ของชิ้นที่หมุน rot องศา — ทิศใกล้สุดใน 4 แบบ (แกน y ชี้ลง: 0° = ew, 45° = nwse, 90° = ns, 135° = nesw) */
+export function resizeCursor(hx: number, hy: number, rot: number | undefined): string {
+  const deg = (Math.atan2(hy, hx) * 180) / Math.PI + (rot || 0)
+  const a = ((deg % 180) + 180) % 180
+  return RESIZE_CURSORS[Math.round(a / 45) % 4]
+}
+// ลูกศรวน (วาดเอง 24×24 เส้นดำขอบขาว เห็นได้ทุกพื้น) — เบราว์เซอร์ที่ใช้รูปไม่ได้ = มือ
+const ROTATE_SVG = "<svg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24' fill='none' stroke-linecap='round' stroke-linejoin='round'>"
+  + "<g stroke='#fff' stroke-width='4.5'><path d='M19.5 12a7.5 7.5 0 1 1-2.2-5.3'/><path d='M19.5 3.5v4.5H15'/></g>"
+  + "<g stroke='#111' stroke-width='2'><path d='M19.5 12a7.5 7.5 0 1 1-2.2-5.3'/><path d='M19.5 3.5v4.5H15'/></g></svg>"
+export const ROTATE_CURSOR = `url("data:image/svg+xml,${encodeURIComponent(ROTATE_SVG)}") 12 12, grab`
 
 export default function EditorCanvas({
   doc, sel, onSelect, onCommit, snapOn, boxMode, freeRotate, stretchRound, showNames = false, fills, bgUrl,
@@ -95,9 +109,12 @@ export default function EditorCanvas({
   const detail = pz.detail
 
   const svgEl = useRef<SVGSVGElement | null>(null)
+  // เคอร์เซอร์ที่ตั้งไว้ล่าสุด (ดู setCursor) — <svg> ที่ต่อทีหลังได้ค่านี้ทันที
+  const cursorNow = useRef('')
   const pzRef = pz.bind.ref
   const setRef = useCallback((el: SVGSVGElement | null) => {
     svgEl.current = el
+    if (el && cursorNow.current) el.style.cursor = cursorNow.current
     pzRef(el)
   }, [pzRef])
 
@@ -154,6 +171,58 @@ export default function EditorCanvas({
   }, [apiRef, fit, zoomBy, focus, viewBox])
 
   const toPt = (e: { clientX: number; clientY: number }): Pt | null => pz.clientToView(e.clientX, e.clientY)
+
+  // ชั้นการวาดของผังสี ต่อชุดของในผัง (ใช้ตัดสินการกด + เคอร์เซอร์ตอนชี้เมาส์ — ไม่คิดใหม่ทุกครั้งที่เมาส์ขยับ)
+  const planCache = useRef<{ items: readonly LayoutItem[]; plan: ReturnType<typeof mapPlan> } | null>(null)
+  function planOf(items: readonly LayoutItem[]) {
+    if (planCache.current?.items !== items) planCache.current = { items, plan: mapPlan(items) }
+    return planCache.current.plan
+  }
+
+  // ----- เคอร์เซอร์ (ดู RESIZE_CURSORS ด้านบน) — ตั้งที่ <svg> ตรงๆ ไม่ผ่าน state (ไม่วาดผังใหม่ทุกครั้งที่เมาส์ขยับ) ;
+  //   ตัดสินด้วย hitTest ชุดเดียวกับ decide() → เคอร์เซอร์ตรงกับสิ่งที่การกดจะทำจริง ; ที่จับมีเคอร์เซอร์ของตัวเอง (style ของ <g data-handle>)
+  function setCursor(c: string) {
+    if (cursorNow.current === c) return
+    cursorNow.current = c
+    if (svgEl.current) svgEl.current.style.cursor = c
+  }
+  /** เคอร์เซอร์ตอนชี้เมาส์ (ยังไม่กด) ที่จุดนี้ */
+  function hoverCursor(e: { clientX: number; clientY: number; shiftKey: boolean; target: EventTarget | null }): string {
+    const o = optsRef.current
+    if (o.calibrate || o.boxMode) return 'crosshair'
+    const handle = (e.target as Element | null)?.closest?.('[data-handle]')?.getAttribute('data-handle') ?? null
+    if (handle && selRef.current.length === 1) {
+      const it = docRef.current.items.find(i => i.id === selRef.current[0])
+      if (it && !it.locked) {
+        if (handle === 'rot') return ROTATE_CURSOR
+        const [hx, hy] = handle.split(',').map(Number)
+        return resizeCursor(hx, hy, it.rot)
+      }
+    }
+    const pt = toPt(e)
+    if (!pt) return 'grab'
+    const d = docRef.current
+    const plan = planOf(d.items)
+    const hit = hitTest(d.items, pt, it => plan.byId.get(it.id)?.layer ?? 0)
+    if (hit && !hit.locked) return 'grab'
+    if (e.shiftKey) return 'crosshair'
+    return hit ? 'default' : 'grab'
+  }
+  /** เคอร์เซอร์ระหว่างกดค้าง (หลังตัดสินการกดแล้ว) */
+  function pressCursor(): string {
+    if (optsRef.current.calibrate) return 'crosshair'
+    const cur = g.current
+    if (!cur) return decision.current === 'pan' ? 'grabbing' : cursorNow.current
+    if (cur.kind === 'resize') return resizeCursor(cur.hx, cur.hy, cur.orig.rot)
+    if (cur.kind === 'rotate') return ROTATE_CURSOR
+    if (cur.kind === 'box') return 'crosshair'
+    return 'grabbing'
+  }
+  useEffect(() => {
+    setCursor(calibrate || boxMode ? 'crosshair' : 'grab')
+    // ตั้งค่าเริ่มต้นใหม่เมื่อเปิด/ปิดโหมดเทียบสเกล/ลากกรอบ (เมาส์ขยับครั้งถัดไปตัดสินตามจุดจริง)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [calibrate, boxMode])
 
   function cancelGesture() {
     g.current = null
@@ -275,7 +344,7 @@ export default function EditorCanvas({
       return
     }
     // ชั้นการวาดของผังสี (โซนในอาคารอยู่บนหลังคา ฯลฯ) — แตะแล้วได้ชิ้นที่เห็นอยู่บนสุด
-    const plan = mapPlan(d.items)
+    const plan = planOf(d.items)
     const hit = hitTest(d.items, pt, it => plan.byId.get(it.id)?.layer ?? 0)
     if (hit && !hit.locked && !o.boxMode) {
       decision.current = 'mine'
@@ -310,9 +379,13 @@ export default function EditorCanvas({
     const known = pointers.current.get(e.pointerId)
     // เมาส์/ปากกาขยับโดยไม่กดปุ่มแล้ว = ปล่อยไปแล้วแต่ pointerup ไม่มาถึง → เลิกท่านั้น ไม่บันทึก
     // (เดิมของที่ลากตามเคอร์เซอร์ไปเอง แล้วกดครั้งถัดไปโดนที่จับของชิ้นนั้น = ย่อขยายผิดตัวและบันทึก)
-    if ((e.pointerType === 'mouse' || e.pointerType === 'pen') && e.buttons === 0 && (known || g.current?.pid === e.pointerId)) {
-      pointers.current.delete(e.pointerId)
-      dropGestureIfGone()
+    if ((e.pointerType === 'mouse' || e.pointerType === 'pen') && e.buttons === 0) {
+      if (known || g.current?.pid === e.pointerId) {
+        pointers.current.delete(e.pointerId)
+        dropGestureIfGone()
+      }
+      // ชี้เมาส์ (ไม่ได้กด) = เคอร์เซอร์ตามสิ่งที่อยู่ใต้เมาส์
+      setCursor(hoverCursor(e))
       return
     }
     if (known) {
@@ -429,11 +502,25 @@ export default function EditorCanvas({
   }
 
   const h = pz.bind
+  // เมาส์/ปากกา: กดแล้วเคอร์เซอร์ตามท่าที่ตัดสินได้ (มือกำ/ลูกศรย่อขยาย/วน/กากบาท) ; ปล่อย = กลับเป็นเคอร์เซอร์ตอนชี้ตรงนั้น
+  const pointerish = (e: ReactPointerEvent<SVGSVGElement>) => e.pointerType === 'mouse' || e.pointerType === 'pen'
   const svgProps = {
-    onPointerDown: (e: ReactPointerEvent<SVGSVGElement>) => { onDown(e); h.onPointerDown(e) },
+    onPointerDown: (e: ReactPointerEvent<SVGSVGElement>) => {
+      onDown(e)
+      h.onPointerDown(e)
+      if (pointerish(e)) setCursor(pressCursor())
+    },
     onPointerMove: (e: ReactPointerEvent<SVGSVGElement>) => { onMove(e); h.onPointerMove(e) },
-    onPointerUp: (e: ReactPointerEvent<SVGSVGElement>) => { onUp(e, false); h.onPointerUp(e) },
-    onPointerCancel: (e: ReactPointerEvent<SVGSVGElement>) => { onUp(e, true); h.onPointerCancel(e) },
+    onPointerUp: (e: ReactPointerEvent<SVGSVGElement>) => {
+      onUp(e, false)
+      h.onPointerUp(e)
+      if (pointerish(e)) setCursor(hoverCursor(e))
+    },
+    onPointerCancel: (e: ReactPointerEvent<SVGSVGElement>) => {
+      onUp(e, true)
+      h.onPointerCancel(e)
+      if (pointerish(e)) setCursor(hoverCursor(e))
+    },
     // <svg> เสียการจับก่อนได้รับ pointerup = ยกเลิกท่า (ปกติเกิดหลัง pointerup ซึ่งจบไปแล้ว = ไม่ทำอะไร)
     onLostPointerCapture: (e: ReactPointerEvent<SVGSVGElement>) => {
       if (e.target === e.currentTarget) onUp(e, true)
@@ -517,8 +604,9 @@ export default function EditorCanvas({
         pxPerM={detail}
         cullBox={pz.cullBox}
         ariaLabel={ariaLabel}
+        svgTitle={false}
         className="absolute inset-0 h-full w-full select-none"
-        style={{ ...pzStyle, cursor: calibrate ? 'crosshair' : undefined }}
+        style={pzStyle}
         svgProps={svgProps}
         roomChildren={overlay}
       />
@@ -567,13 +655,13 @@ function Handles({ item, unit }: { item: LayoutItem; unit: number }) {
       <line x1={0} y1={-hh - chairOut} x2={0} y2={rotY} style={{ stroke: 'rgb(var(--c-brand-600))', pointerEvents: 'none' }}
         strokeWidth={1.5} vectorEffect="non-scaling-stroke" />
       {HANDLES.map(([hx, hy]) => (
-        <g key={`${hx},${hy}`} data-handle={`${hx},${hy}`} style={{ cursor: CURSORS[`${hx},${hy}`] }}>
+        <g key={`${hx},${hy}`} data-handle={`${hx},${hy}`} style={{ cursor: resizeCursor(hx, hy, item.rot) }}>
           <circle cx={hx * hw} cy={hy * hh} r={hit} style={{ fill: 'transparent' }} />
           <rect x={hx * hw - vis} y={hy * hh - vis} width={vis * 2} height={vis * 2}
             style={{ fill: '#FFFFFF', stroke: 'rgb(var(--c-brand-600))' }} strokeWidth={1.5} vectorEffect="non-scaling-stroke" />
         </g>
       ))}
-      <g data-handle="rot" style={{ cursor: 'grab' }}>
+      <g data-handle="rot" style={{ cursor: ROTATE_CURSOR }}>
         <circle cx={0} cy={rotY} r={hit} style={{ fill: 'transparent' }} />
         <circle cx={0} cy={rotY} r={vis * 1.2} style={{ fill: 'rgb(var(--c-brand-400))', stroke: 'rgb(var(--c-brand-600))' }}
           strokeWidth={1.5} vectorEffect="non-scaling-stroke" />

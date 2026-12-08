@@ -3,7 +3,7 @@
 import type { LayoutBg, LayoutDoc, LayoutItem, SeatItemType, SeatTableRole } from '@/lib/seating'
 import { normalizeLayout, seatChairKeys, tableCode } from '@/lib/seating'
 import { itemBBox, renumberOrder, snap, unionBBox, type BBox, type Pt } from '@/lib/seatingGeo'
-import { newItem, nextTableNum, TABLE_PRESETS, type TablePresetKey } from '@/lib/seatingItems'
+import { newItem, nextTableNum, TABLE_PRESETS, type TableKind, type TablePresetKey } from '@/lib/seatingItems'
 import { newUuid } from '@/lib/products'
 
 export const r3 = (n: number) => Math.round(n * 1000) / 1000
@@ -59,7 +59,7 @@ function freeSpot(doc: LayoutDoc, proto: LayoutItem, at: Pt, grid: number): Pt {
 }
 
 /** เพิ่มของชิ้นใหม่ที่จุด at (ดูดเข้ากริด + เลื่อนหาที่ว่าง) → เอกสารใหม่ + id ของชิ้นใหม่ */
-export function addItemAt(doc: LayoutDoc, kind: SeatItemType | TablePresetKey, at: Pt, grid: number): { doc: LayoutDoc; id: string } {
+export function addItemAt(doc: LayoutDoc, kind: SeatItemType | TablePresetKey | TableKind, at: Pt, grid: number): { doc: LayoutDoc; id: string } {
   const proto = newItem(kind, at, doc.items)
   const p = freeSpot(doc, proto, at, grid)
   const it = { ...proto, x: r3(p.x), y: r3(p.y) }

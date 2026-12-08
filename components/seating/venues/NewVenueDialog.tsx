@@ -10,6 +10,7 @@ import { createClient } from '@/lib/supabase/client'
 import { newUuid } from '@/lib/products'
 import { emptyLayout, LAYOUT_LIMITS, parseSeatVenue, type SeatVenue } from '@/lib/seating'
 import { seatErrorText, seatRpc } from '@/components/seating/rpc'
+import { UnitBox, UnitSr, unitInputClass } from '@/components/seating/editor/fields'
 
 export default function NewVenueDialog({ venues, onCreated, onClose }: { venues: SeatVenue[]; onCreated: (v: SeatVenue) => void; onClose: () => void }) {
   const router = useRouter()
@@ -98,12 +99,16 @@ export default function NewVenueDialog({ venues, onCreated, onClose }: { venues:
       {source === 'blank' ? (
         <div className="grid grid-cols-2 gap-3">
           <div>
-            <label className="field-label" htmlFor="nv-w">กว้าง (เมตร)</label>
-            <input id="nv-w" className="input" inputMode="decimal" value={w} onChange={e => setW(e.target.value)} />
+            <label className="field-label" htmlFor="nv-w">กว้าง<UnitSr unit="m" /></label>
+            <UnitBox unit="m">
+              <input id="nv-w" className={unitInputClass('m')} inputMode="decimal" value={w} onChange={e => setW(e.target.value)} />
+            </UnitBox>
           </div>
           <div>
-            <label className="field-label" htmlFor="nv-d">ลึก (เมตร)</label>
-            <input id="nv-d" className="input" inputMode="decimal" value={d} onChange={e => setD(e.target.value)} />
+            <label className="field-label" htmlFor="nv-d">ลึก<UnitSr unit="m" /></label>
+            <UnitBox unit="m">
+              <input id="nv-d" className={unitInputClass('m')} inputMode="decimal" value={d} onChange={e => setD(e.target.value)} />
+            </UnitBox>
           </div>
         </div>
       ) : (

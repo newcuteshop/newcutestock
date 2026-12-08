@@ -66,8 +66,17 @@ export default function AssignMap({
       <div className="relative overflow-hidden rounded-xl border border-gray-200 bg-white" onClick={onNearMiss}>
         <LayoutSvg
           ref={setRef}
-          style={{ ...style, height: 'min(64dvh, 640px)', width: '100%', display: 'block' }}
-          svgProps={handlers}
+          style={{ ...style, height: 'min(64dvh, 640px)', width: '100%', display: 'block', cursor: 'grab' }}
+          svgProps={{
+            ...handlers,
+            // 08/12/2569 เมาส์: ลากตรงไหนก็เลื่อนผัง (โต๊ะในหน้านี้ลากย้ายไม่ได้ — แค่แตะเลือก) → มือ / มือกำตอนกดค้าง
+            onPointerDown: e => {
+              if (e.pointerType === 'mouse' && e.button === 0) e.currentTarget.style.cursor = 'grabbing'
+              handlers.onPointerDown(e)
+            },
+            onPointerUp: e => { e.currentTarget.style.cursor = 'grab'; handlers.onPointerUp(e) },
+            onPointerCancel: e => { e.currentTarget.style.cursor = 'grab'; handlers.onPointerCancel(e) },
+          }}
           viewBox={pz.viewBox}
           pxPerM={pz.detail}
           livePxPerM={pz.pxPerM}
@@ -82,6 +91,7 @@ export default function AssignMap({
           showEntrance
           objectLabels={false}
           ariaLabel="ผังงาน — แตะโต๊ะเพื่อเลือกแขกลงโต๊ะ หรือจัดแขกที่เลือกไว้"
+          svgTitle={false}
           onItemClick={(it, e) => {
             if (!isTable(it)) return
             e.preventDefault()

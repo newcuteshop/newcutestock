@@ -1,10 +1,13 @@
 // ===== ร้านผังงานแต่ง: แคตตาล็อกของที่วางในผัง (42 ชนิดตามรายการ §4.10 — สเปกเขียน 45 แต่รายการจริงมี 42) + โต๊ะสำเร็จรูป + ปุ่ม "อยู่ตรงไหน" ของแขก =====
-// รายการชนิด SEAT_ITEM_TYPES ต้องตรงกับอาร์เรย์ในฐานข้อมูล (seat_check_layout ใน supabase-fix-12-seating.sql — db-test 92 เทียบ)
+// 08/12/2569 บอส: "ใส่วัตถุทุกอย่างที่เกี่ยวกับที่ดิน อาคาร ร้านอาหาร เกี่ยวกับงานแต่งเพิ่มมาให้ครบๆ" → +50 ชนิด ต่อท้าย (รวม 92)
+// รายการชนิด SEAT_ITEM_TYPES ต้องตรงกับอาร์เรย์ในฐานข้อมูล public.seat_item_types() ทุกตัว ลำดับเดียวกัน
+//   (42 ชนิดแรก = supabase-fix-12-seating.sql ; ทั้ง 92 ชนิด = supabase-fix-16-seating-more-items.sql — db-test 92 + seat-test core เทียบ)
+//   ชนิดที่ค่าเริ่มต้นไม่แสดงให้แขก (pub: false) = public.seat_item_hidden_types() ลำดับตามรายการนี้
 // ไอคอน (glyph) = เส้นเรียบง่ายวาดใหม่ทั้งหมดในกรอบ 24×24 (ใช้เส้นหนา 1.75 ปลายมน) — ไม่ลอกภาพจากที่ไหน
 // ไฟล์นี้ไม่มี import ตอนรัน (ใช้แค่ import type) — Node โหลดตรงในชุดทดสอบได้
 import type { LayoutItem, SeatItemType, SeatLandmark, SeatTableRole, SeatTableShape } from './seating'
 
-export type ItemCategory = 'tables' | 'ceremony' | 'av' | 'food' | 'desk' | 'facility' | 'structure' | 'other'
+export type ItemCategory = 'tables' | 'ceremony' | 'av' | 'food' | 'desk' | 'facility' | 'structure' | 'outdoor' | 'other'
 
 export interface ItemDef {
   type: SeatItemType
@@ -19,7 +22,7 @@ export interface ItemDef {
   named: boolean       // ของที่ควรมีชื่อกำกับบนผัง (ของใหม่ได้ชื่อจากแคตตาล็อกเป็นป้ายเริ่มต้น)
 }
 
-/** ชนิดของทั้งหมดตามลำดับในสเปก §4.10 (42 ชนิด) */
+/** ชนิดของทั้งหมด: 42 ชนิดตามลำดับในสเปก §4.10 + 50 ชนิดใหม่ (08/12/2569) ต่อท้าย — ห้ามสลับลำดับ (ฐานข้อมูลเทียบทั้งรายการ) */
 export const SEAT_ITEM_TYPES: readonly SeatItemType[] = [
   'table',
   'stage', 'aisle', 'arch', 'dance-floor', 'backdrop', 'photo-booth', 'monk-seats', 'water-pouring',
@@ -29,6 +32,17 @@ export const SEAT_ITEM_TYPES: readonly SeatItemType[] = [
   'entrance', 'exit', 'emergency-exit', 'restroom', 'parking', 'kitchen', 'cashier', 'smoking', 'playground',
   'building', 'wall', 'pillar', 'door', 'tree', 'plant', 'water',
   'zone', 'label',
+  // 08/12/2569 — ที่ดินและสวน
+  'road', 'garden-path', 'lawn', 'flower-bed', 'fence', 'gate', 'fountain', 'bench', 'umbrella', 'tent', 'pavilion', 'bridge',
+  'lamp-post', 'string-lights', 'palm',
+  // อาคาร
+  'window', 'stairs', 'ramp', 'elevator', 'canopy', 'partition', 'room', 'storeroom',
+  // ร้านอาหาร/งานบริการ
+  'counter', 'hand-sink', 'fridge', 'water-station', 'ice-bucket', 'trash', 'staff-point', 'grill', 'service-station', 'high-chair', 'coffee',
+  // งานแต่ง
+  'money-gate', 'altar', 'elders-seat', 'bride-room', 'prewedding', 'podium', 'band', 'champagne', 'wedding-car', 'bouquet-toss',
+  // บริการแขก
+  'first-aid', 'nursing-room', 'charging', 'security', 'generator', 'cooling-fan',
 ]
 
 function def(
@@ -82,9 +96,64 @@ const G = {
   water: 'M3 9c3-2 6 2 9 0s6-2 9 0M3 14c3-2 6 2 9 0s6-2 9 0M3 19c3-2 6 2 9 0s6-2 9 0',
   zone: 'M4 4h4M12 4h4M20 4v4M20 12v4M20 20h-4M12 20H8M4 20v-4M4 12V8',
   label: 'M5 6V4h14v2M12 4v16M9 20h6',
+  // 08/12/2569 — ที่ดินและสวน
+  road: 'M8 3L5 21M16 3l3 18M12 4v3M12 10v3M12 16v3',
+  'garden-path': 'M6 18a2 1.3 0 1 0 4 0a2 1.3 0 1 0-4 0M12 12a2 1.3 0 1 0 4 0a2 1.3 0 1 0-4 0M8 6a2 1.3 0 1 0 4 0a2 1.3 0 1 0-4 0',
+  lawn: 'M3 20h18M5 20l1-5M8 20l-1-4M10.5 20l1-6M13.5 20l-1-4M16 20l1-5M19 20l-1-4',
+  'flower-bed': 'M4 15h16l-1.5 5h-13zM8 15v-3M12 15V9M16 15v-3M8 10.5a1.5 1.5 0 1 0 0 .01M12 7.5a1.5 1.5 0 1 0 0 .01M16 10.5a1.5 1.5 0 1 0 0 .01',
+  fence: 'M5 21V7l1.5-2L8 7v14M11 21V7l1.5-2L14 7v14M17 21V7l1.5-2L20 7v14M3 10h18M3 16h18',
+  gate: 'M4 21V4M20 21V4M4 8h16M8 8v13M12 8v13M16 8v13',
+  fountain: 'M5 17h14l-1 4H6zM12 17V9M12 9c-2-3-5-3-6 0M12 9c2-3 5-3 6 0M12 9V5',
+  bench: 'M4 10h16v3H4zM6 13v5M18 13v5M4 7h16',
+  umbrella: 'M3 11a9 7 0 0 1 18 0zM12 11v8a2 2 0 0 0 4 0M12 4V3',
+  tent: 'M3 20L12 4l9 16zM12 4v16M9 20l3-5 3 5',
+  pavilion: 'M2 9l10-5 10 5zM5 9v11M19 9v11M3 20h18M9.5 9v4M14.5 9v4',
+  bridge: 'M3 16c4-6 14-6 18 0M3 16v4M21 16v4M3 12h18M7 12v2.5M12 12v1.5M17 12v2.5',
+  'lamp-post': 'M12 21V8M9 21h6M8 8h8l-1.5-4h-5zM12 3v1',
+  'string-lights': 'M3 6c5 5 13 5 18 0M7 9.5v2M12 10.5v2M17 9.5v2M7 13a1 1 0 1 0 0 .01M12 14a1 1 0 1 0 0 .01M17 13a1 1 0 1 0 0 .01',
+  palm: 'M12 21c0-5 1-9 3-12M15 9c-2-3-6-3-8-1M15 9c1-3 4-4 7-3M15 9c3 0 5 2 5 5M15 9c-3 1-5 3-5 6',
+  // อาคาร
+  window: 'M4 4h16v16H4zM12 4v16M4 12h16',
+  stairs: 'M3 20h4v-4h4v-4h4V8h5M3 20h18',
+  ramp: 'M3 19h18L3 10zM6 16h3',
+  elevator: 'M5 3h14v18H5zM12 3v18M7 10l1.5-2 1.5 2M14 14l1.5 2 1.5-2',
+  canopy: 'M3 9l9-5 9 5M3 9h18M5 9v11M19 9v11',
+  partition: 'M4 5h4v14H4zM10 5h4v14h-4zM16 5h4v14h-4zM3 21h18',
+  room: 'M3 4h18v16H3zM13 20v-6h5v6',
+  storeroom: 'M4 9l8-5 8 5v11H4zM8 20v-6h8v6M8 17h8',
+  // ร้านอาหาร/งานบริการ
+  counter: 'M3 9h18v3H3zM5 12v8h14v-8M9 16h6',
+  'hand-sink': 'M4 12h16a6 6 0 0 1-6 6h-4a6 6 0 0 1-6-6zM12 12V6a2 2 0 0 1 4 0M10 21h4',
+  fridge: 'M6 3h12v18H6zM6 10h12M9 6v2M9 13v3',
+  'water-station': 'M8 3h8v3l-1 2H9L8 6zM7 8h10v13H7zM12 12c-1.5 2-2 3-2 4a2 2 0 0 0 4 0c0-1-.5-2-2-4z',
+  'ice-bucket': 'M5 8h14l-2 13H7zM4 8h16M9 12h2v2H9zM13 14h2v2h-2z',
+  trash: 'M5 7h14M10 7V4h4v3M6 7l1 14h10l1-14M10 11v6M14 11v6',
+  'staff-point': 'M12 3.5a3 3 0 1 0 0 6a3 3 0 1 0 0-6M5 21a7 7 0 0 1 14 0M10 13l2 3 2-3',
+  grill: 'M4 11h16a8 6 0 0 1-16 0zM7 16l-2 5M17 16l2 5M8 8c0-1.5 1-2 1-3.5M12 8c0-1.5 1-2 1-3.5M16 8c0-1.5 1-2 1-3.5',
+  'service-station': 'M4 14h16v6H4zM6 14a6 6 0 0 1 12 0M12 8V6M10 6h4',
+  'high-chair': 'M8 3h8v7H8zM6 10h12M8 10l-2 11M16 10l2 11M7 16h10',
+  coffee: 'M5 9h11v6a4 4 0 0 1-4 4H9a4 4 0 0 1-4-4zM16 11h2a2 2 0 0 1 0 4h-2M8 6c0-1 1-1.5 1-3M12 6c0-1 1-1.5 1-3M4 21h14',
+  // งานแต่ง
+  'money-gate': 'M4 21V8M10 21V8M14 21V8M20 21V8M3 8h8M13 8h8M7 5v3M17 5v3M5 5h4M15 5h4',
+  altar: 'M3 21h18M5 21v-6h14v6M7 15v-4h10v4M9 11V7h6v4M12 7V4',
+  'elders-seat': 'M4 14h16v3H4zM6 17v4M18 17v4M6 14V9a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v5',
+  'bride-room': 'M6 21V8l6-5 6 5v13zM12 9a2 2 0 1 0 0 4a2 2 0 1 0 0-4M9 21l3-7 3 7',
+  prewedding: 'M4 5h16v12H4zM8 21l4-4 4 4M8 13l3-3 2 2 1.5-1.5L17 13',
+  podium: 'M7 10h10l-1 11H8zM5 7h14v3H5zM12 7V4M10 4h4',
+  band: 'M9 18V5l10-2v13M9 18a2.5 2.5 0 1 1-5 0a2.5 2.5 0 1 1 5 0M19 16a2.5 2.5 0 1 1-5 0a2.5 2.5 0 1 1 5 0M9 9l10-2',
+  champagne: 'M6 3h4l-.5 5a1.5 1.5 0 0 1-3 0zM8 9.5v6M6 15.5h4M14 3h4l-.5 5a1.5 1.5 0 0 1-3 0zM16 9.5v6M14 15.5h4M4 20h16',
+  'wedding-car': 'M3 15h18v4H3zM5 15l2-5h10l2 5M7 19v2M17 19v2M12 6.5c-1-1.5-3-1-3 .5 0 1.5 3 3 3 3s3-1.5 3-3c0-1.5-2-2-3-.5',
+  'bouquet-toss': 'M12 13l-3 8M12 13l3 8M12 13a3 3 0 1 0 0-6a3 3 0 1 0 0 6M8 8a2 2 0 1 0 0-.01M16 8a2 2 0 1 0 0-.01M5 4l2 1M19 4l-2 1',
+  // บริการแขก
+  'first-aid': 'M4 6h16v14H4zM9 6V4h6v2M12 10v6M9 13h6',
+  'nursing-room': 'M10 3h4v3h-4zM9 6h6l1 3v10a2 2 0 0 1-2 2h-4a2 2 0 0 1-2-2V9zM9 12h6',
+  charging: 'M7 3h10v18H7zM11 6h2M13 9l-3 5h4l-3 5',
+  security: 'M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6zM9 12l2 2 4-4',
+  generator: 'M3 8h18v11H3zM6 19v2M18 19v2M13 10l-3 4.5h4L11 18M6 5h4',
+  'cooling-fan': 'M12 12a1.5 1.5 0 1 0 0 .01M12 10.5c0-3 1-6 3-6s2 3-1.5 5M13.5 12c3 0 6 1 6 3s-3 2-5-1.5M12 13.5c0 3-1 6-3 6s-2-3 1.5-5M10.5 12c-3 0-6-1-6-3s3-2 5 1.5',
 } as const
 
-/** แคตตาล็อกทั้ง 42 ชนิด (ชื่อไทย/อังกฤษ หมวด ขนาดเริ่มต้น แสดงให้แขกไหม จุดหมายตา ไอคอน) */
+/** แคตตาล็อกทั้ง 92 ชนิด (ชื่อไทย/อังกฤษ หมวด ขนาดเริ่มต้น แสดงให้แขกไหม จุดหมายตา ไอคอน) */
 export const ITEM_CATALOG: Record<SeatItemType, ItemDef> = {
   table: def('table', 'โต๊ะ', 'Table', 'tables', 1.8, 1.8, G.table, { named: false }),
   stage: def('stage', 'เวที', 'Stage', 'ceremony', 6, 3, G.stage, { landmark: 'stage' }),
@@ -120,14 +189,71 @@ export const ITEM_CATALOG: Record<SeatItemType, ItemDef> = {
   smoking: def('smoking', 'จุดสูบบุหรี่', 'Smoking area', 'facility', 3, 3, G.smoking),
   playground: def('playground', 'สนามเด็กเล่น', 'Playground', 'facility', 5, 5, G.playground),
   building: def('building', 'อาคาร', 'Building', 'structure', 10, 8, G.building),
-  wall: def('wall', 'ผนัง/รั้ว', 'Wall', 'structure', 4, 0.2, G.wall, { named: false }),
+  // 08/12/2569: มี "รั้ว" แยกแล้ว → ชื่อนี้เหลือ "ผนัง/กำแพง" (ชนิดเดิม ข้อมูลเดิมไม่เปลี่ยน)
+  wall: def('wall', 'ผนัง/กำแพง', 'Wall', 'structure', 4, 0.2, G.wall, { named: false }),
   pillar: def('pillar', 'เสา', 'Pillar', 'structure', 0.5, 0.5, G.pillar, { named: false }),
   door: def('door', 'ประตู', 'Door', 'structure', 1, 0.2, G.door, { named: false }),
-  tree: def('tree', 'ต้นไม้', 'Tree', 'structure', 1.4, 1.4, G.tree, { named: false }),
-  plant: def('plant', 'กระถางต้นไม้', 'Plant', 'structure', 0.6, 0.6, G.plant, { named: false }),
-  water: def('water', 'บ่อน้ำ/สระ', 'Pond', 'structure', 6, 3, G.water),
+  // 08/12/2569: ต้นไม้/กระถาง/บ่อน้ำ ย้ายไปหมวด "ที่ดินและสวน" (แค่ที่อยู่ในแผงเลือกของ — หน้าตาเหมือนเดิม)
+  tree: def('tree', 'ต้นไม้', 'Tree', 'outdoor', 1.4, 1.4, G.tree, { named: false }),
+  plant: def('plant', 'กระถางต้นไม้', 'Plant', 'outdoor', 0.6, 0.6, G.plant, { named: false }),
+  water: def('water', 'บ่อน้ำ/สระ', 'Pond', 'outdoor', 6, 3, G.water),
   zone: def('zone', 'โซน', 'Zone', 'other', 8, 6, G.zone),
   label: def('label', 'ข้อความ', 'Text label', 'other', 3, 0.8, G.label),
+  // ----- 08/12/2569: ที่ดินและสวน -----
+  road: def('road', 'ถนน/ทางรถ', 'Road', 'outdoor', 12, 4, G.road),
+  'garden-path': def('garden-path', 'ทางเดินในสวน', 'Garden path', 'outdoor', 1.5, 8, G['garden-path']),
+  lawn: def('lawn', 'สนามหญ้า', 'Lawn', 'outdoor', 10, 8, G.lawn),
+  'flower-bed': def('flower-bed', 'แปลงดอกไม้', 'Flower bed', 'outdoor', 3, 1, G['flower-bed']),
+  fence: def('fence', 'รั้ว', 'Fence', 'outdoor', 6, 0.15, G.fence, { named: false }),
+  gate: def('gate', 'ประตูรั้ว', 'Gate', 'outdoor', 3, 0.3, G.gate),
+  fountain: def('fountain', 'น้ำพุ', 'Fountain', 'outdoor', 2.5, 2.5, G.fountain),
+  bench: def('bench', 'ม้านั่ง', 'Bench', 'outdoor', 1.5, 0.5, G.bench, { named: false }),
+  umbrella: def('umbrella', 'ร่มสนาม', 'Garden umbrella', 'outdoor', 2.5, 2.5, G.umbrella, { named: false }),
+  tent: def('tent', 'เต็นท์', 'Tent', 'outdoor', 6, 6, G.tent),
+  pavilion: def('pavilion', 'ศาลา', 'Pavilion', 'outdoor', 4, 4, G.pavilion),
+  bridge: def('bridge', 'สะพาน', 'Bridge', 'outdoor', 2, 6, G.bridge),
+  'lamp-post': def('lamp-post', 'เสาไฟ', 'Lamp post', 'outdoor', 0.4, 0.4, G['lamp-post'], { named: false }),
+  'string-lights': def('string-lights', 'ไฟประดับ', 'String lights', 'outdoor', 8, 0.2, G['string-lights'], { named: false }),
+  palm: def('palm', 'ต้นปาล์ม/มะพร้าว', 'Palm tree', 'outdoor', 1.2, 1.2, G.palm, { named: false }),
+  // ----- อาคาร -----
+  window: def('window', 'หน้าต่าง', 'Window', 'structure', 1.5, 0.15, G.window, { named: false }),
+  stairs: def('stairs', 'บันได', 'Stairs', 'structure', 1.5, 3, G.stairs),
+  ramp: def('ramp', 'ทางลาด', 'Ramp', 'structure', 1.5, 4, G.ramp),
+  elevator: def('elevator', 'ลิฟต์', 'Elevator', 'structure', 2, 2, G.elevator),
+  canopy: def('canopy', 'กันสาด/หลังคา', 'Canopy', 'structure', 6, 3, G.canopy),
+  partition: def('partition', 'ฉากกั้น', 'Partition', 'structure', 3, 0.1, G.partition, { named: false }),
+  room: def('room', 'ห้อง', 'Room', 'structure', 4, 4, G.room),
+  storeroom: def('storeroom', 'ห้องเก็บของ', 'Storeroom', 'structure', 3, 3, G.storeroom, { pub: false }),
+  // ----- ร้านอาหาร/งานบริการ -----
+  counter: def('counter', 'เคาน์เตอร์', 'Counter', 'food', 3, 0.7, G.counter),
+  'hand-sink': def('hand-sink', 'อ่างล้างมือ', 'Hand-wash sink', 'facility', 1.2, 0.6, G['hand-sink']),
+  fridge: def('fridge', 'ตู้แช่', 'Fridge', 'food', 1.2, 0.8, G.fridge, { pub: false }),
+  'water-station': def('water-station', 'จุดน้ำดื่ม', 'Drinking water', 'food', 1.2, 0.6, G['water-station'], { landmark: 'drinks' }),
+  'ice-bucket': def('ice-bucket', 'ถังน้ำแข็ง', 'Ice bucket', 'food', 0.6, 0.6, G['ice-bucket'], { pub: false, named: false }),
+  trash: def('trash', 'ถังขยะ', 'Trash bin', 'facility', 0.5, 0.5, G.trash, { pub: false, named: false }),
+  'staff-point': def('staff-point', 'จุดพนักงาน', 'Staff point', 'facility', 2, 1.5, G['staff-point'], { pub: false }),
+  grill: def('grill', 'เตาปิ้งย่าง', 'Grill station', 'food', 2, 1, G.grill, { landmark: 'food' }),
+  'service-station': def('service-station', 'สเตชั่นบริการ', 'Service station', 'food', 1.5, 0.7, G['service-station'], { pub: false }),
+  'high-chair': def('high-chair', 'เก้าอี้เด็ก', 'High chair', 'facility', 0.5, 0.5, G['high-chair'], { named: false }),
+  coffee: def('coffee', 'ซุ้มกาแฟ', 'Coffee station', 'food', 2, 0.9, G.coffee, { landmark: 'drinks' }),
+  // ----- งานแต่ง -----
+  'money-gate': def('money-gate', 'ประตูเงินประตูทอง', 'Silver & gold gates', 'ceremony', 4, 0.5, G['money-gate']),
+  altar: def('altar', 'โต๊ะหมู่บูชา', 'Buddhist altar', 'ceremony', 1.6, 0.8, G.altar),
+  'elders-seat': def('elders-seat', 'จุดไหว้ผู้ใหญ่', 'Elders\' blessing seats', 'ceremony', 3, 1.2, G['elders-seat']),
+  'bride-room': def('bride-room', 'ห้องแต่งตัวเจ้าสาว', 'Bridal room', 'ceremony', 4, 4, G['bride-room'], { pub: false }),
+  prewedding: def('prewedding', 'จุดแสดงรูปพรีเวดดิ้ง', 'Pre-wedding photos', 'ceremony', 3, 0.5, G.prewedding, { landmark: 'photo' }),
+  podium: def('podium', 'โพเดียมพิธีกร', 'MC podium', 'av', 0.6, 0.5, G.podium),
+  band: def('band', 'วงดนตรี', 'Live band', 'av', 5, 3, G.band),
+  champagne: def('champagne', 'ทาวเวอร์แชมเปญ', 'Champagne tower', 'ceremony', 1.2, 1.2, G.champagne),
+  'wedding-car': def('wedding-car', 'รถเจ้าบ่าว/รถแต่งงาน', 'Wedding car', 'ceremony', 4.8, 1.9, G['wedding-car']),
+  'bouquet-toss': def('bouquet-toss', 'จุดโยนช่อดอกไม้', 'Bouquet toss', 'ceremony', 4, 4, G['bouquet-toss']),
+  // ----- บริการแขก -----
+  'first-aid': def('first-aid', 'ปฐมพยาบาล', 'First aid', 'facility', 2, 2, G['first-aid']),
+  'nursing-room': def('nursing-room', 'ห้องให้นม', 'Nursing room', 'facility', 3, 3, G['nursing-room']),
+  charging: def('charging', 'จุดชาร์จแบต', 'Phone charging', 'facility', 1, 0.6, G.charging),
+  security: def('security', 'จุด รปภ.', 'Security', 'facility', 1.5, 1.5, G.security),
+  generator: def('generator', 'เครื่องปั่นไฟ', 'Generator', 'facility', 2, 1.2, G.generator, { pub: false }),
+  'cooling-fan': def('cooling-fan', 'พัดลมไอเย็น', 'Mist fan', 'facility', 0.6, 0.6, G['cooling-fan'], { pub: false, named: false }),
 }
 
 // ---------------------------------------------------------------------------
@@ -168,16 +294,83 @@ const PRESET_BY_KEY: ReadonlyMap<string, TablePreset> = new Map(TABLE_PRESETS.ma
 export const TABLE_ROLE_LABEL: Record<SeatTableRole, string> = {
   guest: 'โต๊ะแขก', head: 'โต๊ะบ่าวสาว', vip: 'โต๊ะ VIP', kids: 'โต๊ะเด็ก', cocktail: 'โต๊ะค็อกเทล', lounge: 'โซฟา/เลานจ์',
 }
-export const TABLE_SHAPE_LABEL: Record<SeatTableShape, string> = { round: 'กลม', rect: 'ยาว', square: 'สี่เหลี่ยม' }
+/** ป้ายรูปทรงโต๊ะ (08/12/2569: รูปแบบโต๊ะ + การนั่ง) */
+export const TABLE_SHAPE_LABEL: Record<SeatTableShape, string> = { round: 'กลม', rect: 'เหลี่ยม · นั่งสองฝั่ง', square: 'เหลี่ยม · นั่งรอบโต๊ะ' }
+
+// ---------------------------------------------------------------------------
+// ฟอร์มโต๊ะ (08/12/2569) บอส: "หัวข้อโต๊ะ ต้องการให้เลือกแค่รูปแบบโต๊ะและใส่จำนวนที่นั่งได้ ส่วนกว้างยาวเดี๋ยวมากำหนดเอง
+//   เลือกรูปแบบการนั่งได้ ว่าจะนั่งคนละฝั่งตรงกันข้ามตามความยาวที่ยาวที่สุด หรือให้นั่งรอบโต๊ะ"
+// ไม่แก้ฐานข้อมูล — ใช้รูปทรงเดิม 3 แบบ: กลม = 'round' · เหลี่ยม + นั่งสองฝั่ง = 'rect' · เหลี่ยม + นั่งรอบโต๊ะ = 'square'
+// ขนาดเริ่มต้นคิดจากจำนวนที่นั่ง (เก้าอี้พอดีโต๊ะ) — บอสแก้กว้าง/ยาวเองในแผงรายละเอียด
+// ---------------------------------------------------------------------------
+export type TableForm = 'round' | 'rect'
+export type TableSeating = 'facing' | 'around'
+export const TABLE_FORM_LABEL: Record<TableForm, string> = { round: 'กลม', rect: 'เหลี่ยม' }
+export const TABLE_SEATING_LABEL: Record<TableSeating, string> = { facing: 'นั่งสองฝั่งตรงข้าม (ตามด้านยาว)', around: 'นั่งรอบโต๊ะ' }
+/** ที่นั่งสูงสุด (= LAYOUT_LIMITS.seatsMax ใน lib/seating.ts — ไฟล์นี้ import ค่าตอนรันไม่ได้ ; ชุดทดสอบเทียบให้) */
+export const TABLE_SEATS_MAX = 60
+export const TABLE_SEATS_DEFAULT = 10
+
+/** รูปแบบโต๊ะ + การนั่ง → รูปทรงในผัง (กลมนั่งรอบโต๊ะเสมอ) */
+export function tableShapeOf(form: TableForm, seating: TableSeating): SeatTableShape {
+  if (form === 'round') return 'round'
+  return seating === 'around' ? 'square' : 'rect'
+}
+
+/** รูปทรงในผัง → รูปแบบโต๊ะ + การนั่ง (ไม่ระบุ = กลม เหมือน ItemShape) */
+export function tableFormOf(shape: SeatTableShape | undefined): { form: TableForm; seating: TableSeating } {
+  if (shape === 'rect') return { form: 'rect', seating: 'facing' }
+  if (shape === 'square') return { form: 'rect', seating: 'around' }
+  return { form: 'round', seating: 'around' }
+}
+
+/**
+ * ขนาดเริ่มต้น (เมตร) ให้เก้าอี้พอดีโต๊ะ — คิดเป็นเซนติเมตรจำนวนเต็ม (ไม่มีเศษทศนิยมลอย)
+ * กลม: เส้นผ่านศูนย์กลาง 0.6 + 0.12 × ที่นั่ง ปัดขึ้นทีละ 10 ซม. (8 → 1.6 · 10 → 1.8 · 12 → 2.1 = โต๊ะสำเร็จรูปเดิม)
+ * เหลี่ยม: ลึก 0.9 ม. ; ยาว = เก้าอี้ด้านยาว × 0.6 ม. อย่างน้อย 1.2 ม.
+ *   นั่งสองฝั่ง: ด้านยาวละ ⌈ที่นั่ง/2⌉ ตัว (8 ที่ → 2.4 × 0.9 = โต๊ะยาวเดิม)
+ *   นั่งรอบโต๊ะ (≥ 4 ที่): หัวโต๊ะละ 1 ตัว ที่เหลือแบ่งสองด้านยาว ⌈(ที่นั่ง − 2)/2⌉ ตัว (10 ที่ → 2.4 × 0.9 = 4-1-4-1)
+ *     ที่นั่งคี่ ≥ 11: เก้าอี้แบ่งตามความยาวด้าน (squareSideCounts ใน lib/seatingChairs.ts) — โต๊ะต้องยาวกว่า 0.36 × ที่นั่ง − 0.9 ม.
+ *     เก้าอี้ตัวเศษจึงไปอยู่ด้านยาว ไม่ใช่หัวโต๊ะ (ยาวขึ้นทีละ 10 ซม. ; ชุดทดสอบตรวจทุกจำนวน 4–60 ว่าได้หัวโต๊ะละ 1)
+ */
+export function defaultTableSize(shape: SeatTableShape, seats: number): { w: number; h: number } {
+  const n = Math.min(TABLE_SEATS_MAX, Math.max(1, Math.floor(Number.isFinite(seats) ? seats : TABLE_SEATS_DEFAULT)))
+  if (shape === 'round') {
+    const d = Math.ceil((60 + 12 * n) / 10) * 10
+    return { w: d / 100, h: d / 100 }
+  }
+  if (shape === 'square' && n >= 4) {
+    let w = Math.max(120, Math.ceil((n - 2) / 2) * 60)
+    if (n % 2 === 1) w = Math.max(w, Math.floor((36 * n - 90) / 10) * 10 + 10)
+    return { w: w / 100, h: 0.9 }
+  }
+  return { w: Math.max(120, Math.ceil(n / 2) * 60) / 100, h: 0.9 }
+}
+
+/** ชนิดของที่วางจากฟอร์มโต๊ะ: "tbl:<รูปทรง>:<ที่นั่ง>" (ส่งผ่าน onAdd/ลากวางของแผงเลือกของ) */
+export type TableKind = `tbl:${SeatTableShape}:${number}`
+const TABLE_KIND_RE = /^tbl:(round|rect|square):([1-9][0-9]?)$/
+
+export function tableKind(shape: SeatTableShape, seats: number): TableKind {
+  return `tbl:${shape}:${Math.min(TABLE_SEATS_MAX, Math.max(1, Math.floor(seats)))}`
+}
+
+/** อ่าน "tbl:<รูปทรง>:<ที่นั่ง>" — ผิดรูปแบบ/ที่นั่งนอก 1–60 = null */
+export function parseTableKind(kind: string): { shape: SeatTableShape; seats: number } | null {
+  const m = TABLE_KIND_RE.exec(kind)
+  if (!m) return null
+  const seats = Number(m[2])
+  return seats >= 1 && seats <= TABLE_SEATS_MAX ? { shape: m[1] as SeatTableShape, seats } : null
+}
 
 // ---------------------------------------------------------------------------
 // แผงเลือกของ (ตัวแก้ผัง)
 // ---------------------------------------------------------------------------
 export interface PaletteEntry {
-  key: string                 // ไม่ซ้ำ: 'table:round10' / 'stage'
+  key: string                 // ไม่ซ้ำ: 'table' / 'stage'
   label: string               // ชื่อไทยที่แสดงในแผง
   type: SeatItemType
-  preset?: TablePresetKey      // มีเฉพาะโต๊ะ
+  preset?: TablePresetKey      // (เดิม) โต๊ะสำเร็จรูป — 08/12/2569 แผงใช้ฟอร์มโต๊ะแทน ไม่มีรายการนี้แล้ว
 }
 export interface PaletteSection { category: ItemCategory; title: string; entries: PaletteEntry[] }
 
@@ -188,18 +381,106 @@ const SECTION_TITLES: Record<ItemCategory, string> = {
   food: 'อาหารและเครื่องดื่ม',
   desk: 'จุดต้อนรับ',
   facility: 'สิ่งอำนวยความสะดวก',
-  structure: 'โครงสร้าง',
+  structure: 'อาคารและโครงสร้าง',
+  outdoor: 'ที่ดินและสวน',
   other: 'อื่นๆ',
 }
-const SECTION_ORDER: readonly ItemCategory[] = ['tables', 'ceremony', 'av', 'food', 'desk', 'facility', 'structure', 'other']
+const SECTION_ORDER: readonly ItemCategory[] = ['tables', 'ceremony', 'av', 'food', 'desk', 'facility', 'structure', 'outdoor', 'other']
 
+// หมวดโต๊ะ = รายการเดียว ('table') — แผงวาดเป็นฟอร์มโต๊ะ (รูปแบบโต๊ะ + ที่นั่ง + การนั่ง) แทนปุ่มโต๊ะสำเร็จรูป 11 แบบเดิม (08/12/2569)
+//   ประเภทโต๊ะ (บ่าวสาว/VIP/เด็ก/…) และเตาหมูกระทะ ตั้งในแผงรายละเอียดหลังวางโต๊ะ
 export const PALETTE_SECTIONS: readonly PaletteSection[] = SECTION_ORDER.map(category => ({
   category,
   title: SECTION_TITLES[category],
-  entries: category === 'tables'
-    ? TABLE_PRESETS.map(p => ({ key: `table:${p.key}`, label: p.th, type: 'table' as SeatItemType, preset: p.key }))
-    : SEAT_ITEM_TYPES.filter(t => ITEM_CATALOG[t].category === category).map(t => ({ key: t, label: ITEM_CATALOG[t].th, type: t })),
+  entries: SEAT_ITEM_TYPES.filter(t => ITEM_CATALOG[t].category === category).map(t => ({ key: t, label: ITEM_CATALOG[t].th, type: t })),
 }))
+
+// ---------------------------------------------------------------------------
+// ค้นหาในแผงเพิ่มวัตถุ (08/12/2569) — พิมพ์ส่วนใดของชื่อไทย/อังกฤษ/ชื่อหมวด/คำเรียกอื่น ; หลายคำ = ต้องเจอทุกคำ
+// ---------------------------------------------------------------------------
+/** คำเรียกอื่นที่คนพิมพ์หา (ชื่อในแผงไม่มีคำนี้) */
+export const ITEM_ALIASES: Partial<Record<SeatItemType, string>> = {
+  table: 'โต๊ะจีน โต๊ะกลม โต๊ะยาว ที่นั่ง',
+  arch: 'ซุ้ม ดอกไม้',
+  aisle: 'พรมแดง ทางเดิน',
+  restroom: 'สุขา ส้วม ห้องสุขา toilet wc',
+  wall: 'กำแพง',
+  tree: 'ต้นไม้ใหญ่',
+  road: 'ทางรถ ถนน driveway',
+  'garden-path': 'ทางเดิน สวน',
+  lawn: 'หญ้า สนาม',
+  'flower-bed': 'ดอกไม้ สวน',
+  fence: 'รั้วไม้ รั้วเหล็ก',
+  gate: 'ประตู รั้ว',
+  fountain: 'น้ำ',
+  umbrella: 'ร่ม',
+  tent: 'เต้นท์ เตนท์ เต๊นท์',
+  pavilion: 'ซุ้ม ศาลาไทย',
+  'lamp-post': 'ไฟ โคมไฟ',
+  'string-lights': 'ไฟ ไฟระย้า ไฟกระพริบ',
+  palm: 'ต้นไม้ มะพร้าว',
+  elevator: 'ลิฟท์',
+  canopy: 'หลังคา ชายคา',
+  partition: 'ฉาก กั้น',
+  storeroom: 'โกดัง สโตร์',
+  counter: 'เคาเตอร์',
+  'hand-sink': 'อ่าง ล้างมือ',
+  fridge: 'ตู้เย็น',
+  'water-station': 'น้ำดื่ม น้ำเปล่า',
+  'ice-bucket': 'น้ำแข็ง',
+  trash: 'ขยะ',
+  'staff-point': 'พนักงาน สตาฟ staff',
+  grill: 'ปิ้ง ย่าง บาร์บีคิว bbq',
+  'service-station': 'สเตชั่น สถานีบริการ',
+  'high-chair': 'เก้าอี้ทารก',
+  coffee: 'กาแฟ',
+  'money-gate': 'กั้นประตู ขันหมาก',
+  altar: 'พระ บูชา',
+  'elders-seat': 'ผู้ใหญ่ ไหว้ รับไหว้',
+  'bride-room': 'แต่งหน้า เจ้าสาว',
+  prewedding: 'พรีเวดดิ้ง รูป',
+  podium: 'พิธีกร mc',
+  band: 'ดนตรี นักร้อง',
+  champagne: 'แชมเปญ',
+  'wedding-car': 'รถ เจ้าบ่าว',
+  'bouquet-toss': 'ช่อดอกไม้ โยนช่อ แจกช่อ',
+  'first-aid': 'พยาบาล ยา',
+  'nursing-room': 'ให้นม แม่และเด็ก',
+  charging: 'ชาร์จ แบตเตอรี่ ปลั๊ก',
+  security: 'รปภ ยาม',
+  generator: 'ปั่นไฟ ไฟฟ้า',
+  'cooling-fan': 'พัดลม',
+}
+
+/** คำค้นที่ทำให้ฟอร์มโต๊ะแสดง (หมวดโต๊ะ) */
+const TABLE_SEARCH = 'โต๊ะ table กลม เหลี่ยม ยาว round rect square ที่นั่ง seat ' + (ITEM_ALIASES.table ?? '')
+
+function searchWords(q: string): string[] {
+  return q.toLowerCase().replace(/[.,/()]+/g, ' ').split(/\s+/).filter(Boolean)
+}
+
+/**
+ * หมวดในแผงเพิ่มวัตถุที่ตรงกับคำค้น — ว่าง = ทุกหมวด ; หมวดโต๊ะ (ฟอร์มโต๊ะ) แสดงเมื่อคำค้นเกี่ยวกับโต๊ะ
+ * ไม่พบอะไร = []
+ */
+export function searchPalette(q: string): PaletteSection[] {
+  const words = searchWords(q)
+  if (words.length === 0) return PALETTE_SECTIONS.slice()
+  const hit = (hay: string) => { const h = hay.toLowerCase(); return words.every(w => h.includes(w)) }
+  const out: PaletteSection[] = []
+  for (const s of PALETTE_SECTIONS) {
+    if (s.category === 'tables') {
+      if (hit(`${s.title} ${TABLE_SEARCH}`)) out.push(s)
+      continue
+    }
+    const entries = s.entries.filter(e => {
+      const d = ITEM_CATALOG[e.type]
+      return hit(`${d.th} ${d.en} ${s.title} ${ITEM_ALIASES[e.type] ?? ''}`)
+    })
+    if (entries.length) out.push({ ...s, entries })
+  }
+  return out
+}
 
 // ---------------------------------------------------------------------------
 // สร้างของใหม่
@@ -231,13 +512,27 @@ function isPresetKey(v: string): v is TablePresetKey {
   return PRESET_BY_KEY.has(v)
 }
 
+function isTableKind(v: string): v is TableKind {
+  return v.startsWith('tbl:')
+}
+
 /**
  * ของชิ้นใหม่ วางกึ่งกลางที่ at (เมตร — ผู้เรียกดูดเข้ากริดเอง) — รหัสใหม่ (uuid) ทุกครั้ง
- * โต๊ะ ('table' = โต๊ะกลม 10 ที่ หรือคีย์โต๊ะสำเร็จรูป) ได้เลขโต๊ะถัดไปที่ว่าง ; ของที่มีชื่อได้ชื่อจากแคตตาล็อกเป็นป้ายเริ่มต้น
+ * โต๊ะ ('table' = โต๊ะกลม 10 ที่ หรือคีย์โต๊ะสำเร็จรูป หรือ "tbl:<รูปทรง>:<ที่นั่ง>" จากฟอร์มโต๊ะ) ได้เลขโต๊ะถัดไปที่ว่าง ;
+ * ของที่มีชื่อได้ชื่อจากแคตตาล็อกเป็นป้ายเริ่มต้น
  */
-export function newItem(kind: SeatItemType | TablePresetKey, at: { x: number; y: number }, existing: readonly LayoutItem[]): LayoutItem {
+export function newItem(kind: SeatItemType | TablePresetKey | TableKind, at: { x: number; y: number }, existing: readonly LayoutItem[]): LayoutItem {
   const x = Math.round(at.x * 1000) / 1000
   const y = Math.round(at.y * 1000) / 1000
+  if (isTableKind(kind)) {
+    // ฟอร์มโต๊ะ: โต๊ะแขก ขนาดตามจำนวนที่นั่ง (รูปแบบผิด = โต๊ะกลม 10 ที่ — ผู้เรียกตรวจด้วย parseTableKind ก่อนแล้ว)
+    const spec = parseTableKind(kind) ?? { shape: 'round' as SeatTableShape, seats: TABLE_SEATS_DEFAULT }
+    const size = defaultTableSize(spec.shape, spec.seats)
+    return {
+      id: uuid(), type: 'table', x, y, w: size.w, h: size.h, rot: 0,
+      shape: spec.shape, role: 'guest', seats: spec.seats, num: nextTableNum(existing, ''),
+    }
+  }
   if (kind === 'table' || isPresetKey(kind)) {
     const p = PRESET_BY_KEY.get(kind === 'table' ? 'round10' : kind) as TablePreset
     const it: LayoutItem = {
