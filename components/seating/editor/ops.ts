@@ -254,6 +254,16 @@ export function revertItems(doc: LayoutDoc, saved: LayoutDoc, ids: readonly stri
   return changed ? { ...doc, items } : doc
 }
 
+/**
+ * 09/12/2569 "ไม่ลบ (เก็บโต๊ะไว้)" / "ไม่บันทึก (คืนเก้าอี้)": คืนจากผัง from (ผังที่บันทึกไว้ในเครื่อง หรือผังล่าสุดในระบบ)
+ * tables = โต๊ะที่ from มีแต่ doc ไม่มี ; chairs = โต๊ะที่เก้าอี้ชุดเดิมหายไป — ids ว่าง = ไม่มีอะไรให้คืน (next = doc ตัวเดิม)
+ */
+export function restoreFrom(kind: 'tables' | 'chairs', from: LayoutDoc, doc: LayoutDoc): { ids: string[]; next: LayoutDoc } {
+  const ids = kind === 'chairs' ? changedChairTables(from, doc) : removedTableIds(from, doc)
+  if (ids.length === 0) return { ids, next: doc }
+  return { ids, next: kind === 'chairs' ? revertItems(doc, from, ids) : restoreItems(doc, from, ids) }
+}
+
 /** ใส่โต๊ะที่ถูกลบกลับคืน (ยกเลิกการลบโต๊ะที่มีแขก) — ตำแหน่งเดิมในรายการ (ต่อจากชิ้นที่อยู่ก่อนหน้าใน from) จึงเท่ากับผังเดิมได้ทุกตัวอักษร */
 export function restoreItems(doc: LayoutDoc, from: LayoutDoc, ids: readonly string[]): LayoutDoc {
   const have = new Set(doc.items.map(i => i.id))

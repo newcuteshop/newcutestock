@@ -1,4 +1,5 @@
-// ===== หน้าต่างเลือกโต๊ะ: เกือบเต็มจอ + เอาคนออก / ให้คนที่กำลังจัดนั่งแทน — 09/12/2569 =====
+// ===== หน้าต่างเลือกโต๊ะ: เกือบเต็มจอ + เอาคนออก / ย้ายโต๊ะ — 09/12/2569 =====
+// (บอส 09/12/2569: "ยกเลิกปุ่ม ให้ชื่อแขกนั่งแทน แล้วเปลี่ยนเป็นปุ่มย้ายโต๊ะ" — ปุ่มนั่งแทนเอาออกแล้ว)
 // บอส: "ขยายป็อปอัพนี้ให้เกือบเต็มจอเลยครับ สามารถกดเข้าไปที่โต๊ะนั้น แล้วเอาคนออกจากโต๊ะนั้นได้
 //       และสามารถเอาคนที่กดอยู่เข้าไปแทนได้ตามต้องการ"
 // ไม่แตะเน็ต/ฐานข้อมูล — ข้อมูลสมมติทั้งหมด (ฝั่งฐานข้อมูล: tools/db-tests/tests/103-seat-replace-swap.mjs)
@@ -81,7 +82,7 @@ export default async function (t) {
   const text = html => html.replace(/<!-- -->/g, '').replace(/<[^>]+>/g, ' ').replace(/&amp;/g, '&').replace(/\s+/g, ' ')
   const count = (s, w) => s.split(w).length - 1
 
-  t.test('การ์ดโต๊ะ: ทุกรายชื่อมี "เอาออก" ; "ให้ ชูใจ รักเรียน นั่งแทน" เฉพาะคนที่ใช้ที่นั่งและไม่ใช่คนที่กำลังจัด', async () => {
+  t.test('การ์ดโต๊ะ: ทุกรายชื่อมี "เอาออก" ; "ย้ายโต๊ะ" ทุกคนยกเว้นคนที่กำลังจัด ; ไม่มีปุ่ม "นั่งแทน" แล้ว', async () => {
     const { PickCard } = await t.load('components/seating/guests/TablePicker.tsx')
     const { tableInfoOf } = await t.load('components/seating/guests/TableButton.tsx')
     const info = tableInfoOf(doc).byId.get('tC')
@@ -97,33 +98,34 @@ export default async function (t) {
       sel: { tableId: 'tC', chair: null }, t: info, fill: 5, need: 1, seats: { list, chairs }, item: R,
       movingIds: new Set([me.id]), current: true, locked: false, kts: true, mover: 'ชูใจ รักเรียน',
       onTable() {}, onAssign() {}, onChair: (...x) => calls.push(['chair', ...x]), onClose() {},
-      onRemove: id => calls.push(['remove', id]), onReplace: id => calls.push(['replace', id]), ...o,
+      onRemove: id => calls.push(['remove', id]), onMove: id => calls.push(['move', id]), ...o,
     })
     const v = text(await render(h(PickCard, props())))
     t.ok(v.includes('คนที่โต๊ะนี้ · 4 รายชื่อ'), 'หัวรายชื่อ')
     t.eq(count(v, 'เอาออก'), 4, 'เอาออกได้ทุกคน (รวมคนตอบไม่มาที่ยังค้างโต๊ะ)')
-    t.eq(count(v, 'ให้ ชูใจ รักเรียน นั่งแทน'), 2, 'นั่งแทนได้เฉพาะ สมชาย + มานี (ไม่ใช่ตัวเอง/คนไม่ใช้ที่นั่ง)')
+    t.eq(count(v, 'ย้ายโต๊ะ'), 3, 'ย้ายโต๊ะได้ สมชาย + มานี + คนตอบไม่มา (ไม่ใช่คนที่กำลังจัดเอง)')
+    t.eq(count(v, 'นั่งแทน'), 0, 'ไม่มีปุ่มนั่งแทนแล้ว')
     t.ok(v.indexOf('สมชาย ใจดี') < v.indexOf('มานี มีนา') && v.indexOf('มานี มีนา') < v.indexOf('ไม่มา เลย'), 'เรียงตามเลขที่นั่ง คนไม่ใช้ที่นั่งท้ายสุด')
     t.ok(v.includes('2 คน · ที่นั่ง 3 · ยังขาด 1 ที่'), 'บอกที่นั่ง + ที่ขาด')
     t.ok(v.includes('ตอบไม่มา') && v.includes('(กำลังจัด)'), 'บอกสถานะ')
     t.ok(!v.includes('ยังไม่เลือกที่นั่ง:'), 'ไม่ซ้ำกับบรรทัดแบบเดิม')
     const locked = text(await render(h(PickCard, props({ locked: true }))))
-    t.eq(count(locked, 'เอาออก') + count(locked, 'นั่งแทน'), 0, 'งานล็อก = ไม่มีปุ่ม')
-    const noMover = text(await render(h(PickCard, props({ mover: '' }))))
-    t.eq([count(noMover, 'เอาออก'), count(noMover, 'นั่งแทน')], [4, 0], 'ไม่มีคนกำลังจัด = เอาออกได้อย่างเดียว')
+    t.eq(count(locked, 'เอาออก') + count(locked, 'ย้ายโต๊ะ'), 0, 'งานล็อก = ไม่มีปุ่ม')
+    const noMove = text(await render(h(PickCard, props({ onMove: undefined }))))
+    t.eq([count(noMove, 'เอาออก'), count(noMove, 'ย้ายโต๊ะ')], [4, 0], 'ไม่ส่ง onMove = เอาออกได้อย่างเดียว')
   })
 
-  t.test('การ์ดเก้าอี้: มีคน = เอาออก/นั่งแทน ; เก้าอี้ว่าง (เพิ่งเอาออก) = "ให้ ชูใจ รักเรียน นั่งที่นั่ง 3"', async () => {
+  t.test('การ์ดเก้าอี้: มีคน = เอาออก/ย้ายโต๊ะ ; เก้าอี้ว่าง (เพิ่งเอาออก) = "ให้ ชูใจ รักเรียน นั่งที่นั่ง 3"', async () => {
     const { PickCard } = await t.load('components/seating/guests/TablePicker.tsx')
     const { tableInfoOf } = await t.load('components/seating/guests/TableButton.tsx')
     const info = tableInfoOf(doc).byId.get('tC')
     const out = party('มานี มีนา', { table_id: 'tC', chairs: ['r3'] })
     const base = {
       t: info, fill: 1, need: 1, item: R, movingIds: new Set(), current: false, locked: false, kts: true, mover: 'ชูใจ รักเรียน',
-      onTable() {}, onAssign() {}, onChair() {}, onClose() {}, onRemove() {}, onReplace() {},
+      onTable() {}, onAssign() {}, onChair() {}, onClose() {}, onRemove() {}, onMove() {},
     }
     const v = text(await render(h(PickCard, { ...base, sel: { tableId: 'tC', chair: 'r3' }, seats: { list: [out], chairs: new Map([['r3', out]]) } })))
-    t.ok(v.includes('เอาออก') && v.includes('ให้ ชูใจ รักเรียน นั่งแทน'), 'เก้าอี้มีคน = ปุ่มทั้งสอง')
+    t.ok(v.includes('เอาออก') && v.includes('ย้ายโต๊ะ') && !v.includes('นั่งแทน'), 'เก้าอี้มีคน = เอาออก + ย้ายโต๊ะ')
     t.ok(!v.includes('ไม่ย้ายใคร'), 'ไม่มีข้อความเดิม "ไม่ย้ายใคร"')
     const e = text(await render(h(PickCard, { ...base, sel: { tableId: 'tC', chair: 'r3' }, seats: { list: [], chairs: new Map() } })))
     t.ok(e.includes('ให้ ชูใจ รักเรียน นั่งที่นั่ง 3'), 'เก้าอี้ว่าง = นั่งตรงนี้ได้เลย')
@@ -155,7 +157,7 @@ export default async function (t) {
     }
   })
 
-  t.test('ต่อสายครบ: หน้าต่างเต็มจอ + ผังเต็ม + เอาออกไม่ปิดหน้าต่าง + นั่งแทนส่งครั้งเดียว', () => {
+  t.test('ต่อสายครบ: หน้าต่างเต็มจอ + ผังเต็ม + เอาออก/ย้ายโต๊ะไม่ปิดหน้าต่าง + แตะโต๊ะตอนย้าย = ย้ายทันที', () => {
     const tp = t.readText('components/seating/guests/TablePicker.tsx')
     t.ok(/\r?\n {6}full\r?\n/.test(tp) && /\r?\n {16}fill\r?\n/.test(tp), 'DialogShell full + TablePick3d fill')
     t.ok(/card=\{wide \? null : card\}/.test(tp), 'จอกว้าง: การ์ดอยู่แผงขวา ไม่ซ้อนในผัง')
@@ -163,9 +165,12 @@ export default async function (t) {
     const gt = t.readText('components/seating/guests/GuestsTab.tsx')
     t.ok(/onRemove=\{id => void runAssign\(\[id\], null, undefined, true\)\}/.test(gt), 'เอาออก = keepOpen')
     t.ok(/if \(!keepOpen\) setPickFor\(null\)/.test(gt), 'keepOpen ไม่ปิดหน้าต่าง')
-    const rr = gt.slice(gt.indexOf('async function runReplace'), gt.indexOf('return (', gt.indexOf('async function runReplace')))
-    t.eq((rr.match(/await assign\(/g) || []).length, 1, 'นั่งแทน = ส่งครั้งเดียว')
-    t.ok(/replaceMoves\(ev\.layout, parties, outId/.test(rr) && /undoMoves\(snaps\)/.test(rr), 'ใช้ replaceMoves + ย้อนกลับทั้งสองฝั่ง')
+    t.ok(/onPick=\{\(ids, tableId, startChair, keepOpen\) => void runAssign\(ids, tableId, startChair, keepOpen\)\}/.test(gt), 'ย้ายโต๊ะ = keepOpen')
+    t.ok(!/runReplace|onReplace/.test(gt) && !/onReplace|{mover} นั่งแทน/.test(tp), 'ไม่มีนั่งแทนเหลือ')
+    t.ok(/if \(moveP\) \{ onPick\(\[moveP\.id\], tableId, undefined, true\); setMoveOne\(null\); return \}/.test(tp), 'แตะโต๊ะ = ย้ายคนนั้น แล้วกลับไปจัดรายชื่อเดิม')
+    t.ok(/if \(moveP\) \{ onPick\(\[moveP\.id\], tableId, chair, true\); setMoveOne\(null\); return \}/.test(tp), 'แตะเก้าอี้ว่าง = ย้ายลงที่นั่งนั้น')
+    t.ok(/if \(moveP && !locked && moveP\.table_id !== hit\.tableId\) \{ focusTable\(hit\.tableId\); pick\(hit\.tableId\); return \}/.test(tp), 'ผัง: แตะโต๊ะอื่น = ย้ายทันที')
+    t.ok(/!moveP && scope === 'group'/.test(tp), 'ย้ายคนเดียว ไม่ใช้ตัวเลือกทั้งกลุ่ม')
     const ds = t.readText('components/rental/booking/DialogShell.tsx')
     t.ok(/full \? 'h-\[96dvh\] max-h-\[96dvh\]/.test(ds), 'สูง 96dvh')
   })

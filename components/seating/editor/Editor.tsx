@@ -24,7 +24,7 @@ import type { Pt } from '@/lib/seatingGeo'
 import { seatPublicUrl } from '@/components/seating/storage'
 import useEditorState from './useEditorState'
 import useAutosave, { type LayoutSaveFn } from './useAutosave'
-import { addItemAt, changedChairTables, deleteItems, duplicateItems, layoutHash, moveItems, removedTableIds, restoreItems, revertItems, type LayoutRev } from './ops'
+import { addItemAt, deleteItems, duplicateItems, layoutHash, moveItems, removedTableIds, restoreFrom, type LayoutRev } from './ops'
 import EditorCanvas, { type CalibrateState, type CanvasApi } from './EditorCanvas'
 import { PaletteDock, PalettePopover } from './Palette'
 import PropertiesPanel from './PropertiesPanel'
@@ -112,7 +112,9 @@ export default function Editor(props: EditorProps) {
   const [sheet, setSheet] = useState<Sheet>(null)
   const [dialog, setDialog] = useState<Dialog>(null)
   const [calibrate, setCalibrate] = useState<CalibrateState | null>(null)
-  const [removeInfo, setRemoveInfo] = useState<{ tables: RemovedTableInfo[]; count: number; pending: string[] | null; kind?: 'tables' | 'chairs'; chairsAlso?: number } | null>(null)
+  // stale (09/12/2569) = ไม่มีโต๊ะ/เก้าอี้ให้คืน ทั้งในเครื่องนี้และผังล่าสุดในระบบ → กล่องบอกตรงๆ (เดิม "ไม่ลบ" วนถามซ้ำไม่จบ)
+  const [removeInfo, setRemoveInfo] = useState<{ tables: RemovedTableInfo[]; count: number; pending: string[] | null; kind?: 'tables' | 'chairs'; chairsAlso?: number; stale?: boolean } | null>(null)
+  const [removeBusy, setRemoveBusy] = useState(false)
   const [announce, setAnnounce] = useState('')
   const [applyPreset, setApplyPreset] = useState<string | null>(null)
   // แผงเพิ่มวัตถุ (ลอย/ปักข้างผัง) + เต็มจอ — 08/12/2569
@@ -318,6 +320,33 @@ export default function Editor(props: EditorProps) {
     setDialog(null)
     return null
   }
+  /**
+   * 09/12/2569 แก้บั๊ก "ไม่ลบ (เก็บโต๊ะไว้)" วนถามซ้ำไม่จบ: ฐานข้อมูลนับแขกของทุกโต๊ะที่ไม่มีในผังที่ส่ง แต่ในเครื่องเทียบได้แค่กับผังที่บันทึกไว้ในเครื่อง
+   * — โต๊ะที่ถูกเพิ่มจากที่อื่นโดยเวอร์ชันไม่ขยับ (เช่น SQL) / ผังสถานที่ที่ไม่ตรงกับงานที่ผูก / ข้อมูลค้าง = ในเครื่องไม่มีอะไรให้คืน
+   * → บันทึกผังเดิมซ้ำ → ถามซ้ำ ; ทางออกเหลือแต่ปุ่มแดง (ลบโต๊ะ + แขกหลุดโต๊ะ)
+   * ตอนนี้: ในเครื่องไม่มีอะไรให้คืน → โหลดผังล่าสุดในระบบมาเทียบ — มีโต๊ะ/เก้าอี้ให้คืน = ใส่คืนจากผังล่าสุด (ที่แก้ไว้ในเครื่องยังอยู่) แล้วบันทึกต่อ
+   * ; ผังล่าสุดเวอร์ชันใหม่กว่า = กล่องผังชน ; ไม่มีให้คืนจริงๆ = กล่องบอกตรงๆ (stale) ให้เลือกเอง ไม่บันทึกวนซ้ำ
+   */
+  async function keepFromLatest(kind: 'tables' | 'chairs') {
+    setRemoveBusy(true)
+    let r: Awaited<ReturnType<typeof props.onLoadLatest>>
+    try {
+      r = await props.onLoadLatest()
+    } catch {
+      r = { error: 'โหลดผังล่าสุดไม่สำเร็จ — ลองใหม่อีกครั้ง' }
+    } finally {
+      setRemoveBusy(false)
+    }
+    if ('error' in r) { setToast({ ok: false, text: r.error }); return }
+    if (String(r.rev) !== String(auto.rev())) { setRemoveInfo(null); setDialog('conflict'); return }
+    const { ids, next } = restoreFrom(kind, r.doc, doc)
+    if (ids.length === 0 || next === doc) { setRemoveInfo(cur => (cur ? { ...cur, stale: true } : cur)); return }
+    auto.adopt(r.doc, r.rev)
+    ed.commit(layoutHash(next) === layoutHash(r.doc) ? r.doc : next)
+    setRemoveInfo(null)
+    setDialog(null)
+    setToast({ ok: true, text: kind === 'chairs' ? 'คืนเก้าอี้ของโต๊ะนั้นแล้ว (จากผังล่าสุดในระบบ)' : `ใส่โต๊ะคืนแล้ว ${ids.length} โต๊ะ (จากผังล่าสุดในระบบ)` })
+  }
   function downloadJson() {
     const blob = new Blob([JSON.stringify(doc, null, 1)], { type: 'application/json' })
     downloadBlob(blob, `${props.exportFileBase.replace(/[\\/:*?"<>|]+/g, '-')}-สำรอง.json`)
@@ -519,7 +548,10 @@ export default function Editor(props: EditorProps) {
           kind={removeInfo.kind}
           chairsAlso={removeInfo.chairsAlso ?? 0}
           context={props.confirmNote ?? null}
+          stale={!!removeInfo.stale}
+          busy={removeBusy}
           onConfirm={() => {
+            if (removeBusy) return
             auto.allowUnassign()
             if (removeInfo.pending) ed.commit(deleteItems(doc, removeInfo.pending), [])
             else auto.resume()
@@ -527,6 +559,9 @@ export default function Editor(props: EditorProps) {
             setDialog(null)
           }}
           onCancel={() => {
+            if (removeBusy) return
+            // ไม่มีอะไรให้คืนแล้ว (stale) = ปิดกล่อง ยังไม่บันทึก — ไม่ส่งผังเดิมซ้ำให้ถามวน ; แตะสถานะบันทึกเพื่อเปิดกล่องนี้อีกครั้ง
+            if (removeInfo.stale) { setDialog(null); return }
             // คืนแล้วผังเท่ากับที่บันทึกไว้ = ใช้ผังที่บันทึกไว้เลย (ไม่บันทึกซ้ำ — งาน/ผังสถานที่ที่ผูกไว้ไม่ขยับเวอร์ชันโดยไม่มีอะไรเปลี่ยน)
             const back = (next: LayoutDoc) => {
               const saved = auto.savedDoc()
@@ -534,12 +569,14 @@ export default function Editor(props: EditorProps) {
               auto.resume()
             }
             if (removeInfo.kind === 'chairs') {
-              const saved = auto.savedDoc()
-              back(revertItems(doc, saved, changedChairTables(saved, doc)))
+              const { ids, next } = restoreFrom('chairs', auto.savedDoc(), doc)
+              if (ids.length === 0) { void keepFromLatest('chairs'); return }
+              back(next)
               setToast({ ok: true, text: 'คืนเก้าอี้ของโต๊ะนั้นแล้ว' })
             } else if (!removeInfo.pending) {
-              const ids = removedTableIds(auto.savedDoc(), doc)
-              back(restoreItems(doc, auto.savedDoc(), ids))
+              const { ids, next } = restoreFrom('tables', auto.savedDoc(), doc)
+              if (ids.length === 0) { void keepFromLatest('tables'); return }
+              back(next)
               setToast({ ok: true, text: 'ใส่โต๊ะที่ลบกลับคืนแล้ว' })
             }
             setRemoveInfo(null)
