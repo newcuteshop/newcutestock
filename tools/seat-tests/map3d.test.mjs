@@ -339,6 +339,37 @@ export default async function (t) {
     t.eq(build([items[0]], { viewRot: 180 }).fromGate, false, 'ไม่มีทางเข้า = ไม่อ้าง')
   })
 
+  t.test('หน้าแขก: เปิดมาทางเข้าอยู่ขอบล่างจอเสมอ (ไม่ขึ้นกับ view_rot) ; หลังร้าน = view_rot เดิม', () => {
+    const tb = table({ x: 20, y: 15 })
+    const gates = {
+      top: item('entrance', { x: 20, y: 2, w: 4, h: 1, main: true }),
+      bottom: item('entrance', { x: 20, y: 28, w: 4, h: 1, main: true }),
+      right: item('entrance', { x: 38, y: 15, w: 1, h: 4, main: true }),
+      left: item('entrance', { x: 2, y: 15, w: 1, h: 4, main: true }),
+      // ทางเข้าค่อนมุมล่างขวาของห้องกว้าง: ชิดขอบล่างกว่า (เทียบครึ่งความลึก) = ขอบล่าง
+      corner: item('entrance', { x: 32, y: 28, w: 4, h: 1, main: true }),
+    }
+    const want = { top: 180, bottom: 0, right: 90, left: 270, corner: 0 }
+    const f = { vw: 390, vh: 700 }
+    for (const [k, g] of Object.entries(gates)) {
+      for (const vr of [0, 90, 180, 270]) {
+        const sc = build([tb, g], { mode: 'guest', viewRot: vr, highlightId: tb.id })
+        t.eq(sc.homeRot, want[k], `ทางเข้า${k} view_rot ${vr} → หมุน ${want[k]}`)
+        t.eq(sc.fromGate, true, 'มองจากทางเข้า')
+        const ctx = { ...f, W: sc.W, D: sc.D, pad: M.safePad(390, false), viewRot: sc.homeRot }
+        for (const cam of [M.openCam(sc, ctx), M.tiltCam(sc, ctx), M.topCam(sc, ctx)]) {
+          const pg = M.project(g.x, g.y, 0, cam, { ...f, W: sc.W, D: sc.D })
+          const pc = M.project((sc.core.x0 + sc.core.x1) / 2, (sc.core.y0 + sc.core.y1) / 2, 0, cam, { ...f, W: sc.W, D: sc.D })
+          t.ok(pg && pc && pg.y > pc.y, `ทางเข้า${k} (view_rot ${vr}) อยู่ล่างกลางผังบนจอ (tilt ${cam.tilt})`)
+        }
+        t.eq(M.yawOff(M.openCam(sc, ctx).yaw, sc.homeRot, 390), 0, 'เปิดมา = ไม่มีปุ่มหันกลับ')
+      }
+      const staff = build([tb, g], { mode: 'staff', viewRot: 0 })
+      t.eq(staff.homeRot, 0, `หลังร้าน ทางเข้า${k} = view_rot เดิม`)
+    }
+    t.eq(build([tb], { mode: 'guest', viewRot: 270 }).homeRot, 270, 'ไม่มีทางเข้า = view_rot เดิม')
+  })
+
   t.test('หมุดโต๊ะของแขกไม่อยู่ใต้ปุ่ม/ข้อความบนจอ และไม่ทับหมุดทางเข้า', () => {
     const tb = table({ x: 20, y: 15 })
     const sc = build([tb, item('entrance', { x: 20, y: 20, w: 4, h: 1, main: true })], { mode: 'guest', highlightId: tb.id })

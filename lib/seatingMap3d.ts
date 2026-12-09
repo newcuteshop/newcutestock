@@ -305,7 +305,9 @@ export interface Scene3d {
   tables: { i: number; bi: number; c: Pt[] }[]
   hl: Hl3d | null
   gate: { x: number; y: number } | null
-  /** ทิศเริ่มต้น (view_rot) = มองจากทางเข้า (ทางเข้าหลักอยู่ฝั่งใกล้กล้อง) — ใช้กับคำว่า "มองจากทางเข้า" บนหัวจอ/คำอธิบายสี */
+  /** ทิศเริ่มต้นของกล้อง (0/90/180/270) — หน้าแขกที่มีทางเข้าหลัก = หมุนให้ทางเข้าอยู่ขอบล่างจอเสมอ ; นอกนั้น = view_rot */
+  homeRot: 0 | 90 | 180 | 270
+  /** ทิศเริ่มต้น (homeRot) = มองจากทางเข้า (ทางเข้าหลักอยู่ฝั่งใกล้กล้อง) — ใช้กับคำว่า "มองจากทางเข้า" บนหัวจอ/คำอธิบายสี */
   fromGate: boolean
   /** ส่วนที่แขกใช้ (ไม่รวมลานจอดรถ/บ่อน้ำ) — จัดกล้องตอนเปิด */
   core: Box
@@ -1049,13 +1051,24 @@ export function buildScene3d(input: Map3dInput, deps: Map3dDeps): Scene3d {
     }
     return it.label || thOf(it.type)
   })
-  // ทิศเริ่มต้น (view_rot) มองจากทางเข้าจริงไหม = ทางเข้าหลักอยู่ครึ่งล่างของจอ (ฝั่งใกล้กล้อง) เมื่อเทียบกับกลางส่วนที่แขกใช้
+  // ทิศเริ่มต้นของกล้อง — 09/12/2569 บอส "เมื่อแขกสแกนลิงก์ ต้องทำให้ 3D ทางเข้าอยู่ด้านล่างเริ่มต้นทุกครั้งเสมอ":
+  //   หน้าแขก + มีทางเข้าหลัก = หมุนทีละ 90° จาก view_rot ให้ทางเข้าอยู่ขอบล่างจอ (ฝั่งใกล้กล้อง) — เลือกขอบที่ทางเข้าชิดที่สุด
+  //   (ระยะจากกลางส่วนที่แขกใช้ ÷ ครึ่งความกว้าง/ลึกด้านนั้น ; เท่ากัน = ทิศใกล้ view_rot ก่อน)
+  //   หลังร้าน/ไม่มีทางเข้า = view_rot เดิม (ทิศเดียวกับผัง 2 มิติที่ทีมงานดู)
   const gate0 = mainGate as Item3d | null
-  let fromGate = false
-  if (gate0) {
-    const yr = viewRot * RAD, cx = (CORE.x0 + CORE.x1) / 2, cy = (CORE.y0 + CORE.y1) / 2
-    fromGate = (gate0.x - cx) * Math.sin(yr) + (gate0.y - cy) * Math.cos(yr) > 0.5
+  const gcx = (CORE.x0 + CORE.x1) / 2, gcy = (CORE.y0 + CORE.y1) / 2
+  const nearCam = (g: Item3d, rot: number): number => (g.x - gcx) * Math.sin(rot * RAD) + (g.y - gcy) * Math.cos(rot * RAD)
+  let homeRot: 0 | 90 | 180 | 270 = viewRot
+  if (gate0 && input.mode === 'guest') {
+    const hw = Math.max(0.5, (CORE.x1 - CORE.x0) / 2), hd = Math.max(0.5, (CORE.y1 - CORE.y0) / 2)
+    let best = -Infinity
+    for (const k of [0, 1, 3, 2]) {
+      const rot = ((viewRot + 90 * k) % 360) as 0 | 90 | 180 | 270
+      const s = nearCam(gate0, rot) / (rot % 180 ? hw : hd)
+      if (s > best + 1e-6) { best = s; homeRot = rot }
+    }
   }
+  const fromGate = !!gate0 && nearCam(gate0, homeRot) > 0.5
   // จุด "อยู่ตรงไหน" (08/12/2569): ประเภทตามแคตตาล็อก (ทางเข้ามีหมุด "ทางเข้า" ของตัวเองอยู่แล้ว — ไม่มีปุ่ม) ; ป้าย = ชื่อสั้นของชิ้น
   const lm = ITEMS.map((it): Lm3d | null => {
     const key = CAT(it.type)?.landmark
@@ -1064,7 +1077,7 @@ export function buildScene3d(input: Map3dInput, deps: Map3dDeps): Scene3d {
   })
   return {
     W, D, viewRot, items: ITEMS, looks, worldHtml, labels: LABELS, paints: PAINTS, heights: HEIGHT, cull,
-    buildings: BINFO, tables, hl: hlNow, gate: gate0 ? { x: gate0.x, y: gate0.y } : null, fromGate,
+    buildings: BINFO, tables, hl: hlNow, gate: gate0 ? { x: gate0.x, y: gate0.y } : null, homeRot, fromGate,
     core: CORE, faces: (worldHtml.match(/<i class="f/g) ?? []).length, bldOf: BLDOF, info, lm,
   }
 }
@@ -1322,9 +1335,9 @@ function minePts(scene: Scene3d, minW: number, zoneToo: boolean): Pt[] {
   if (g && Math.hypot(g.x - hl.x, g.y - hl.y) <= 60) for (const [u, v] of [[-2.5, -2], [2.5, -2], [2.5, 2], [-2.5, 2]]) pts.push([g.x + u, g.y + v])
   return pts
 }
-/** มุมที่เปิดมา: มือถือ + มีโต๊ะที่เน้น = รอบโต๊ะ + ทางเข้า (เอียง 46°) ; นอกนั้น = ทั้งงาน เอียง 50° — ทิศ = view_rot (มองจากทางเข้า) */
+/** มุมที่เปิดมา: มือถือ + มีโต๊ะที่เน้น = รอบโต๊ะ + ทางเข้า (เอียง 46°) ; นอกนั้น = ทั้งงาน เอียง 50° — ทิศ = homeRot (หน้าแขก: ทางเข้าอยู่ล่างจอ) */
 export function openCam(scene: Scene3d, ctx: FitCtx): Cam {
-  const yaw = defYaw(scene.viewRot, ctx.vw)
+  const yaw = defYaw(scene.homeRot, ctx.vw)
   if (focusMine(ctx) && scene.hl) {
     const pts = minePts(scene, 18, false)
     const st = fitCam(pts, { tilt: 46, yaw }, ctx)
@@ -1333,15 +1346,15 @@ export function openCam(scene: Scene3d, ctx: FitCtx): Cam {
   }
   return fitCam(boxPts(scene.core), { tilt: 50, yaw }, ctx)
 }
-/** มุมบน (มองตรงลง ทิศ = view_rot) */
+/** มุมบน (มองตรงลง ทิศ = homeRot) */
 export function topCam(scene: Scene3d, ctx: FitCtx): Cam {
-  if (focusMine(ctx) && scene.hl) { const pts = minePts(scene, 16, true); return settleView(fitCam(pts, { tilt: 0, yaw: scene.viewRot }, ctx), pts, ctx, scene.core) }
-  return fitCam(boxPts(scene.core), { tilt: 0, yaw: scene.viewRot }, ctx)
+  if (focusMine(ctx) && scene.hl) { const pts = minePts(scene, 16, true); return settleView(fitCam(pts, { tilt: 0, yaw: scene.homeRot }, ctx), pts, ctx, scene.core) }
+  return fitCam(boxPts(scene.core), { tilt: 0, yaw: scene.homeRot }, ctx)
 }
 /** มุมเอียง (ทั้งงาน) */
-export const tiltCam = (scene: Scene3d, ctx: FitCtx): Cam => fitCam(boxPts(scene.core), { tilt: ctx.vw <= 700 ? 46 : 50, yaw: defYaw(scene.viewRot, ctx.vw) }, ctx)
+export const tiltCam = (scene: Scene3d, ctx: FitCtx): Cam => fitCam(boxPts(scene.core), { tilt: ctx.vw <= 700 ? 46 : 50, yaw: defYaw(scene.homeRot, ctx.vw) }, ctx)
 /** ซูมออกสุด = เห็นทั้งห้องจากมุมบน */
-export const fitAllZ = (scene: Scene3d, ctx: FitCtx): number => fitCam([[0, 0], [scene.W, 0], [scene.W, scene.D], [0, scene.D]], { tilt: 0, yaw: scene.viewRot }, ctx).Z
+export const fitAllZ = (scene: Scene3d, ctx: FitCtx): number => fitCam([[0, 0], [scene.W, 0], [scene.W, scene.D], [0, scene.D]], { tilt: 0, yaw: scene.homeRot }, ctx).Z
 /** ไปที่โต๊ะที่เน้น */
 export function mineCam(scene: Scene3d, st: Cam, f: Frame, zmax: number): Partial<Cam> | null {
   if (!scene.hl) return null

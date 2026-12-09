@@ -166,14 +166,14 @@ export function createEngine(o: EngineOpts): Engine {
   const frame = (): Frame => ({ vw: VW, vh: VH, W, D })
   // ผังในหน้า: ระยะเผื่อปุ่มแบบมือถือทุกความกว้าง + เปิดมาที่โต๊ะของแขกเสมอ
   const ctx = (): FitCtx => (o.inline
-    ? { vw: VW, vh: VH, W, D, pad: INLINE_PAD, viewRot: scene.viewRot, focus: true }
-    : { vw: VW, vh: VH, W, D, pad: safePad(VW, o.legendOver()), viewRot: scene.viewRot })
+    ? { vw: VW, vh: VH, W, D, pad: INLINE_PAD, viewRot: scene.homeRot, focus: true }
+    : { vw: VW, vh: VH, W, D, pad: safePad(VW, o.legendOver()), viewRot: scene.homeRot })
   const DPR = Math.max(1, Math.min(3, window.devicePixelRatio || 1))
   const LEVELS = levelsFor(DPR)
   const Z_MAX = zMaxFor(LEVELS)
   let ZFIT = 6
   const minZ = (): number => ZFIT * 0.95 // ซูมออกสุด = เห็นทั้งงาน (ไม่เล็กเป็นจุด)
-  const S: Cam = { tx: W / 2, ty: D / 2, Z: 10, yaw: scene.viewRot + 15, tilt: 50 }
+  const S: Cam = { tx: W / 2, ty: D / 2, Z: 10, yaw: scene.homeRot + 15, tilt: 50 }
   let BAKE = 12
   const clamp = (st: Cam): Cam => clampState(st, frame(), minZ(), Z_MAX)
   function resize(): void {
@@ -220,7 +220,7 @@ export function createEngine(o: EngineOpts): Engine {
     }
     const k1 = csFor(S.Z * 1.06), k2 = csFor(S.Z / 1.06)
     if (csIdx < 0 || (k1 === k2 && k1 !== csIdx)) { csIdx = csFor(S.Z); labelsEl.style.setProperty('--cs', CS_STEPS[csIdx][1] + 'px'); measureLabels(true) }
-    const v: EngineView = { top: S.tilt < 4, rotated: yawOff(S.yaw, scene.viewRot, VW) >= 20 }
+    const v: EngineView = { top: S.tilt < 4, rotated: yawOff(S.yaw, scene.homeRot, VW) >= 20 }
     const vk = (v.top ? 1 : 0) + ':' + (v.rotated ? 1 : 0)
     if (vk !== lastView) { lastView = vk; o.onView(v) }
     placeLabels(Pv)
@@ -653,7 +653,7 @@ export function createEngine(o: EngineOpts): Engine {
   return {
     zoomBy: guard((f: number) => { interact(); animateTo({ Z: S.Z * f }, 260) }),
     rotateBy: guard((d: number) => { interact(); animateTo({ yaw: S.yaw + d }, 380) }),
-    home: guard(() => animateTo({ yaw: defYaw(scene.viewRot, VW) }, 420)),
+    home: guard(() => animateTo({ yaw: defYaw(scene.homeRot, VW) }, 420)),
     top: guard(() => animateTo(topCam(scene, ctx()))),
     tilt: guard(() => animateTo(tiltCam(scene, ctx()))),
     mine: guard(() => { const m = mineCam(scene, S, frame(), Z_MAX); if (m) animateTo(m) }),
