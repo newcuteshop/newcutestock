@@ -26,7 +26,7 @@ import { FILL_STATES, STATE_STYLE } from '@/lib/seatingTheme'
 import { useSeatEvent } from '@/components/seating/store/EventStore'
 import type { PickTableMark, PickTarget } from '@/components/seating/map3d/types'
 import { distinctShortNames } from './ChairPickerDialog'
-import { tableItemOf } from './chairMoves'
+import { tableItemOf, unseatedAt } from './chairMoves'
 import {
   commonValue, countText, fillKey, fillPct, filterTables, groupMoveIds, peopleOf, suggestTables, tableOccupancy,
   zoneGroups, zoneTitle, type Suggestion,
@@ -167,6 +167,13 @@ export default function TablePicker({
     const t = info.byId.get(hit.tableId)
     if (!t) { setSel(null); return }
     if (hit.chair === null) { focusTable(hit.tableId); return }
+    // 09/12/2569 (ตรวจทาน) แตะป้าย "เลข ชื่อ" = ดูว่าใครนั่งอย่างเดียว (ไม่ทะลุไปจัดลงเก้าอี้ว่างข้างป้าย)
+    if (hit.info) {
+      if (!t.numbered) { focusTable(hit.tableId); return }
+      setFocus(hit.tableId)
+      setSel({ tableId: hit.tableId, chair: hit.chair })
+      return
+    }
     if (!t.numbered) {
       // โต๊ะไม่มีเลขที่นั่ง = แตะเก้าอี้คือแตะโต๊ะ (จัดลงโต๊ะแบบเดิม) ; งานล็อก/อยู่โต๊ะนี้แล้ว = ดูข้อมูลโต๊ะ
       if (locked || moving.length === 0 || moving.every(p => p.table_id === hit.tableId)) focusTable(hit.tableId)
@@ -311,6 +318,7 @@ export default function TablePicker({
           ) : (
             <TablePick3d
               doc={event.layout}
+              scope={event.id}
               marks={marks}
               focusId={focus}
               fly={fly}
@@ -449,8 +457,12 @@ function MapLegend() {
   )
 }
 
-/** การ์ดในผัง: โต๊ะที่แตะ (ใครนั่งที่ไหน + จัดลงโต๊ะ) หรือเก้าอี้ที่แตะ (เลข + ชื่อ) */
-function PickCard({
+/**
+ * การ์ดในผัง: โต๊ะที่แตะ (ใครนั่งที่ไหน + จัดลงโต๊ะ) หรือเก้าอี้ที่แตะ (เลข + ชื่อ) — export ให้ชุดทดสอบเรนเดอร์
+ * 09/12/2569 (ตรวจทาน) โต๊ะมีเลขที่นั่ง: กลุ่มที่นั่งโต๊ะนี้แต่ยังไม่ได้เลือกที่นั่ง (ไม่มีเก้าอี้/ไม่ครบ) แสดงใต้ตาราง
+ *   "ยังไม่เลือกที่นั่ง: ชื่อ (N ที่)" — เดิมไม่มีชื่อเลย ตารางขึ้น "ว่าง" ทุกตัวทั้งที่หัวการ์ดบอกว่ามีคนแล้ว
+ */
+export function PickCard({
   sel, t, fill, need, seats, item, movingIds, current, locked, kts, onTable, onAssign, onChair, onClose,
 }: {
   sel: PickTarget
@@ -518,6 +530,8 @@ function PickCard({
 
   // ทั้งโต๊ะ: เลขที่นั่ง → ชื่อ (โต๊ะมีเลขที่นั่ง — เก้าอี้ว่างแตะจัดได้) หรือรายชื่อ (โต๊ะไม่มีเลข)
   const order = item && t.numbered ? chairsInLabelOrder(item) : []
+  // นั่งโต๊ะนี้แต่ยังไม่มีเก้าอี้ (หรือไม่ครบ) — ไม่อยู่ในตาราง จึงบอกชื่อไว้ใต้ตาราง
+  const unseated = order.length > 0 ? unseatedAt(item, people, kts) : []
   return (
     <div className="space-y-2">
       {head}
@@ -552,6 +566,12 @@ function PickCard({
         <p className="text-sm text-gray-800">{people.map(p => `${names.get(p.id) ?? p.name} (${peopleOf(p)})`).join(' · ')}</p>
       ) : (
         <p className="text-sm text-gray-600">ยังไม่มีใครนั่งโต๊ะนี้</p>
+      )}
+      {unseated.length > 0 && (
+        <p className="text-sm text-gray-800">
+          <span className="font-semibold">ยังไม่เลือกที่นั่ง:</span>{' '}
+          {unseated.map(u => `${names.get(u.party.id) ?? u.party.name} (${u.missing} ที่)`).join(' · ')}
+        </p>
       )}
       {!locked && (
         <button type="button" className="btn-primary w-full" disabled={current} onClick={() => onAssign(t.id)}>

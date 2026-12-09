@@ -4,6 +4,8 @@
 // - ย้ายภายในโต๊ะเดิม / โต๊ะไม่มีเลขที่นั่ง / เอาออกจากโต๊ะ = ไม่แตะ (เซิร์ฟเวอร์ล้างที่นั่งเองเมื่อเปลี่ยนโต๊ะ)
 // - เก้าอี้ของกลุ่มที่ไม่ต้องใช้ที่นั่งแล้ว (ตอบไม่มา/รอตรวจ/เด็กไม่นับ) = ว่าง — เซิร์ฟเวอร์คืนเก้าอี้ตัวที่ถูกเลือกให้เอง
 // - 09/12/2569 แตะเก้าอี้ว่างในผัง 3 มิติของหน้าต่างเลือกโต๊ะ = withChairsFrom (เริ่มที่เก้าอี้ที่แตะ)
+//   · แขกที่นั่งโต๊ะนี้อยู่แล้ว = same_table (ถูกย้ายโต๊ะจากเครื่องอื่นแล้ว → เซิร์ฟเวอร์ไม่บันทึกทั้งชุด + "โหลดใหม่" แบบหน้าต่างเลือกที่นั่ง)
+//   · ที่นั่งว่างไม่พอ = แขกที่นั่งโต๊ะนี้อยู่แล้วคงเก้าอี้เดิม คนที่ย้ายเข้าใหม่ได้เท่าที่เหลือ (แบบ withSuggestedChairs — ไม่ล้างที่นั่งของใคร)
 import type { LayoutDoc, LayoutItem, SeatNeedInput, SeatParty } from '@/lib/seating'
 import { partyNeed } from '@/lib/seating'
 import { chairsText, hasSeatNumbers, planChairs, seatLabel, suggestChairsFrom, validChairs } from '@/lib/seatingChairs'
@@ -58,6 +60,11 @@ export function withSuggestedChairs(
  * - กันเก้าอี้ของแขกคนอื่นที่นั่งโต๊ะนี้ (ไม่ได้ย้าย และยังใช้ที่นั่ง) ; แขกที่จัดซึ่งนั่งโต๊ะนี้อยู่แล้ว = เปลี่ยนเก้าอี้ใหม่ตามที่แตะ (เก้าอี้เดิมของเขาว่าง)
  * - แบ่งเก้าอี้ตามลำดับรายชื่อ คนละ partyNeed ตัว (suggestChairsFrom) ; กลุ่มที่ไม่ใช้ที่นั่ง (ตอบไม่มา/รอตรวจ/เด็กไม่นับ) ไม่ได้เก้าอี้
  * - ว่างไม่พอ = ได้เท่าที่ว่าง (คนท้ายๆ ได้น้อยกว่า/ไม่ได้ — ผู้เรียกแจ้ง "ที่นั่งไม่พอ") ; ไม่ทับเก้าอี้ของใคร
+ * - 09/12/2569 (ตรวจทาน) ว่างไม่พอ = แขกที่จัดซึ่งนั่งโต๊ะนี้อยู่แล้วคงเก้าอี้เดิม (ไม่ส่ง chairs) — ที่ขาดตกกับคนที่ย้ายเข้าใหม่เท่านั้น
+ *   (เดิมคนท้ายรายชื่อที่นั่งโต๊ะนี้อยู่แล้วได้ chairs [] = เซิร์ฟเวอร์ล้างที่นั่งของเขา แล้วเก้าอี้เดิมของเขาไปเป็นของคนที่ย้ายเข้า)
+ *   ได้เก้าอี้น้อยกว่าที่ต้องใช้จนไม่ได้เลย = ไม่ส่ง chairs (ไม่ส่ง [] ให้ใคร)
+ * - แขกที่จัดซึ่งนั่งโต๊ะนี้อยู่แล้ว (ตามข้อมูลบนเครื่อง) = same_table: true — ถูกย้ายโต๊ะจากเครื่องอื่นระหว่างนั้น (ข้อมูลบนเครื่องเก่า)
+ *   เซิร์ฟเวอร์ไม่บันทึกทั้งชุด + บอกให้โหลดใหม่ (กันเดียวกับหน้าต่างเลือกที่นั่ง ChairPickerDialog) ; คนที่ย้ายโต๊ะจริง = move ปกติ
  */
 export function withChairsFrom(
   doc: LayoutDoc | null | undefined,
@@ -76,15 +83,78 @@ export function withChairsFrom(
   for (const p of parties) {
     if (p.table_id === tableId && !moving.has(p.id) && partyNeed(p, kidsTakeSeat) > 0) for (const k of validChairs(item, p.chairs)) taken.add(k)
   }
+  const needOf = (m: AssignMove): number => { const p = byId.get(m.party_id); return p ? partyNeed(p, kidsTakeSeat) : 0 }
+  const here = (m: AssignMove): boolean => (byId.get(m.party_id)?.table_id ?? null) === tableId
+  const sum = (list: readonly AssignMove[]): number => list.reduce((s, m) => s + needOf(m), 0)
   const incoming = out.filter(m => m.table_id === tableId && m.chairs === undefined)
-  const needs = incoming.map(m => { const p = byId.get(m.party_id); return p ? partyNeed(p, kidsTakeSeat) : 0 })
-  const pick = suggestChairsFrom(item, taken, startKey, needs.reduce((s, n) => s + n, 0))
+  let list = incoming
+  let pick = suggestChairsFrom(item, taken, startKey, sum(list))
+  if (pick.length < sum(list)) {
+    // ว่างไม่พอ: คนที่นั่งโต๊ะนี้อยู่แล้วคงเก้าอี้เดิม (กันเก้าอี้ของเขาไว้) → แบ่งที่เหลือให้คนที่ย้ายเข้าใหม่
+    const stay = incoming.filter(m => here(m) && needOf(m) > 0)
+    if (stay.length > 0) {
+      for (const m of stay) for (const k of validChairs(item, byId.get(m.party_id)?.chairs)) taken.add(k)
+      list = incoming.filter(m => !here(m))
+      pick = suggestChairsFrom(item, taken, startKey, sum(list))
+    }
+  }
   let k = 0
-  incoming.forEach((m, i) => {
-    if (needs[i] <= 0) return
-    m.chairs = pick.slice(k, k + needs[i])
-    k += needs[i]
-  })
+  for (const m of list) {
+    const n = needOf(m)
+    if (n <= 0) continue
+    const mine = pick.slice(k, k + n)
+    k += n
+    if (mine.length > 0) m.chairs = mine
+  }
+  for (const m of out) if (m.table_id === tableId && here(m)) m.same_table = true
+  return out
+}
+
+/**
+ * 09/12/2569 หลังจัดด้วย withChairsFrom ยังขาดที่นั่งกี่ที่ (รวมทุกกลุ่มที่ใช้ที่นั่ง) — แจ้งในแถบแจ้ง "ที่นั่งว่างไม่พอ ขาด N ที่"
+ * กลุ่มที่ได้ chairs = นับตามนั้น ; ไม่ได้ chairs แต่นั่งโต๊ะนี้อยู่แล้ว = นับเก้าอี้เดิมของเขา (คงไว้) ; โต๊ะไม่มีเลขที่นั่ง = 0
+ */
+export function seatShortOf(
+  doc: LayoutDoc | null | undefined,
+  parties: readonly SeatParty[],
+  moves: readonly AssignMove[],
+  kidsTakeSeat: boolean,
+  tableId: string,
+): number {
+  const item = tableItemOf(doc, tableId)
+  if (!item || !hasSeatNumbers(item)) return 0
+  const byId = new Map(parties.map(p => [p.id, p]))
+  let short = 0
+  for (const m of moves) {
+    if (m.table_id !== tableId) continue
+    const p = byId.get(m.party_id)
+    if (!p) continue
+    const need = partyNeed(p, kidsTakeSeat)
+    if (need <= 0) continue
+    const have = m.chairs !== undefined ? validChairs(item, m.chairs).length : p.table_id === tableId ? validChairs(item, p.chairs).length : 0
+    short += Math.max(0, need - have)
+  }
+  return short
+}
+
+/**
+ * 09/12/2569 การ์ดโต๊ะในผัง 3 มิติ: กลุ่มที่นั่งโต๊ะมีเลขที่นั่งนี้แต่ยังเลือกที่นั่งไม่ครบ (ใช้ที่นั่ง > 0 และมีเก้าอี้ที่ถูกต้องน้อยกว่าที่ต้องใช้)
+ * missing = ยังขาดกี่ที่ — ตารางเลขที่นั่ง → ชื่อไม่มีชื่อพวกนี้ (ไม่มีเก้าอี้) จึงแสดงต่อท้าย "ยังไม่เลือกที่นั่ง: …"
+ */
+export function unseatedAt(
+  item: LayoutItem | null | undefined,
+  list: readonly SeatParty[],
+  kidsTakeSeat: boolean,
+): { party: SeatParty; missing: number }[] {
+  if (!item || !hasSeatNumbers(item)) return []
+  const out: { party: SeatParty; missing: number }[] = []
+  for (const p of list) {
+    if (p.table_id !== item.id) continue
+    const need = partyNeed(p, kidsTakeSeat)
+    if (need <= 0) continue
+    const have = validChairs(item, p.chairs).length
+    if (have < need) out.push({ party: p, missing: need - have })
+  }
   return out
 }
 

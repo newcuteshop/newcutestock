@@ -61,12 +61,14 @@ type HostProps = Omit<PickViewerProps, 'onError' | 'onBuild' | 'onFirstFrame'> &
 
 /** กล่องสูงพอดีจอ (มือถือ ~460px · คอมพิวเตอร์ ≤ 560px) — ช่องค้นหา/โต๊ะแนะนำ/คำอธิบายสียังเห็นในหน้าต่างเดียวกัน */
 const BOX_H = 'clamp(300px, calc(94dvh - 360px), 560px)'
-const BOX_MIN = 300
+/** 09/12/2569 (ตรวจทาน) เดิม 300 — iPhone จริง (แถบ Safari + ปุ่ม "ทั้งกลุ่ม") ที่เหลือแค่ ~180–220px กล่อง 300 จมใต้ขอบ ; ต่ำกว่านี้ผังเล็กเกินใช้ */
+export const BOX_MIN = 200
 /**
  * หน้าต่างล้นจอ (มือถือแนวตั้ง + ปุ่ม "ทั้งกลุ่ม") = ลดความสูงกล่องให้จบพอดีส่วนที่เห็นของหน้าต่าง (เหนือแถบปุ่มล่าง)
  * — การ์ด "ใครนั่งที่ไหน" ที่ลอยล่างผังไม่จมใต้แถบปุ่ม (ตรวจในเบราว์เซอร์ 09/12/2569: 390×844 ล้น ~60px) ; คำอธิบายสีเลื่อนดูด้านล่าง
+ * — ไม่พอแม้ลดถึง BOX_MIN = การ์ดเปิดแล้วเลื่อนหน้าต่างให้เห็นการ์ดเอง (PickViewer) ; export ให้ชุดทดสอบ
  */
-function fitBox(box: HTMLElement): void {
+export function fitBox(box: HTMLElement): void {
   let sc = box.parentElement
   while (sc && !/(auto|scroll)/.test(getComputedStyle(sc).overflowY)) sc = sc.parentElement
   box.style.height = BOX_H

@@ -280,6 +280,8 @@ export interface Label3d {
   own?: number; rx?: number; ry?: number; rz?: number
   /** ป้ายเลขที่นั่ง: แสดงเฉพาะตอนซูมใกล้ */
   minScale?: number
+  /** 09/12/2569 ป้ายของหน้าต่างเลือกโต๊ะ: รหัสเก้าอี้ที่ป้ายนี้หมายถึง (pk = เก้าอี้ตัวแรกของกลุ่ม · pkf = เก้าอี้ตัวนั้น) — แตะป้าย = pickLabelAt */
+  key?: string
 }
 export interface Paint3d { id: number; x: number; y: number; ang: number }
 export interface Cull3d { i: number; pts: [number, number, number][] }
@@ -1437,9 +1439,13 @@ export function landmarkCam(scene: Scene3d, idx: readonly number[], ctx: FitCtx,
 // - ชั้นเพิ่มในโลก (pickOverlayHtml): สีหน้าโต๊ะตามความเต็ม (สีชุดเดียวกับรายการ — ผู้เรียกส่งมา) · เก้าอี้ที่มีคนแล้วสีเข้ม · วงน้ำเงินรอบโต๊ะที่เลือก
 // - ป้าย (pickSeatLabels): "เลขที่นั่ง ชื่อสั้น" ต่อกลุ่มเก้าอี้ติดกันของแต่ละกลุ่มแขก — โต๊ะที่เลือกแสดงเสมอ + เลขเก้าอี้ว่าง ; โต๊ะอื่นเมื่อซูมใกล้
 // ---------------------------------------------------------------------------
-/** เก้าอี้ 1 ตัว: โต๊ะ (ดัชนีของ) + รหัสเก้าอี้ + จุดกลาง (พิกัดโลก) + รัศมี */
-export interface PickChair { i: number; key: string; x: number; y: number; r: number }
-export type PickHit = { kind: 'chair'; i: number; key: string } | { kind: 'table'; i: number }
+/**
+ * เก้าอี้ 1 ตัว: โต๊ะ (ดัชนีของ) + รหัสเก้าอี้ + จุดกลาง (พิกัดโลก) + รัศมี
+ * x/y = เก้าอี้ 3 มิติ (ใกล้) · fx/fy = เก้าอี้แบนบนพื้น (ไกล/มุมบน — lod0) ; ต่างกันเฉพาะโต๊ะกลมที่ยืดเป็นวงรี (ดู pickChairs)
+ */
+export interface PickChair { i: number; key: string; x: number; y: number; fx: number; fy: number; r: number }
+/** info = แตะป้าย "เลข ชื่อ" ของเก้าอี้ที่มีคนแล้ว — ดูข้อมูลอย่างเดียว (ผู้เรียกห้ามจัดใครลงเก้าอี้นี้) */
+export type PickHit = { kind: 'chair'; i: number; key: string; info?: boolean } | { kind: 'table'; i: number }
 /** สีโต๊ะ/เก้าอี้ที่มีคน/โต๊ะที่เลือก (focus -1 = ไม่มี) */
 export interface PickPaint {
   tables: readonly { i: number; fill: string; rim: string }[]
@@ -1462,7 +1468,12 @@ export const PICK_CHAIR_Z = H3.back - 0.1
 const PK_GAP = 0.22
 const isRound = (it: Pick<Item3d, 'shape'>): boolean => it.shape === 'round' || !it.shape
 
-/** เก้าอี้ทุกตัวของทุกโต๊ะ (ตำแหน่งเดียวกับที่ฉากวาด — deps.chairSlots ชุดเดียวกัน) */
+/**
+ * เก้าอี้ทุกตัวของทุกโต๊ะ (ตำแหน่งเดียวกับที่ฉากวาด — deps.chairSlots ชุดเดียวกัน)
+ * 09/12/2569 (ตรวจทาน) โต๊ะกลมที่ยืดเป็นวงรี (ตัวเลือก "ยืดได้" ในหน้าแก้ผัง): ฉาก 3 มิติวาดหน้าโต๊ะเป็นวงกลม (เส้นผ่าศูนย์กลาง = ด้านสั้น)
+ *   และวงเก้าอี้ 3 มิติบนวงกลมรัศมี ด้านสั้น/2 + 0.22 ที่มุมเดียวกับช่อง — แต่เก้าอี้แบนบนพื้น (ไกล/มุมบน) อยู่ที่ช่องจริงบนวงรี
+ *   → x/y = บนวงกลม (ตรงเก้าอี้ 3 มิติ) · fx/fy = ช่องจริง (ตรงเก้าอี้แบน) ; โต๊ะอื่นทุกแบบ x/y = fx/fy เหมือนเดิม
+ */
 export function pickChairs(scene: Pick<Scene3d, 'items'>, deps: Pick<Map3dDeps, 'chairSlots' | 'chairRadius'>): PickChair[] {
   const out: PickChair[] = []
   for (const it of scene.items) {
@@ -1470,7 +1481,15 @@ export function pickChairs(scene: Pick<Scene3d, 'items'>, deps: Pick<Map3dDeps, 
     const ci = { type: 'table', shape: it.shape || undefined, seats: it.seats, w: it.w, h: it.h }
     const r = deps.chairRadius(ci)
     const c = Math.cos(it.rot * RAD), sn = Math.sin(it.rot * RAD)
-    for (const q of deps.chairSlots(ci)) out.push({ i: it.i, key: q.key, x: r3(it.x + q.x * c - q.y * sn), y: r3(it.y + q.x * sn + q.y * c), r })
+    const oval = isRound(it) && Math.abs(it.w - it.h) > 1e-6
+    const rc = Math.min(it.w, it.h) / 2 + PK_GAP
+    for (const q of deps.chairSlots(ci)) {
+      const fx = r3(it.x + q.x * c - q.y * sn), fy = r3(it.y + q.x * sn + q.y * c)
+      if (!oval) { out.push({ i: it.i, key: q.key, x: fx, y: fy, fx, fy, r }); continue }
+      const a = Math.atan2(q.y / (it.h / 2 + PK_GAP), q.x / (it.w / 2 + PK_GAP)) // มุมเดียวกับที่ฉากหมุนเก้าอี้
+      const lx = rc * Math.cos(a), ly = rc * Math.sin(a)
+      out.push({ i: it.i, key: q.key, x: r3(it.x + lx * c - ly * sn), y: r3(it.y + lx * sn + ly * c), fx, fy, r })
+    }
   }
   return out
 }
@@ -1486,6 +1505,8 @@ function topPoly(it: Item3d, grow = 0): Pt[] {
 /**
  * แตะที่ (X, Y) บนจอ (px จากมุมซ้ายบนของผัง) โดนอะไร: 1) หน้าโต๊ะ → โต๊ะ 2) เก้าอี้ใกล้สุดในรัศมี → เก้าอี้ 3) รอบโต๊ะ (แถวเก้าอี้) → โต๊ะ ; ไม่โดน = null
  * hidden(bi) = อาคาร bi ยังปิดหลังคาอยู่ (ของข้างในมองไม่เห็น) ; chairZ = ความสูงของเก้าอี้ที่เห็น (ระยะไกล/มุมบนเก้าอี้แบนบนพื้น = 0)
+ * chairZ ≤ 0 = เก้าอี้แบน → ใช้ตำแหน่งเก้าอี้แบน (fx/fy — โต๊ะกลมยืดเป็นวงรีต่างจากเก้าอี้ 3 มิติ ดู pickChairs)
+ * ป้ายบนจอ (ไม่รับนิ้ว) ทับอยู่บนสุด — ผู้เรียกลอง pickLabelAt ก่อน
  */
 export function pickAt(
   scene: Pick<Scene3d, 'items' | 'bldOf'>, chairs: readonly PickChair[], st: Cam, f: Frame, X: number, Y: number,
@@ -1510,11 +1531,11 @@ export function pickAt(
   }
   const onTop = tables.filter(it => { const sp = onScreen(topPoly(it), H3.table); return !!sp && inPoly(sp, X, Y) })
   if (onTop.length) return { kind: 'table', i: closest(onTop) }
-  const R = o.radius ?? PICK_RADIUS, z = o.chairZ ?? PICK_CHAIR_Z
+  const R = o.radius ?? PICK_RADIUS, z = o.chairZ ?? PICK_CHAIR_Z, flat = z <= 0
   let best: PickChair | null = null, bd = Infinity
   for (const c of chairs) {
     if (off(c.i)) continue
-    const p = project(c.x, c.y, z, st, f, Pv)
+    const p = flat ? project(c.fx, c.fy, z, st, f, Pv) : project(c.x, c.y, z, st, f, Pv)
     if (!p || 2 * c.r * p.s < PICK_MIN_CHAIR_PX) continue
     const d = Math.hypot(p.x - X, p.y - Y)
     if (d <= Math.max(R, 1.2 * c.r * p.s) && d < bd) { bd = d; best = c }
@@ -1594,7 +1615,9 @@ export function pickOverlayHtml(scene: Pick<Scene3d, 'items' | 'bldOf'>, chairs:
     const r = c.r * 0.92
     const disc = (z: number, cls: string): string => F(2 * r, 2 * r, T3(-r, -r, z), PICK_TAKEN, cls, 'box-sizing:border-box;border:' + M(0.04) + ' solid #FFFFFF')
     // ใกล้ = ลอยเหนือที่นั่งที่ความสูงจุดเก้าอี้ (ไม่ถูกหน้าโต๊ะ/พนักบัง — ซ่อนพร้อมเก้าอี้ 3 มิติ) ; ไกล/มุมบน = แบนบนพื้นทับเก้าอี้แบน (.pkl — CSS ของหน้าต่างเลือกโต๊ะ)
-    s += G0(c.x, c.y, disc(PICK_CHAIR_Z, 'f2 rd ch') + disc(0.04, 'f2 rd pkl'), pkIn(scene, c.i))
+    // โต๊ะกลมยืดเป็นวงรี: เก้าอี้แบนคนละจุดกับเก้าอี้ 3 มิติ (fx/fy) → แยกเป็น 2 กลุ่ม
+    const near = disc(PICK_CHAIR_Z, 'f2 rd ch'), low = disc(0.04, 'f2 rd pkl')
+    s += c.fx === c.x && c.fy === c.y ? G0(c.x, c.y, near + low, pkIn(scene, c.i)) : G0(c.x, c.y, near, pkIn(scene, c.i)) + G0(c.fx, c.fy, low, pkIn(scene, c.i))
   }
   if (m.focus >= 0 && scene.items[m.focus]) s += pickRingHtml(scene, chairs, m.focus)
   return s
@@ -1627,7 +1650,7 @@ export function pickSeatLabels(
   const pos = new Map<string, PickChair>()
   for (const c of chairs) pos.set(c.i + ':' + c.key, c)
   const used = new Set<string>()
-  const groups = new Map<string, { i: number; name: string; list: { label: string; x: number; y: number }[] }>()
+  const groups = new Map<string, { i: number; name: string; list: { label: string; x: number; y: number; key: string }[] }>()
   for (const s of seats) {
     const id = s.i + ':' + s.key
     const c = pos.get(id)
@@ -1635,8 +1658,8 @@ export function pickSeatLabels(
     used.add(id)
     const gk = s.i + '|' + s.party
     const g = groups.get(gk)
-    if (g) g.list.push({ label: s.label, x: c.x, y: c.y })
-    else groups.set(gk, { i: s.i, name: s.name, list: [{ label: s.label, x: c.x, y: c.y }] })
+    if (g) g.list.push({ label: s.label, x: c.x, y: c.y, key: s.key })
+    else groups.set(gk, { i: s.i, name: s.name, list: [{ label: s.label, x: c.x, y: c.y, key: s.key }] })
   }
   const out: Label3d[] = []
   groups.forEach(g => {
@@ -1651,7 +1674,7 @@ export function pickSeatLabels(
       const spec: Label3d = {
         i: g.i, text: (seatRange(p.map(c => c.label)) + ' ' + clipName(g.name, 12)).trim(), kind: 'pk',
         x: r3(p.reduce((a, c) => a + c.x, 0) / p.length), y: r3(p.reduce((a, c) => a + c.y, 0) / p.length), z: H3.back + 0.12,
-        pri: f ? 930 : 690, anchor: 'b', bi: scene.bldOf[g.i] ?? -1,
+        pri: f ? 930 : 690, anchor: 'b', bi: scene.bldOf[g.i] ?? -1, key: p[0].key,
       }
       if (!f) spec.minScale = 22
       out.push(spec)
@@ -1662,10 +1685,27 @@ export function pickSeatLabels(
       if (c.i !== focus || used.has(c.i + ':' + c.key)) continue
       const label = focusNums[c.key]
       if (typeof label !== 'string' || !label) continue
-      out.push({ i: c.i, text: label, kind: 'pkf', x: c.x, y: c.y, z: PICK_CHAIR_Z, pri: 900, anchor: 'c', bi: scene.bldOf[c.i] ?? -1 })
+      out.push({ i: c.i, text: label, kind: 'pkf', x: c.x, y: c.y, z: PICK_CHAIR_Z, pri: 900, anchor: 'c', bi: scene.bldOf[c.i] ?? -1, key: c.key })
     }
   }
   return out
+}
+
+/**
+ * 09/12/2569 (ตรวจทาน) แตะโดนป้ายของหน้าต่างเลือกโต๊ะที่แสดงอยู่ไหม — ป้ายวาดทับบนสุดแต่ไม่รับนิ้ว (pointer-events:none)
+ * เดิมแตะป้ายชื่อ = ทะลุไปหาเก้าอี้ใต้ป้าย ซึ่งอาจเป็นเก้าอี้ว่างข้างๆ ที่เลขถูกป้ายชื่อบังไว้ → จัดแขกลงเก้าอี้ที่มองไม่เห็นเลข
+ * - ป้าย "เลข ชื่อ" (pk) = เก้าอี้ที่มีคนของกลุ่มนั้น แบบ info (ดูข้อมูลอย่างเดียว — ไม่จัดใคร)
+ * - เลขเก้าอี้ว่าง (pkf) = เก้าอี้ตัวนั้นเอง (เลขที่ผู้ใช้เห็นและแตะ)
+ * ป้ายที่วางทีหลังอยู่บนกว่า → ไล่จากท้าย ; ขอบเผื่อ 2px ; ไม่โดนป้าย = null (ผู้เรียกใช้ pickAt ต่อ)
+ */
+export function pickLabelAt(lbs: readonly LabelRt[], X: number, Y: number): PickHit | null {
+  for (let k = lbs.length - 1; k >= 0; k--) {
+    const l = lbs[k], s = l.spec
+    if (!l.on || (s.kind !== 'pk' && s.kind !== 'pkf') || !s.key) continue
+    if (X < l.x - 2 || X > l.x + l.w + 2 || Y < l.y - 2 || Y > l.y + l.h + 2) continue
+    return s.kind === 'pk' ? { kind: 'chair', i: s.i, key: s.key, info: true } : { kind: 'chair', i: s.i, key: s.key }
+  }
+  return null
 }
 
 // ---------------------------------------------------------------------------

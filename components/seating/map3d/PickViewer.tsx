@@ -5,6 +5,8 @@
 //   (แตะ = หาเก้าอี้/โต๊ะเองด้วย pickAt ; ลาก/ถ่าง = เลื่อน/ซูม/หมุนตามเดิม — ตัวแยกแตะกับลากของตัวขับ)
 // - สีโต๊ะ/เก้าอี้ที่มีคน/ป้าย "เลข ชื่อ" มาจาก marks (TablePicker คำนวณจากข้อมูลงานชุดเดียวกับรายการ) → engine.setPick (ไม่สร้างฉากใหม่)
 // - ฉากเก็บไว้ช่องเดียวตามเนื้อหาผัง (ข้อมูลรีเฟรชมาเนื้อหาเดิม = ฉากเดิม) — เปิดหน้าต่างซ้ำไม่สร้างใหม่ + กล้องอยู่มุมเดิม ; ผังเปลี่ยน = สร้างใหม่
+//   (กล้องมุมเดิมเฉพาะงานเดียวกันห้องขนาดเดิม — เปลี่ยนงาน = มุมเริ่มต้น เห็นทั้งผัง ; carryCam 09/12/2569)
+// - การ์ดเปิด/เปลี่ยน = เลื่อนหน้าต่างให้เห็นการ์ดทั้งใบ (จอ iPhone เตี้ย ล่างผังจมใต้ขอบหน้าต่าง) ; แตะป้ายชื่อ = info (ดูอย่างเดียว)
 // - ปุ่ม: ซูม/หมุน (ขวา) · "ทั้งผัง" / "มุมบน" (ซ้ายบน) ; การ์ดของผู้เรียกลอยทับล่างผัง (data-hud — ป้ายหลบ, นิ้วบนการ์ดไม่เลื่อนผัง)
 // - สร้างฉากหลังกรอบ + "กำลังเปิดผัง 3 มิติ" ขึ้นจอแล้ว (แบบ Map3dViewer) ; error → onError (ผู้เรียกสลับเป็นรายการโต๊ะ)
 // - ข้อความบนจอเป็นภาษาไทยล้วน
@@ -22,25 +24,44 @@ import type { PickTableMark, PickTarget } from './types'
 
 const DEPS: Map3dDeps = { catalog: ITEM_CATALOG, chairSlots, chairRadius }
 
-interface Built { key: string; scene: Scene3d; chairs: PickChair[]; byId: Map<string, number>; cam: Cam | null }
+type Room = { w: number; d: number }
+/** scope = งานไหน (id งาน) · room = ขนาดห้องตอนสร้าง — มุมกล้องใช้ต่อได้เฉพาะงานเดียวกันห้องขนาดเดิม (carryCam) */
+interface Built { key: string; scope: string; room: Room; scene: Scene3d; chairs: PickChair[]; byId: Map<string, number>; cam: Cam | null }
 /** ฉากล่าสุด (ช่องเดียว) + มุมกล้องตอนปิดหน้าต่าง */
 let LAST: Built | null = null
 
 function docKey(doc: Pick<LayoutDoc, 'room' | 'items'>): string {
   try { return JSON.stringify([doc.room, doc.items]) } catch { return String(Math.random()) }
 }
-function build(doc: LayoutDoc, key: string): Built {
-  if (LAST && LAST.key === key) return LAST
+/**
+ * 09/12/2569 (ตรวจทาน) มุมกล้องที่จำไว้ใช้ต่อได้ไหม: งานเดียวกัน + ห้องขนาดเดิม เท่านั้น — ไม่ได้ = null (มุมเริ่มต้น เห็นทั้งผัง)
+ * (เดิมเปลี่ยนไปอีกงาน = เปิดมาซูมค้างที่จุดของงานก่อน ถูกบีบเข้าขอบห้องใหม่ — เห็นแต่พื้นว่าง ต้องกด "ทั้งผัง" เอง)
+ */
+export function carryCam(prev: { scope: string; room: Room; cam: Cam | null } | null, scope: string, room: Room): Cam | null {
+  if (!prev || !prev.cam || prev.scope !== scope) return null
+  return prev.room.w === room.w && prev.room.d === room.d ? prev.cam : null
+}
+/** ฉากของผัง (ช่องเดียว): เนื้อหาเดิม + งานเดิม = ฉากเดิม (มุมกล้องเดิม) — export ให้ชุดทดสอบ */
+export function buildPick(doc: LayoutDoc, key: string, scope: string): Built {
+  if (LAST && LAST.key === key) {
+    if (LAST.scope === scope) return LAST
+    // ผังหน้าตาเดียวกันทุกอย่างแต่คนละงาน (คัดลอกผังมา) = ใช้ฉากเดิม แต่กล้องเริ่มใหม่
+    LAST = { ...LAST, scope, cam: null }
+    return LAST
+  }
   const scene = buildScene3d({ room: doc.room, viewRot: 0, items: doc.items, mode: 'staff' }, DEPS)
   const byId = new Map<string, number>()
   for (const it of scene.items) if (it.type === 'table') byId.set(it.id, it.i)
-  // ผังเปลี่ยน (แก้ผังจากเครื่องอื่น) = ห้องเดิมแทบทุกครั้ง → กล้องมุมเดิม
-  LAST = { key, scene, chairs: pickChairs(scene, DEPS), byId, cam: LAST?.cam ?? null }
+  // ผังเปลี่ยน (แก้ผังจากเครื่องอื่น) งานเดิมห้องขนาดเดิม = กล้องมุมเดิม ; เปลี่ยนงาน/ขนาดห้อง = มุมเริ่มต้น
+  const room = { w: doc.room.w, d: doc.room.d }
+  LAST = { key, scope, room, scene, chairs: pickChairs(scene, DEPS), byId, cam: carryCam(LAST, scope, room) }
   return LAST
 }
 
 export interface PickViewerProps {
   doc: LayoutDoc
+  /** งานไหน (id งาน) — มุมกล้องที่จำไว้ใช้ต่อเฉพาะงานเดียวกัน */
+  scope: string
   /** tableId → สีความเต็ม + เก้าอี้ที่มีคนแล้ว */
   marks: ReadonlyMap<string, PickTableMark>
   /** โต๊ะที่เลือก (วงน้ำเงิน + ป้ายเลขที่นั่งครบทุกตัว) */
@@ -59,7 +80,7 @@ export interface PickViewerProps {
 const LOADING_TEXT = 'กำลังเปิดผัง 3 มิติ'
 
 export default function PickViewer(props: PickViewerProps) {
-  const { doc, onError, onBuild } = props
+  const { doc, scope, onError, onBuild } = props
   const key = useMemo(() => docKey(doc), [doc])
   const [built, setBuilt] = useState<Built | null>(null)
   const errRef = useRef(onError)
@@ -68,7 +89,7 @@ export default function PickViewer(props: PickViewerProps) {
   buildRef.current = onBuild
   const docRef = useRef(doc)
   docRef.current = doc
-  const ready = !!built && built.key === key
+  const ready = !!built && built.key === key && built.scope === scope
   // รอให้กรอบ + ข้อความกำลังเปิดขึ้นจอก่อน (rAF → setTimeout) แล้วจึงสร้าง ; สำรอง 150ms กันแท็บที่ไม่วาด rAF
   useEffect(() => {
     if (ready) return
@@ -78,13 +99,13 @@ export default function PickViewer(props: PickViewerProps) {
       done = true
       try {
         buildRef.current?.()
-        setBuilt(build(docRef.current, key))
+        setBuilt(buildPick(docRef.current, key, scope))
       } catch (e) { errRef.current(e) }
     }
     const raf = requestAnimationFrame(() => { t1 = setTimeout(go, 0) })
     const t2 = setTimeout(go, 150)
     return () => { done = true; cancelAnimationFrame(raf); clearTimeout(t1); clearTimeout(t2) }
-  }, [ready, key])
+  }, [ready, key, scope])
   if (!built || !ready) {
     return <div className="flex flex-1 touch-none items-center justify-center bg-[#FAF7F3] text-[15px] text-[#5E5245]" role="status">{LOADING_TEXT}</div>
   }
@@ -134,7 +155,9 @@ function PickScene({ built, doc, marks, focusId, fly, onPick, onError, onFirstFr
           chairs: built.chairs,
           onPick: hit => {
             const it = hit ? built.scene.items[hit.i] : null
-            pickRef.current(it ? { tableId: it.id, chair: hit && hit.kind === 'chair' ? hit.key : null } : null)
+            if (!it || !hit) { pickRef.current(null); return }
+            // แตะป้ายชื่อ (info) = ดูข้อมูลอย่างเดียว — ผู้เรียกไม่จัดใคร
+            pickRef.current(hit.kind === 'chair' ? { tableId: it.id, chair: hit.key, ...(hit.info ? { info: true } : {}) } : { tableId: it.id, chair: null })
           },
         },
       })
@@ -181,6 +204,14 @@ function PickScene({ built, doc, marks, focusId, fly, onPick, onError, onFirstFr
 
   // ปุ่ม/การ์ด/คำแนะนำเปลี่ยน → ป้ายหลบที่ใหม่
   useLayoutEffect(() => { engRef.current?.hudChanged() }, [cardKey, !!card, hint, view.rotated])
+
+  // 09/12/2569 (ตรวจทาน) การ์ดเปิด/เปลี่ยน → เลื่อนหน้าต่างให้เห็นการ์ดทั้งใบ — จอ iPhone เตี้ย (แถบ Safari + ปุ่ม "ทั้งกลุ่ม") ล่างผังจมใต้ขอบหน้าต่าง
+  //   และนิ้วบนผัง/การ์ดเลื่อนหน้าต่างไม่ได้ → ตารางที่นั่ง/ปุ่ม "จัดลงโต๊ะนี้" ต้องขึ้นมาให้ถึง ; เห็นครบอยู่แล้ว = ไม่เลื่อน (nearest)
+  const hasCard = !!card
+  useEffect(() => {
+    if (!hasCard) return
+    try { cardRef.current?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' }) } catch { /* เบราว์เซอร์เก่า — ไม่เลื่อน */ }
+  }, [cardKey, hasCard])
 
   // คำแนะนำหายเองใน 6 วินาที หรือเมื่อแตะผัง
   useEffect(() => {

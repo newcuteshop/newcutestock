@@ -26,5 +26,8 @@ export interface PickTableMark {
   rim: string
   seats: readonly { key: string; label: string; name: string; party: string }[]
 }
-/** สิ่งที่แตะในผัง: โต๊ะ (chair = null) หรือเก้าอี้ของโต๊ะนั้น */
-export interface PickTarget { tableId: string; chair: string | null }
+/**
+ * สิ่งที่แตะในผัง: โต๊ะ (chair = null) หรือเก้าอี้ของโต๊ะนั้น
+ * info (09/12/2569) = แตะป้าย "เลข ชื่อ" ของเก้าอี้ที่มีคนแล้ว — ดูข้อมูลอย่างเดียว ไม่จัดใคร
+ */
+export interface PickTarget { tableId: string; chair: string | null; info?: boolean }

@@ -22,9 +22,13 @@
 //   · แตะ (นิ้วเดียว ขยับ < 8px ภายใน 0.5 วิ — ตัวแยกแตะ/ลากเดิม) = หาเก้าอี้/โต๊ะเองด้วย pickAt (เก้าอี้เป็นแถบรวม ไม่มี DOM ทีละตัว) → pick.onPick
 //   · setPick: สีโต๊ะตามความเต็ม + เก้าอี้ที่มีคน + วงโต๊ะที่เลือก (ชั้น <b class="g pkov"> ในโลก) + ป้าย "เลข ชื่อ" — ไม่สร้างฉากใหม่
 //   · focus(i): ขยับกล้องไปที่โต๊ะ (เปิดหลังคาอาคารของโต๊ะนั้น) ; cam(): มุมกล้องตอนนี้ — เปิดหน้าต่างใหม่ส่ง cam กลับมา = มุมเดิม
+//   ตรวจทาน 09/12/2569 (แตะ = จัดแขกลงเก้าอี้ทันที จึงต้องแน่ใจว่าตั้งใจแตะ):
+//   · แตะ = เมาส์ปุ่มซ้ายไม่กด Ctrl/⌘/Alt/Shift และนิ้วเดียวตลอดท่า — คลิกขวา/กลาง/Ctrl+คลิก/สองนิ้วที่ยกไม่พร้อมกัน ≠ แตะ
+//   · แตะโดนป้ายที่แสดงอยู่ก่อน (pickLabelAt): ป้ายชื่อ = ดูข้อมูลเก้าอี้ของกลุ่มนั้น (ไม่ทะลุไปเก้าอี้ว่างที่ป้ายบัง) · เลขเก้าอี้ว่าง = เก้าอี้ตัวนั้น
+//   · ล้อเมาส์บนการ์ด/ปุ่ม ([data-hud]) = เลื่อนการ์ด ไม่ซูมผัง ; กันซูมทั้งหน้าของ Safari เฉพาะตอนมีนิ้วบนผัง (แบบผังในหน้า)
 import {
   clampState, cullOff, defYaw, fitAllZ, hiddenSides, INLINE_PAD, landmarkBuildings, landmarkCam, landmarkHits, landmarkLabels, landmarkRingHtml,
-  layoutLabels, levelsFor, mineCam, openCam, perspOf, pickAt, PICK_CHAIR_Z, pickFocusCam, pickLevel, pickOverlayHtml, project, roofCss, safePad, tiltCam, topCam,
+  layoutLabels, levelsFor, mineCam, openCam, perspOf, pickAt, PICK_CHAIR_Z, pickFocusCam, pickLabelAt, pickLevel, pickOverlayHtml, project, roofCss, safePad, tiltCam, topCam,
   unproject, viewModes, xrayBuildings, yawOff, zMaxFor,
   type Box, type Cam, type FitCtx, type Frame, type LabelRt, type MineRt, type PickChair, type PickHit, type PickMarks, type Scene3d,
 } from '@/lib/seatingMap3d'
@@ -85,8 +89,9 @@ const csFor = (Z: number): number => { let k = 0; for (let i = 0; i < CS_STEPS.l
 /**
  * tv = จำนวน TouchEvent ที่เห็นแล้วตอนนิ้วนี้ลง (นิ้วที่ลงก่อน TouchEvent ครั้งก่อน = นิ้วเก่า จับคู่กับนิ้วที่เพิ่งวางไม่ได้)
  * out = นิ้วนอกกล่องผังที่ร่วมถ่าง (ผังในหน้าเท่านั้น) — เหตุการณ์ของนิ้วนี้มาทางตัวฟังที่ window
+ * sh = กด Shift ตอนลง (หน้าต่างเลือกโต๊ะ: Shift+คลิก ไม่นับเป็นแตะ)
  */
-type Ptr = { x: number; y: number; type: string; btn: number; mod: boolean; mv?: number; tv: number; out?: boolean }
+type Ptr = { x: number; y: number; type: string; btn: number; mod: boolean; sh?: boolean; mv?: number; tv: number; out?: boolean }
 type Gest =
   | { kind: 'orbit'; x0: number; y0: number; s0: Cam }
   | { kind: 'pan'; g0: { x: number; y: number } | null }
@@ -327,7 +332,8 @@ export function createEngine(o: EngineOpts): Engine {
 
   // ----- นิ้ว / เมาส์ (แบบแผนที่: นิ้วเดียว/ลากเมาส์ = เลื่อน) -----
   const ptrs = new Map<number, Ptr>()
-  let gest: Gest | null = null, moved = 0, downT = 0, touched = false
+  // multi = ท่านี้เคยมีมากกว่า 1 นิ้ว/ตัวชี้ (นับจากนิ้วแรกลงจนยกหมด) — หน้าต่างเลือกโต๊ะไม่นับเป็นแตะ
+  let gest: Gest | null = null, moved = 0, downT = 0, touched = false, multi = false
   const interact = (): void => { if (!touched) { touched = true; o.onInteract() } }
   const loc = (p: { x: number; y: number }): [number, number] => [p.x - rect.left, p.y - rect.top]
   const un = (X: number, Y: number) => unproject(X, Y, S, frame())
@@ -354,8 +360,8 @@ export function createEngine(o: EngineOpts): Engine {
     if (t && t.closest && t.closest('button, [data-hud]')) return
     rect = stage.getBoundingClientRect()
     try { stage.setPointerCapture(e.pointerId) } catch { /* นิ้วที่ปล่อยแล้ว */ }
-    ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY, type: e.pointerType, btn: e.button, mod: e.ctrlKey || e.metaKey || e.altKey, tv: tver })
-    if (ptrs.size === 1) { moved = 0; downT = performance.now() }
+    ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY, type: e.pointerType, btn: e.button, mod: e.ctrlKey || e.metaKey || e.altKey, sh: !!e.shiftKey, tv: tver })
+    if (ptrs.size === 1) { moved = 0; downT = performance.now(); multi = false } else multi = true
     // ผังในหน้า: นิ้วแรกบนผัง → นิ้วนอกผังที่เพิ่งวาง (≤ 350ms ยังไม่ขยับ) ร่วมถ่างด้วย
     if (o.inline && e.pointerType === 'touch' && ptrs.size === 1) joinOutside(e.timeStamp)
     // ผังในหน้า + เมาส์: โฟกัสผัง (คีย์บอร์ดใช้ได้) โดยไม่เลื่อนหน้า — pointerdown ที่กันไว้ข้างล่างทำให้เบราว์เซอร์ไม่โฟกัสให้
@@ -407,9 +413,12 @@ export function createEngine(o: EngineOpts): Engine {
     invalidate()
   })
   const onUp = guard((e: PointerEvent): void => {
-    if (!ptrs.has(e.pointerId)) return
+    const p = ptrs.get(e.pointerId)
+    if (!p) return
     const single = ptrs.size === 1
-    const tap = single && moved < 8 && performance.now() - downT < 500 && e.type === 'pointerup'
+    // หน้าต่างเลือกโต๊ะ (แตะ = จัดแขกทันที): ต้องเป็นนิ้วเดียวตลอดท่า + เมาส์ปุ่มซ้ายล้วน ; ผังอื่นแบบเดิม (แตะ = ข้อความ)
+    const primary = !o.pick || (!multi && (p.type !== 'mouse' || (p.btn === 0 && !p.mod && !p.sh)))
+    const tap = single && primary && moved < 8 && performance.now() - downT < 500 && e.type === 'pointerup'
     ptrs.delete(e.pointerId)
     if (ptrs.size) startGesture()
     else { gest = null; stage.classList.remove('drag'); settleSoon() }
@@ -442,7 +451,7 @@ export function createEngine(o: EngineOpts): Engine {
     if (ptrs.size) {
       // เหลือนิ้วเดียวที่เพิ่งวางในเหตุการณ์นี้ = ท่าใหม่จริง: นับแตะใหม่จากนิ้วนี้ (ระยะลากของท่าเก่าไม่ทำให้แตะแรกไม่ติด)
       const rest = Array.from(ptrs.values())
-      if (rest.length === 1 && rest[0].tv === v - 1 && list.some(t => t.fresh)) { moved = 0; downT = performance.now() }
+      if (rest.length === 1 && rest[0].tv === v - 1 && list.some(t => t.fresh)) { moved = 0; downT = performance.now(); multi = false }
       startGesture()
     } else { gest = null; stage.classList.remove('drag'); settleSoon() }
   }
@@ -514,6 +523,8 @@ export function createEngine(o: EngineOpts): Engine {
   const onWheel = guard((e: WheelEvent): void => {
     // ผังในหน้า: ล้อเฉยๆ = เลื่อนหน้าเว็บ (ไม่กัน) ; Ctrl/⌘ + ล้อ หรือถ่างทัชแพด (ctrlKey) = ซูมผัง
     if (o.inline && !e.ctrlKey && !e.metaKey) return
+    // หน้าต่างเลือกโต๊ะ (09/12/2569): ล้อบนการ์ด/ปุ่ม ([data-hud]) = เลื่อนการ์ด (ส่วนล่างของการ์ดถึงได้ด้วยล้อ) ไม่ซูมผัง
+    if (o.pick) { const t = e.target as Element | null; if (t && t.closest && t.closest('[data-hud]')) return }
     e.preventDefault()
     interact()
     tween = null
@@ -526,7 +537,9 @@ export function createEngine(o: EngineOpts): Engine {
     clamp(S); invalidate(); settleSoon()
   })
   // Safari: กันซูมทั้งหน้า — กรอบเต็มจอ = เสมอ ; ผังในหน้า = เฉพาะตอนมีนิ้วบนผัง (สองนิ้วนอกผังถ่างซูมหน้าเว็บได้)
-  const onGesture = (e: Event): void => { if (!o.inline || onMap()) e.preventDefault() }
+  // 09/12/2569 หน้าต่างเลือกโต๊ะ (กล่องผังในหน้าต่างที่มีช่องค้นหา/การ์ด/คำอธิบายสี) = แบบผังในหน้า — ถ่างนอกผังซูมหน้าเว็บได้
+  const scoped = !!(o.inline || o.pick)
+  const onGesture = (e: Event): void => { if (!scoped || onMap()) e.preventDefault() }
   const onKey = guard((e: KeyboardEvent): void => {
     if (e.target !== stage) return
     const k = e.key, st: Partial<Cam> = {}
@@ -549,8 +562,10 @@ export function createEngine(o: EngineOpts): Engine {
   function onTap(cx: number, cy: number): void {
     if (o.pick) {
       // หน้าต่างเลือกโต๊ะ: เก้าอี้/โต๊ะจากการฉายจุดลงจอ (ไกล/มุมบน เก้าอี้แบนบนพื้น) ; โต๊ะใต้หลังคาที่ปิดอยู่แตะไม่ได้
-      const r = stage.getBoundingClientRect()
-      o.pick.onPick(pickAt(scene, o.pick.chairs, S, frame(), cx - r.left, cy - r.top, { hidden: bi => roofOn && !XR.has(bi), chairZ: lod0 ? 0 : PICK_CHAIR_Z }))
+      // ป้ายที่แสดงอยู่ทับบนสุด → ลองป้ายก่อน (ป้ายชื่อ = ดูข้อมูล · เลขเก้าอี้ว่าง = เก้าอี้ตัวนั้น)
+      const r = stage.getBoundingClientRect(), X = cx - r.left, Y = cy - r.top
+      const lab = PK ? pickLabelAt(PK.lbs, X, Y) : null
+      o.pick.onPick(lab ?? pickAt(scene, o.pick.chairs, S, frame(), X, Y, { hidden: bi => roofOn && !XR.has(bi), chairZ: lod0 ? 0 : PICK_CHAIR_Z }))
       return
     }
     // ชิ้นที่แตะ: ไล่ทุกชั้นใต้นิ้ว เลือกโต๊ะก่อน แล้วจึงของอื่น อาคาร และพื้นโซน
@@ -653,7 +668,7 @@ export function createEngine(o: EngineOpts): Engine {
   stage.addEventListener('wheel', onWheel, { passive: false })
   stage.addEventListener('keydown', onKey)
   document.addEventListener('gesturestart', onGesture)
-  if (o.inline) document.addEventListener('gesturechange', onGesture)
+  if (scoped) document.addEventListener('gesturechange', onGesture)
   const TOUCH_OPT: AddEventListenerOptions = { capture: true, passive: true }
   for (const t of ['touchstart', 'touchend', 'touchcancel'] as const) window.addEventListener(t, onTouchList, TOUCH_OPT)
   const CAP: AddEventListenerOptions = { capture: true }
@@ -698,11 +713,16 @@ export function createEngine(o: EngineOpts): Engine {
     // หน้าต่างเลือกโต๊ะ: จุดบนจอของเก้าอี้ (สำหรับแตะในชุดทดสอบ QA) + ป้ายที่เห็น
     chairXY: (i: number, key: string) => {
       const c = o.pick?.chairs.find(q => q.i === i && q.key === key)
-      const p = c && project(c.x, c.y, lod0 ? 0 : PICK_CHAIR_Z, S, frame())
+      const p = c && (lod0 ? project(c.fx, c.fy, 0, S, frame()) : project(c.x, c.y, PICK_CHAIR_Z, S, frame()))
       const sr = stage.getBoundingClientRect()
       return p ? { x: p.x + sr.left, y: p.y + sr.top, s: p.s } : null
     },
     pick: () => (PK ? { focus: PK.focus, labels: PK.lbs.filter(l => l.on).map(l => l.spec.text), all: PK.lbs.length } : null),
+    // ป้ายที่แสดงอยู่ (กล่องบนจอ — สำหรับแตะป้ายในชุดทดสอบ)
+    pickBoxes: () => {
+      const sr = stage.getBoundingClientRect()
+      return PK ? PK.lbs.filter(l => l.on).map(l => ({ text: l.spec.text, kind: l.spec.kind, key: l.spec.key ?? null, x: l.x + sr.left, y: l.y + sr.top, w: l.w, h: l.h })) : []
+    },
     set: (st: Partial<Cam>) => { Object.assign(S, st); clamp(S); invalidate() },
     goMine: () => { const m = mineCam(scene, S, frame(), Z_MAX); if (m) animateTo(m, 0) },
     bake: () => { BAKE = pickLevel(S.Z, BAKE, LEVELS); world.style.setProperty('--m', BAKE + 'px'); invalidate(); return BAKE },
@@ -743,8 +763,8 @@ export function createEngine(o: EngineOpts): Engine {
       cancelAnimationFrame(raf)
       clearTimeout(settleT)
       ro?.disconnect()
+      if (scoped) document.removeEventListener('gesturechange', onGesture)
       if (o.inline) {
-        document.removeEventListener('gesturechange', onGesture)
         window.removeEventListener('pointerdown', onDownAny, CAP)
         window.removeEventListener('pointermove', onMoveAny, CAP)
         window.removeEventListener('pointerup', onUpAny, CAP)

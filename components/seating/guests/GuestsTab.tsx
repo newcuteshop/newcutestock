@@ -16,7 +16,7 @@ import clsx from 'clsx'
 import { AlertTriangle, Armchair, CheckSquare, FilterX, List, Upload, UserPlus, Users } from 'lucide-react'
 import PageToast, { useToast } from '@/components/wedding/settings/PageToast'
 import { ICON_SM, ICON_XS } from '@/components/theme/icons'
-import { partyNeed, type SeatParty } from '@/lib/seating'
+import type { SeatParty } from '@/lib/seating'
 import { chairsContiguous, hasSeatNumbers } from '@/lib/seatingChairs'
 import { useSeatEvent } from '@/components/seating/store/EventStore'
 import ActionToast, { type ActionToastValue } from './ActionToast'
@@ -35,7 +35,7 @@ import RsvpSummary from './RsvpSummary'
 import AssignBoard from './AssignBoard'
 import TablePicker from './TablePicker'
 import { useTableInfo } from './TableButton'
-import { seatTextOf, tableItemOf, withChairsFrom, withSuggestedChairs } from './chairMoves'
+import { seatShortOf, seatTextOf, tableItemOf, withChairsFrom, withSuggestedChairs } from './chairMoves'
 import {
   ALL_FACETS, WORK_FACETS, countText, facetCounts, isUnseated, notePriority, peopleOf, sameFacets, undoMoves,
   type GuestFacets, type SeatSnap,
@@ -290,9 +290,10 @@ export default function GuestsTab(props: { active: boolean }): JSX.Element {
       : ''
     let note = ''
     const item = tableId && startChair ? tableItemOf(ev.layout, tableId) : null
-    if (item && hasSeatNumbers(item)) {
-      const need = moving.reduce((s, p) => s + partyNeed(p, ev.kids_take_seat), 0)
-      if (allChairs.length < need) note = ` · ที่นั่งว่างไม่พอ ขาด ${need - allChairs.length} ที่`
+    if (tableId && item && hasSeatNumbers(item)) {
+      // 09/12/2569 ขาดกี่ที่ = นับเก้าอี้เดิมของคนที่นั่งโต๊ะนี้อยู่แล้วและคงไว้ด้วย (ว่างไม่พอ = เขาไม่ถูกย้ายที่ — withChairsFrom)
+      const short = seatShortOf(ev.layout, parties, moves, ev.kids_take_seat, tableId)
+      if (short > 0) note = ` · ที่นั่งว่างไม่พอ ขาด ${short} ที่`
       else if (!chairsContiguous(item, allChairs)) note = ' · ที่นั่งไม่ติดกัน'
     }
     const text = tableId
