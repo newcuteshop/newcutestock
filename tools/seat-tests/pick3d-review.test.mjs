@@ -536,4 +536,37 @@ export default async function (t) {
     const block = body.slice(iInfo, body.indexOf('if (!t.numbered)', iInfo + 20))
     t.ok(!/pick\(|pickChair\(|onPick\(/.test(block), 'ทาง info ไม่จัดใคร')
   })
+
+  // ---------------------------------------------------------------------------
+  t.test('09/12/2569 บอส: โต๊ะไม่มีเลขที่นั่ง — จัดแล้วเห็นชื่อ + เก้าอี้มีคนในผัง 3 มิติ (tableSeatMarks)', () => {
+    const U = doc.items[1]
+    const ring = C.perimeterKeys(U)
+    const a = party('พ่อแม็ก', { table_id: 'tU', adults: 2 })
+    const b = party('แม่แม็ก', { table_id: 'tU', adults: 1, kids: 1 })
+    const no = party('ตอบไม่มา', { table_id: 'tU', rsvp: 'no' })
+    const away = party('โต๊ะอื่น', { table_id: tid })
+    const names = new Map([[a.id, 'แม็ก']])
+    const m = CM.tableSeatMarks(U, new Map(), [a, no, b, away], true, names)
+    t.eq(m.map(x => x.key), ring.slice(0, 4), 'ระบายเก้าอี้รอบโต๊ะตามเข็มเท่าที่ใช้จริง (2 + 2) ติดกัน')
+    t.eq(m.map(x => x.party), [a.id, a.id, b.id, b.id], 'กลุ่มเดียวกันนั่งติดกัน ตามลำดับรายชื่อ')
+    t.eq(m.map(x => x.name), ['แม็ก', 'แม็ก', 'แม่แม็ก', 'แม่แม็ก'], 'ชื่อสั้นที่ไม่ซ้ำกันในโต๊ะ (ไม่มี = ชื่อเต็ม)')
+    t.ok(m.every(x => x.label === ''), 'โต๊ะไม่มีเลข = ป้ายไม่มีเลขที่นั่ง')
+    t.eq(CM.tableSeatMarks(U, new Map(), [b], false, new Map()).length, 1, 'งานที่เด็กไม่นับที่นั่ง = ระบายเฉพาะผู้ใหญ่')
+    const big = party('ญาติเยอะ', { table_id: 'tU', adults: 13 })
+    t.eq(CM.tableSeatMarks(U, new Map(), [big], true, new Map()).length, 10, 'ใช้ที่เกินเก้าอี้ = ระบายเต็มโต๊ะ ไม่เกินจำนวนเก้าอี้')
+    t.eq(CM.tableSeatMarks(null, new Map(), [a], true, names), [], 'ไม่มีโต๊ะในผัง = ไม่มี')
+    // โต๊ะมีเลขที่นั่ง = เก้าอี้จริงแบบเดิม
+    const s1 = party('สมชาย', { table_id: tid, chairs: ['r3'] })
+    const real = CM.tableSeatMarks(R, new Map([['r3', s1]]), [s1, a], true, new Map())
+    t.eq(real, [{ key: 'r3', label: '3', name: 'สมชาย', party: s1.id }], 'โต๊ะมีเลข = เก้าอี้ที่เลือกไว้ + เลข (ไม่ระบายเพิ่ม)')
+    // ป้ายในผัง: โต๊ะไม่มีเลข = ชื่ออย่างเดียว (ไม่มีช่องว่าง/เลขนำหน้า)
+    t.eq(M.seatRange(['']), '', 'ไม่มีเลข = ข้อความเลขว่าง')
+    const chairs = ring.map((key, k) => ({ i: 0, key, x: 1 + k * 0.6, y: 1, fx: 1 + k * 0.6, fy: 1, r: 0.2 }))
+    const lbs = M.pickSeatLabels({ items: [], bldOf: [-1] }, chairs, m.map(x => ({ i: 0, ...x })), -1, null)
+    t.eq(lbs.map(l => l.text), ['แม็ก', 'แม่แม็ก'], 'ป้ายละกลุ่ม: ชื่ออย่างเดียว')
+    t.ok(lbs.every(l => l.kind === 'pk' && l.key), 'ป้ายแตะได้ (ดูโต๊ะ) เหมือนป้ายชื่อโต๊ะมีเลข')
+    const src = t.readText('components/seating/guests/TablePicker.tsx')
+    const mk = src.slice(src.indexOf('const marks = useMemo'), src.indexOf('function pick('))
+    t.ok(/tableSeatMarks\(item, at\.chairs, at\.list, kts,/.test(mk) && !/t\.numbered/.test(mk), 'ทุกโต๊ะส่งที่นั่งเข้าผัง (ไม่จำกัดเฉพาะโต๊ะมีเลข)')
+  })
 }

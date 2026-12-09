@@ -26,7 +26,7 @@ import { FILL_STATES, STATE_STYLE } from '@/lib/seatingTheme'
 import { useSeatEvent } from '@/components/seating/store/EventStore'
 import type { PickTableMark, PickTarget } from '@/components/seating/map3d/types'
 import { distinctShortNames } from './ChairPickerDialog'
-import { tableItemOf, unseatedAt } from './chairMoves'
+import { tableItemOf, tableSeatMarks, unseatedAt } from './chairMoves'
 import {
   commonValue, countText, fillKey, fillPct, filterTables, groupMoveIds, peopleOf, suggestTables, tableOccupancy,
   zoneGroups, zoneTitle, type Suggestion,
@@ -133,15 +133,12 @@ export default function TablePicker({
       const st = STATE_STYLE[fillKey(calc.fillEx.get(t.id) ?? 0, t.seats)]
       const at = seatsAt.get(t.id)
       const item = tableItemOf(layout, t.id)
-      const seats: { key: string; label: string; name: string; party: string }[] = []
-      if (at && item && t.numbered) {
-        const names = distinctShortNames(at.list)
-        at.chairs.forEach((p, key) => seats.push({ key, label: seatLabel(item, key) ?? key, name: names.get(p.id) ?? p.name, party: p.id }))
-      }
+      // โต๊ะมีเลข = เก้าอี้จริง ; โต๊ะไม่มีเลข = ระบายเก้าอี้ตามจำนวนที่ใช้ + ป้ายชื่อ (09/12/2569 บอส: จัดแล้วไม่เห็นใครในผัง)
+      const seats = at && item ? tableSeatMarks(item, at.chairs, at.list, kts, distinctShortNames(at.list)) : []
       out.set(t.id, { fill: st.fill, rim: st.rim, seats })
     }
     return out
-  }, [mode, layout, info.list, calc.fillEx, seatsAt])
+  }, [mode, layout, info.list, calc.fillEx, seatsAt, kts])
 
   function pick(tableId: string | null) {
     if (locked || moving.length === 0) return

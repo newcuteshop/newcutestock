@@ -8,7 +8,7 @@
 //   · ที่นั่งว่างไม่พอ = แขกที่นั่งโต๊ะนี้อยู่แล้วคงเก้าอี้เดิม คนที่ย้ายเข้าใหม่ได้เท่าที่เหลือ (แบบ withSuggestedChairs — ไม่ล้างที่นั่งของใคร)
 import type { LayoutDoc, LayoutItem, SeatNeedInput, SeatParty } from '@/lib/seating'
 import { partyNeed } from '@/lib/seating'
-import { chairsText, hasSeatNumbers, planChairs, seatLabel, suggestChairsFrom, validChairs } from '@/lib/seatingChairs'
+import { chairsText, hasSeatNumbers, perimeterKeys, planChairs, seatLabel, suggestChairsFrom, validChairs } from '@/lib/seatingChairs'
 import type { AssignMove } from './useAssign'
 
 export function tableItemOf(doc: LayoutDoc | null | undefined, tableId: string | null | undefined): LayoutItem | null {
@@ -154,6 +154,41 @@ export function unseatedAt(
     if (need <= 0) continue
     const have = validChairs(item, p.chairs).length
     if (have < need) out.push({ party: p, missing: need - have })
+  }
+  return out
+}
+
+/** เก้าอี้ที่มีคน 1 ตัวในผัง 3 มิติของหน้าต่างเลือกโต๊ะ (label ว่าง = ป้ายมีแต่ชื่อ) */
+export interface SeatMark { key: string; label: string; name: string; party: string }
+
+/**
+ * 09/12/2569 ผัง 3 มิติ (หน้าต่างเลือกโต๊ะ): ใครนั่งโต๊ะนี้ → เก้าอี้ที่ระบายว่ามีคน + ป้ายชื่อ
+ * - โต๊ะมีเลขที่นั่ง = เก้าอี้จริงที่เลือกไว้ ป้าย "เลข ชื่อ" (เดิม) — คนที่ยังไม่เลือกที่นั่งอยู่ในการ์ดโต๊ะ ("ยังไม่เลือกที่นั่ง")
+ * - โต๊ะไม่มีเลขที่นั่ง (บอสเจอ: จัดแล้วไม่เห็นใครในผังเลย) = ไม่มีเก้าอี้ประจำตัว → ระบายเก้าอี้รอบโต๊ะตามเข็ม
+ *   ทีละกลุ่มเท่าจำนวนที่ใช้ (กลุ่มเดียวกันติดกัน) ป้ายมีแต่ชื่อ — ให้เห็นว่าโต๊ะเต็มแค่ไหน/ใครนั่งด้วยกัน
+ *   แตะเก้าอี้โต๊ะไม่มีเลข = แตะโต๊ะอยู่แล้ว (ไม่มีเก้าอี้ตัวไหนถูกจอง) ; ใช้ที่เกินจำนวนเก้าอี้ = ไม่มีเก้าอี้ให้วาด (โต๊ะเป็นสี "เกิน" + การ์ดบอกครบ)
+ * - กลุ่มที่ไม่ใช้ที่นั่งแล้ว (ตอบไม่มา/รอตรวจ/เด็กไม่นับ) ไม่ระบาย
+ */
+export function tableSeatMarks(
+  item: LayoutItem | null | undefined,
+  chairs: ReadonlyMap<string, SeatParty>,
+  list: readonly SeatParty[],
+  kidsTakeSeat: boolean,
+  names: ReadonlyMap<string, string>,
+): SeatMark[] {
+  if (!item) return []
+  const out: SeatMark[] = []
+  const nameOf = (p: SeatParty) => names.get(p.id) ?? p.name
+  if (hasSeatNumbers(item)) {
+    chairs.forEach((p, key) => out.push({ key, label: seatLabel(item, key) ?? key, name: nameOf(p), party: p.id }))
+    return out
+  }
+  const keys = perimeterKeys(item)
+  let k = 0
+  for (const p of list) {
+    if (p.table_id !== item.id) continue
+    const need = partyNeed(p, kidsTakeSeat)
+    for (let j = 0; j < need && k < keys.length; j++, k++) out.push({ key: keys[k], label: '', name: nameOf(p), party: p.id })
   }
   return out
 }
