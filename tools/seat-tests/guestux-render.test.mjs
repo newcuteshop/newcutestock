@@ -158,6 +158,39 @@ export default async function (t) {
     t.ok(panel.includes('คนเดียวกัน') && panel.includes('คนละคน'), 'คำแนะนำ ลบ/แก้ชื่อ')
     const locked = text(await render(h(DupPanel, { id: 'dup-y', self: d1, rows: dupGroups.get(d1.id), groupsById: gm, infoSet: info, locked: true, onOpen() {} })))
     t.ok(!locked.includes('แก้ไข') && (locked.match(/ดู/g) ?? []).length >= 2, 'งานล็อก = ปุ่ม "ดู"')
+    t.ok(!/ดูตำแหน่ง|ต่อจาก|ลำดับที่/.test(panel), 'ไม่ส่ง filePos/onLocate = ไม่มีบรรทัดตำแหน่ง/ปุ่มดูตำแหน่ง (แบบเดิม)')
+  })
+
+  t.test('ชื่อซ้ำ: แต่ละรายการบอก "ต่อจาก" ใคร · ถัดไป · ลำดับที่ในรายชื่อทั้งหมด + ปุ่มดูตำแหน่ง (09/12/2569)', async () => {
+    const { DupPanel, default: List, guestRowDomId } = await t.load('components/seating/guests/GuestList.tsx')
+    const { dupNameGroups, dupNameCounts, filePositions } = await t.load('lib/seatingSearch.ts')
+    const T = ms => new Date(Date.UTC(2026, 11, 7, 1, 15, 0, ms)).toISOString()
+    const a = party('พี่เอ', { created_at: T(0) })
+    const f1 = party('แฟน', { created_at: T(1) })
+    const c = party('ลุงชัย', { created_at: T(2) })
+    const b = party('พี่บี', { side: 'bride', created_at: T(3) })
+    const f2 = party('แฟน', { side: 'bride', created_at: T(4) })
+    const all = [a, f1, c, b, f2] // ในแอป parties เรียงตามไฟล์แล้ว (EventStore) → กลุ่มชื่อซ้ำเรียงตามไฟล์ด้วย
+    const dg = dupNameGroups(all)
+    const pos = filePositions(all)
+    const gm = new Map(groups.map(g => [g.id, g]))
+    const located = []
+    const html = await render(h(DupPanel, { id: 'dup-f', self: f1, rows: dg.get(f1.id), groupsById: gm, infoSet: info, locked: false, onOpen() {}, onDelete() {}, filePos: pos, onLocate: id => located.push(id) }))
+    const v = text(html)
+    t.ok(/รายการที่ 1 แถวนี้[^]*ต่อจาก พี่เอ · ถัดไป ลุงชัย · ลำดับที่ 2 จาก 5 \(ฝ่ายเจ้าบ่าว คนที่ 2\)/.test(v), 'รายการที่ 1 = ต่อจาก พี่เอ · ถัดไป ลุงชัย · ลำดับที่ 2 จาก 5')
+    t.ok(/รายการที่ 2[^]*ต่อจาก พี่บี · ลำดับที่ 5 จาก 5 \(ฝ่ายเจ้าสาว คนที่ 2\)/.test(v), 'รายการที่ 2 = ต่อจาก พี่บี (ไม่มีคนถัดไป)')
+    t.eq((html.match(/aria-label="ดูตำแหน่ง รายการที่ \d ในรายชื่อ"/g) ?? []).length, 2, 'ปุ่มดูตำแหน่งทุกรายการ')
+    t.ok(/aria-label="ดูตำแหน่ง รายการที่ 1 ในรายชื่อ"[^]*?aria-label="แก้ไข รายการที่ 1"[^]*?aria-label="ลบ รายการที่ 1"/.test(html), 'ดูตำแหน่ง · แก้ไข · ลบ อยู่ด้วยกัน')
+    const first = filePositions([b, f2])
+    const v2 = text(await render(h(DupPanel, { id: 'dup-g', self: b, rows: [b, f2], groupsById: gm, infoSet: info, locked: true, onOpen() {}, filePos: first, onLocate() {} })))
+    t.ok(v2.includes('คนแรกของฝ่ายเจ้าสาว'), 'คนแรกของฝ่าย = บอกว่าเป็นคนแรก')
+    t.ok(v2.includes('ดูตำแหน่ง'), 'งานล็อกก็ดูตำแหน่งได้ (ไม่ได้แก้ข้อมูล)')
+    const list = await render(h(List, {
+      rows: [a, f1], resetKey: 'k', doc: layout, groupsById: gm, selected: new Set(),
+      onToggle() {}, onToggleAll() {}, onOpen() {}, onPickTable() {}, pending: new Set(), dups: dupNameCounts(all), dupGroups: dg, filePos: pos, onReveal() {}, prio, info, locked: false,
+    }))
+    t.ok(list.includes(`id="${guestRowDomId(f1.id)}"`) && list.includes(`id="${guestRowDomId(a.id)}"`), 'ทุกแถวมี id ให้เลื่อนไปหา')
+    t.eq((list.match(/data-row-name=""/g) ?? []).length, 2, 'ปุ่มชื่อมีที่ให้โฟกัสหลังเลื่อนไป')
   })
 
   t.test('รอตรวจ: หัวข้อเป็นปุ่มพับ/กาง (ค่าเริ่มต้นกาง) · ไม่มีรอตรวจ = ไม่แสดง', async () => {

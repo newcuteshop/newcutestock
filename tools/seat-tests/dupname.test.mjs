@@ -50,4 +50,32 @@ export default async function dupname(t) {
     const fr = [{ id: 'c', side: 'bride', created_at: '2026-12-07T01:15:00.12+00:00' }, { id: 'b', side: 'bride', created_at: '2026-12-07T01:15:00.1+00:00' }, { id: 'a', side: 'bride', created_at: '2026-12-07T01:15:00+00:00' }, { id: 'd', side: 'bride', created_at: '2026-12-07T01:15:00.123456+00:00' }]
     t.eq(fr.sort(Q.byFileOrder).map(r => r.id), ['a', 'b', 'c', 'd'], 'เศษวินาทีหลายแบบ')
   })
+
+  t.test('filePositions: ลำดับที่ในรายชื่อทั้งหมด + ในฝ่าย + ต่อจากใคร/ถัดไปในฝ่ายเดียวกัน (ไม่ข้ามฝ่าย)', () => {
+    const T = ms => new Date(Date.UTC(2026, 11, 7, 1, 15, 0, ms)).toISOString()
+    const rows = [
+      { id: 'b2', name: 'แฟน', side: 'bride', created_at: T(4) },
+      { id: 'g1', name: 'พี่เอ', side: 'groom', created_at: T(0) },
+      { id: 'g2', name: 'แฟน', side: 'groom', created_at: T(1) },
+      { id: 'b1', name: 'พี่บี', side: 'bride', created_at: T(3) },
+      { id: 'x1', name: 'ครู', side: 'both', created_at: T(2) },
+    ]
+    const before = rows.map(r => r.id).join()
+    const pos = Q.filePositions(rows)
+    t.eq(rows.map(r => r.id).join(), before, 'ไม่แก้ลำดับของผู้เรียก')
+    t.eq(pos.size, 5, 'ครบทุกคน')
+    const g2 = pos.get('g2')
+    t.eq([g2.n, g2.total, g2.sideN, g2.sideTotal], [2, 5, 2, 2], 'แฟนฝ่ายบ่าว = ลำดับที่ 2/5 · ฝ่ายบ่าวคนที่ 2/2')
+    t.eq(g2.prev, { id: 'g1', name: 'พี่เอ' }, 'ต่อจาก พี่เอ (รู้ว่าแฟนของใคร)')
+    t.eq(g2.next, null, 'คนถัดไปเป็นฝ่ายอื่น = ไม่โชว์ (ไม่ข้ามฝ่าย)')
+    const b2 = pos.get('b2')
+    t.eq([b2.n, b2.sideN, b2.sideTotal], [4, 2, 2], 'แฟนฝ่ายสาว = ลำดับที่ 4 · ฝ่ายสาวคนที่ 2')
+    t.eq(b2.prev && b2.prev.name, 'พี่บี', 'ต่อจาก พี่บี')
+    const b1 = pos.get('b1')
+    t.eq([b1.n, b1.sideN, b1.prev], [3, 1, null], 'คนแรกของฝ่าย = ไม่มีคนก่อนหน้า')
+    t.eq(b1.next && b1.next.id, 'b2', 'ถัดไป = แฟน')
+    const x1 = pos.get('x1')
+    t.eq([x1.n, x1.sideN, x1.sideTotal, x1.prev, x1.next], [5, 1, 1, null, null], 'ทั้งสองฝ่ายอยู่ท้ายสุด')
+    t.eq(Q.filePositions([]).size, 0, 'ไม่มีแขก = ว่าง')
+  })
 }

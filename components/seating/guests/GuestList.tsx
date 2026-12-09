@@ -9,10 +9,14 @@
 // 08/12/2569 บอส "ชื่อนี้ซ้ำกับอะไร ... มีชื่อซ้ำต้องมีปุ่มกดเป็นดร็อปดาวน์ลงมา เพื่อจะได้เข้าไปแก้ไขได้":
 // - ป้าย "ชื่อซ้ำ N รายการ ▾" เป็นปุ่ม → กางรายการทุกรายการที่ชื่อเดียวกัน (รวมรายการนี้) ใต้แถว
 //   แต่ละรายการบอกจุดต่าง (ชื่อเล่น/กลุ่ม/ฝ่าย/คน/ตอบรับ/โต๊ะ/เบอร์/หมายเหตุ/เพิ่มจากไหน เมื่อไร) + ปุ่ม "แก้ไข" (หน้าต่างแขกเดิม — แก้ชื่อ/ลบได้)
-import { memo, useEffect, useRef, useState } from 'react'
+// 09/12/2569 บอส "ชื่อที่ซ้ำ… ต้องกดเข้าไปดูได้ว่าชื่ออยู่ตรงส่วนไหนของทั้งหมด … จะได้รู้ว่าถูกเพิ่มไว้ต่อจากใคร แล้วเปลี่ยนชื่อได้ถูก":
+// - แต่ละรายการบอก "ต่อจาก X" (คนก่อนหน้าในไฟล์รายชื่อ ฝ่ายเดียวกัน) · ถัดไป · ลำดับที่ N จากทั้งหมด (filePositions)
+// - ปุ่ม "ดูตำแหน่ง" → เลื่อนรายการไปที่แถวนั้น + ไฮไลต์ชั่วครู่ ; ถูกตัวกรอง/คำค้นซ่อนอยู่ = ล้างตัวกรองให้ก่อน (onReveal) แล้วค่อยเลื่อน
+import { memo, useCallback, useEffect, useRef, useState } from 'react'
 import clsx from 'clsx'
-import { AlertTriangle, ChevronDown, Pencil, Trash2 } from 'lucide-react'
-import type { LayoutDoc, SeatGroup, SeatParty } from '@/lib/seating'
+import { AlertTriangle, ChevronDown, LocateFixed, Pencil, Trash2 } from 'lucide-react'
+import { SIDE_LABEL, type LayoutDoc, type SeatGroup, type SeatParty } from '@/lib/seating'
+import type { FilePos } from '@/lib/seatingSearch'
 import { formatThaiDateTime } from '@/lib/format'
 import { CheckinTick, FlagChips, GroupDot, PriorityBadge, RsvpChip, SideTag, sizeText } from './partyBits'
 import { TONE, noteWithoutPriority } from './guestUx'
@@ -20,7 +24,9 @@ import { seatTextOf } from './chairMoves'
 import TableButton, { type TableInfo, type TableInfoSet } from './TableButton'
 
 const PAGE = 150
-const COLS = 'lg:grid-cols-[2.75rem_minmax(0,2.4fr)_minmax(0,1fr)_5.5rem_minmax(0,1fr)_minmax(10.5rem,1.2fr)]'
+/** ไฮไลต์แถวที่ "ดูตำแหน่ง" ไป นานเท่านี้ (มิลลิวินาที) */
+const FLASH_MS = 3500
+const COLS ='lg:grid-cols-[2.75rem_minmax(0,2.4fr)_minmax(0,1fr)_5.5rem_minmax(0,1fr)_minmax(10.5rem,1.2fr)]'
 
 export interface GuestListProps {
   rows: readonly SeatParty[]
@@ -40,16 +46,65 @@ export interface GuestListProps {
   dups?: ReadonlyMap<string, number>
   /** แขกที่ชื่อซ้ำทุกตัวอักษร → ทุกรายการที่ใช้ชื่อนี้ (dupNameGroups — จากแขกทั้งงาน ไม่ใช่แค่ที่กรองอยู่) */
   dupGroups?: ReadonlyMap<string, readonly SeatParty[]>
+  /** ตำแหน่งในรายชื่อทั้งหมดตามไฟล์ (filePositions ของแขกทั้งงาน) — รายการชื่อซ้ำบอก "ต่อจากใคร" */
+  filePos?: ReadonlyMap<string, FilePos>
+  /** แถวที่จะ "ดูตำแหน่ง" ถูกตัวกรอง/คำค้นซ่อน → ล้างตัวกรองให้เห็นแถวนั้น (รอตรวจ = ตัวกรอง "รอตรวจ") */
+  onReveal?: (id: string) => void
   prio: ReadonlyMap<string, string>
   info: TableInfoSet
   locked: boolean
 }
 
+/** id ของแถวใน DOM — ปุ่ม "ดูตำแหน่ง" เลื่อนไปที่นี่ */
+export const guestRowDomId = (id: string): string => `guest-row-${id}`
+
 export default function GuestList(props: GuestListProps) {
-  const { rows, resetKey, selected, onToggleAll } = props
+  const { rows, resetKey, selected, onToggleAll, onReveal } = props
   const [limit, setLimit] = useState(PAGE)
   const sentinel = useRef<HTMLLIElement | null>(null)
-  useEffect(() => { setLimit(PAGE) }, [resetKey])
+  // "ดูตำแหน่ง": target = แถวที่กำลังพาไป (revealed = ล้างตัวกรองไปแล้ว) ; flash = แถวที่ไฮไลต์อยู่
+  const [target, setTarget] = useState<{ id: string; revealed: boolean } | null>(null)
+  const [flash, setFlash] = useState<{ id: string; n: number } | null>(null)
+  const [said, setSaid] = useState('')
+  const targetRef = useRef(target)
+  useEffect(() => { targetRef.current = target })
+  // เปลี่ยนตัวกรอง/คำค้น/การเรียง → กลับไปหน้าแรก ; ยกเว้นตอนล้างตัวกรองเพื่อพาไปแถวที่ซ่อนอยู่ (ไม่งั้นแถวไกลๆ หายก่อนเลื่อนถึง)
+  useEffect(() => { if (!targetRef.current) setLimit(PAGE) }, [resetKey])
+  const locate = useCallback((id: string) => setTarget({ id, revealed: false }), [])
+
+  useEffect(() => {
+    if (!target) return
+    const idx = rows.findIndex(r => r.id === target.id)
+    if (idx < 0) {
+      if (!target.revealed && onReveal) {
+        onReveal(target.id)
+        setTarget({ id: target.id, revealed: true })
+      } else {
+        setTarget(null)
+        setSaid('ไม่พบรายการนี้ในรายชื่อแล้ว (อาจถูกลบไป)')
+      }
+      return
+    }
+    if (idx >= limit) {
+      setLimit(l => Math.max(l, idx + 1 + 30))
+      return
+    }
+    const el = typeof document !== 'undefined' ? document.getElementById(guestRowDomId(target.id)) : null
+    if (!el) { setTarget(null); return }
+    const still = typeof window !== 'undefined' && !!window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    el.scrollIntoView({ block: 'center', behavior: still ? 'auto' : 'smooth' })
+    el.querySelector<HTMLElement>('[data-row-name]')?.focus({ preventScroll: true })
+    setFlash(f => ({ id: target.id, n: (f?.n ?? 0) + 1 }))
+    setSaid(`ไปที่ ${rows[idx].name} แล้ว`)
+    setTarget(null)
+  }, [target, rows, limit, onReveal])
+
+  useEffect(() => {
+    if (!flash) return
+    const t = setTimeout(() => setFlash(null), FLASH_MS)
+    return () => clearTimeout(t)
+  }, [flash])
+
   const shown = rows.slice(0, limit)
   const more = rows.length > limit
   let picked = 0
@@ -109,6 +164,9 @@ export default function GuestList(props: GuestListProps) {
             pending={props.pending.has(p.id)}
             dup={props.dups?.get(p.id)}
             dupRows={props.dupGroups?.get(p.id)}
+            filePos={props.filePos}
+            flash={flash?.id === p.id}
+            onLocate={locate}
             groupsById={props.groupsById}
             infoSet={props.info}
             prio={props.prio.get(p.id)}
@@ -130,12 +188,13 @@ export default function GuestList(props: GuestListProps) {
         )}
       </ul>
       <span className="sr-only" aria-live="polite">{selected.size > 0 ? `เลือกแล้ว ${selected.size} รายชื่อ` : ''}</span>
+      <span className="sr-only" aria-live="polite">{said}</span>
     </div>
   )
 }
 
 const GuestRow = memo(function GuestRow({
-  p, group, selected, pending, dup, dupRows, groupsById, infoSet, prio, info, doc, locked, onToggle, onOpen, onDelete, onPickTable,
+  p, group, selected, pending, dup, dupRows, filePos, flash, onLocate, groupsById, infoSet, prio, info, doc, locked, onToggle, onOpen, onDelete, onPickTable,
 }: {
   p: SeatParty
   group: SeatGroup | undefined
@@ -143,6 +202,10 @@ const GuestRow = memo(function GuestRow({
   pending: boolean
   dup: number | undefined
   dupRows: readonly SeatParty[] | undefined
+  filePos: ReadonlyMap<string, FilePos> | undefined
+  /** แถวนี้คือที่ "ดูตำแหน่ง" พามา → ไฮไลต์ชั่วครู่ */
+  flash: boolean
+  onLocate: (id: string) => void
   groupsById: ReadonlyMap<string, SeatGroup>
   infoSet: TableInfoSet
   prio: string | undefined
@@ -162,11 +225,13 @@ const GuestRow = memo(function GuestRow({
   const dupPanelId = `dup-${p.id}`
   return (
     <li
+      id={guestRowDomId(p.id)}
       className={clsx(
-        'mb-2 grid grid-cols-[2.75rem_minmax(0,1fr)_auto] items-start gap-x-2 gap-y-1.5 rounded-xl border px-1.5 py-2.5 sm:px-2',
+        'mb-2 grid scroll-my-24 grid-cols-[2.75rem_minmax(0,1fr)_auto] items-start gap-x-2 gap-y-1.5 rounded-xl border px-1.5 py-2.5 transition-colors sm:px-2',
         'lg:mb-0 lg:items-center lg:gap-x-3 lg:rounded-none lg:border-0 lg:border-b lg:border-gray-150 lg:px-3 lg:py-2 lg:last:border-b-0',
         COLS,
-        selected ? 'border-brand-300 bg-brand-50' : 'border-gray-200 bg-white',
+        flash ? 'border-orange-400 bg-orange-50 outline outline-2 outline-orange-400 lg:-outline-offset-2'
+          : selected ? 'border-brand-300 bg-brand-50' : 'border-gray-200 bg-white',
       )}
     >
       <label className="row-span-2 -my-1 flex h-11 w-11 cursor-pointer items-center justify-center lg:col-start-1 lg:row-span-1 lg:row-start-1">
@@ -175,7 +240,7 @@ const GuestRow = memo(function GuestRow({
 
       <div className="col-start-2 row-start-1 min-w-0 space-y-0.5 lg:col-start-2">
         <div className="flex min-w-0 items-start gap-1.5">
-          <button type="button" className="min-w-0 break-words text-left text-[15px] font-bold leading-snug text-gray-900 [@media(hover:hover)]:hover:underline [@media(pointer:coarse)]:-my-3 [@media(pointer:coarse)]:py-3" onClick={() => onOpen(p)}>
+          <button type="button" data-row-name="" className="min-w-0 break-words text-left text-[15px] font-bold leading-snug text-gray-900 [@media(hover:hover)]:hover:underline [@media(pointer:coarse)]:-my-3 [@media(pointer:coarse)]:py-3" onClick={() => onOpen(p)}>
             {p.name}
           </button>
           <PriorityBadge prio={prio} />
@@ -203,7 +268,7 @@ const GuestRow = memo(function GuestRow({
       </div>
 
       {showDups && dupList && (
-        <DupPanel id={dupPanelId} self={p} rows={dupList} groupsById={groupsById} infoSet={infoSet} locked={locked} onOpen={onOpen} onDelete={onDelete} />
+        <DupPanel id={dupPanelId} self={p} rows={dupList} groupsById={groupsById} infoSet={infoSet} locked={locked} onOpen={onOpen} onDelete={onDelete} filePos={filePos} onLocate={onLocate} />
       )}
     </li>
   )
@@ -249,8 +314,9 @@ const SOURCE_TEXT: Record<SeatParty['source'], string> = {
   rsvp_open: 'แขกลงชื่อเองจากลิงก์',
 }
 
-/** รายการที่ชื่อซ้ำกัน (กางใต้แถว) — บอกจุดต่างของแต่ละรายการ + ปุ่มแก้ไข (หน้าต่างแขกเดิม) + ปุ่มลบ (หน้าต่างลบเดิม ต้องใส่เหตุผล — 09/12/2569) */
-export function DupPanel({ id, self, rows, groupsById, infoSet, locked, onOpen, onDelete }: {
+/** รายการที่ชื่อซ้ำกัน (กางใต้แถว) — บอกจุดต่างของแต่ละรายการ + ปุ่มแก้ไข (หน้าต่างแขกเดิม) + ปุ่มลบ (หน้าต่างลบเดิม ต้องใส่เหตุผล — 09/12/2569)
+ *  + ต่อจากใคร/ถัดไป/ลำดับที่ในรายชื่อทั้งหมด (filePos) + ปุ่ม "ดูตำแหน่ง" (onLocate — เลื่อนไปที่แถวนั้นในรายการ) */
+export function DupPanel({ id, self, rows, groupsById, infoSet, locked, onOpen, onDelete, filePos, onLocate }: {
   id: string
   self: SeatParty
   rows: readonly SeatParty[]
@@ -259,6 +325,8 @@ export function DupPanel({ id, self, rows, groupsById, infoSet, locked, onOpen, 
   locked: boolean
   onOpen: (p: SeatParty) => void
   onDelete?: (p: SeatParty) => void
+  filePos?: ReadonlyMap<string, FilePos>
+  onLocate?: (id: string) => void
 }) {
   return (
     <div id={id} className="col-span-full row-start-3 mt-1 rounded-lg border border-orange-200 bg-orange-50/70 p-2 lg:row-start-2 lg:mb-1 lg:mt-0">
@@ -271,6 +339,7 @@ export function DupPanel({ id, self, rows, groupsById, infoSet, locked, onOpen, 
           const t = d.table_id ? infoSet.byId.get(d.table_id) : undefined
           const note = noteWithoutPriority(d.note)
           const me = d.id === self.id
+          const pos = filePos?.get(d.id)
           return (
             <li key={d.id} className={clsx('flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-md border bg-white px-2.5 py-2 text-sm', me ? 'border-orange-300' : 'border-gray-200')}>
               <span className="flex min-w-0 items-center gap-1.5">
@@ -288,7 +357,12 @@ export function DupPanel({ id, self, rows, groupsById, infoSet, locked, onOpen, 
               {d.phone && <span className="whitespace-nowrap tabular-nums text-gray-700">โทร {d.phone}</span>}
               {note && <span className="min-w-0 max-w-full truncate text-xs text-gray-600" title={note}>{note}</span>}
               <span className="whitespace-nowrap text-xs text-gray-500">{SOURCE_TEXT[d.source] ?? ''} · {formatThaiDateTime(d.created_at)}</span>
-              <span className="ml-auto flex shrink-0 gap-2">
+              <span className="ml-auto flex shrink-0 flex-wrap justify-end gap-2">
+                {onLocate && (
+                  <button type="button" className="btn-secondary !min-h-[2.25rem] !px-3 !py-1 text-sm" onClick={() => onLocate(d.id)} aria-label={`ดูตำแหน่ง รายการที่ ${i + 1} ในรายชื่อ`}>
+                    <LocateFixed size={14} aria-hidden="true" />ดูตำแหน่ง
+                  </button>
+                )}
                 <button type="button" className="btn-secondary !min-h-[2.25rem] !px-3 !py-1 text-sm" onClick={() => onOpen(d)} aria-label={`${locked ? 'ดู' : 'แก้ไข'} รายการที่ ${i + 1}`}>
                   <Pencil size={14} aria-hidden="true" />{locked ? 'ดู' : 'แก้ไข'}
                 </button>
@@ -298,6 +372,16 @@ export function DupPanel({ id, self, rows, groupsById, infoSet, locked, onOpen, 
                   </button>
                 )}
               </span>
+              {pos && (
+                <p className="flex basis-full flex-wrap items-baseline gap-x-2 gap-y-0.5 border-t border-dashed border-gray-200 pt-1.5 text-[13px] leading-snug text-gray-700">
+                  {pos.prev
+                    ? <span className="min-w-0 text-gray-900">ต่อจาก <b className="font-semibold">{pos.prev.name}</b></span>
+                    : <span className="text-gray-900">คนแรกของ{SIDE_LABEL[d.side]}</span>}
+                  {pos.next && <span className="min-w-0">· ถัดไป {pos.next.name}</span>}
+                  <span className="whitespace-nowrap tabular-nums text-gray-600">· ลำดับที่ {pos.n} จาก {pos.total}</span>
+                  <span className="whitespace-nowrap tabular-nums text-gray-600">({SIDE_LABEL[d.side]} คนที่ {pos.sideN})</span>
+                </p>
+              )}
             </li>
           )
         })}

@@ -36,7 +36,7 @@ import {
   type GuestFacets, type SeatSnap,
 } from './guestUx'
 import { partyWords, tableCodeMap } from './partyBits'
-import { dupNameCounts, dupNameGroups } from '@/lib/seatingSearch'
+import { dupNameCounts, dupNameGroups, filePositions } from '@/lib/seatingSearch'
 import { useSeatAssign } from './useAssign'
 
 type Dlg =
@@ -93,6 +93,8 @@ export default function GuestsTab(props: { active: boolean }): JSX.Element {
   const words = useMemo(() => new Map(parties.map(p => [p.id, partyWords(p)])), [parties])
   const dups = useMemo(() => dupNameCounts(parties), [parties])
   const dupGroups = useMemo(() => dupNameGroups(parties), [parties])
+  // ตำแหน่งในไฟล์รายชื่อ (ต่อจากใคร / ลำดับที่) — รายการชื่อซ้ำใช้ (09/12/2569)
+  const filePos = useMemo(() => filePositions(parties), [parties])
   const prio = useMemo(() => {
     const m = new Map<string, string>()
     for (const p of parties) {
@@ -145,6 +147,11 @@ export default function GuestsTab(props: { active: boolean }): JSX.Element {
   const openParty = useCallback((p: SeatParty) => setDlg({ kind: 'party', party: p }), [])
   const deleteParty = useCallback((p: SeatParty) => setDlg({ kind: 'delete', parties: [p] }), [])
   const pickTable = useCallback((id: string) => setPickFor([id]), [])
+  // "ดูตำแหน่ง" ไปแถวที่ตัวกรอง/คำค้นซ่อนอยู่ → เห็นทุกรายชื่อ (การเรียงคงเดิม) ; รายการรอตรวจไม่อยู่ใน "ทั้งหมด" → ตัวกรอง "รอตรวจ"
+  const revealAll = useCallback((id: string) => {
+    setFacets(partiesById.get(id)?.needs_review ? { ...ALL_FACETS, other: 'review' } : { ...ALL_FACETS })
+    setQuery('')
+  }, [partiesById])
   const closeAction = useCallback(() => setAction(null), [])
 
   if (!event) return <div />
@@ -333,6 +340,8 @@ export default function GuestsTab(props: { active: boolean }): JSX.Element {
               pending={pending}
               dups={dups}
               dupGroups={dupGroups}
+              filePos={filePos}
+              onReveal={revealAll}
               prio={prio}
               info={info}
               locked={locked}
