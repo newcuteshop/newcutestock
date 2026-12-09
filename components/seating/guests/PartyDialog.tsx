@@ -19,6 +19,7 @@ import { copyText, saveRecord, seatErrorText, seatRpc } from '@/components/seati
 import { useSeatEvent } from '@/components/seating/store/EventStore'
 import { fetchPartyChangedSince, intIn, textOrNull } from './guestRpc'
 import { SwitchRow, invitationText } from './partyBits'
+import { PRIO_LETTERS, TONE, notePriority, prioTone, setNotePriority } from './guestUx'
 import TableSelect, { useTableOptions } from './TableSelect'
 import { seatTextOf } from './chairMoves'
 import type { Notify } from './useAssign'
@@ -350,6 +351,24 @@ export default function PartyDialog({
           <div>
             <label className="field-label" htmlFor="pd-line">ชื่อ LINE</label>
             <input id="pd-line" className="input" maxLength={60} value={form.line_name} onChange={e => set('line_name', e.target.value)} />
+          </div>
+        </div>
+        {/* 09/12/2569 บอส: ปุ่มตั้งความสำคัญ — เขียน "ความสำคัญ X" ในหมายเหตุ (ที่เดียวกับที่ตัวกรอง/เรียง/โต๊ะแนะนำอ่าน) ส่วนอื่นของหมายเหตุอยู่ครบ */}
+        <div>
+          <p className="field-label" id="pd-prio-label">ความสำคัญ</p>
+          <div role="group" aria-labelledby="pd-prio-label" className="grid grid-cols-5 gap-2 sm:max-w-sm">
+            {([null, ...PRIO_LETTERS] as (string | null)[]).map(l => {
+              const on = notePriority(form.note) === l
+              return (
+                <button key={l ?? 'none'} type="button" className="choice min-h-[44px]" aria-pressed={on}
+                  aria-label={l ? `ความสำคัญ ${l}` : 'ไม่มีความสำคัญ'}
+                  onClick={() => set('note', setNotePriority(form.note, l) ?? '')}>
+                  {l ? (
+                    <span aria-hidden="true" className={clsx('inline-flex h-6 min-w-[1.5rem] items-center justify-center rounded-md border px-1 text-xs font-bold', TONE[prioTone(l)].chip)}>{l}</span>
+                  ) : 'ไม่มี'}
+                </button>
+              )
+            })}
           </div>
         </div>
         <div>

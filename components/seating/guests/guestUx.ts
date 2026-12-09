@@ -80,6 +80,21 @@ export function noteWithoutPriority(note: string | null | undefined): string {
     .trim()
 }
 
+/** อักษรความสำคัญที่ปุ่ม "ตั้งความสำคัญ" ให้เลือก (09/12/2569 — บอสใช้ A–D) */
+export const PRIO_LETTERS = ['A', 'B', 'C', 'D'] as const
+
+/**
+ * 09/12/2569 ปุ่มตั้งความสำคัญ: หมายเหตุใหม่ที่มีความสำคัญ letter (null = เอาออก) — ความสำคัญเดิมทุกตัวถูกแทนที่
+ * หมายเหตุส่วนอื่นอยู่ครบ (ตัดแบบเดียวกับ noteWithoutPriority) ; ความสำคัญอยู่หน้าสุดคั่นด้วย " · " ; ว่าง = null
+ * ต้องได้ผลเดียวกับ seat_bulk_update_parties {"priority": …} (supabase-fix-17) — ชุดทดสอบร่วม seat-prio-vectors.json
+ */
+export function setNotePriority(note: string | null | undefined, letter: string | null): string | null {
+  const rest = noteWithoutPriority(note)
+  const L = String(letter ?? '').trim().toUpperCase()
+  const out = (L ? 'ความสำคัญ ' + L : '') + (L && rest ? ' · ' : '') + rest
+  return out === '' ? null : out
+}
+
 // ---------------------------------------------------------------------------
 // จำนวนคน (ตัวเลขที่รู้ล่าสุด: มาจริง > ตอบรับ > เชิญ) — กติกาเดียวกับ partyCounts เดิม / RsvpSummary
 // ---------------------------------------------------------------------------

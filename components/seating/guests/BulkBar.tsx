@@ -3,19 +3,21 @@
 // ย้ายไปโต๊ะ… (หน้าต่างเลือกโต๊ะเดียวกับในแถว — TablePicker) · ตั้งฝ่าย / กลุ่ม / ป้าย / สถานะตอบรับ / อนุมัติ (seat_bulk_update_parties) · ลบ (DeleteDialog)
 // seat_bulk_update_parties ตอบแค่จำนวน → หลังสำเร็จอัปเดตข้อมูลจากเซิร์ฟเวอร์ (sync) ก่อนแจ้ง
 // 08/12/2569: "เลือก N รายชื่อ · X คน" + ปุ่มหลัก "ย้ายไปโต๊ะ…" ใหญ่ชัด (iPad) ; มือถือ คำสั่งอื่นพับไว้ใต้ "คำสั่งอื่น"
+// 09/12/2569 บอส: "ทำปุ่มตั้งความสำคัญเลยครับ" → "ความสำคัญ" A/B/C/D/เอาออก (seat_bulk_update_parties {priority} — supabase-fix-17)
+//   ความสำคัญเก็บในหมายเหตุ "ความสำคัญ X" : เซิร์ฟเวอร์แทนที่ของเดิม หมายเหตุส่วนอื่นอยู่ครบ (ไม่เขียนหมายเหตุทั้งช่องจากเครื่องนี้)
 import { useMemo, useRef, useState } from 'react'
 import clsx from 'clsx'
-import { CheckCheck, ChevronDown, Flag, FolderInput, MoreHorizontal, MoveRight, Tags, Trash2, Users, X } from 'lucide-react'
+import { CheckCheck, ChevronDown, Flag, FolderInput, MoreHorizontal, MoveRight, Star, Tags, Trash2, Users, X } from 'lucide-react'
 import DialogShell, { DialogMessage } from '@/components/rental/booking/DialogShell'
 import { ICON, ICON_SM } from '@/components/theme/icons'
 import { createClient } from '@/lib/supabase/client'
 import { RSVP_LABEL, SIDE_LABEL, type SeatParty, type SeatRsvp, type SeatSide } from '@/lib/seating'
 import { UNSURE_MSG, seatErrorText, seatRpc } from '@/components/seating/rpc'
 import { useSeatEvent } from '@/components/seating/store/EventStore'
-import { countText, peopleOf } from './guestUx'
+import { PRIO_LETTERS, TONE, countText, peopleOf, prioTone } from './guestUx'
 import type { Notify } from './useAssign'
 
-type Kind = 'side' | 'group' | 'flags' | 'rsvp'
+type Kind = 'side' | 'group' | 'flags' | 'rsvp' | 'prio'
 
 export default function BulkBar({
   parties, onClear, onDelete, onMoveTable, notify, locked,
@@ -53,7 +55,7 @@ export default function BulkBar({
         onClear()
         return true
       }
-      if (res.answered) setMsg({ tone: 'err', text: seatErrorText(res.error) })
+      if (res.answered) setMsg({ tone: 'err', text: 'priority' in p && fix17Missing(res.error) ? FIX17_MISSING_MSG : seatErrorText(res.error) })
       else {
         setMsg({ tone: 'warn', text: UNSURE_MSG })
         void store.sync()
@@ -100,6 +102,9 @@ export default function BulkBar({
           <button type="button" className="btn-secondary" disabled={locked} onClick={() => setKind('group')}>
             <FolderInput {...ICON_SM} />ตั้งกลุ่ม
           </button>
+          <button type="button" className="btn-secondary" disabled={locked} onClick={() => setKind('prio')}>
+            <Star {...ICON_SM} />ความสำคัญ
+          </button>
           <button type="button" className="btn-secondary" disabled={locked} onClick={() => setKind('flags')}>
             <Tags {...ICON_SM} />ป้าย
           </button>
@@ -145,7 +150,7 @@ function BulkDialog({
   const { groups } = useSeatEvent()
   const [group, setGroup] = useState<string>('')
   const titles: Record<Kind, string> = {
-    side: 'ตั้งฝ่าย', group: 'ตั้งกลุ่ม', flags: 'ตั้งป้าย', rsvp: 'ตั้งสถานะตอบรับ',
+    side: 'ตั้งฝ่าย', group: 'ตั้งกลุ่ม', flags: 'ตั้งป้าย', rsvp: 'ตั้งสถานะตอบรับ', prio: 'ตั้งความสำคัญ',
   }
   const flagRows: { key: 'vip' | 'no_pork' | 'vegetarian'; label: string }[] = [
     { key: 'vip', label: 'VIP' }, { key: 'no_pork', label: 'ไม่ทานหมู' }, { key: 'vegetarian', label: 'มังสวิรัติ' },
@@ -211,6 +216,22 @@ function BulkDialog({
           ))}
         </ul>
       )}
+      {kind === 'prio' && (
+        <div className="space-y-3">
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+            {PRIO_LETTERS.map(l => (
+              <button key={l} type="button" className="choice justify-center gap-2" disabled={busy} aria-label={`ความสำคัญ ${l}`}
+                onClick={() => onPatch({ priority: l }, `ตั้งความสำคัญ ${l}`)}>
+                <span aria-hidden="true" className={clsx('inline-flex h-7 min-w-[1.75rem] items-center justify-center rounded-md border px-1 text-sm font-bold', TONE[prioTone(l)].chip)}>{l}</span>
+              </button>
+            ))}
+          </div>
+          <button type="button" className="btn-ghost w-full" disabled={busy} onClick={() => onPatch({ priority: null }, 'เอาความสำคัญออก')}>
+            เอาความสำคัญออก
+          </button>
+          <p className="text-xs text-gray-600">แทนที่ความสำคัญเดิมของทุกรายชื่อที่เลือก · หมายเหตุอื่นอยู่ครบ</p>
+        </div>
+      )}
       {kind === 'rsvp' && (
         <div className="grid grid-cols-2 gap-2">
           {(['yes', 'no', 'maybe', 'pending'] as SeatRsvp[]).map(r => (
@@ -222,4 +243,11 @@ function BulkDialog({
       )}
     </DialogShell>
   )
+}
+
+/** 09/12/2569 ฐานข้อมูลยังไม่ได้รัน supabase-fix-17 (ตัวเก่าตอบ "แก้พร้อมกันได้เฉพาะ …" โดยไม่มีคำว่าความสำคัญ) */
+const FIX17_MISSING_MSG = 'ฐานข้อมูลยังไม่รองรับการตั้งความสำคัญหลายรายชื่อ — ต้องรันไฟล์ supabase-fix-17-seating-priority.sql ก่อน (ยังไม่มีใครถูกแก้ · ตั้งทีละคนได้ที่หน้าแก้ไขแขก)'
+function fix17Missing(err: unknown): boolean {
+  const m = err && typeof err === 'object' ? (err as { message?: unknown }).message : null
+  return typeof m === 'string' && m.includes('แก้พร้อมกันได้เฉพาะ') && !m.includes('ความสำคัญ')
 }

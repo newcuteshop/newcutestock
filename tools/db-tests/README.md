@@ -8,7 +8,7 @@ supabase-schema.sql → supabase-indexes.sql → supabase-users.sql → supabase
 → supabase-fix-03-integrations.sql → supabase-fix-04-pos.sql → supabase-fix-05-rental.sql
 → supabase-fix-06-rental-online.sql → supabase-fix-07-wedding.sql → supabase-fix-08-lock-order.sql → supabase-fix-09-wedding-pay-on-event-day.sql → supabase-fix-10-wedding-package-detail.sql
 → supabase-fix-11-wedding-source-detail.sql → supabase-fix-12-seating.sql → supabase-fix-13-seating-tablemates.sql → supabase-fix-14-seating-seatnumbers.sql
-→ supabase-fix-15-seating-venue-link.sql → supabase-fix-16-seating-more-items.sql
+→ supabase-fix-15-seating-venue-link.sql → supabase-fix-16-seating-more-items.sql → supabase-fix-17-seating-priority.sql
 ```
 
 (`supabase-cron-integrations.sql` และ `supabase-cleanup-test-data.sql` ไม่ได้โหลด — ต้องใช้ pg_cron/pg_net ของ Supabase)
