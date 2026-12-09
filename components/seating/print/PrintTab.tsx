@@ -19,7 +19,7 @@ import { DEFAULT_SEATING_SHOP_NAME } from '@/lib/seating'
 import { useSeatEvent } from '@/components/seating/store/EventStore'
 import { useSeatDocAssets } from './useSeatDocAssets'
 import { SeatPageStyle, frameWidthPx, type Orientation, type PaperSize } from './SeatDocKit'
-import { SIDE_FILTER_LABEL, bySeatThenName, byThaiName, codeCollator, partySeatText, comingParties, groupNameMap, sideOk, signTables, tableInfos, type SideFilter } from './printModel'
+import { SIDE_FILTER_LABEL, byFile, bySeatThenName, codeCollator, partySeatText, comingParties, groupNameMap, sideOk, signTables, tableInfos, type SideFilter } from './printModel'
 import PosterDoc from './PosterDoc'
 import TentCardsDoc, { TENT_MARGIN } from './TentCardsDoc'
 import BoardDoc, { type BoardSize } from './BoardDoc'
@@ -81,12 +81,12 @@ export default function PrintTab({ active }: { active: boolean }): JSX.Element {
   const coming = useMemo(() => comingParties(parties), [parties])
   const sideParties = useMemo(() => coming.filter(p => sideOk(p, side)), [coming, side])
   const deskParties = useMemo(() => parties.filter(p => !p.needs_review && sideOk(p, side)), [parties, side])
-  // fix-14: เรียงตามโต๊ะ แล้วตามเลขที่นั่ง (ไม่มีเลขที่นั่ง = ตามชื่อ)
+  // fix-14: เรียงตามโต๊ะ แล้วตามเลขที่นั่ง (ไม่มีเลขที่นั่ง = ตามไฟล์รายชื่อ — 09/12/2569)
   const tableItems = useMemo(() => new Map((event?.layout.items ?? []).filter(i => i.type === 'table').map(i => [i.id, i])), [event?.layout])
   const placeParties = useMemo(
     () => sideParties.filter(p => p.table_id && codes.has(p.table_id)).sort((a, b) =>
       codeCollator.compare(codes.get(a.table_id ?? '') ?? '', codes.get(b.table_id ?? '') ?? '')
-      || (a.table_id === b.table_id ? bySeatThenName(tableItems.get(a.table_id ?? ''))(a, b) : byThaiName(a, b))),
+      || (a.table_id === b.table_id ? bySeatThenName(tableItems.get(a.table_id ?? ''))(a, b) : byFile(a, b))),
     [sideParties, codes, tableItems],
   )
   const placeSeats = useMemo(() => {

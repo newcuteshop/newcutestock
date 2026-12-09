@@ -5,7 +5,7 @@ import { coupleTitle, partyNeed, type SeatEvent, type SeatParty } from '@/lib/se
 import { formatThaiDateTime, formatThaiDayLong } from '@/lib/format'
 import { expectedCounts, partyFlags, sizeText } from '@/components/seating/onsite/onsiteModel'
 import { DocHead, SeatDocFrame, u } from './SeatDocKit'
-import { bySeatThenName, byThaiName, partySeatText, type TableInfo } from './printModel'
+import { byFile, bySeatThenName, partySeatText, type TableInfo } from './printModel'
 import { hasSeatNumbers } from '@/lib/seatingChairs'
 import TableChart from '@/components/seating/map/TableChart'
 import { mapPlan } from '@/components/seating/map/mapPlan'
@@ -48,7 +48,7 @@ export default function TableSheetDoc({
   const all = zero()
   const byZone = new Map<string, Tot & { tables: number }>()
   const blocks = tables.map(t => {
-    const ps = coming.filter(p => p.table_id === t.table.id).sort(hasSeatNumbers(t.table) ? bySeatThenName(t.table) : byThaiName)
+    const ps = coming.filter(p => p.table_id === t.table.id).sort(hasSeatNumbers(t.table) ? bySeatThenName(t.table) : byFile)
     const tot = zero()
     for (const p of ps) add(tot, p)
     const key = (t.table.prefix ?? '').trim() || t.zone || 'อื่นๆ'
@@ -60,7 +60,7 @@ export default function TableSheetDoc({
   })
   for (const p of coming) add(all, p)
   const ids = new Set(tables.map(t => t.table.id))
-  const unassigned = coming.filter(p => !p.table_id || !ids.has(p.table_id)).sort(byThaiName)
+  const unassigned = coming.filter(p => !p.table_id || !ids.has(p.table_id)).sort(byFile)
 
   return (
     <SeatDocFrame paper="A4" orientation="portrait" label="ใบสรุปต่อโต๊ะ">

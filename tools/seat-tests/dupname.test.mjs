@@ -29,4 +29,25 @@ export default async function dupname(t) {
     const counts = Q.dupNameCounts(rows)
     for (const [id, list] of g) t.eq(list.length, counts.get(id), 'จำนวนตรงกับป้าย ' + id)
   })
+  t.test('byFileOrder: ฝ่ายเจ้าบ่าว → เจ้าสาว → ทั้งสองฝ่าย ; ในฝ่าย = ลำดับแถวในไฟล์ (เวลาที่เพิ่ม) ไม่สลับตามชื่อ', () => {
+    const T = ms => new Date(Date.UTC(2026, 11, 7, 1, 15, 0, ms)).toISOString().replace('Z', '+00:00')
+    // นำเข้าแบบไฟล์: แถวที่ 1 บ่าว/สาว, แถวที่ 2 บ่าว/สาว ... (เว้น 1 ms ต่อแถว) + แขกที่ทีมงานเพิ่มทีหลัง
+    const rows = [
+      { id: 'g1', name: 'พ่อแม็ก', side: 'groom', created_at: T(0) },
+      { id: 'b1', name: 'พ่อบิว', side: 'bride', created_at: T(1) },
+      { id: 'g2', name: 'แม่ม็ก', side: 'groom', created_at: T(2) },
+      { id: 'b2', name: 'แม่บิว', side: 'bride', created_at: T(3) },
+      { id: 'g3', name: 'กข', side: 'groom', created_at: T(4) },
+      { id: 'x1', name: 'ก่อนใคร', side: 'both', created_at: T(5) },
+      { id: 'b3', name: 'ฮ', side: 'bride', created_at: '2026-12-08T10:00:00.5+00:00' },
+      { id: 'g4', name: 'ข้อ', side: 'groom', created_at: '2026-12-08T10:00:00+00:00' },
+    ]
+    const shuffled = [rows[6], rows[2], rows[5], rows[0], rows[7], rows[3], rows[4], rows[1]]
+    t.eq(shuffled.slice().sort(Q.byFileOrder).map(r => r.id), ['g1', 'g2', 'g3', 'g4', 'b1', 'b2', 'b3', 'x1'], 'ตามไฟล์ ไม่ใช่ตามชื่อ')
+    const same = [{ id: 'b', side: 'groom', created_at: T(9) }, { id: 'a', side: 'groom', created_at: T(9) }]
+    t.eq(same.sort(Q.byFileOrder).map(r => r.id), ['a', 'b'], 'เวลาเท่ากัน = id (ผลเดิมทุกครั้ง)')
+    // เวลาไม่มีเศษวินาที / เศษไม่เท่ากัน (ฐานข้อมูลตัดเลข 0 ท้าย) ยังเรียงถูก
+    const fr = [{ id: 'c', side: 'bride', created_at: '2026-12-07T01:15:00.12+00:00' }, { id: 'b', side: 'bride', created_at: '2026-12-07T01:15:00.1+00:00' }, { id: 'a', side: 'bride', created_at: '2026-12-07T01:15:00+00:00' }, { id: 'd', side: 'bride', created_at: '2026-12-07T01:15:00.123456+00:00' }]
+    t.eq(fr.sort(Q.byFileOrder).map(r => r.id), ['a', 'b', 'c', 'd'], 'เศษวินาทีหลายแบบ')
+  })
 }

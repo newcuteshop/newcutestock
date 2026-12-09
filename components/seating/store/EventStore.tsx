@@ -14,6 +14,7 @@ import {
   type LayoutDoc, type SeatEvent, type SeatGroup, type SeatParty, type SeatSettings, type SeatTableFill,
 } from '@/lib/seating'
 import { seatErrorText, seatMissing, seatRpc } from '@/components/seating/rpc'
+import { byFileOrder } from '@/lib/seatingSearch'
 
 export type SeatStoreStatus = 'loading' | 'ready' | 'error' | 'missing' | 'gone'
 
@@ -316,7 +317,8 @@ export function SeatEventProvider({ eventId, canManage = false, children }: { ev
     () => Array.from(groupsById.values()).sort((a, b) => a.sort - b.sort || a.name.localeCompare(b.name, 'th')),
     [groupsById],
   )
-  const parties = useMemo(() => Array.from(partiesById.values()), [partiesById])
+  // เรียงตามไฟล์รายชื่อ (byFileOrder) ตั้งแต่ต้น — การ์ดโต๊ะ/หน้าต่างเลือกโต๊ะ/ผลที่ไม่เรียงเอง ตามลำดับนี้ (09/12/2569)
+  const parties = useMemo(() => Array.from(partiesById.values()).sort(byFileOrder), [partiesById])
   const layout = event?.layout ?? null
   const kidsTakeSeat = event?.kids_take_seat ?? true
   const fills = useMemo(() => tableFills(layout, parties, kidsTakeSeat), [layout, parties, kidsTakeSeat])

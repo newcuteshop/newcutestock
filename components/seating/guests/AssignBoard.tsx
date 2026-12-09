@@ -12,7 +12,7 @@ import { CheckSquare, FolderInput, LayoutGrid, Map as MapIcon, MousePointerClick
 import { ICON_SM, ICON_XS } from '@/components/theme/icons'
 import type { SeatParty } from '@/lib/seating'
 import { partyNeed, tablesOf } from '@/lib/seating'
-import { searchParties, thaiCollator } from '@/lib/seatingSearch'
+import { byFileOrder, searchParties } from '@/lib/seatingSearch'
 import { formatSeatLabels } from '@/lib/seatingChairs'
 import { useSeatEvent } from '@/components/seating/store/EventStore'
 import AssignMap from './AssignMap'
@@ -76,7 +76,7 @@ export default function AssignBoard({
       const hits = searchParties(base, p => words.get(p.id) ?? [], query)
       if (hits.length > 0 || query.trim().length >= 2) return hits.map(h => h.row)
     }
-    return base.slice().sort((a, b) => thaiCollator.compare(a.name, b.name))
+    return base.slice().sort(byFileOrder)
   }, [active, facets, query, words])
 
   const byTable = useMemo(() => {
@@ -87,7 +87,7 @@ export default function AssignBoard({
       list.push(p)
       m.set(p.table_id, list)
     }
-    for (const list of Array.from(m.values())) list.sort((a, b) => thaiCollator.compare(a.name, b.name))
+    for (const list of Array.from(m.values())) list.sort(byFileOrder)
     return m
   }, [active])
 

@@ -67,7 +67,7 @@ export default function GuestsTab(props: { active: boolean }): JSX.Element {
   const [facets, setFacets] = useState<GuestFacets>(() => startFacets(parties))
   const startedRef = useRef(parties.length > 0)
   const [query, setQuery] = useState('')
-  const [sort, setSort] = useState<GuestSort>('name')
+  const [sort, setSort] = useState<GuestSort>('file')
   const [selected, setSelected] = useState<ReadonlySet<string>>(() => new Set())
   const [pickFor, setPickFor] = useState<string[] | null>(null)
   const [chairFor, setChairFor] = useState<{ tableId: string; partyId: string } | null>(null)

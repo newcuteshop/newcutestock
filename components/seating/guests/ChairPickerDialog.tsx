@@ -14,7 +14,7 @@ import DialogShell, { DialogMessage } from '@/components/rental/booking/DialogSh
 import { ICON, ICON_SM } from '@/components/theme/icons'
 import { partyNeed, tableCode, type SeatParty } from '@/lib/seating'
 import { chairSlots, chairsText, planChairs, validChairs } from '@/lib/seatingChairs'
-import { thaiCollator } from '@/lib/seatingSearch'
+import { byFileOrder } from '@/lib/seatingSearch'
 import { useSeatEvent } from '@/components/seating/store/EventStore'
 import type { ChairMark } from '@/components/seating/map/ItemShape'
 import TableChart from '@/components/seating/map/TableChart'
@@ -80,7 +80,7 @@ export default function ChairPickerDialog({
   const kts = event?.kids_take_seat ?? true
   const groupColor = useMemo(() => new Map(groups.map(g => [g.id, g.color])), [groups])
   const atTable = useMemo(
-    () => parties.filter(p => p.table_id === tableId).sort((a, b) => thaiCollator.compare(a.name, b.name)),
+    () => parties.filter(p => p.table_id === tableId).sort(byFileOrder),
     [parties, tableId],
   )
   const names = useMemo(() => distinctShortNames(atTable), [atTable])

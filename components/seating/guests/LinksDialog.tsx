@@ -7,7 +7,7 @@ import DialogShell, { DialogMessage } from '@/components/rental/booking/DialogSh
 import { ICON, ICON_SM } from '@/components/theme/icons'
 import { downloadCsv, type CsvRow } from '@/lib/csvCore'
 import { SIDE_LABEL, seatAbsUrl, seatBaseUrl, seatBaseUrlWarning, seatPartyPath, type SeatParty } from '@/lib/seating'
-import { thaiCollator } from '@/lib/seatingSearch'
+import { byFileOrder } from '@/lib/seatingSearch'
 import { copyText } from '@/components/seating/rpc'
 import { useSeatEvent } from '@/components/seating/store/EventStore'
 import { csvBase } from './ExportMenu'
@@ -28,7 +28,7 @@ export default function LinksDialog({
   const warn = seatBaseUrlWarning(base, settings?.public_base_url ?? null)
   const groupsById = useMemo(() => new Map(groups.map(g => [g.id, g])), [groups])
   const list = useMemo(
-    () => parties.filter(p => !p.needs_review && p.token).slice().sort((a, b) => thaiCollator.compare(a.name, b.name)),
+    () => parties.filter(p => !p.needs_review && p.token).slice().sort(byFileOrder),
     [parties],
   )
   if (!event) return null

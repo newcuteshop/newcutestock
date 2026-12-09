@@ -7,7 +7,7 @@ import { itemBBox, viewBBox, viewTransform } from '@/lib/seatingGeo'
 import LayoutSvg from '@/components/seating/map/LayoutSvg'
 import { seatPublicUrl } from '@/components/seating/storage'
 import { DocHead, SeatDocFrame, u, type PaperSize } from './SeatDocKit'
-import { byThaiName, shortName, type TableInfo } from './printModel'
+import { byFile, shortName, type TableInfo } from './printModel'
 
 const PlanDoc = forwardRef<HTMLDivElement, {
   event: SeatEvent
@@ -31,7 +31,7 @@ const PlanDoc = forwardRef<HTMLDivElement, {
     labels = (
       <g aria-hidden="true" style={{ fill: '#222222' }}>
         {tables.map(t => {
-          const ps = parties.filter(p => p.table_id === t.table.id).sort(byThaiName).map(shortName).filter(Boolean)
+          const ps = parties.filter(p => p.table_id === t.table.id).sort(byFile).map(shortName).filter(Boolean)
           if (ps.length === 0) return null
           const b = viewBBox(itemBBox(t.table), view)
           const perLine = Math.max(2, Math.floor((b.w + 1) / (fs * 3.2)))

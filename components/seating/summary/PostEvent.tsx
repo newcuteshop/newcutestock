@@ -6,7 +6,7 @@ import { ICON_SM } from '@/components/theme/icons'
 import { formatThaiDateTime } from '@/lib/format'
 import { csvFilename, downloadCsv, type CsvRow } from '@/lib/csvCore'
 import { RSVP_LABEL, SIDE_LABEL, tableCode, type SeatEvent, type SeatGroup, type SeatParty } from '@/lib/seating'
-import { thaiCollator } from '@/lib/seatingSearch'
+import { byFileOrder } from '@/lib/seatingSearch'
 import { expectedCounts } from '@/components/seating/onsite/onsiteModel'
 
 function lookups(event: SeatEvent, groups: readonly SeatGroup[]) {
@@ -18,7 +18,7 @@ function lookups(event: SeatEvent, groups: readonly SeatGroup[]) {
   }
 }
 
-const byName = (a: SeatParty, b: SeatParty) => thaiCollator.compare(a.name, b.name)
+const byName = byFileOrder // 09/12/2569 เรียงตามไฟล์รายชื่อ
 
 /** รายชื่อผู้มาร่วมงาน (ทุกกลุ่มที่เช็คอินแล้ว) */
 export function downloadAttendanceCsv(event: SeatEvent, parties: readonly SeatParty[], groups: readonly SeatGroup[]): number {

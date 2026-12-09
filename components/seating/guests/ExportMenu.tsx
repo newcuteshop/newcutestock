@@ -6,7 +6,7 @@ import { ICON_SM } from '@/components/theme/icons'
 import { downloadCsv, excelTextCell, type CsvRow } from '@/lib/csvCore'
 import { formatThaiDateTime } from '@/lib/format'
 import { RSVP_LABEL, SIDE_LABEL, type SeatEvent, type SeatGroup, type SeatParty } from '@/lib/seating'
-import { thaiCollator } from '@/lib/seatingSearch'
+import { byFileOrder } from '@/lib/seatingSearch'
 import { seatTextOf } from './chairMoves'
 
 const yes = (b: boolean) => (b ? 'ใช่' : '')
@@ -20,7 +20,7 @@ export function guestCsvRows(
     'ชื่อ', 'ชื่อเล่น', 'ฝ่าย', 'กลุ่ม', 'ผู้ใหญ่', 'เด็ก', 'ตอบรับ', 'ผู้ใหญ่(ตอบ)', 'เด็ก(ตอบ)', 'โต๊ะ', 'ที่นั่ง', 'ไม่ทานหมู', 'มังสวิรัติ',
     'แพ้อาหาร', 'เก้าอี้เด็ก', 'VIP', 'เช็คอิน', 'ผู้ใหญ่(มาจริง)', 'เด็ก(มาจริง)', 'เบอร์โทร', 'หมายเหตุ',
   ]
-  const rows = parties.slice().sort((a, b) => thaiCollator.compare(a.name, b.name))
+  const rows = parties.slice().sort(byFileOrder)
   return [head, ...rows.map((p): CsvRow => [
     p.name, p.nickname ?? '', SIDE_LABEL[p.side], p.group_id ? groupsById.get(p.group_id)?.name ?? '' : '',
     p.adults, p.kids, p.needs_review ? `${RSVP_LABEL[p.rsvp]} (รอตรวจ)` : RSVP_LABEL[p.rsvp], p.rsvp_adults ?? '', p.rsvp_kids ?? '',

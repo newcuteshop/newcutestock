@@ -94,6 +94,21 @@ export function searchParties<T>(
   return out.map(({ tier, row }) => ({ tier, row }))
 }
 
+/** ลำดับฝ่ายในไฟล์รายชื่อของบ่าวสาว: คอลัมน์เจ้าบ่าว → คอลัมน์เจ้าสาว → ทั้งสองฝ่าย */
+const FILE_SIDE: Record<string, number> = { groom: 0, bride: 1, both: 2 }
+
+/** เรียงตามไฟล์รายชื่อ (09/12/2569 บอส "ชื่อแขกให้เรียงตามไฟล์นี้ อย่าสลับเด็ดขาด"):
+ *  ฝ่ายเจ้าบ่าวก่อน แล้วฝ่ายเจ้าสาว — ในแต่ละฝ่ายตามลำดับแถวในไฟล์ (= เวลาที่เพิ่ม: ตอนนำเข้าเว้น 1 มิลลิวินาทีต่อแถวตามลำดับไฟล์)
+ *  แขกที่เพิ่มทีหลัง (ทีมงาน/หน้างาน/ลงชื่อเอง) ต่อท้ายฝ่ายของตัวเองตามเวลาที่เพิ่ม ; เวลาเท่ากัน = id (ผลเดิมทุกครั้ง) */
+export function byFileOrder(
+  a: { id: string; side: string; created_at: string },
+  b: { id: string; side: string; created_at: string },
+): number {
+  return (FILE_SIDE[a.side] ?? 3) - (FILE_SIDE[b.side] ?? 3)
+    || (a.created_at < b.created_at ? -1 : a.created_at > b.created_at ? 1 : 0)
+    || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
+}
+
 /** ชื่อสำหรับตรวจ "ชื่อซ้ำทุกตัวอักษร": ตัดช่องว่างหัวท้าย + ช่องว่างซ้อนนับเป็นช่องเดียว (ไม่ตัดคำนำหน้า/วรรณยุกต์ ต่างกันตัวเดียว = ไม่ซ้ำ) */
 export function exactNameKey(name: string | null | undefined): string {
   return String(name ?? '').replace(/\s+/g, ' ').trim()

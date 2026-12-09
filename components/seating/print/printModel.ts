@@ -1,6 +1,6 @@
 // ===== ร้านผังงานแต่ง: ข้อมูลสำหรับเอกสารพิมพ์ (ฟังก์ชันล้วน) =====
 import { tableCode, tableTitle, type LayoutItem, type SeatEvent, type SeatGroup, type SeatParty, type SeatSide } from '@/lib/seating'
-import { seatClean, thaiCollator } from '@/lib/seatingSearch'
+import { byFileOrder, seatClean, thaiCollator } from '@/lib/seatingSearch'
 import { zoneOf } from '@/lib/seatingGeo'
 import { chairsText, seatLabel, seatLabelCompare, validChairs } from '@/lib/seatingChairs'
 import { codeCollator, sortedTables } from '@/components/seating/onsite/onsiteModel'
@@ -15,6 +15,9 @@ export const SIDE_FILTER_LABEL: Record<SideFilter, string> = {
 export function sortKey(p: Pick<SeatParty, 'name'>): string {
   return seatClean(p.name) || p.name.toLowerCase()
 }
+
+/** เรียงตามไฟล์รายชื่อ (ใช้กับเอกสารพิมพ์ทุกชิ้น ยกเว้นบอร์ด ก–ฮ) */
+export const byFile = byFileOrder
 
 export function byThaiName(a: SeatParty, b: SeatParty): number {
   return thaiCollator.compare(sortKey(a), sortKey(b)) || thaiCollator.compare(a.name, b.name)
@@ -90,10 +93,10 @@ export function bySeatThenName(table: LayoutItem | null | undefined): (a: SeatPa
   return (a, b) => {
     const la = lowestSeat(table, a)
     const lb = lowestSeat(table, b)
-    if (la !== null && lb !== null) return seatLabelCompare(la, lb) || byThaiName(a, b)
+    if (la !== null && lb !== null) return seatLabelCompare(la, lb) || byFileOrder(a, b)
     if (la !== null) return -1
     if (lb !== null) return 1
-    return byThaiName(a, b)
+    return byFileOrder(a, b)
   }
 }
 

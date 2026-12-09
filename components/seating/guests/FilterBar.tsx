@@ -14,7 +14,7 @@ import {
 import type { LucideIcon } from 'lucide-react'
 import { ICON_SM } from '@/components/theme/icons'
 import type { SeatGroup, SeatParty } from '@/lib/seating'
-import { searchParties, seatQueryKey, thaiCollator } from '@/lib/seatingSearch'
+import { byFileOrder, searchParties, seatQueryKey, thaiCollator } from '@/lib/seatingSearch'
 import { naturalCompare } from './plan'
 import { partyCounts } from './partyBits'
 import {
@@ -25,7 +25,7 @@ import {
 export type GuestFilter =
   | 'all' | 'unassigned' | 'assigned' | 'yes' | 'no' | 'pending' | 'checked' | 'review' | 'dupname'
   | 'groom' | 'bride' | 'both' | 'vip' | 'no_pork' | 'veg' | 'kids' | 'nogroup' | `g:${string}`
-export type GuestSort = 'name' | 'table' | 'recent' | 'prio'
+export type GuestSort = 'file' | 'name' | 'table' | 'recent' | 'prio'
 
 /** dups = แขกที่ชื่อซ้ำทุกตัวอักษร (dupNameCounts) — ตัวกรองค่าเดียวแบบเดิม (หน้าต่างโต๊ะ) */
 export function matchFilter(p: SeatParty, f: GuestFilter, dups?: ReadonlyMap<string, number>): boolean {
@@ -73,7 +73,7 @@ export function searchAndSort(
     if (/^[\d\s+-]{3,}$/.test(q)) {
       const d = q.replace(/\D/g, '')
       if (d.length >= 3) {
-        return { rows: base.filter(p => (p.phone ?? '').replace(/\D/g, '').includes(d)).sort(byName), searching: true }
+        return { rows: base.filter(p => (p.phone ?? '').replace(/\D/g, '').includes(d)).sort(byFileOrder), searching: true }
       }
     }
     if (seatQueryKey(q).length >= 2) {
@@ -81,16 +81,17 @@ export function searchAndSort(
     }
   }
   const rows = base.slice()
-  if (sort === 'name') rows.sort(byName)
+  if (sort === 'file') rows.sort(byFileOrder)
+  else if (sort === 'name') rows.sort(byName)
   else if (sort === 'recent') rows.sort((a, b) => (a.created_at < b.created_at ? 1 : a.created_at > b.created_at ? -1 : 0) || byName(a, b))
   else if (sort === 'prio') {
     const k = (p: SeatParty) => prio?.get(p.id) ?? '~'
-    rows.sort((a, b) => (k(a) < k(b) ? -1 : k(a) > k(b) ? 1 : 0) || byName(a, b))
+    rows.sort((a, b) => (k(a) < k(b) ? -1 : k(a) > k(b) ? 1 : 0) || byFileOrder(a, b))
   } else {
     rows.sort((a, b) => {
       const ca = a.table_id ? codes.get(a.table_id) ?? '?' : ''
       const cb = b.table_id ? codes.get(b.table_id) ?? '?' : ''
-      return naturalCompare(ca, cb) || byName(a, b)
+      return naturalCompare(ca, cb) || byFileOrder(a, b)
     })
   }
   return { rows, searching: false }
@@ -241,6 +242,7 @@ export default function FilterBar({
           )}
         </div>
         <select className="input sm:w-52" aria-label="เรียงลำดับ" value={sort} onChange={e => onSort(e.target.value as GuestSort)}>
+          <option value="file">เรียงตามไฟล์รายชื่อ</option>
           <option value="name">เรียงชื่อ ก–ฮ</option>
           {prioLetters.length > 0 && <option value="prio">เรียงความสำคัญ A → C</option>}
           <option value="table">เรียงตามโต๊ะ</option>

@@ -4,7 +4,7 @@ import { SIDE_LABEL, coupleTitle, type SeatEvent, type SeatParty } from '@/lib/s
 import { formatThaiDateTime, formatThaiDayLong } from '@/lib/format'
 import { expectedCounts, partyFlags } from '@/components/seating/onsite/onsiteModel'
 import { DocHead, SeatDocFrame } from './SeatDocKit'
-import { SIDE_FILTER_LABEL, byThaiName, partySeatText, type SideFilter, type TableInfo } from './printModel'
+import { SIDE_FILTER_LABEL, byFile, partySeatText, type SideFilter, type TableInfo } from './printModel'
 
 export default function DeskListDoc({
   event, parties, tables, groupNames, side, printedAt,
@@ -18,7 +18,7 @@ export default function DeskListDoc({
 }) {
   const code = new Map(tables.map(t => [t.table.id, t.code]))
   const tableOf = new Map(tables.map(t => [t.table.id, t.table]))
-  const list = parties.slice().sort(byThaiName)
+  const list = parties.slice().sort(byFile)
   return (
     <SeatDocFrame paper="A4" orientation="portrait" label="รายชื่อโต๊ะลงทะเบียน">
       <DocHead

@@ -12,7 +12,7 @@ import { ICON_SM } from '@/components/theme/icons'
 import PageToast, { useToast } from '@/components/wedding/settings/PageToast'
 import type { ScanFeedback } from '@/components/BarcodeScanner'
 import { coupleTitle, parseSeatQrText, tableCode, type SeatParty } from '@/lib/seating'
-import { searchParties, thaiCollator } from '@/lib/seatingSearch'
+import { byFileOrder, searchParties } from '@/lib/seatingSearch'
 import { chairsText } from '@/lib/seatingChairs'
 import { useSeatEvent } from '@/components/seating/store/EventStore'
 import Counters from './Counters'
@@ -59,7 +59,7 @@ export default function OnsiteTab({ active }: { active: boolean }): JSX.Element 
 
   const results = useMemo<SeatParty[] | null>(() => {
     if (tableSel) {
-      return parties.filter(p => p.table_id === tableSel).sort((a, b) => thaiCollator.compare(a.name, b.name))
+      return parties.filter(p => p.table_id === tableSel).sort(byFileOrder)
     }
     if (query.trim().length < 2) return null
     return searchParties(parties, p => words.get(p.id) ?? [], query).map(r => r.row)
