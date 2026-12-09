@@ -39,6 +39,8 @@ export const M3D_CSS = `
 .m3d-lb.obj{font-weight:400;color:#1F1812;border-color:rgba(36,29,23,.32)}
 .m3d-lb.bld{border:1.5px solid #B5532F;color:#5E2A12}
 .m3d-lb.seat{font-size:11px;padding:2px 6px;background:#FFFFFF;color:#B91C1C;border:1.5px solid #DC2626}
+.m3d-lb.mate{font-size:12px;padding:2px 7px;background:#FFFFFF;color:#27272A;border:1.5px solid #52525B}
+.m3d-lb .stm{position:absolute;left:50%;width:2px;margin-left:-1px;background:#52525B;pointer-events:none;display:none}
 .m3d-mk{flex:none;width:10px;height:10px;display:inline-block;background:var(--mc)}
 .m3d-mk.c-circle{border-radius:50%}
 .m3d-mk.c-diamond{transform:rotate(45deg) scale(.85)}

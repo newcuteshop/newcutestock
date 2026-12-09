@@ -97,7 +97,7 @@ type Gest =
   | { kind: 'pan'; g0: { x: number; y: number } | null }
   | { kind: 'two'; mode: '?' | 'tilt' | 'pinch'; a0: { x: number; y: number }; b0: { x: number; y: number }; d0: number; ang0: number; s0: Cam; g0: { x: number; y: number } | null; twist: number }
 
-interface LbEl extends LabelRt { el: HTMLElement; tf: string; shown: boolean }
+interface LbEl extends LabelRt { el: HTMLElement; tf: string; shown: boolean; stemEl?: HTMLElement; stemNow?: string }
 interface MineEl extends MineRt { el: HTMLElement; pill: HTMLElement; lead: MineRt['lead']; leadEl: HTMLElement; dotEl: HTMLElement; tf: [string, string, string]; shown: boolean; edgeNow: boolean }
 
 export function createEngine(o: EngineOpts): Engine {
@@ -256,6 +256,22 @@ export function createEngine(o: EngineOpts): Engine {
       if (l.on) {
         const tf = 'translate3d(' + Math.round(l.x) + 'px,' + Math.round(l.y) + 'px,0)'
         if (tf !== l.tf) { l.el.style.transform = tf; l.tf = tf }
+        // 09/12/2569 ป้ายชื่อที่นั่งที่ถูกดันออกไปแถวถัดไป: เส้นโยงลงเก้าอี้ (ลูกของป้าย — ขยับไปพร้อมป้าย)
+        const sv = Math.round(l.stem ?? 0)
+        const sx = sv ? Math.round(Math.max(4, Math.min(l.w - 4, l.sx ?? l.w / 2))) : 0
+        const sk = sv ? sv + '|' + sx : ''
+        if (sk !== (l.stemNow ?? '')) {
+          l.stemNow = sk
+          if (!l.stemEl && sv) { l.stemEl = document.createElement('i'); l.stemEl.className = 'stm'; l.el.appendChild(l.stemEl) }
+          if (l.stemEl) {
+            const e = l.stemEl.style
+            e.display = sv ? 'block' : 'none'
+            e.height = Math.abs(sv) + 'px'
+            e.left = sx + 'px'
+            e.top = sv > 0 ? '100%' : 'auto'
+            e.bottom = sv < 0 ? '100%' : 'auto'
+          }
+        }
       }
       if (l.on !== l.shown) { l.shown = l.on; l.el.classList.toggle('on', l.on) }
     }

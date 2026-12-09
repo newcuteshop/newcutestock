@@ -15,7 +15,7 @@ export default async function (t) {
   const I = await t.load('lib/seatingItems.ts')
   const C = await t.load('lib/seatingChairs.ts')
   const deps = { catalog: I.ITEM_CATALOG, chairSlots: C.chairSlots, chairRadius: C.chairRadius }
-  const build = (items, o = {}) => M.buildScene3d({ room: o.room ?? { w: 40, d: 30 }, viewRot: o.viewRot ?? 0, items, mode: o.mode ?? 'staff', highlightId: o.highlightId ?? null, highlightLabel: o.highlightLabel ?? null, chairs: o.chairs ?? null }, deps)
+  const build = (items, o = {}) => M.buildScene3d({ room: o.room ?? { w: 40, d: 30 }, viewRot: o.viewRot ?? 0, items, mode: o.mode ?? 'staff', highlightId: o.highlightId ?? null, highlightLabel: o.highlightLabel ?? null, chairs: o.chairs ?? null, mates: o.mates ?? null }, deps)
   let seq = 0
   const item = (type, extra = {}) => {
     const d = I.ITEM_CATALOG[type]
@@ -116,15 +116,15 @@ export default async function (t) {
     const sc = build([tb], { mode: 'guest', highlightId: tb.id, chairs: [{ key: keys[0], label: '1' }, { key: keys[1], label: '2' }] })
     t.eq(sc.hl.chairs.map(c => [c.key, c.label]), [[keys[0], '1'], [keys[1], '2']], 'เก้าอี้ของแขก')
     const seat = sc.labels.filter(l => l.kind === 'seat')
-    t.eq(seat.map(l => l.text), ['ที่ 1, 2'], 'เก้าอี้ติดกัน = ป้ายเดียว (ป้ายแยกจะชนกันเอง)')
+    t.eq(seat.map(l => l.text), ['ที่นั่ง 1, 2'], 'เก้าอี้ติดกัน = ป้ายเดียว (ป้ายแยกจะชนกันเอง)')
     const mid = { x: (sc.hl.chairs[0].x + sc.hl.chairs[1].x) / 2, y: (sc.hl.chairs[0].y + sc.hl.chairs[1].y) / 2 }
     t.near(seat[0].x, mid.x, 1e-9, 'ป้ายอยู่กึ่งกลางกลุ่ม x')
     t.near(seat[0].y, mid.y, 1e-9, 'ป้ายอยู่กึ่งกลางกลุ่ม y')
     const apart = build([tb], { mode: 'guest', highlightId: tb.id, chairs: [{ key: 'a1', label: '1' }, { key: 'a5', label: '5' }, { key: 'b1', label: '6' }] })
-    t.eq(apart.labels.filter(l => l.kind === 'seat').map(l => l.text).sort(), ['ที่ 1', 'ที่ 5', 'ที่ 6'], 'เก้าอี้ห่างกัน = ป้ายแยก')
-    t.eq(M.seatText(['3', '1', '2', '4', '7']), 'ที่ 1–4, 7', 'เลขเรียงกัน 3 ตัวขึ้นไปย่อเป็นช่วง')
-    t.eq(M.seatText(['2', '1']), 'ที่ 1, 2', 'สองตัวคั่นจุลภาค')
-    t.eq(M.seatText(['ก', '1']), 'ที่ ก, 1', 'ไม่ใช่ตัวเลข = คงลำดับเดิม')
+    t.eq(apart.labels.filter(l => l.kind === 'seat').map(l => l.text).sort(), ['ที่นั่ง 1', 'ที่นั่ง 5', 'ที่นั่ง 6'], 'เก้าอี้ห่างกัน = ป้ายแยก')
+    t.eq(M.seatText(['3', '1', '2', '4', '7']), 'ที่นั่ง 1–4, 7', 'เลขเรียงกัน 3 ตัวขึ้นไปย่อเป็นช่วง')
+    t.eq(M.seatText(['2', '1']), 'ที่นั่ง 1, 2', 'สองตัวคั่นจุลภาค')
+    t.eq(M.seatText(['ก', '1']), 'ที่นั่ง ก, 1', 'ไม่ใช่ตัวเลข = คงลำดับเดิม')
     t.eq(M.seatGroups([{ label: '', x: 0, y: 0 }, { label: '1', x: NaN, y: 0 }]), [], 'ไม่มีเลข/พิกัดเสีย = ไม่มีป้าย')
     t.ok(seat.every(l => l.minScale >= 10), 'ป้ายเลขที่นั่งแสดงเมื่อซูมใกล้')
     t.ok(sc.worldHtml.includes('#E5484D'), 'เก้าอี้ของแขกสีแดง')
@@ -230,15 +230,43 @@ export default async function (t) {
     const near = { tx: 20, ty: 15, Z: 34, yaw: 10, tilt: 40 }
     const m2 = { w: 120, h: 32, on: false, cand: -1, edge: false, px: 0, py: 0, lead: null, dot: null }
     M.layoutLabels(sc2, seats, m2, { st: near, f, Pv: M.perspOf(near, f), roofOn: false, lod0: false, xray: new Set(), hud: [] })
-    t.eq(seats.map(x => [x.spec.text, x.on]), [['ที่ 1', true], ['ที่ 5', true]], 'เลขที่นั่งของแขกแสดงเมื่อซูมใกล้')
+    t.eq(seats.map(x => [x.spec.text, x.on]), [['ที่นั่ง 1', true], ['ที่นั่ง 5', true]], 'เลขที่นั่งของแขกแสดงเมื่อซูมใกล้')
+  })
+
+  t.test('เพื่อนร่วมโต๊ะ (fix-18): ป้าย "เลข ชื่อ" ที่เก้าอี้ของเขา ; ติดกันรวมป้าย ; ข้ามของตัวเอง/ไม่มีในโต๊ะ/ซ้ำ ; ซูมใกล้แสดงครบ', () => {
+    const tb = table({ x: 20, y: 15, seats: 8 })
+    const mates = [
+      { name: 'สมชาย', chairs: [{ key: 'a2', label: '2' }, { key: 'a3', label: '3' }] },
+      { name: 'มานี', chairs: [{ key: 'a1', label: '1' }, { key: 'zz', label: '99' }, { key: 'a2', label: '2' }, { key: 'b4', label: '8' }] },
+      { name: 'ต่าย', chairs: [{ key: 'b1', label: '5' }] },
+      { name: '  ', chairs: [{ key: 'b2', label: '6' }] },
+    ]
+    const sc = build([tb, table({ prefix: 'A', num: 22, x: 30, y: 15 })], { mode: 'guest', highlightId: tb.id, chairs: [{ key: 'a1', label: '1' }], mates })
+    const ml = sc.labels.filter(l => l.kind === 'mate')
+    t.eq(ml.map(l => l.text).sort(), ['2–3 สมชาย', '5 ต่าย', '8 มานี'].sort(), `ข้อความป้าย ${ml.map(l => l.text)}`)
+    t.ok(ml.every(l => l.i === sc.hl.i && l.pri < 900 && l.minScale === 16), 'โต๊ะที่เน้นเท่านั้น ; ต่ำกว่าเลขที่นั่งของแขกเอง ; เมื่อซูมใกล้')
+    t.eq(sc.labels.filter(l => l.kind === 'seat').map(l => l.text), ['ที่นั่ง 1'], 'ที่นั่งของแขกเองยังเป็นป้ายแดงแยก')
+    t.eq(build([tb], { mode: 'guest', highlightId: null, mates }).labels.filter(l => l.kind === 'mate').length, 0, 'ไม่มีโต๊ะที่เน้น = ไม่มีป้าย')
+    t.eq(M.mateGroups(null, new Map(), new Map()), [], 'ไม่มีข้อมูล = ว่าง')
+    // ซูมใกล้ (มือถือ 390 px) — ป้ายทุกใบขึ้น (ชนกัน = ดันเป็นแถวพร้อมเส้นโยง) ไม่ทับกัน
+    const f = { vw: 390, vh: 700, W: sc.W, D: sc.D }
+    const near = { tx: 20, ty: 15, Z: 54, yaw: 0, tilt: 40 }
+    const lbs = sc.labels.filter(l => l.kind === 'mate' || l.kind === 'seat').map(spec => ({ spec, w: 84, h: 20, on: false, x: 0, y: 0, alt: -1 }))
+    const mine = { w: 120, h: 32, on: false, cand: -1, edge: false, px: 0, py: 0, lead: null, dot: null }
+    M.layoutLabels(sc, lbs, mine, { st: near, f, Pv: M.perspOf(near, f), roofOn: false, lod0: false, xray: new Set(), hud: [] })
+    t.ok(lbs.every(l => l.on), `ทุกป้ายแสดง ${lbs.map(l => l.spec.text + ':' + l.on)}`)
+    const hit = lbs.some((a, i) => lbs.some((b, j) => j > i && a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y))
+    t.ok(!hit, 'ไม่ทับกัน')
   })
 
   t.test('ช่วงกันสลับ: ความคมของภาพ · หลังคา/ตัดหลังคา · เก้าอี้แบน', () => {
     t.eq(M.levelsFor(3), [6, 12, 18], 'DPR 3')
     t.eq(M.levelsFor(1), [18, 36, 54], 'DPR 1')
     t.eq(M.levelsFor(0), [18, 36, 54], 'DPR เสีย = 1')
-    t.eq(M.zMaxFor([6, 12, 18]), 36, 'ซูมสุด = 2 เท่าของความคมสูงสุด')
-    t.eq(M.zMaxFor([18, 36, 54]), 90, 'ไม่เกิน 90')
+    // 09/12/2569 บอส "ต้องทำให้ซูมเข้าไปได้อีก ให้เห็นชื่อคนที่นั่งให้ครบๆ" — จาก 2 เท่า (36/54/90) เป็น 3 เท่า
+    t.eq(M.zMaxFor([6, 12, 18]), 54, 'ซูมสุด = 3 เท่าของความคมสูงสุด (มือถือ DPR 3)')
+    t.eq(M.zMaxFor([9, 18, 27]), 81, 'DPR 2')
+    t.eq(M.zMaxFor([18, 36, 54]), 135, 'ไม่เกิน 135')
     const L = [6, 12, 18]
     t.eq(M.pickLevel(10, 0, L), 12, 'เริ่ม')
     t.eq(M.pickLevel(7, 12, L), 12, 'ยังอยู่ในช่วงเดิม (≥ ×0.55)')

@@ -161,6 +161,13 @@ export default async function (t) {
       chairs: [{ key: 'r6', label: '6' }, { key: 'r5', label: '5' }, { key: 'zz', label: '9' }, { key: 'r7', label: 'ยาวเกินแปดตัวอักษร' }],
     })
     t.eq(seated.chairs, [{ key: 'r6', label: '6' }, { key: 'r5', label: '5' }], 'ตัวอ่านคำตอบต้องทิ้งรหัสเก้าอี้/เลขที่ผิดรูปแบบ')
+    // fix-18 (09/12/2569): เพื่อนร่วมโต๊ะที่เลือกที่นั่งแล้ว — ชื่อว่าง/เก้าอี้ผิดรูปแบบทิ้ง ; ไม่เหลือเก้าอี้ = ทิ้งทั้งคน ; ไม่มีคีย์ = ไม่มี
+    const withMates = parse.parsePubParty({ ...JSON.parse(JSON.stringify(party)), mates: [
+      { n: 'สมชาย', c: [{ key: 'r1', label: '1' }, { key: 'x!', label: '2' }] }, { n: '', c: [{ key: 'r2', label: '2' }] },
+      { n: 'มานี', c: [{ key: 'zz', label: '3' }] }, { n: 'ต่าย', c: 'r4' }, 'ผิด',
+    ] })
+    t.eq(withMates.mates, [{ name: 'สมชาย', chairs: [{ key: 'r1', label: '1' }] }], 'ตัวอ่าน mates')
+    t.ok(!('mates' in seated), 'ไม่มีคีย์ mates = ไม่มี')
     const html = await render(h(GuestApp, { slug: SLUG, mode: 'party', initial: ev, logoUrl: null, token: TOKEN, initialParty: seated }))
     const v = visible(html)
     t.ok(v.includes('ที่นั่งของคุณ') && v.includes('5–6'), 'ไม่มี "ที่นั่งของคุณ 5–6"')

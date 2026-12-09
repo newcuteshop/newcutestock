@@ -13,7 +13,7 @@
 //   โต๊ะ/ที่นั่ง/ผังเปลี่ยนจริง = สร้างฉากใหม่ (ตัวขับเดิมถูกทำลาย) ; ปุ่ม "อยู่ตรงไหน" เปลี่ยน = ไม่สร้างใหม่ (ตัวขับเน้นจุด + ขยับกล้อง)
 import { Component, Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { PublicMap } from '@/components/seating/map/LayoutSvg'
-import type { SeatLandmark, SeatPublicChair } from '@/lib/seating'
+import type { SeatLandmark, SeatPublicChair, SeatPublicMate } from '@/lib/seating'
 import type { Map3dSource } from '@/components/seating/map3d/types'
 import { css3d, loadMap3dViewer, readGuard, writeGuard } from '@/components/seating/map3d/load'
 import { chooseGuestMap, GUARD_CLEAR_MS, tryFlag } from '@/lib/seatingMap3dGuard'
@@ -64,6 +64,7 @@ export default function GuestMap3d({
   ariaLabel,
   showTableButton = true,
   chairs = null,
+  mates = null,
 }: {
   map: PublicMap
   highlightId: string | null
@@ -74,17 +75,21 @@ export default function GuestMap3d({
   /** ผัง 2 มิติสำรองเท่านั้น (ผัง 3 มิติมีปุ่ม "โต๊ะของคุณ" เมื่อมีโต๊ะเสมอ) */
   showTableButton?: boolean
   chairs?: readonly SeatPublicChair[] | null
+  /** 09/12/2569 เพื่อนร่วมโต๊ะที่เลือกที่นั่งแล้ว — ป้ายชื่อที่เก้าอี้ (โต๊ะที่เน้นเท่านั้น) */
+  mates?: readonly SeatPublicMate[] | null
 }) {
   const [mode, setMode] = useState<Mode>('wait')
   const stable = useStableMap(map)
   const tid = highlightId && stable.items.some(i => i.id === highlightId && i.type === 'table') ? highlightId : null
   const mine = tid && chairs && chairs.length > 0 ? chairs : null
   const chairKey = mine ? mine.map(c => c.key + '=' + c.label).join(',') : ''
+  const mt = tid && mates && mates.length > 0 ? mates : null
+  const mtKey = mt ? mt.map(m => m.name + ':' + m.chairs.map(c => c.key + '=' + c.label).join(',')).join('|') : ''
   const source = useMemo<Map3dSource>(
-    () => ({ kind: 'guest', map: stable, highlightId: tid, highlightLabel, chairs: mine }),
-    // mine เปลี่ยนออบเจกต์ทุกครั้งที่รีเฟรช — ใช้ chairKey (เนื้อหา) แทน
+    () => ({ kind: 'guest', map: stable, highlightId: tid, highlightLabel, chairs: mine, mates: mt }),
+    // mine/mt เปลี่ยนออบเจกต์ทุกครั้งที่รีเฟรช — ใช้ chairKey/mtKey (เนื้อหา) แทน
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [stable, tid, highlightLabel, chairKey],
+    [stable, tid, highlightLabel, chairKey, mtKey],
   )
 
   // ----- ตัวกันดับซ้ำ -----

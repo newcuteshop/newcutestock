@@ -5,7 +5,7 @@
 //   ก้อนนี้เหลือแค่ปุ่ม "อยู่ตรงไหน" + ตัววางผัง ; ตัวผัง 3 มิติเป็นก้อนแยกที่ GuestApp เริ่มโหลดทันทีตอนหน้ามีผัง (prefetchGuestMap3d)
 //   ผัง 2 มิติเดิม (GuestMap) โหลดเฉพาะตอนต้องใช้แทน 3 มิติ ; เซิร์ฟเวอร์วาดโครงรอโหลดขนาดเท่ากล่องผังมาใน HTML
 import type { PublicMap } from '@/components/seating/map/LayoutSvg'
-import type { SeatLandmark, SeatPublicChair } from '@/lib/seating'
+import type { SeatLandmark, SeatPublicChair, SeatPublicMate } from '@/lib/seating'
 import GuestMap3d from './GuestMap3d'
 import WhereIsBar from './WhereIsBar'
 
@@ -18,6 +18,7 @@ export default function MapBlock({
   ariaLabel,
   showTableButton = true,
   chairs = null,
+  mates = null,
 }: {
   map: PublicMap
   highlightId: string | null
@@ -28,6 +29,8 @@ export default function MapBlock({
   showTableButton?: boolean
   /** ที่นั่งของแขกเอง (fix-14) */
   chairs?: readonly SeatPublicChair[] | null
+  /** 09/12/2569 เพื่อนร่วมโต๊ะที่เลือกที่นั่งแล้ว (fix-18) */
+  mates?: readonly SeatPublicMate[] | null
 }) {
   return (
     <div className="space-y-3">
@@ -39,6 +42,7 @@ export default function MapBlock({
         landmark={landmark}
         showTableButton={showTableButton}
         chairs={chairs}
+        mates={mates}
         ariaLabel={ariaLabel}
       />
     </div>

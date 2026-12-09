@@ -48,6 +48,9 @@ function cachedResult(v: unknown): GuestResult | null {
   if (r.tablemates !== undefined && !(Array.isArray(r.tablemates) && r.tablemates.every(x => typeof x === 'string'))) delete out.tablemates
   if (r.tablemates_total !== undefined && !(typeof r.tablemates_total === 'number' && Number.isFinite(r.tablemates_total))) delete out.tablemates_total
   if (r.chairs !== undefined && !(Array.isArray(r.chairs) && r.chairs.every(c => !!c && typeof c.key === 'string' && typeof c.label === 'string'))) delete out.chairs
+  // 09/12/2569 เพื่อนร่วมโต๊ะที่เลือกที่นั่งแล้ว (fix-18)
+  if (r.mates !== undefined && !(Array.isArray(r.mates) && r.mates.every(m => !!m && typeof m.name === 'string' && Array.isArray(m.chairs)
+    && m.chairs.every(c => !!c && typeof c.key === 'string' && typeof c.label === 'string')))) delete out.mates
   return out
 }
 
@@ -85,6 +88,7 @@ export default function useGuestCache(slug: string) {
           name: r.name, nickname: r.nickname, side: r.side, group: r.group, size: r.size, table: r.table,
           tablemates: r.tablemates, tablemates_total: r.tablemates_total, checked_in: r.checked_in,
           ...(r.chairs && r.chairs.length > 0 ? { chairs: r.chairs } : {}),
+          ...(r.mates && r.mates.length > 0 ? { mates: r.mates } : {}),
         }
       : null
     writeRaw(slug, { ...cur, result: clean, resultAt: clean ? Date.now() : null })

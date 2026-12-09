@@ -1,7 +1,7 @@
 'use client'
 // ===== ร้านผังงานแต่ง (แท็บแขก): ปุ่มโต๊ะในแถวรายชื่อ — 08/12/2569 บอส "การจัดแขกลงโต๊ะต้องง่ายและสะดวก" =====
 // - ยังไม่มีโต๊ะ = ปุ่มส้ม "+ เลือกโต๊ะ" (ต้องทำ) ; ไม่มา/รอตรวจ = ปุ่มเทา (ไม่จำเป็น)
-// - มีโต๊ะ = ป้ายรหัสโต๊ะสีโซน (สีเดียวกับเก้าอี้ของโซนในผัง: mapPlan → SCREEN_THEME.chair) + ที่นั่ง ("· ที่ 5–6")
+// - มีโต๊ะ = ป้ายรหัสโต๊ะสีโซน (สีเดียวกับเก้าอี้ของโซนในผัง: mapPlan → SCREEN_THEME.chair) + ที่นั่ง ("· ที่นั่ง 5–6" — 09/12/2569 บอสถาม "ที่ แล้วตามด้วยตัวเลข หมายถึงอะไร" → เขียนเต็มคำ)
 // - แตะได้ทั้งสองแบบ → หน้าต่างเลือกโต๊ะ (TablePicker) ; ระหว่างบันทึก = วงหมุนในปุ่ม
 // useTableInfo: ข้อมูลโต๊ะทุกตัว (รหัส/ชื่อ/ที่นั่ง/โซน/สี/มีเลขที่นั่งไหม) จำไว้ต่อผัง
 import { memo, useMemo } from 'react'
@@ -110,7 +110,7 @@ const TableButton = memo(function TableButton({
         : <span aria-hidden="true" className="inline-block h-3 w-3 shrink-0 rounded-sm" style={{ backgroundColor: c?.swatch ?? '#9A8F84' }} />}
       <span className="min-w-0 flex-1 truncate">
         {info ? `โต๊ะ ${info.code}` : 'โต๊ะที่ไม่มีในผัง'}
-        {seatText && <span className="font-medium"> · ที่ {seatText}</span>}
+        {seatText && <span className="font-medium"> · ที่นั่ง {seatText}</span>}
       </span>
       <ChevronDown size={15} strokeWidth={2.2} aria-hidden="true" className="shrink-0 opacity-70" />
     </button>

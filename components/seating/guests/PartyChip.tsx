@@ -72,7 +72,7 @@ export default function PartyChip({
         <span className="min-w-0 flex-1">
           <span className="block truncate font-semibold text-gray-900">{p.nickname ? `${p.name} (${p.nickname})` : p.name}</span>
           <span className="block truncate text-xs text-gray-600">
-            {sizeText(p)} คน · {SIDE_SHORT[p.side]}{seatText ? ` · ที่ ${seatText}` : ''}{flags.length > 0 ? ` · ${flags.join(' · ')}` : ''}
+            {sizeText(p)} คน · {SIDE_SHORT[p.side]}{seatText ? ` · ที่นั่ง ${seatText}` : ''}{flags.length > 0 ? ` · ${flags.join(' · ')}` : ''}
           </span>
           {seatNote && (
             <span className={clsx('block truncate text-xs', seatNote.tone === 'warn' ? 'font-semibold text-amber-800' : 'text-gray-500')}>{seatNote.text}</span>

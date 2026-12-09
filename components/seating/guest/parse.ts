@@ -4,7 +4,7 @@
 // หน้าแขกเป็นภาษาไทยเท่านั้น (บอสสั่ง 06/12/2569): ช่องภาษาอังกฤษ (*_en / welcome.en / announcement.en) ถูกทิ้งที่นี่ — ไม่ถึงหน้าจอ
 // ไม่มี import ตอนรัน (หน้าแขกครั้งแรกไม่โหลด lib/seating.ts ทั้งก้อน — งบขนาดหน้า §13.1)
 import type {
-  SeatItemType, SeatPublicChair, SeatPublicEvent, SeatPublicItem, SeatPublicMatch, SeatPublicParty,
+  SeatItemType, SeatPublicChair, SeatPublicEvent, SeatPublicItem, SeatPublicMatch, SeatPublicMate, SeatPublicParty,
   SeatPublicSearch, SeatPublicTable, SeatRsvp, SeatScheduleRow, SeatSide,
 } from '@/lib/seating'
 
@@ -183,6 +183,25 @@ function parseMatchInto(o: Obj): SeatPublicMatch {
       if (/^[a-er][1-9][0-9]?$/.test(key) && label.length >= 1 && label.length <= 8 && chairs.length < 60) chairs.push({ key, label })
     }
     if (chairs.length > 0) m.chairs = chairs
+  }
+  // 09/12/2569 เพื่อนร่วมโต๊ะที่เลือกที่นั่งแล้ว (fix-18) — ชื่อสั้น + เก้าอี้ ; เจ้าภาพปิดการแสดงเพื่อนร่วมโต๊ะ = ไม่มีคีย์
+  if (Array.isArray(o.mates)) {
+    const mates: SeatPublicMate[] = []
+    let total = 0
+    for (const x of o.mates) {
+      const xo = obj(x)
+      const name = xo ? s(xo.n).slice(0, 40) : ''
+      if (!xo || !name || !Array.isArray(xo.c)) continue
+      const chairs: SeatPublicChair[] = []
+      for (const c of xo.c) {
+        const co = obj(c)
+        const key = co ? s(co.key) : ''
+        const label = co ? s(co.label) : ''
+        if (/^[a-er][1-9][0-9]?$/.test(key) && label.length >= 1 && label.length <= 8 && chairs.length < 60 && total < 200) { chairs.push({ key, label }); total++ }
+      }
+      if (chairs.length > 0) mates.push({ name, chairs })
+    }
+    if (mates.length > 0) m.mates = mates
   }
   return m
 }

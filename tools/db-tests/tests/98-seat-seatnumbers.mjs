@@ -312,7 +312,10 @@ export function register(test) {
     eq(r.results.length, 1);
     eq([r.results[0].table.code, r.results[0].chairs], ['L1', [{ key: 'b2', label: '11' }, { key: 'b1', label: '10' }]]);
     eq([...r.results[0].tablemates].sort(), ['ต้นกล้า', 'สมชาย']);
-    const txt = JSON.stringify(r);
+    // fix-18 (09/12/2569): ที่นั่งของเพื่อนร่วมโต๊ะอยู่ในคีย์ mates เท่านั้น (ทดสอบใน 102-seat-mate-chairs.mjs) — นอกนั้นไม่มีที่นั่งของคนอื่น
+    const { mates, ...rest } = r.results[0];
+    eq(mates, [{ n: 'สมชาย', c: [{ key: 'a1', label: '1' }, { key: 'a2', label: '2' }] }]);
+    const txt = JSON.stringify({ ...r, results: [rest] });
     ok(!txt.includes('"a1"') && !txt.includes('"a2"') && !txt.includes('seatno'), 'ไม่มีที่นั่งของคนอื่น/เลขที่นั่งทั้งโต๊ะ');
     const p = await pub(ctx, 'seat_pub_party', { p_slug: s.event.slug, p_token: me.token });
     eq(p.party.chairs, [{ key: 'b2', label: '11' }, { key: 'b1', label: '10' }]);

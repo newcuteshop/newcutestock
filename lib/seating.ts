@@ -111,6 +111,8 @@ export interface SeatPublicItem {
 }
 /** เลขที่นั่งของแขกเอง (หน้าแขก) — key = รหัสเก้าอี้ (ไฮไลต์ในแผนที่), label = เลขที่แสดง */
 export interface SeatPublicChair { key: string; label: string }
+/** 09/12/2569 เพื่อนร่วมโต๊ะที่เลือกที่นั่งแล้ว (fix-18) — ชื่อสั้นแบบเดียวกับรายชื่อเพื่อนร่วมโต๊ะ + เก้าอี้ของเขา (ป้ายในผัง 3 มิติของหน้าแขก) */
+export interface SeatPublicMate { name: string; chairs: SeatPublicChair[] }
 export interface SeatPublicTable { id: string; code: string; title: string; title_en: string | null; hint: string | null; hint_en: string | null; seats: number; free: number }
 export interface SeatPublicEvent {
   state: 'ok' | 'draft' | 'closed' | 'not_found'
@@ -126,11 +128,11 @@ export interface SeatPublicEvent {
   map?: { room: { w: number; d: number }; view_rot: 0 | 90 | 180 | 270; items: SeatPublicItem[] }
   updated_at?: string
 }
-export interface SeatPublicMatch { name: string; nickname: string | null; side: SeatSide; group: string | null; size: number; table: SeatPublicTable | null; tablemates?: string[]; tablemates_total?: number; chairs?: SeatPublicChair[] }
+export interface SeatPublicMatch { name: string; nickname: string | null; side: SeatSide; group: string | null; size: number; table: SeatPublicTable | null; tablemates?: string[]; tablemates_total?: number; chairs?: SeatPublicChair[]; mates?: SeatPublicMate[] }
 export interface SeatPublicSearch { state: 'ok' | 'lookup_off' | 'too_short' | 'busy' | 'draft' | 'closed' | 'not_found'; results: SeatPublicMatch[]; more: boolean; too_many: boolean }
 export interface SeatPublicParty {
   name: string; nickname: string | null; side: SeatSide; invited: { adults: number; kids: number }; size: number
-  table: SeatPublicTable | null; tablemates?: string[]; tablemates_total?: number; chairs?: SeatPublicChair[]; checked_in: boolean
+  table: SeatPublicTable | null; tablemates?: string[]; tablemates_total?: number; chairs?: SeatPublicChair[]; mates?: SeatPublicMate[]; checked_in: boolean
   rsvp: { status: SeatRsvp; adults: number | null; kids: number | null; no_pork: boolean; vegetarian: boolean; allergy: string | null; message: string | null; answered_at: string | null }
   rsvp_editable: boolean; rsvp_allow_more: boolean
 }

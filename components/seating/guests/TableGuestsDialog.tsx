@@ -260,7 +260,7 @@ export default function TableGuestsDialog({
                     <p className="break-words text-sm font-medium text-gray-900">{partyLabel(p)}</p>
                     <p className="mt-0.5 flex flex-wrap items-center gap-1 text-xs text-gray-600">
                       <span>{sizeText(p)} คน</span>
-                      {seat && <span>· ที่ {seat}</span>}
+                      {seat && <span>· ที่นั่ง {seat}</span>}
                       <RsvpChip p={p} />
                     </p>
                   </div>

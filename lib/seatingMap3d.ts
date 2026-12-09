@@ -41,6 +41,8 @@ export interface Map3dInput {
   highlightLabel?: string | null
   /** ที่นั่งของแขกเอง (รหัสเก้าอี้ + เลข) — เก้าอี้สีแดง + ป้ายเลขที่นั่ง */
   chairs?: readonly { key: string; label: string }[] | null
+  /** 09/12/2569 เพื่อนร่วมโต๊ะที่เลือกที่นั่งแล้ว (หน้าแขก, โต๊ะที่เน้นเท่านั้น) — ป้าย "เลข ชื่อ" ที่เก้าอี้ของเขา */
+  mates?: readonly { name: string; chairs: readonly { key: string; label: string }[] }[] | null
 }
 
 /** ของในฉาก (อ่านแล้ว ตัวเลขจริงทุกช่อง) */
@@ -263,7 +265,7 @@ export const H3 = {
  * lm = หมุดจุด "อยู่ตรงไหน" ที่แขกเลือก (ตัวขับสร้างตอนเลือก — ไม่อยู่ใน scene.labels)
  * pk / pkf = หน้าต่างเลือกโต๊ะของหลังร้าน (09/12/2569): ป้าย "เลขที่นั่ง ชื่อ" บนเก้าอี้ที่มีคนแล้ว / เลขเก้าอี้ว่างของโต๊ะที่เลือก (ตัวขับสร้างตอน setPick)
  */
-export type LabelKind = 'code' | 'obj' | 'bld' | 'seat' | 'gate' | 'lm' | 'pk' | 'pkf'
+export type LabelKind = 'code' | 'obj' | 'bld' | 'seat' | 'gate' | 'lm' | 'pk' | 'pkf' | 'mate'
 export interface Label3d {
   /** ของชิ้นไหน (ดัชนีใน items) ; -1 = ไม่ผูก */
   i: number
@@ -328,10 +330,10 @@ export interface Scene3d {
 /** ชิ้นที่เป็นจุด "อยู่ตรงไหน": key = ประเภท (restroom/food/…) ; text = ป้ายหมุด (ชื่อสั้นของชิ้น หรือชื่อชนิด) ; z = ความสูงที่ปักหมุด */
 export interface Lm3d { key: string; text: string; z: number }
 
-/** ข้อความเลขที่นั่ง: ตัวเลขเรียงกัน 3 ตัวขึ้นไปย่อเป็นช่วง ("ที่ 1–4") นอกนั้นคั่นด้วยจุลภาค */
+/** ข้อความเลขที่นั่ง: ตัวเลขเรียงกัน 3 ตัวขึ้นไปย่อเป็นช่วง ("ที่นั่ง 1–4") นอกนั้นคั่นด้วยจุลภาค — 09/12/2569 เขียนเต็มคำ (บอสถาม "ที่ แล้วตามด้วยตัวเลข หมายถึงอะไร") */
 export function seatText(labels: readonly string[]): string {
   const ls = labels.map(l => String(l).trim()).filter(Boolean)
-  if (!ls.length || !ls.every(l => /^\d+$/.test(l))) return 'ที่ ' + ls.join(', ')
+  if (!ls.length || !ls.every(l => /^\d+$/.test(l))) return 'ที่นั่ง ' + ls.join(', ')
   const s = Array.from(new Set(ls.map(Number))).sort((a, b) => a - b), out: string[] = []
   for (let i = 0; i < s.length;) {
     let j = i
@@ -339,7 +341,7 @@ export function seatText(labels: readonly string[]): string {
     out.push(j - i >= 2 ? s[i] + '–' + s[j] : s.slice(i, j + 1).join(', '))
     i = j + 1
   }
-  return 'ที่ ' + out.join(', ')
+  return 'ที่นั่ง ' + out.join(', ')
 }
 
 /** รวมเก้าอี้ของแขกที่อยู่ติดกัน (ห่างกันไม่ถึง 1 ม. ต่อกันเป็นสาย) เป็นกลุ่มละป้าย วางที่จุดกึ่งกลางกลุ่ม */
@@ -357,6 +359,43 @@ export function seatGroups(chairs: readonly { label: string; x: number; y: numbe
     x: g.reduce((a, c) => a + c.x, 0) / g.length,
     y: g.reduce((a, c) => a + c.y, 0) / g.length,
   }))
+}
+
+/**
+ * 09/12/2569 ป้ายเพื่อนร่วมโต๊ะ (หน้าแขก): ต่อคน รวมเก้าอี้ที่อยู่ติดกัน (ห่าง < 1 ม.) เป็นป้ายเดียว "5–6 ต่าย"
+ * at = ตำแหน่งเก้าอี้ของโต๊ะที่เน้น ; เก้าอี้ที่ไม่มีในโต๊ะ / เป็นของแขกเอง / ซ้ำกับคนก่อน = ข้าม
+ */
+export function mateGroups(
+  mates: Map3dInput['mates'],
+  at: ReadonlyMap<string, { x: number; y: number }>,
+  mine: ReadonlyMap<string, string>,
+): { text: string; x: number; y: number }[] {
+  const out: { text: string; x: number; y: number }[] = []
+  const used = new Set<string>()
+  for (const m of mates ?? []) {
+    const name = String(m?.name ?? '').trim()
+    if (!name || !Array.isArray(m.chairs)) continue
+    const cs: { label: string; x: number; y: number }[] = []
+    for (const ch of m.chairs) {
+      const key = String(ch?.key ?? '')
+      const q = at.get(key)
+      if (!q || used.has(key) || mine.has(key)) continue
+      used.add(key)
+      cs.push({ label: String(ch?.label ?? ''), x: q.x, y: q.y })
+    }
+    if (cs.length === 0) continue
+    const root = cs.map((_, k) => k)
+    const find = (k: number): number => { while (root[k] !== k) k = root[k] = root[root[k]]; return k }
+    for (let a = 0; a < cs.length; a++) for (let b = a + 1; b < cs.length; b++) if (Math.hypot(cs[a].x - cs[b].x, cs[a].y - cs[b].y) < 1) root[find(b)] = find(a)
+    const parts = new Map<number, typeof cs>()
+    cs.forEach((q, k) => { const r = find(k); const g = parts.get(r); if (g) g.push(q); else parts.set(r, [q]) })
+    parts.forEach(g => out.push({
+      text: (seatRange(g.map(q => q.label)) + ' ' + clipName(name, 12)).trim(),
+      x: r3(g.reduce((a, q) => a + q.x, 0) / g.length),
+      y: r3(g.reduce((a, q) => a + q.y, 0) / g.length),
+    }))
+  }
+  return out
 }
 
 /** สร้างฉาก 3 มิติจากผัง (ฟังก์ชันล้วน — ผลเป็นข้อความ HTML + ข้อมูลป้าย/ตัดชิ้น) */
@@ -598,6 +637,11 @@ export function buildScene3d(input: Map3dInput, deps: Map3dDeps): Scene3d {
       }
       // เก้าอี้ติดกัน (ห่าง < 1 ม.) รวมเป็นป้ายเดียว "ที่ 1, 2" — ป้ายแยกจะชนกันเองจนเห็นแค่ใบเดียว
       for (const g of seatGroups(hl.chairs)) LABELS.push({ i: it.i, text: g.text, kind: 'seat', x: g.x, y: g.y, z: H3.back + 0.12, pri: 900, anchor: 'b', bi: BLDOF[it.i], minScale: 16 })
+      // 09/12/2569 เพื่อนร่วมโต๊ะที่เลือกที่นั่งแล้ว: ป้าย "เลข ชื่อ" ที่เก้าอี้ของเขา (เก้าอี้ติดกันของคนเดียวกัน = ป้ายเดียว)
+      const at = new Map(slots.map(q => [q.key, { x: it.x + q.x * c - q.y * sn, y: it.y + q.x * sn + q.y * c }]))
+      for (const m of mateGroups(input.mates, at, myKeys)) {
+        LABELS.push({ i: it.i, text: m.text, kind: 'mate', x: m.x, y: m.y, z: H3.back + 0.12, pri: 880, anchor: 'b', bi: BLDOF[it.i], minScale: 16 })
+      }
     }
     HEIGHT[it.i] = H
     addShadow(it, H)
@@ -1127,8 +1171,12 @@ export function levelsFor(dpr: number): number[] {
   const d = Math.max(1, Math.min(3, dpr || 1))
   return [6, 12, 18].map(v => Math.round(v * 3 / d * 10) / 10)
 }
-/** ซูมได้ไม่เกิน 2 เท่าของความคมสูงสุด (ภาพไม่แตก) */
-export const zMaxFor = (levels: readonly number[]): number => Math.min(90, levels[levels.length - 1] * 2)
+/**
+ * ซูมได้ไม่เกิน 3 เท่าของความคมสูงสุด (เดิม 2 เท่า) ไม่เกิน 135 px/ม.
+ * 09/12/2569 บอส: "ต้องทำให้ซูมเข้าไปได้อีก ให้เห็นชื่อคนที่นั่งให้ครบๆ" — ป้ายชื่อเป็นตัวหนังสือบนจอ (คมเสมอ) ; ภาพโต๊ะ/พื้นนุ่มลงเล็กน้อยตอนซูมสุด
+ * (ไม่เพิ่มระดับความคม — ภาพใหญ่ขึ้น = หน่วยความจำมือถือมากขึ้น เสี่ยงหน้าแขกค้าง)
+ */
+export const zMaxFor = (levels: readonly number[]): number => Math.min(135, levels[levels.length - 1] * 3)
 /** ระดับความคมที่ใช้ที่ซูม Z — ยังอยู่ในช่วงของระดับเดิม (×0.55–×1.5) = ไม่วาดใหม่ (กันสลับไปมา) */
 export function pickLevel(Z: number, cur: number, levels: readonly number[]): number {
   if (cur && Z <= cur * 1.5 && Z >= cur * 0.55) return cur
@@ -1712,7 +1760,8 @@ export function pickLabelAt(lbs: readonly LabelRt[], X: number, Y: number): Pick
 // ป้ายบนจอ (2 มิติ ทับภาพ 3 มิติ) — ความสำคัญ + หลบกัน
 // ---------------------------------------------------------------------------
 /** สถานะป้ายตอนวาง (ขนาดวัดจาก DOM) — layoutLabels เขียน on/x/y/alt */
-export interface LabelRt { spec: Label3d; w: number; h: number; on: boolean; x: number; y: number; alt: number }
+/** stem (09/12/2569) = ป้ายชื่อที่นั่งที่ถูกดันออกไปแถวถัดไป: ความยาวเส้นโยงลงเก้าอี้ (px ; + = เส้นอยู่ใต้ป้าย, − = เหนือป้าย, 0 = ไม่มี) ; sx = ตำแหน่งเส้นในป้าย (px จากขอบซ้าย = ตรงเก้าอี้) */
+export interface LabelRt { spec: Label3d; w: number; h: number; on: boolean; x: number; y: number; alt: number; stem?: number; sx?: number }
 /** หมุดโต๊ะที่เน้น: ป้าย (pill) + เส้นโยง + จุด ; edge = โต๊ะอยู่นอกจอ ป้ายติดขอบ */
 export interface MineRt {
   w: number; h: number; on: boolean; cand: number; edge: boolean
@@ -1866,6 +1915,9 @@ function bldAnchors(b: Item3d, yaw: number): [number, number, 'b' | 't'][] {
  * 08/12/2569 หมุดจุด "อยู่ตรงไหน" (lm): วางต่อจากหมุดโต๊ะของแขก แสดงเสมอเมื่อจุดอยู่ในจอ (ไม่ซ่อนเพราะชนกันเอง — แขกต้องเห็นครบทุกจุด)
  *   หมุดโต๊ะของแขกเลี่ยงไม่ทับหมุดพวกนี้ (แบบหมุดทางเข้า) ; ป้ายอื่นหลบหมุด ; ป้ายชื่อของชิ้นเดียวกัน (hideObj) ซ่อน
  */
+/** ป้ายชื่อที่นั่งชนกัน: ดันออกได้อีกกี่แถว (เหนือ/ใต้จุด ข้างละ) + เลื่อนซ้าย/ขวาในแถว (สัดส่วนความกว้างป้าย) */
+export const STACK_ROWS = 3
+export const STACK_SHIFT: readonly number[] = [0, -0.42, 0.42]
 export function layoutLabels(scene: Scene3d, lbs: LabelRt[], mine: MineRt | null, c: LabelCtx): void {
   const { st, f, Pv } = c
   const placed: Box[] = c.hud.slice()
@@ -1919,7 +1971,8 @@ export function layoutLabels(scene: Scene3d, lbs: LabelRt[], mine: MineRt | null
   const fits = (l: LabelRt, x: number, y: number): boolean => {
     if (x < 2 || y < 2 || x + l.w > f.vw - 2 || y + l.h > f.vh - 2) return false
     const r = { x0: x, y0: y, x1: x + l.w, y1: y + l.h }
-    if (hit(r, l.on ? 0 : 4, l.spec.kind === 'seat' ? hlSoft : null)) return false
+    // ป้ายเลขที่นั่ง/เพื่อนร่วมโต๊ะ (09/12/2569) อยู่บนโต๊ะที่เน้นได้ — ป้ายอื่นหลบโต๊ะนั้น
+    if (hit(r, l.on ? 0 : 4, l.spec.kind === 'seat' || l.spec.kind === 'mate' ? hlSoft : null)) return false
     placed.push(r)
     return true
   }
@@ -1935,11 +1988,26 @@ export function layoutLabels(scene: Scene3d, lbs: LabelRt[], mine: MineRt | null
       if (!done) l.on = false
       continue
     }
-    // 09/12/2569 ป้าย "เลข ชื่อ" ของหน้าต่างเลือกโต๊ะ (pk): ชนป้ายข้างๆ (กลุ่มแขกนั่งติดกัน) = ลองใต้จุดก่อนทิ้ง ; ป้ายอื่นที่เดิมที่เดียว
+    // 09/12/2569 ป้าย "เลข ชื่อ" ของที่นั่ง (pk = หน้าต่างเลือกโต๊ะ, mate = เพื่อนร่วมโต๊ะในหน้าแขก):
+    //   บอส "ให้เห็นชื่อคนที่นั่งให้ครบๆ" — ชนป้ายข้างๆ = สลับเหนือ/ใต้จุด แล้วดันออกไปทีละแถว (STACK_ROWS) พร้อมเส้นโยงลงเก้าอี้ ; ป้ายอื่นที่เดิมที่เดียว
     let show = false
-    for (const an of l.spec.kind === 'pk' ? [l.spec.anchor, 't'] : [l.spec.anchor]) {
-      const [x, y] = pos(l, p as Proj, an)
-      if (fits(l, x, y)) { l.x = x; l.y = y; show = true; break }
+    l.stem = 0
+    if (l.spec.kind === 'pk' || l.spec.kind === 'mate') {
+      // แต่ละแถว: ตรงจุดก่อน แล้วเลื่อนซ้าย/ขวาเกือบครึ่งป้าย (เส้นโยงยังตกตรงเก้าอี้) — ใกล้เก้าอี้ที่สุดก่อน
+      const P = p as Proj
+      for (let k = 0; k <= STACK_ROWS && !show; k++) {
+        const d = k * (l.h + 6) // ห่างกันเกินระยะกันชน 4 px ของป้ายใหม่
+        for (const fx of STACK_SHIFT) {
+          const x = P.x - l.w / 2 + fx * l.w
+          const y = fits(l, x, P.y - l.h - 2 - d) ? P.y - l.h - 2 - d : fits(l, x, P.y + 2 + d) ? P.y + 2 + d : null
+          if (y === null) continue
+          l.x = x; l.y = y; l.stem = k ? (y < P.y ? d + 2 : -(d + 2)) : 0; l.sx = P.x - x; show = true
+          break
+        }
+      }
+    } else {
+      const [x, y] = pos(l, p as Proj, l.spec.anchor)
+      if (fits(l, x, y)) { l.x = x; l.y = y; show = true }
     }
     l.on = show
   }

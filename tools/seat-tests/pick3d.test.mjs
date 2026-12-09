@@ -311,6 +311,26 @@ export default async function (t) {
     const codes = [rt({ ...two[0].spec, kind: 'code', anchor: 'c' }), rt({ ...two[1].spec, kind: 'code', anchor: 'c' })]
     M.layoutLabels(scene, codes, null, ctxL)
     t.eq(codes.map(l => l.on), [true, false], 'ป้ายรหัสโต๊ะ: ชน = ไม่แสดง (แบบเดิม)')
+    // 09/12/2569 บอส "ให้เห็นชื่อคนที่นั่งให้ครบๆ": ป้ายชื่อหลายใบที่จุดเดียวกัน → ดันออกเป็นแถว (เหนือ/ใต้สลับกัน) พร้อมเส้นโยง ไม่หายไป
+    const crowd = Array.from({ length: 1 + 2 * M.STACK_ROWS }, (_, k) => rt({ ...pk[0], i: 0, x: 10 + k * 0.05, y: 9, kind: 'pk', minScale: undefined, text: 'ชื่อ ' + k }))
+    M.layoutLabels(scene, crowd, null, ctxL)
+    t.ok(crowd.every(l => l.on), `ป้ายชื่อ ${crowd.length} ใบขึ้นครบ (${crowd.map(l => l.on)})`)
+    const over = crowd.some((a, i) => crowd.some((b, j) => j > i && a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y))
+    t.ok(!over, 'ไม่ทับกัน')
+    t.eq(crowd.filter(l => l.stem).length, crowd.length - 2, 'แถวแรกเหนือ/ใต้จุดไม่มีเส้นโยง ; แถวที่ดันออกไปมีเส้นโยงทุกใบ')
+    const P = M.project(10, 9, crowd[0].spec.z, st, frame, M.perspOf(st, frame))
+    t.ok(crowd.every(l => !l.stem || Math.abs((l.stem > 0 ? l.y + l.h + l.stem : l.y + l.stem) - P.y) <= 2), 'เส้นโยงยาวถึงจุดเก้าอี้')
+    t.ok(crowd.every(l => !l.stem || Math.abs(l.x + l.sx - M.project(l.spec.x, l.spec.y, l.spec.z, st, frame, M.perspOf(st, frame)).x) <= 1), 'เส้นโยงตกตรงเก้าอี้ (แนวนอน)')
+    // ป้ายเลื่อนซ้าย/ขวาในแถวได้เมื่อตรงจุดมีป้ายอื่นจองไว้ (ไม่ต้องดันไกล)
+    const block = rt({ ...pk[0], i: 0, x: 10, y: 9, kind: 'pk', minScale: undefined, pri: 990 })
+    const side = rt({ ...pk[0], i: 0, x: 10, y: 9, kind: 'pk', minScale: undefined })
+    const narrow = { ...ctxL, hud: [{ x0: 0, y0: P.y + 1, x1: frame.vw, y1: frame.vh }] }
+    block.w = 40
+    M.layoutLabels(scene, [block, side], null, narrow)
+    t.ok(block.on && side.on && side.y < P.y && side.y + side.h > block.y - 10, `ป้ายที่สองเลื่อนข้างในแถวแรก (y ${side.y.toFixed(0)} · x ${side.x.toFixed(0)})`)
+    const more = Array.from({ length: 3 + 2 * M.STACK_ROWS }, () => rt({ ...pk[0], i: 0, x: 10, y: 9, kind: 'pk', minScale: undefined }))
+    M.layoutLabels(scene, more, null, ctxL)
+    t.eq(more.filter(l => !l.on).length, 1, 'เกินที่ว่าง (เหนือ+ใต้ ข้างละ STACK_ROWS+1 แถว) = ใบท้ายสุดหลบ (ซูมเข้าอีกจึงขึ้น)')
   })
 
   // ---------------------------------------------------------------------------

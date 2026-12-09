@@ -33,7 +33,7 @@ function toInput(s: Map3dSource): Map3dInput {
   if (s.kind === 'guest') {
     return {
       room: s.map.room, viewRot: s.map.view_rot, items: s.map.items, mode: 'guest',
-      highlightId: s.highlightId, highlightLabel: s.highlightLabel ?? null, chairs: s.chairs ?? null,
+      highlightId: s.highlightId, highlightLabel: s.highlightLabel ?? null, chairs: s.chairs ?? null, mates: s.mates ?? null,
     }
   }
   // หลังร้าน: ทิศเดียวกับผัง 2 มิติที่ทีมงานดูอยู่ (viewRotation 0 ทุกหน้า) — อยากให้หันแบบแขก เปลี่ยนเป็น s.doc.view_rot
@@ -47,9 +47,13 @@ function toInput(s: Map3dSource): Map3dInput {
  */
 const SCENES = new WeakMap<object, { key: string; scene: Scene3d }>()
 let STAFF: { doc: object; scene: Scene3d } | null = null
+/** เนื้อหาของเพื่อนร่วมโต๊ะ (ชื่อ + เก้าอี้) — ใช้เป็นกุญแจฉาก/เมโม */
+export function mateKey(mates: readonly { name: string; chairs: readonly { key: string; label: string }[] }[] | null | undefined): string {
+  return (mates ?? []).map(m => m.name + ':' + m.chairs.map(c => c.key + '=' + c.label).join(',')).join('|')
+}
 function guestKey(s: Extract<Map3dSource, { kind: 'guest' }>): string {
   const ch = (s.chairs ?? []).map(c => c.key + '=' + c.label).join(',')
-  return JSON.stringify(['g', s.highlightId, s.highlightLabel ?? '', ch])
+  return JSON.stringify(['g', s.highlightId, s.highlightLabel ?? '', ch, mateKey(s.mates)])
 }
 function sceneFor(s: Map3dSource): Scene3d {
   if (s.kind === 'staff') {
