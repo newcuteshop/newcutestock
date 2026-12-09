@@ -16,3 +16,15 @@ export type Map3dSource =
 
 /** ทิศที่ผัง 3 มิติมองอยู่ (หัวจอบอก "มองจากทางเข้า" เฉพาะตอนจริง) — fromGate = ทิศเริ่มต้นมองจากทางเข้า, rotated = หมุนออกไปเกิน 20° */
 export interface Map3dHeading { fromGate: boolean; rotated: boolean }
+
+/**
+ * 09/12/2569 หน้าต่างเลือกโต๊ะของหลังร้าน (PickViewer): ต่อโต๊ะ 1 ตัว — สีความเต็ม (STATE_STYLE ชุดเดียวกับรายการ) + เก้าอี้ที่มีคนแล้ว
+ * (key = รหัสเก้าอี้, label = เลขที่นั่ง, name = ชื่อสั้นในโต๊ะ, party = id กลุ่มแขก)
+ */
+export interface PickTableMark {
+  fill: string
+  rim: string
+  seats: readonly { key: string; label: string; name: string; party: string }[]
+}
+/** สิ่งที่แตะในผัง: โต๊ะ (chair = null) หรือเก้าอี้ของโต๊ะนั้น */
+export interface PickTarget { tableId: string; chair: string | null }

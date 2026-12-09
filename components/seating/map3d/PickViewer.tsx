@@ -1,0 +1,255 @@
+'use client'
+// ===== ร้านผังงานแต่ง: ผัง 3 มิติในหน้าต่างเลือกโต๊ะ (แท็บแขกของหลังร้าน) — โหลดทีหลังด้วย React.lazy จาก guests/TablePick3d.tsx เท่านั้น =====
+// 09/12/2569 บอส: "ตอนกดเลือกโต๊ะให้เด้งเป็นป็อปอัพผัง 3D ขึ้นมาครับ แล้วกดเลือกตามที่นั่งได้เลย แล้วก็แสดงด้วยว่าที่นั่งนั้นมีชื่อใครแล้วบ้าง"
+// - ฉากหลังร้านจากผังของงาน (ทิศเดียวกับผัง 2 มิติของหลังร้าน: viewRot 0 แบบ Map3dViewer) + ตัวขับ engine.ts แบบ pick
+//   (แตะ = หาเก้าอี้/โต๊ะเองด้วย pickAt ; ลาก/ถ่าง = เลื่อน/ซูม/หมุนตามเดิม — ตัวแยกแตะกับลากของตัวขับ)
+// - สีโต๊ะ/เก้าอี้ที่มีคน/ป้าย "เลข ชื่อ" มาจาก marks (TablePicker คำนวณจากข้อมูลงานชุดเดียวกับรายการ) → engine.setPick (ไม่สร้างฉากใหม่)
+// - ฉากเก็บไว้ช่องเดียวตามเนื้อหาผัง (ข้อมูลรีเฟรชมาเนื้อหาเดิม = ฉากเดิม) — เปิดหน้าต่างซ้ำไม่สร้างใหม่ + กล้องอยู่มุมเดิม ; ผังเปลี่ยน = สร้างใหม่
+// - ปุ่ม: ซูม/หมุน (ขวา) · "ทั้งผัง" / "มุมบน" (ซ้ายบน) ; การ์ดของผู้เรียกลอยทับล่างผัง (data-hud — ป้ายหลบ, นิ้วบนการ์ดไม่เลื่อนผัง)
+// - สร้างฉากหลังกรอบ + "กำลังเปิดผัง 3 มิติ" ขึ้นจอแล้ว (แบบ Map3dViewer) ; error → onError (ผู้เรียกสลับเป็นรายการโต๊ะ)
+// - ข้อความบนจอเป็นภาษาไทยล้วน
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import type { LayoutDoc } from '@/lib/seating'
+import { ITEM_CATALOG } from '@/lib/seatingItems'
+import { chairRadius, chairSlots } from '@/lib/seatingChairs'
+import {
+  buildScene3d, pickChairs, pickSeatLabels,
+  type Cam, type Map3dDeps, type PickChair, type PickMarks, type PickSeat, type Scene3d,
+} from '@/lib/seatingMap3d'
+import { createEngine, type Engine, type EngineView } from './engine'
+import { M3D_CSS, M3D_PICK_CSS } from './styles'
+import type { PickTableMark, PickTarget } from './types'
+
+const DEPS: Map3dDeps = { catalog: ITEM_CATALOG, chairSlots, chairRadius }
+
+interface Built { key: string; scene: Scene3d; chairs: PickChair[]; byId: Map<string, number>; cam: Cam | null }
+/** ฉากล่าสุด (ช่องเดียว) + มุมกล้องตอนปิดหน้าต่าง */
+let LAST: Built | null = null
+
+function docKey(doc: Pick<LayoutDoc, 'room' | 'items'>): string {
+  try { return JSON.stringify([doc.room, doc.items]) } catch { return String(Math.random()) }
+}
+function build(doc: LayoutDoc, key: string): Built {
+  if (LAST && LAST.key === key) return LAST
+  const scene = buildScene3d({ room: doc.room, viewRot: 0, items: doc.items, mode: 'staff' }, DEPS)
+  const byId = new Map<string, number>()
+  for (const it of scene.items) if (it.type === 'table') byId.set(it.id, it.i)
+  // ผังเปลี่ยน (แก้ผังจากเครื่องอื่น) = ห้องเดิมแทบทุกครั้ง → กล้องมุมเดิม
+  LAST = { key, scene, chairs: pickChairs(scene, DEPS), byId, cam: LAST?.cam ?? null }
+  return LAST
+}
+
+export interface PickViewerProps {
+  doc: LayoutDoc
+  /** tableId → สีความเต็ม + เก้าอี้ที่มีคนแล้ว */
+  marks: ReadonlyMap<string, PickTableMark>
+  /** โต๊ะที่เลือก (วงน้ำเงิน + ป้ายเลขที่นั่งครบทุกตัว) */
+  focusId: string | null
+  /** เพิ่มขึ้น = ขยับกล้องไปที่ focusId */
+  fly: number
+  onPick: (hit: PickTarget | null) => void
+  onError: (e: unknown) => void
+  onBuild?: () => void
+  onFirstFrame?: () => void
+  /** การ์ดที่ลอยทับล่างผัง (ข้อมูลโต๊ะ/ที่นั่งที่แตะ) ; cardKey เปลี่ยน = ป้ายหลบที่ใหม่ */
+  card?: ReactNode
+  cardKey?: string
+}
+
+const LOADING_TEXT = 'กำลังเปิดผัง 3 มิติ'
+
+export default function PickViewer(props: PickViewerProps) {
+  const { doc, onError, onBuild } = props
+  const key = useMemo(() => docKey(doc), [doc])
+  const [built, setBuilt] = useState<Built | null>(null)
+  const errRef = useRef(onError)
+  errRef.current = onError
+  const buildRef = useRef(onBuild)
+  buildRef.current = onBuild
+  const docRef = useRef(doc)
+  docRef.current = doc
+  const ready = !!built && built.key === key
+  // รอให้กรอบ + ข้อความกำลังเปิดขึ้นจอก่อน (rAF → setTimeout) แล้วจึงสร้าง ; สำรอง 150ms กันแท็บที่ไม่วาด rAF
+  useEffect(() => {
+    if (ready) return
+    let done = false, t1: ReturnType<typeof setTimeout> | undefined
+    const go = (): void => {
+      if (done) return
+      done = true
+      try {
+        buildRef.current?.()
+        setBuilt(build(docRef.current, key))
+      } catch (e) { errRef.current(e) }
+    }
+    const raf = requestAnimationFrame(() => { t1 = setTimeout(go, 0) })
+    const t2 = setTimeout(go, 150)
+    return () => { done = true; cancelAnimationFrame(raf); clearTimeout(t1); clearTimeout(t2) }
+  }, [ready, key])
+  if (!built || !ready) {
+    return <div className="flex flex-1 touch-none items-center justify-center bg-[#FAF7F3] text-[15px] text-[#5E5245]" role="status">{LOADING_TEXT}</div>
+  }
+  return <PickScene {...props} built={built} />
+}
+
+const SVG = { viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeLinecap: 'round', 'aria-hidden': true, focusable: false } as const
+
+function PickScene({ built, doc, marks, focusId, fly, onPick, onError, onFirstFrame, card, cardKey }: PickViewerProps & { built: Built }) {
+  const rootRef = useRef<HTMLDivElement>(null)
+  const stageRef = useRef<HTMLDivElement>(null)
+  const worldRef = useRef<HTMLDivElement>(null)
+  const labelsRef = useRef<HTMLDivElement>(null)
+  const cardRef = useRef<HTMLDivElement>(null)
+  const engRef = useRef<Engine | null>(null)
+  const errRef = useRef(onError)
+  errRef.current = onError
+  const pickRef = useRef(onPick)
+  pickRef.current = onPick
+  const frameRef = useRef(onFirstFrame)
+  frameRef.current = onFirstFrame
+  const [view, setView] = useState<EngineView>({ top: false, rotated: false })
+  const [hint, setHint] = useState(true)
+  const touch = useMemo(() => typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches, [])
+  const srId = useId()
+  const focusI = focusId ? built.byId.get(focusId) ?? -1 : -1
+  const focusRef = useRef(focusI)
+  focusRef.current = focusI
+  const flyRef = useRef(fly)
+  flyRef.current = fly
+
+  useLayoutEffect(() => {
+    const stage = stageRef.current, world = worldRef.current, labels = labelsRef.current, root = rootRef.current
+    if (!stage || !world || !labels || !root) return
+    let eng: Engine | null = null
+    try {
+      eng = createEngine({
+        stage, world, labels, scene: built.scene, hudRoot: root,
+        legendOver: () => false,
+        onView: v => setView(p => (p.top === v.top && p.rotated === v.rotated ? p : v)),
+        onTap: () => { /* แบบ pick ไม่ใช้ข้อความ */ },
+        onInteract: () => setHint(false),
+        onError: e => errRef.current(e),
+        onFirstFrame: () => frameRef.current?.(),
+        cam: built.cam,
+        pick: {
+          chairs: built.chairs,
+          onPick: hit => {
+            const it = hit ? built.scene.items[hit.i] : null
+            pickRef.current(it ? { tableId: it.id, chair: hit && hit.kind === 'chair' ? hit.key : null } : null)
+          },
+        },
+      })
+    } catch (e) {
+      errRef.current(e)
+      return
+    }
+    engRef.current = eng
+    // เลือกโต๊ะไว้ก่อนผังขึ้น (แตะโต๊ะแนะนำระหว่างโหลด) = ไปที่โต๊ะนั้นเลย
+    if (flyRef.current > 0 && focusRef.current >= 0) eng.focus(focusRef.current, cardRef.current?.offsetHeight ?? 0)
+    const e2 = eng
+    return () => {
+      try { built.cam = e2.cam() } catch { /* ไม่จำมุม */ }
+      e2.destroy()
+      engRef.current = null
+    }
+  }, [built])
+
+  // สี/เก้าอี้ที่มีคน/ป้าย → ตัวขับ (ทุกครั้งที่ข้อมูลงานหรือโต๊ะที่เลือกเปลี่ยน)
+  const pickMarks = useMemo<PickMarks>(() => {
+    const tables: { i: number; fill: string; rim: string }[] = []
+    const taken: { i: number; key: string }[] = []
+    const seats: PickSeat[] = []
+    marks.forEach((m, id) => {
+      const i = built.byId.get(id)
+      if (i === undefined) return
+      tables.push({ i, fill: m.fill, rim: m.rim })
+      for (const s of m.seats) {
+        taken.push({ i, key: s.key })
+        seats.push({ i, key: s.key, label: s.label, name: s.name, party: s.party })
+      }
+    })
+    const item = focusId ? doc.items.find(x => x.id === focusId && x.type === 'table') : undefined
+    const nums = item?.seatno?.labels ?? null
+    return { tables, taken, focus: focusI, labels: pickSeatLabels(built.scene, built.chairs, seats, focusI, nums) }
+  }, [built, marks, focusI, focusId, doc])
+  useLayoutEffect(() => { engRef.current?.setPick(pickMarks) }, [pickMarks])
+
+  // แตะโต๊ะ / โต๊ะแนะนำ / พิมพ์รหัส → กล้องไปที่โต๊ะ (เผื่อที่ให้การ์ดด้านล่าง)
+  useLayoutEffect(() => {
+    if (!fly || focusRef.current < 0) return
+    engRef.current?.focus(focusRef.current, cardRef.current ? cardRef.current.offsetHeight + 8 : 0)
+  }, [fly])
+
+  // ปุ่ม/การ์ด/คำแนะนำเปลี่ยน → ป้ายหลบที่ใหม่
+  useLayoutEffect(() => { engRef.current?.hudChanged() }, [cardKey, !!card, hint, view.rotated])
+
+  // คำแนะนำหายเองใน 6 วินาที หรือเมื่อแตะผัง
+  useEffect(() => {
+    if (!hint) return
+    const t = setTimeout(() => setHint(false), 6000)
+    return () => clearTimeout(t)
+  }, [hint])
+
+  const eng = (): Engine | null => engRef.current
+  const hintText = touch
+    ? 'แตะเก้าอี้ว่าง = จัดลงที่นั่งนั้น · แตะโต๊ะ = ดูว่าใครนั่ง · สองนิ้ว = ซูม/หมุน'
+    : 'คลิกเก้าอี้ว่าง = จัดลงที่นั่งนั้น · คลิกโต๊ะ = ดูว่าใครนั่ง · ล้อเมาส์ = ซูม · คลิกขวาลาก = หมุน'
+
+  return (
+    <div className="m3d-v pk" ref={rootRef}>
+      <style>{M3D_CSS + M3D_PICK_CSS}</style>
+      <div className="m3d-wrap">
+        <div
+          ref={stageRef}
+          className="m3d-stage"
+          tabIndex={0}
+          role="application"
+          aria-roledescription="แผนผัง 3 มิติ"
+          aria-label="ผังงานแบบ 3 มิติ สำหรับเลือกโต๊ะและที่นั่ง"
+          aria-describedby={srId}
+        >
+          <div ref={worldRef} className="m3d-world" />
+          <div ref={labelsRef} className="m3d-labels" aria-hidden="true" />
+          <div className="m3d-tl" data-hud="">
+            <button className="m3d-btn" type="button" onClick={() => eng()?.tilt()}>
+              <svg {...SVG} strokeWidth={2} strokeLinejoin="round"><path d="M4 9V5a1 1 0 0 1 1-1h4M15 4h4a1 1 0 0 1 1 1v4M20 15v4a1 1 0 0 1-1 1h-4M9 20H5a1 1 0 0 1-1-1v-4" /></svg>
+              ทั้งผัง
+            </button>
+            <button className="m3d-btn" type="button" aria-pressed={view.top} onClick={() => (view.top ? eng()?.tilt() : eng()?.top())}>
+              <svg {...SVG} strokeWidth={2}><rect x="4" y="4" width="16" height="16" rx="2" /><path d="M4 12h16M12 4v16" /></svg>
+              มุมบน
+            </button>
+          </div>
+          <div className="m3d-side" data-hud="">
+            <button className="m3d-btn ic" type="button" aria-label="ซูมเข้า" onClick={() => eng()?.zoomBy(1.6)}>
+              <svg {...SVG} strokeWidth={2.4}><path d="M12 5v14M5 12h14" /></svg>
+            </button>
+            <button className="m3d-btn ic" type="button" aria-label="ซูมออก" onClick={() => eng()?.zoomBy(1 / 1.6)}>
+              <svg {...SVG} strokeWidth={2.4}><path d="M5 12h14" /></svg>
+            </button>
+            <button className="m3d-btn ic" type="button" aria-label="หมุนซ้าย 45 องศา" onClick={() => eng()?.rotateBy(45)}>
+              <svg {...SVG} strokeWidth={2.2} strokeLinejoin="round"><path d="M4 12a8 8 0 1 0 2.4-5.7" /><path d="M4 4v4.5h4.5" /></svg>
+            </button>
+            <button className="m3d-btn ic" type="button" aria-label="หมุนขวา 45 องศา" onClick={() => eng()?.rotateBy(-45)}>
+              <svg {...SVG} strokeWidth={2.2} strokeLinejoin="round"><path d="M20 12a8 8 0 1 1-2.4-5.7" /><path d="M20 4v4.5h-4.5" /></svg>
+            </button>
+            <button className="m3d-btn m3d-home" type="button" hidden={!view.rotated} aria-label="หันกลับทิศเริ่มต้น" onClick={() => eng()?.home()}>
+              <svg {...SVG} strokeWidth={2.2} strokeLinejoin="round"><path d="M12 3v11" /><path d="M7.5 9.5L12 14l4.5-4.5" /><path d="M5 20h14" /></svg>
+              หันกลับ
+            </button>
+          </div>
+          <div className="m3d-hint" hidden={!hint || !!card} data-hud="">
+            {hintText}
+          </div>
+          {card && (
+            <div ref={cardRef} className="m3d-card" data-hud="" aria-live="polite">
+              {card}
+            </div>
+          )}
+          <p className="m3d-sr" id={srId}>
+            สีโต๊ะบอกความเต็ม เก้าอี้สีเข้มมีคนนั่งแล้ว ป้ายบนเก้าอี้บอกเลขที่นั่งและชื่อ ใช้ช่องค้นหาหรือรายการโต๊ะแทนผังได้
+          </p>
+        </div>
+      </div>
+    </div>
+  )
+}

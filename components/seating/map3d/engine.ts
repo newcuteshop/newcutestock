@@ -18,11 +18,15 @@
 //   · ไม่ดึงโฟกัสเอง ; คลิกเมาส์ที่ผัง = โฟกัสผัง (ไม่เลื่อนหน้า) ให้คีย์บอร์ดใช้ได้ ; มีโต๊ะของแขก = เปิดมาที่โต๊ะทุกความกว้าง (FitCtx.focus)
 //   · ปุ่ม "อยู่ตรงไหน" (setLandmark): หมุดสีน้ำเงิน + วงบนพื้นทุกจุดของประเภทนั้น เปิดหลังคาอาคารที่มีจุดนั้น แล้วขยับกล้องให้เห็นครบ
 //   · onFirstFrame: วาดเฟรมแรกแล้ว (ตัวกันหน้าเว็บดับซ้ำของหน้าแขกล้างธง)
+// - 09/12/2569 หน้าต่างเลือกโต๊ะของหลังร้าน (PickViewer — บอส "กดเลือกตามที่นั่งได้เลย") ส่ง pick มา (ไม่ส่ง = ทุกอย่างแบบเดิม):
+//   · แตะ (นิ้วเดียว ขยับ < 8px ภายใน 0.5 วิ — ตัวแยกแตะ/ลากเดิม) = หาเก้าอี้/โต๊ะเองด้วย pickAt (เก้าอี้เป็นแถบรวม ไม่มี DOM ทีละตัว) → pick.onPick
+//   · setPick: สีโต๊ะตามความเต็ม + เก้าอี้ที่มีคน + วงโต๊ะที่เลือก (ชั้น <b class="g pkov"> ในโลก) + ป้าย "เลข ชื่อ" — ไม่สร้างฉากใหม่
+//   · focus(i): ขยับกล้องไปที่โต๊ะ (เปิดหลังคาอาคารของโต๊ะนั้น) ; cam(): มุมกล้องตอนนี้ — เปิดหน้าต่างใหม่ส่ง cam กลับมา = มุมเดิม
 import {
   clampState, cullOff, defYaw, fitAllZ, hiddenSides, INLINE_PAD, landmarkBuildings, landmarkCam, landmarkHits, landmarkLabels, landmarkRingHtml,
-  layoutLabels, levelsFor, mineCam, openCam, perspOf, pickLevel, project, roofCss, safePad, tiltCam, topCam, unproject, viewModes, xrayBuildings,
-  yawOff, zMaxFor,
-  type Box, type Cam, type FitCtx, type Frame, type LabelRt, type MineRt, type Scene3d,
+  layoutLabels, levelsFor, mineCam, openCam, perspOf, pickAt, PICK_CHAIR_Z, pickFocusCam, pickLevel, pickOverlayHtml, project, roofCss, safePad, tiltCam, topCam,
+  unproject, viewModes, xrayBuildings, yawOff, zMaxFor,
+  type Box, type Cam, type FitCtx, type Frame, type LabelRt, type MineRt, type PickChair, type PickHit, type PickMarks, type Scene3d,
 } from '@/lib/seatingMap3d'
 import { judgeTouchList, OUTSIDE_JOIN_MS, type TouchPt } from '@/lib/seatingPanZoomCore'
 
@@ -49,6 +53,10 @@ export interface EngineOpts {
   landmark?: string | null
   /** วาดเฟรมแรกเสร็จ */
   onFirstFrame?: () => void
+  /** หน้าต่างเลือกโต๊ะ (ดูหัวไฟล์) — แตะ = pickAt แทนข้อความ onTap */
+  pick?: { chairs: readonly PickChair[]; onPick: (hit: PickHit | null) => void }
+  /** มุมกล้องตอนเปิด (หน้าต่างเลือกโต๊ะเปิดซ้ำ = มุมเดิม) ; ไม่ส่ง = มุมเริ่มต้น */
+  cam?: Cam | null
 }
 export interface Engine {
   zoomBy(f: number): void
@@ -61,6 +69,12 @@ export interface Engine {
   hudChanged(): void
   /** ปุ่ม "อยู่ตรงไหน": เน้นทุกจุดของประเภทนั้นแล้วขยับกล้องให้เห็นครบ ; null = เลิกเน้น (กล้องอยู่ที่เดิม) ; ค่าเดิม = ไม่ทำอะไร */
   setLandmark(key: string | null): void
+  /** หน้าต่างเลือกโต๊ะ: สีโต๊ะ/เก้าอี้ที่มีคน/โต๊ะที่เลือก/ป้าย (เขียนชั้นเพิ่มใหม่ทั้งชั้น) */
+  setPick(m: PickMarks): void
+  /** หน้าต่างเลือกโต๊ะ: กล้องไปที่โต๊ะ i (bottom = ความสูงการ์ดที่ทับล่างผัง px) */
+  focus(i: number, bottom?: number): void
+  /** มุมกล้องตอนนี้ */
+  cam(): Cam
   destroy(): void
 }
 
@@ -144,6 +158,8 @@ export function createEngine(o: EngineOpts): Engine {
   // ----- จุด "อยู่ตรงไหน" ที่เลือก (หมุด + วงบนพื้น — สร้างตอนเลือก ถอดตอนเลิก) -----
   let LM: { key: string; lbs: LbEl[]; blds: number[]; hide: Set<number>; ring: HTMLElement } | null = null
   let lmKey: string | null = null
+  // ----- หน้าต่างเลือกโต๊ะ: ชั้นสี/เก้าอี้ที่มีคน (ov) + ป้าย "เลข ชื่อ" + โต๊ะที่เลือก (สร้างตอน setPick ครั้งแรก) -----
+  let PK: { ov: HTMLElement; lbs: LbEl[]; focus: number } | null = null
   function pinEl(cls: string, text: string): HTMLElement {
     const el = document.createElement('div')
     el.className = 'm3d-pin ' + cls
@@ -156,6 +172,7 @@ export function createEngine(o: EngineOpts): Engine {
   function measureLabels(codesOnly = false): void {
     for (const l of LB) { if (codesOnly && l.spec.kind !== 'code') continue; l.w = l.el.offsetWidth; l.h = l.el.offsetHeight }
     if (LM && !codesOnly) for (const l of LM.lbs) { l.w = l.el.offsetWidth; l.h = l.el.offsetHeight }
+    if (PK && !codesOnly) for (const l of PK.lbs) { l.w = l.el.offsetWidth; l.h = l.el.offsetHeight }
     if (MINE && !codesOnly) { MINE.w = MINE.pill.offsetWidth; MINE.h = MINE.pill.offsetHeight }
   }
 
@@ -208,6 +225,7 @@ export function createEngine(o: EngineOpts): Engine {
     setCls('rf', roofOn); setCls('cut', m.cut); setCls('lod0', lod0)
     const xr = xrayBuildings(scene, S, f, Pv, roofOn, XR)
     if (roofOn && LM) for (const b of LM.blds) xr.add(b) // อาคารที่มีจุดที่เลือก = เปิดหลังคา
+    if (roofOn && PK && PK.focus >= 0 && (scene.bldOf[PK.focus] ?? -1) >= 0) xr.add(scene.bldOf[PK.focus]) // อาคารของโต๊ะที่เลือก
     XR.forEach(i => { if (!xr.has(i)) setCls('x' + i, false) })
     xr.forEach(i => { if (!XR.has(i)) setCls('x' + i, true) })
     XR = xr
@@ -226,7 +244,8 @@ export function createEngine(o: EngineOpts): Engine {
     placeLabels(Pv)
   }
   function placeLabels(Pv: number): void {
-    const all = LM ? LB.concat(LM.lbs) : LB
+    let all = LM ? LB.concat(LM.lbs) : LB
+    if (PK && PK.lbs.length) all = all.concat(PK.lbs)
     layoutLabels(scene, all, MINE, { st: S, f: frame(), Pv, roofOn, lod0, xray: XR, hud: hudRects(), hideObj: LM ? LM.hide : undefined })
     for (const l of all) {
       if (l.on) {
@@ -528,6 +547,12 @@ export function createEngine(o: EngineOpts): Engine {
     animateTo(st, 180)
   })
   function onTap(cx: number, cy: number): void {
+    if (o.pick) {
+      // หน้าต่างเลือกโต๊ะ: เก้าอี้/โต๊ะจากการฉายจุดลงจอ (ไกล/มุมบน เก้าอี้แบนบนพื้น) ; โต๊ะใต้หลังคาที่ปิดอยู่แตะไม่ได้
+      const r = stage.getBoundingClientRect()
+      o.pick.onPick(pickAt(scene, o.pick.chairs, S, frame(), cx - r.left, cy - r.top, { hidden: bi => roofOn && !XR.has(bi), chairZ: lod0 ? 0 : PICK_CHAIR_Z }))
+      return
+    }
     // ชิ้นที่แตะ: ไล่ทุกชั้นใต้นิ้ว เลือกโต๊ะก่อน แล้วจึงของอื่น อาคาร และพื้นโซน
     const rank = (t: string): number => (t === 'table' ? 0 : t === 'zone' ? 3 : t === 'building' ? 2 : 1)
     let best = -1
@@ -568,6 +593,40 @@ export function createEngine(o: EngineOpts): Engine {
     return landmarkCam(scene, idx, ctx(), S)
   }
 
+  // ----- หน้าต่างเลือกโต๊ะ (pick) -----
+  /** เขียนชั้นสี/เก้าอี้ที่มีคน/วงโต๊ะที่เลือกใหม่ + ป้ายใหม่ + ขอบ/พื้นป้ายรหัสโต๊ะตามสีความเต็ม */
+  function applyPick(m: PickMarks): void {
+    if (!o.pick) return
+    if (!PK) {
+      const ov = document.createElement('b')
+      ov.className = 'g pkov'
+      world.appendChild(ov)
+      PK = { ov, lbs: [], focus: -1 }
+    }
+    PK.ov.innerHTML = pickOverlayHtml(scene, o.pick.chairs, m)
+    for (const l of PK.lbs) l.el.remove()
+    const lbs: LbEl[] = []
+    for (const spec of m.labels) {
+      const el = document.createElement('div')
+      el.className = 'm3d-lb ' + spec.kind
+      el.textContent = spec.text
+      labelsEl.appendChild(el)
+      lbs.push({ spec, el, w: 0, h: 0, on: false, x: 0, y: 0, alt: -1, tf: '', shown: false })
+    }
+    for (const l of lbs) { l.w = l.el.offsetWidth; l.h = l.el.offsetHeight }
+    PK.lbs = lbs
+    PK.focus = m.focus
+    const tint = new Map(m.tables.map(t => [t.i, t]))
+    for (const l of LB) {
+      if (l.spec.kind !== 'code') continue
+      const t = tint.get(l.spec.i)
+      l.el.style.background = t ? t.fill : ''
+      l.el.style.borderColor = t ? t.rim : ''
+    }
+    HUD = null
+    invalidate()
+  }
+
   // ----- เริ่ม -----
   resize()
   measureLabels()
@@ -578,6 +637,7 @@ export function createEngine(o: EngineOpts): Engine {
     const cam = applyLandmark(o.landmark)
     if (cam) Object.assign(S, cam)
   }
+  if (o.cam) Object.assign(S, { tx: o.cam.tx, ty: o.cam.ty, Z: o.cam.Z, yaw: o.cam.yaw, tilt: o.cam.tilt })
   clamp(S)
   BAKE = pickLevel(S.Z, 0, LEVELS)
   world.style.setProperty('--m', BAKE + 'px')
@@ -635,6 +695,14 @@ export function createEngine(o: EngineOpts): Engine {
     hl: () => scene.hl,
     lm: () => (LM ? { key: LM.key, pins: LM.lbs.filter(l => l.on).map(l => l.spec.text), all: LM.lbs.map(l => l.spec.text), blds: LM.blds.slice(), xray: Array.from(XR) } : null),
     outside: () => Array.from(ptrs.values()).filter(p => p.out).length,
+    // หน้าต่างเลือกโต๊ะ: จุดบนจอของเก้าอี้ (สำหรับแตะในชุดทดสอบ QA) + ป้ายที่เห็น
+    chairXY: (i: number, key: string) => {
+      const c = o.pick?.chairs.find(q => q.i === i && q.key === key)
+      const p = c && project(c.x, c.y, lod0 ? 0 : PICK_CHAIR_Z, S, frame())
+      const sr = stage.getBoundingClientRect()
+      return p ? { x: p.x + sr.left, y: p.y + sr.top, s: p.s } : null
+    },
+    pick: () => (PK ? { focus: PK.focus, labels: PK.lbs.filter(l => l.on).map(l => l.spec.text), all: PK.lbs.length } : null),
     set: (st: Partial<Cam>) => { Object.assign(S, st); clamp(S); invalidate() },
     goMine: () => { const m = mineCam(scene, S, frame(), Z_MAX); if (m) animateTo(m, 0) },
     bake: () => { BAKE = pickLevel(S.Z, BAKE, LEVELS); world.style.setProperty('--m', BAKE + 'px'); invalidate(); return BAKE },
@@ -664,6 +732,12 @@ export function createEngine(o: EngineOpts): Engine {
       if (cam) animateTo(cam, 520)
       else invalidate()
     }),
+    setPick: guard((m: PickMarks) => applyPick(m)),
+    focus: guard((i: number, bottom?: number) => {
+      const c = pickFocusCam(scene, o.pick ? o.pick.chairs : [], i, ctx(), S, Z_MAX, bottom)
+      if (c) { interact(); animateTo(c, 520) }
+    }),
+    cam: () => ({ tx: S.tx, ty: S.ty, Z: S.Z, yaw: S.yaw, tilt: S.tilt }),
     destroy() {
       dead = true
       cancelAnimationFrame(raf)
@@ -678,6 +752,7 @@ export function createEngine(o: EngineOpts): Engine {
       }
       outside.clear()
       LM = null
+      PK = null
       stage.removeEventListener('pointerdown', onDown)
       stage.removeEventListener('pointermove', onMove)
       stage.removeEventListener('pointerup', onUp)

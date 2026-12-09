@@ -1,6 +1,7 @@
 'use client'
 // ===== ร้านผังงานแต่ง (แท็บแขก): แถบแจ้งหลังจัดโต๊ะ + ปุ่ม "ย้อนกลับ" (และ "เลือกที่นั่ง" เมื่อโต๊ะมีเลขที่นั่ง) — 08/12/2569 =====
 // หายเองใน 8 วินาที (ข้อความใหม่ = นับใหม่) ; raised = มีแถบเลือกหลายรายการอยู่ล่างจอ → ยกขึ้นไม่ให้ทับ
+// 09/12/2569 จอแคบ (390px) + ปุ่ม 2 ปุ่ม: ข้อความเคยถูกบีบเหลือตัวอักษรละบรรทัด → ข้อความกว้างอย่างน้อย 10rem ปุ่มขึ้นบรรทัดใหม่แทน
 import { useEffect } from 'react'
 import clsx from 'clsx'
 import { Armchair, Check, Undo2, X } from 'lucide-react'
@@ -32,7 +33,7 @@ export default function ActionToast({ value, onClose, raised }: { value: ActionT
     >
       <div className="toast-ok pointer-events-auto !max-w-xl flex-wrap !py-2">
         <span className="toast-icon"><Check size={18} strokeWidth={2.4} aria-hidden="true" /></span>
-        <span className="min-w-0 flex-1 break-words">{value.text}</span>
+        <span className="min-w-[10rem] flex-1 break-words">{value.text}</span>
         <span className="flex shrink-0 items-center gap-1">
           {value.seat && (
             <button type="button" className="btn-secondary min-h-[44px] !px-3" onClick={() => { value.seat?.(); onClose() }}>

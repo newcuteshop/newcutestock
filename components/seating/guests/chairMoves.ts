@@ -3,9 +3,10 @@
 // - โต๊ะปลายทางที่เปิดเลขที่นั่ง: กันเก้าอี้ของแขกที่นั่งอยู่แล้ว (และไม่ได้ย้ายออก) → แขกที่ย้ายเข้าได้เก้าอี้ติดกันตามลำดับ
 // - ย้ายภายในโต๊ะเดิม / โต๊ะไม่มีเลขที่นั่ง / เอาออกจากโต๊ะ = ไม่แตะ (เซิร์ฟเวอร์ล้างที่นั่งเองเมื่อเปลี่ยนโต๊ะ)
 // - เก้าอี้ของกลุ่มที่ไม่ต้องใช้ที่นั่งแล้ว (ตอบไม่มา/รอตรวจ/เด็กไม่นับ) = ว่าง — เซิร์ฟเวอร์คืนเก้าอี้ตัวที่ถูกเลือกให้เอง
+// - 09/12/2569 แตะเก้าอี้ว่างในผัง 3 มิติของหน้าต่างเลือกโต๊ะ = withChairsFrom (เริ่มที่เก้าอี้ที่แตะ)
 import type { LayoutDoc, LayoutItem, SeatNeedInput, SeatParty } from '@/lib/seating'
 import { partyNeed } from '@/lib/seating'
-import { chairsText, hasSeatNumbers, planChairs } from '@/lib/seatingChairs'
+import { chairsText, hasSeatNumbers, planChairs, seatLabel, suggestChairsFrom, validChairs } from '@/lib/seatingChairs'
 import type { AssignMove } from './useAssign'
 
 export function tableItemOf(doc: LayoutDoc | null | undefined, tableId: string | null | undefined): LayoutItem | null {
@@ -48,6 +49,42 @@ export function withSuggestedChairs(
       if (pick && pick.length > 0) m.chairs = pick
     }
   }
+  return out
+}
+
+/**
+ * 09/12/2569 แตะเก้าอี้ในผัง 3 มิติของหน้าต่างเลือกโต๊ะ: แขกที่จัด (1 รายชื่อ / ทั้งกลุ่ม / ที่เลือกไว้) ได้เก้าอี้ติดกัน "เริ่มที่เก้าอี้ที่แตะ"
+ * - โต๊ะไม่มีเลขที่นั่ง / รหัสเก้าอี้ไม่มีเลขในโต๊ะนี้ = withSuggestedChairs แบบเดิม (จัดลงโต๊ะ ระบบเลือกที่นั่งให้)
+ * - กันเก้าอี้ของแขกคนอื่นที่นั่งโต๊ะนี้ (ไม่ได้ย้าย และยังใช้ที่นั่ง) ; แขกที่จัดซึ่งนั่งโต๊ะนี้อยู่แล้ว = เปลี่ยนเก้าอี้ใหม่ตามที่แตะ (เก้าอี้เดิมของเขาว่าง)
+ * - แบ่งเก้าอี้ตามลำดับรายชื่อ คนละ partyNeed ตัว (suggestChairsFrom) ; กลุ่มที่ไม่ใช้ที่นั่ง (ตอบไม่มา/รอตรวจ/เด็กไม่นับ) ไม่ได้เก้าอี้
+ * - ว่างไม่พอ = ได้เท่าที่ว่าง (คนท้ายๆ ได้น้อยกว่า/ไม่ได้ — ผู้เรียกแจ้ง "ที่นั่งไม่พอ") ; ไม่ทับเก้าอี้ของใคร
+ */
+export function withChairsFrom(
+  doc: LayoutDoc | null | undefined,
+  parties: readonly SeatParty[],
+  moves: readonly AssignMove[],
+  kidsTakeSeat: boolean,
+  tableId: string,
+  startKey: string,
+): AssignMove[] {
+  const item = tableItemOf(doc, tableId)
+  if (!item || !hasSeatNumbers(item) || seatLabel(item, startKey) === null) return withSuggestedChairs(doc, parties, moves, kidsTakeSeat)
+  const byId = new Map(parties.map(p => [p.id, p]))
+  const moving = new Set(moves.map(m => m.party_id))
+  const out = moves.map(m => ({ ...m }))
+  const taken = new Set<string>()
+  for (const p of parties) {
+    if (p.table_id === tableId && !moving.has(p.id) && partyNeed(p, kidsTakeSeat) > 0) for (const k of validChairs(item, p.chairs)) taken.add(k)
+  }
+  const incoming = out.filter(m => m.table_id === tableId && m.chairs === undefined)
+  const needs = incoming.map(m => { const p = byId.get(m.party_id); return p ? partyNeed(p, kidsTakeSeat) : 0 })
+  const pick = suggestChairsFrom(item, taken, startKey, needs.reduce((s, n) => s + n, 0))
+  let k = 0
+  incoming.forEach((m, i) => {
+    if (needs[i] <= 0) return
+    m.chairs = pick.slice(k, k + needs[i])
+    k += needs[i]
+  })
   return out
 }
 

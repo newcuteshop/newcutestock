@@ -6,21 +6,40 @@
 // - "แนะนำ" ด้านบน (guestUx.suggestTables): ตามไฟล์ > กลุ่มเดียวกัน > ฝ่ายเดียวกัน > ความสำคัญเดียวกัน > เติมโต๊ะให้เต็มพอดี > โต๊ะว่าง
 // - รายชื่อที่อยู่ในกลุ่ม → เลือก "ทั้งกลุ่ม (N คน)" ได้ (คนในกลุ่มที่ยังไม่มีโต๊ะ)
 // - โต๊ะที่นั่งไม่พอยังแตะได้ → ระบบถามก่อนจัดเกิน (OverCapacityDialog เดิม) ; โต๊ะมีเลขที่นั่ง = ระบบเลือกเก้าอี้ติดกันให้ (เลือกเองได้ทีหลัง)
+// 09/12/2569 บอส: "ตอนกดเลือกโต๊ะให้เด้งเป็นป็อปอัพผัง 3D ขึ้นมาครับ แล้วกดเลือกตามที่นั่งได้เลย แล้วก็แสดงด้วยว่าที่นั่งนั้นมีชื่อใครแล้วบ้าง"
+// - เปิดมาเป็นผัง 3 มิติ (TablePick3d → map3d/PickViewer) ; ปุ่ม "ผัง 3D / รายการ" สลับได้ จำไว้ในเครื่อง ; ใช้ผังไม่ได้ = รายการเดิมเงียบๆ (ไม่มีปุ่ม)
+//   แบบ "รายการ" ทำงานเหมือนเดิมทุกอย่าง
+// - ในผัง: สีโต๊ะ = ความเต็มชุดเดียวกับรายการ (ไม่นับคนที่กำลังย้าย) · เก้าอี้สีเข้ม = มีคนแล้ว · ป้าย "เลข ชื่อ" (โต๊ะที่เลือกเห็นเสมอ / โต๊ะอื่นเมื่อซูมใกล้)
+//   · แตะเก้าอี้ว่าง (โต๊ะมีเลขที่นั่ง) = จัดลงโต๊ะนั้นทันที เริ่มที่เก้าอี้ที่แตะ (withChairsFrom — กลุ่ม N คนได้เก้าอี้ติดกัน N ตัว ไม่ทับใคร)
+//   · แตะเก้าอี้ที่มีคนแล้ว = การ์ดบอกเลขที่นั่ง + ชื่อ (ไม่ย้ายใคร) · แตะโต๊ะ = กล้องไปที่โต๊ะ + การ์ด "ใครนั่งที่ไหน" + ปุ่มจัดแบบเลือกที่นั่งให้อัตโนมัติ
+//   · โต๊ะไม่มีเลขที่นั่ง: แตะเก้าอี้ = จัดลงโต๊ะ (แบบเดิม) · โต๊ะแนะนำ / พิมพ์รหัส+Enter = กล้องไปที่โต๊ะนั้น (ยังไม่จัด)
+//   · งานล็อก (เก็บถาวร/ลบข้อมูลส่วนตัว) = ดูอย่างเดียว ; ทุกการจัดผ่าน onPick → GuestsTab.runAssign (โทสต์ย้อนกลับ + ถามก่อนจัดเกินเหมือนเดิม)
 import { useMemo, useState } from 'react'
 import clsx from 'clsx'
-import { Armchair, Lock, MoveRight, Search, Sparkles, UserMinus, X } from 'lucide-react'
+import { Armchair, Box, List, Lock, MoveRight, Search, Sparkles, UserMinus, X } from 'lucide-react'
 import DialogShell from '@/components/rental/booking/DialogShell'
 import { ICON, ICON_SM } from '@/components/theme/icons'
 import { partyNeed, type SeatParty } from '@/lib/seating'
+import { chairsInLabelOrder, chairsText, seatLabel, validChairs } from '@/lib/seatingChairs'
 import { fileTableCodes } from '@/lib/seatingFileCode'
-import { STATE_STYLE } from '@/lib/seatingTheme'
+import { FILL_STATES, STATE_STYLE } from '@/lib/seatingTheme'
 import { useSeatEvent } from '@/components/seating/store/EventStore'
+import type { PickTableMark, PickTarget } from '@/components/seating/map3d/types'
+import { distinctShortNames } from './ChairPickerDialog'
+import { tableItemOf } from './chairMoves'
 import {
   commonValue, countText, fillKey, fillPct, filterTables, groupMoveIds, peopleOf, suggestTables, tableOccupancy,
   zoneGroups, zoneTitle, type Suggestion,
 } from './guestUx'
 import { partyLabel } from './partyBits'
+import TablePick3d, { pick3dAvailable, savedPickView, savePickView, type PickView } from './TablePick3d'
 import type { TableInfo, TableInfoSet } from './TableButton'
+
+/** สีเดียวกับในผัง: PICK_COLOR (โต๊ะที่เลือก) / PICK_TAKEN (เก้าอี้มีคน) ของ lib/seatingMap3d.ts — ไม่ import ไฟล์ฉากทั้งไฟล์มาที่นี่ (ชุดทดสอบเทียบให้) */
+export const PICK_COLOR_UI = '#1D4ED8'
+export const PICK_TAKEN_UI = '#3F3F46'
+
+type SeatsAt = { list: SeatParty[]; chairs: Map<string, SeatParty> }
 
 export default function TablePicker({
   ids, prio, info, onPick, onClose, locked,
@@ -29,7 +48,8 @@ export default function TablePicker({
   ids: readonly string[]
   prio: ReadonlyMap<string, string>
   info: TableInfoSet
-  onPick: (ids: string[], tableId: string | null) => void
+  /** startChair (ผัง 3 มิติ) = แตะเก้าอี้ว่างตัวนี้ → เก้าอี้ติดกันเริ่มที่ตัวนี้ */
+  onPick: (ids: string[], tableId: string | null, startChair?: string) => void
   onClose: () => void
   locked: boolean
 }) {
@@ -37,6 +57,13 @@ export default function TablePicker({
   const kts = event?.kids_take_seat ?? true
   const [scope, setScope] = useState<'one' | 'group'>('one')
   const [query, setQuery] = useState('')
+  // ผัง 3 มิติ: ใช้ได้ไหม (นอกเบราว์เซอร์/ไม่รองรับ/พังแล้ว = ไม่ได้ → รายการ) + แบบที่เลือกไว้ล่าสุด
+  const [can3d, setCan3d] = useState(() => pick3dAvailable())
+  const [view, setViewState] = useState<PickView>(() => (can3d ? savedPickView() : 'list'))
+  const mode: PickView = can3d && event ? view : 'list'
+  const [sel, setSel] = useState<PickTarget | null>(null)
+  const [focus, setFocus] = useState<string | null>(null)
+  const [fly, setFly] = useState(0)
   const base = useMemo(() => ids.map(id => partiesById.get(id)).filter((p): p is SeatParty => !!p), [ids, partiesById])
   const single = base.length === 1 ? base[0] : null
   const groupIds = useMemo(() => (single?.group_id ? groupMoveIds(single, parties) : []), [single, parties])
@@ -82,10 +109,74 @@ export default function TablePicker({
   const zones = useMemo(() => zoneGroups(matches), [matches])
   const onlyCurrent = calc.current.size === 1 ? Array.from(calc.current)[0] : null
 
+  // ----- ผัง 3 มิติ: ใครนั่งเก้าอี้ไหน (ต่อโต๊ะ) + สีความเต็ม -----
+  const layout = event?.layout ?? null
+  const seatsAt = useMemo(() => {
+    const m = new Map<string, SeatsAt>()
+    if (mode !== '3d' || !layout) return m
+    for (const p of parties) {
+      if (!p.table_id) continue
+      let e = m.get(p.table_id)
+      if (!e) { e = { list: [], chairs: new Map() }; m.set(p.table_id, e) }
+      e.list.push(p)
+      // ไม่ใช้ที่นั่งแล้ว (ตอบไม่มา/รอตรวจ/เด็กไม่นับ) = เก้าอี้ของเขานับเป็นว่าง (เหมือนตอนจัด — เซิร์ฟเวอร์คืนเก้าอี้ให้เอง)
+      if (partyNeed(p, kts) <= 0) continue
+      const item = tableItemOf(layout, p.table_id)
+      for (const k of validChairs(item, p.chairs)) if (!e.chairs.has(k)) e.chairs.set(k, p)
+    }
+    return m
+  }, [mode, layout, parties, kts])
+  const marks = useMemo(() => {
+    const out = new Map<string, PickTableMark>()
+    if (mode !== '3d' || !layout) return out
+    for (const t of info.list) {
+      const st = STATE_STYLE[fillKey(calc.fillEx.get(t.id) ?? 0, t.seats)]
+      const at = seatsAt.get(t.id)
+      const item = tableItemOf(layout, t.id)
+      const seats: { key: string; label: string; name: string; party: string }[] = []
+      if (at && item && t.numbered) {
+        const names = distinctShortNames(at.list)
+        at.chairs.forEach((p, key) => seats.push({ key, label: seatLabel(item, key) ?? key, name: names.get(p.id) ?? p.name, party: p.id }))
+      }
+      out.set(t.id, { fill: st.fill, rim: st.rim, seats })
+    }
+    return out
+  }, [mode, layout, info.list, calc.fillEx, seatsAt])
+
   function pick(tableId: string | null) {
     if (locked || moving.length === 0) return
     if (tableId && calc.current.size === 1 && calc.current.has(tableId) && moving.every(p => p.table_id === tableId)) return
     onPick(moving.map(p => p.id), tableId)
+  }
+  /** ผัง: จัดลงโต๊ะเริ่มที่เก้าอี้ว่างตัวนี้ (แขกที่นั่งโต๊ะนี้อยู่แล้ว = ย้ายไปเก้าอี้ใหม่) */
+  function pickChair(tableId: string, chair: string) {
+    if (locked || moving.length === 0) return
+    onPick(moving.map(p => p.id), tableId, chair)
+  }
+  function setView(v: PickView) {
+    setViewState(v)
+    savePickView(v)
+  }
+  function focusTable(id: string) {
+    setSel({ tableId: id, chair: null })
+    setFocus(id)
+    setFly(n => n + 1)
+  }
+  function onPick3d(hit: PickTarget | null) {
+    if (!hit) { setSel(null); return }
+    const t = info.byId.get(hit.tableId)
+    if (!t) { setSel(null); return }
+    if (hit.chair === null) { focusTable(hit.tableId); return }
+    if (!t.numbered) {
+      // โต๊ะไม่มีเลขที่นั่ง = แตะเก้าอี้คือแตะโต๊ะ (จัดลงโต๊ะแบบเดิม) ; งานล็อก/อยู่โต๊ะนี้แล้ว = ดูข้อมูลโต๊ะ
+      if (locked || moving.length === 0 || moving.every(p => p.table_id === hit.tableId)) focusTable(hit.tableId)
+      else pick(hit.tableId)
+      return
+    }
+    setFocus(hit.tableId)
+    // เก้าอี้มีคนแล้ว (รวมเก้าอี้ของรายชื่อที่กำลังจัดเอง) / งานล็อก = แสดงการ์ดอย่างเดียว ไม่ย้ายใคร
+    if (seatsAt.get(hit.tableId)?.chairs.has(hit.chair) || locked) { setSel(hit); return }
+    pickChair(hit.tableId, hit.chair)
   }
 
   const title = single ? `เลือกโต๊ะ — ${partyLabel(single)}` : `ย้าย ${base.length} รายชื่อไปโต๊ะ`
@@ -98,6 +189,26 @@ export default function TablePicker({
     </>
   )
 
+  const selTable = sel ? info.byId.get(sel.tableId) : undefined
+  const card = mode === '3d' && sel && selTable ? (
+    <PickCard
+      sel={sel}
+      t={selTable}
+      fill={calc.fillEx.get(sel.tableId) ?? 0}
+      need={calc.need}
+      seats={seatsAt.get(sel.tableId)}
+      item={layout ? tableItemOf(layout, sel.tableId) : null}
+      movingIds={new Set(moving.map(p => p.id))}
+      current={moving.length > 0 && moving.every(p => p.table_id === sel.tableId)}
+      locked={locked}
+      kts={kts}
+      onTable={id => setSel({ tableId: id, chair: null })}
+      onAssign={pick}
+      onChair={pickChair}
+      onClose={() => setSel(null)}
+    />
+  ) : null
+
   return (
     <DialogShell
       title={title}
@@ -107,7 +218,11 @@ export default function TablePicker({
       onClose={onClose}
       footer={
         <div className="flex flex-wrap items-center gap-2">
-          <p className="min-w-0 flex-1 text-xs text-gray-600">แตะโต๊ะ = จัดทันที · ย้อนกลับได้ที่แถบแจ้งด้านล่าง</p>
+          <p className="min-w-0 flex-1 text-xs text-gray-600">
+            {mode === '3d'
+              ? 'แตะเก้าอี้ว่าง = จัดลงที่นั่งนั้นทันที · แตะโต๊ะ = ดูว่าใครนั่ง · ย้อนกลับได้ที่แถบแจ้ง'
+              : 'แตะโต๊ะ = จัดทันที · ย้อนกลับได้ที่แถบแจ้งด้านล่าง'}
+          </p>
           {calc.seated && !locked && (
             <button type="button" className="btn-secondary" onClick={() => pick(null)}>
               <UserMinus {...ICON_SM} />
@@ -141,70 +256,309 @@ export default function TablePicker({
         </div>
       )}
 
-      <div className="relative">
-        <Search {...ICON_SM} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-gray-500" />
-        <input
-          type="search"
-          className="input pl-10"
-          placeholder="พิมพ์รหัสโต๊ะ เช่น A12"
-          aria-label="ค้นหาโต๊ะ"
-          autoComplete="off"
-          enterKeyHint="go"
-          value={query}
-          onChange={e => setQuery(e.target.value)}
-          onKeyDown={e => {
-            if (e.key === 'Enter' && q && matches.length > 0) {
-              e.preventDefault()
-              pick(matches[0].id)
-            }
-          }}
-        />
+      <div className="flex items-center gap-2">
+        <div className="relative min-w-0 flex-1">
+          <Search {...ICON_SM} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-gray-500" />
+          <input
+            type="search"
+            className="input pl-10"
+            placeholder="พิมพ์รหัสโต๊ะ เช่น A12"
+            aria-label="ค้นหาโต๊ะ"
+            autoComplete="off"
+            enterKeyHint="go"
+            value={query}
+            onChange={e => setQuery(e.target.value)}
+            onKeyDown={e => {
+              if (e.key === 'Enter' && q && matches.length > 0) {
+                e.preventDefault()
+                // ผัง: กล้องไปที่โต๊ะ (ยังไม่จัด) ; รายการ: จัดทันทีแบบเดิม
+                if (mode === '3d') focusTable(matches[0].id)
+                else pick(matches[0].id)
+              }
+            }}
+          />
+        </div>
+        {can3d && event && (
+          <div role="group" aria-label="แบบที่แสดง" className="flex shrink-0 gap-1">
+            <button type="button" className="chip-toggle !px-3" aria-pressed={mode === '3d'} onClick={() => setView('3d')}>
+              <Box {...ICON_SM} />
+              ผัง 3D
+            </button>
+            <button type="button" className="chip-toggle !px-3" aria-pressed={mode === 'list'} onClick={() => setView('list')}>
+              <List {...ICON_SM} />
+              รายการ
+            </button>
+          </div>
+        )}
       </div>
 
-      {!q && calc.suggestions.length > 0 && (
-        <section aria-label="โต๊ะแนะนำ" className="space-y-2">
-          <h4 className="flex items-center gap-1.5 text-sm font-semibold text-gray-900">
-            <Sparkles {...ICON_SM} className="text-brand-600" />
-            แนะนำ
-          </h4>
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-            {calc.suggestions.map(s => {
-              const t = info.byId.get(s.id)
-              if (!t) return null
-              return (
-                <Tile key={s.id} t={t} fill={calc.fillEx.get(t.id) ?? 0} need={calc.need} current={false} suggestion={s}
-                  disabled={locked} onPick={pick} />
-              )
-            })}
-          </div>
-        </section>
-      )}
-
-      {info.list.length === 0 ? (
-        <div className="empty-state">
-          <p className="empty-state-title">ยังไม่มีโต๊ะในผัง</p>
-          <p>เพิ่มโต๊ะในแท็บ &quot;ผัง&quot; ก่อน</p>
-        </div>
-      ) : zones.length === 0 ? (
-        <p className="py-4 text-center text-sm text-gray-600">ไม่พบโต๊ะ &quot;{q}&quot;</p>
-      ) : (
-        zones.map(z => (
-          <section key={z.zone} aria-label={zoneTitle(z.zone, info.zoneNames.get(z.zone))} className="space-y-2">
-            <h4 className="flex items-center gap-2 text-sm font-semibold text-gray-900">
-              <span aria-hidden="true" className="inline-block h-3 w-3 rounded-sm" style={{ backgroundColor: z.tables[0].colors.swatch }} />
-              {zoneTitle(z.zone, info.zoneNames.get(z.zone))}
-              <span className="text-xs font-normal text-gray-600">{z.tables.length} โต๊ะ</span>
-            </h4>
-            <div className="grid grid-cols-3 gap-2 sm:grid-cols-4 md:grid-cols-5">
-              {z.tables.map(t => (
-                <Tile key={t.id} t={t} fill={calc.fillEx.get(t.id) ?? 0} need={calc.need}
-                  current={onlyCurrent === t.id && moving.every(p => p.table_id === t.id)} disabled={locked} onPick={pick} />
-              ))}
+      {mode === '3d' && event ? (
+        <>
+          <TableChips
+            tables={q ? matches.slice(0, 12) : calc.suggestions.map(s => info.byId.get(s.id)).filter((t): t is TableInfo => !!t)}
+            suggestions={q ? null : calc.suggestions}
+            query={q}
+            fillEx={calc.fillEx}
+            need={calc.need}
+            focus={focus}
+            onFocus={focusTable}
+          />
+          {info.list.length === 0 ? (
+            <div className="empty-state">
+              <p className="empty-state-title">ยังไม่มีโต๊ะในผัง</p>
+              <p>เพิ่มโต๊ะในแท็บ &quot;ผัง&quot; ก่อน</p>
             </div>
-          </section>
-        ))
+          ) : (
+            <TablePick3d
+              doc={event.layout}
+              marks={marks}
+              focusId={focus}
+              fly={fly}
+              onPick={onPick3d}
+              card={card}
+              cardKey={sel ? `${sel.tableId}:${sel.chair ?? ''}` : ''}
+              onFail={() => { setCan3d(false); setSel(null) }}
+            />
+          )}
+          <MapLegend />
+        </>
+      ) : (
+        <>
+          {!q && calc.suggestions.length > 0 && (
+            <section aria-label="โต๊ะแนะนำ" className="space-y-2">
+              <h4 className="flex items-center gap-1.5 text-sm font-semibold text-gray-900">
+                <Sparkles {...ICON_SM} className="text-brand-600" />
+                แนะนำ
+              </h4>
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                {calc.suggestions.map(s => {
+                  const t = info.byId.get(s.id)
+                  if (!t) return null
+                  return (
+                    <Tile key={s.id} t={t} fill={calc.fillEx.get(t.id) ?? 0} need={calc.need} current={false} suggestion={s}
+                      disabled={locked} onPick={pick} />
+                  )
+                })}
+              </div>
+            </section>
+          )}
+
+          {info.list.length === 0 ? (
+            <div className="empty-state">
+              <p className="empty-state-title">ยังไม่มีโต๊ะในผัง</p>
+              <p>เพิ่มโต๊ะในแท็บ &quot;ผัง&quot; ก่อน</p>
+            </div>
+          ) : zones.length === 0 ? (
+            <p className="py-4 text-center text-sm text-gray-600">ไม่พบโต๊ะ &quot;{q}&quot;</p>
+          ) : (
+            zones.map(z => (
+              <section key={z.zone} aria-label={zoneTitle(z.zone, info.zoneNames.get(z.zone))} className="space-y-2">
+                <h4 className="flex items-center gap-2 text-sm font-semibold text-gray-900">
+                  <span aria-hidden="true" className="inline-block h-3 w-3 rounded-sm" style={{ backgroundColor: z.tables[0].colors.swatch }} />
+                  {zoneTitle(z.zone, info.zoneNames.get(z.zone))}
+                  <span className="text-xs font-normal text-gray-600">{z.tables.length} โต๊ะ</span>
+                </h4>
+                <div className="grid grid-cols-3 gap-2 sm:grid-cols-4 md:grid-cols-5">
+                  {z.tables.map(t => (
+                    <Tile key={t.id} t={t} fill={calc.fillEx.get(t.id) ?? 0} need={calc.need}
+                      current={onlyCurrent === t.id && moving.every(p => p.table_id === t.id)} disabled={locked} onPick={pick} />
+                  ))}
+                </div>
+              </section>
+            ))
+          )}
+        </>
       )}
     </DialogShell>
+  )
+}
+
+/** สถานะโต๊ะแบบเดียวกับการ์ดในรายการ */
+function tableStatus(t: TableInfo, fill: number, need: number, current: boolean): { text: string; short: number } {
+  const free = t.seats - fill
+  const short = Math.max(0, need - Math.max(0, free))
+  return { text: current ? 'อยู่โต๊ะนี้' : short > 0 ? `ไม่พอ ขาด ${short} ที่` : `ว่าง ${free} ที่`, short }
+}
+
+/** ผัง: โต๊ะแนะนำ / โต๊ะที่ตรงคำค้น เป็นแถวปุ่มเลื่อนข้าง — แตะ = กล้องไปที่โต๊ะ (ยังไม่จัด) */
+function TableChips({
+  tables, suggestions, query, fillEx, need, focus, onFocus,
+}: {
+  tables: readonly TableInfo[]
+  suggestions: readonly Suggestion[] | null
+  query: string
+  fillEx: ReadonlyMap<string, number>
+  need: number
+  focus: string | null
+  onFocus: (id: string) => void
+}) {
+  if (query && tables.length === 0) return <p className="text-sm text-gray-600">ไม่พบโต๊ะ &quot;{query}&quot;</p>
+  if (tables.length === 0) return null
+  const why = new Map((suggestions ?? []).map(s => [s.id, s.reasons]))
+  return (
+    <section aria-label={query ? 'โต๊ะที่ตรงคำค้น' : 'โต๊ะแนะนำ'} className="flex items-center gap-2 overflow-x-auto pb-1">
+      {!query && (
+        <span className="flex shrink-0 items-center gap-1 text-sm font-semibold text-gray-900">
+          <Sparkles {...ICON_SM} className="text-brand-600" />
+          แนะนำ
+        </span>
+      )}
+      {tables.map(t => {
+        const fill = fillEx.get(t.id) ?? 0
+        const st = STATE_STYLE[fillKey(fill, t.seats)]
+        const s = tableStatus(t, fill, need, false)
+        const reasons = why.get(t.id) ?? []
+        return (
+          <button
+            key={t.id}
+            type="button"
+            className="chip-toggle shrink-0 !gap-2 !px-3"
+            aria-pressed={focus === t.id}
+            aria-label={`โต๊ะ ${t.code}${t.title ? ` ${t.title}` : ''} · ${fill}/${t.seats} · ${s.text}${reasons.length ? ` · ${reasons.join(' · ')}` : ''} · แสดงในผัง`}
+            onClick={() => onFocus(t.id)}
+          >
+            <span aria-hidden="true" className="inline-block h-3 w-3 shrink-0 rounded-sm border-2" style={{ backgroundColor: st.fill, borderColor: st.rim }} />
+            <span className="font-bold">{t.code}</span>
+            <span className={clsx('text-xs', s.short > 0 ? 'font-semibold text-red-700' : 'opacity-80')}>{s.short > 0 ? `ขาด ${s.short}` : `ว่าง ${t.seats - fill}`}</span>
+          </button>
+        )
+      })}
+    </section>
+  )
+}
+
+/** คำอธิบายสีใต้ผัง (สีเดียวกับในผัง) */
+function MapLegend() {
+  return (
+    <ul aria-label="คำอธิบายสีในผัง" className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-gray-700">
+      {FILL_STATES.map(k => (
+        <li key={k} className="flex items-center gap-1.5">
+          <span aria-hidden="true" className="inline-block h-3 w-3 rounded-sm border-2" style={{ backgroundColor: STATE_STYLE[k].fill, borderColor: STATE_STYLE[k].rim }} />
+          โต๊ะ{STATE_STYLE[k].th}
+        </li>
+      ))}
+      <li className="flex items-center gap-1.5">
+        <span aria-hidden="true" className="inline-block h-3 w-3 rounded-full" style={{ backgroundColor: PICK_TAKEN_UI }} />
+        เก้าอี้มีคนแล้ว
+      </li>
+      <li className="flex items-center gap-1.5">
+        <span aria-hidden="true" className="inline-block h-3 w-3 rounded-full border-2" style={{ borderColor: PICK_COLOR_UI }} />
+        โต๊ะที่เลือก
+      </li>
+    </ul>
+  )
+}
+
+/** การ์ดในผัง: โต๊ะที่แตะ (ใครนั่งที่ไหน + จัดลงโต๊ะ) หรือเก้าอี้ที่แตะ (เลข + ชื่อ) */
+function PickCard({
+  sel, t, fill, need, seats, item, movingIds, current, locked, kts, onTable, onAssign, onChair, onClose,
+}: {
+  sel: PickTarget
+  t: TableInfo
+  fill: number
+  need: number
+  seats: SeatsAt | undefined
+  item: ReturnType<typeof tableItemOf>
+  movingIds: ReadonlySet<string>
+  current: boolean
+  locked: boolean
+  kts: boolean
+  onTable: (id: string) => void
+  onAssign: (id: string) => void
+  onChair: (id: string, chair: string) => void
+  onClose: () => void
+}) {
+  const st = STATE_STYLE[fillKey(fill, t.seats)]
+  const s = tableStatus(t, fill, need, current)
+  const people = (seats?.list ?? []).filter(p => partyNeed(p, kts) > 0)
+  const names = distinctShortNames(people)
+  const head = (
+    <div className="flex items-start gap-2">
+      <div className="min-w-0 flex-1">
+        <p className="text-base font-bold leading-snug text-gray-900">
+          โต๊ะ {t.code}
+          {t.title ? <span className="ml-1.5 text-sm font-normal text-gray-600">{t.title}</span> : null}
+        </p>
+        <p className="text-xs">
+          <span className="font-semibold tabular-nums" style={{ color: st.text }}>{fill}/{t.seats}</span>
+          <span className={clsx('ml-1.5', s.short > 0 && !current ? 'font-semibold text-red-700' : 'text-gray-600')}>{s.text}</span>
+        </p>
+      </div>
+      <button type="button" className="btn-icon btn-icon-plain -mr-2 -mt-1 shrink-0" aria-label="ปิดการ์ด" onClick={onClose}>
+        <X {...ICON_SM} />
+      </button>
+    </div>
+  )
+
+  // เก้าอี้ที่แตะ (มีคนแล้ว / งานล็อก)
+  if (sel.chair !== null && item) {
+    const who = seats?.chairs.get(sel.chair) ?? null
+    const label = seatLabel(item, sel.chair) ?? sel.chair
+    const range = who ? chairsText(item, who.chairs) : ''
+    return (
+      <div className="space-y-2">
+        {head}
+        <div className="rounded-lg border border-gray-200 bg-gray-50 px-3 py-2">
+          <p className="flex items-center gap-1.5 text-sm font-semibold text-gray-900">
+            <Armchair size={16} aria-hidden="true" className="shrink-0 text-gray-600" />
+            ที่นั่ง {label}{who ? '' : ' · ว่าง'}
+          </p>
+          {who && (
+            <p className="mt-0.5 text-sm text-gray-800">
+              {partyLabel(who)} · {peopleOf(who)} คน{range ? ` · ที่นั่ง ${range}` : ''}
+              {movingIds.has(who.id) && <span className="ml-1 font-semibold text-brand-700">(รายชื่อที่กำลังจัด)</span>}
+            </p>
+          )}
+          {who && !locked && <p className="mt-1 text-xs text-gray-600">ที่นั่งนี้มีคนแล้ว — ไม่ย้ายใคร แตะเก้าอี้ว่างเพื่อจัด</p>}
+        </div>
+        <button type="button" className="btn-secondary w-full" onClick={() => onTable(t.id)}>ดูทั้งโต๊ะ</button>
+      </div>
+    )
+  }
+
+  // ทั้งโต๊ะ: เลขที่นั่ง → ชื่อ (โต๊ะมีเลขที่นั่ง — เก้าอี้ว่างแตะจัดได้) หรือรายชื่อ (โต๊ะไม่มีเลข)
+  const order = item && t.numbered ? chairsInLabelOrder(item) : []
+  return (
+    <div className="space-y-2">
+      {head}
+      {order.length > 0 ? (
+        <ul aria-label={`ที่นั่งโต๊ะ ${t.code}`} className="grid grid-cols-3 gap-1.5 sm:grid-cols-5">
+          {order.map(k => {
+            const p = seats?.chairs.get(k) ?? null
+            const label = (item && seatLabel(item, k)) ?? k
+            if (p) {
+              return (
+                <li key={k} className={clsx('flex min-h-[44px] min-w-0 items-center gap-1 rounded-lg border px-2 py-1 text-xs',
+                  movingIds.has(p.id) ? 'border-brand-400 bg-brand-50' : 'border-gray-200 bg-gray-100')}>
+                  <span className="shrink-0 font-bold tabular-nums text-gray-900">{label}</span>
+                  <span className="min-w-0 truncate text-gray-800">{names.get(p.id) ?? p.name}</span>
+                </li>
+              )
+            }
+            return (
+              <li key={k}>
+                <button type="button" disabled={locked} onClick={() => onChair(t.id, k)}
+                  aria-label={`ที่นั่ง ${label} ว่าง · จัดลงที่นั่งนี้`}
+                  className="flex min-h-[44px] w-full min-w-0 items-center gap-1 rounded-lg border border-dashed bg-white px-2 py-1 text-left text-xs disabled:cursor-not-allowed disabled:opacity-60"
+                  style={{ borderColor: PICK_COLOR_UI, color: PICK_COLOR_UI }}>
+                  <span className="shrink-0 font-bold tabular-nums">{label}</span>
+                  <span className="min-w-0 truncate">ว่าง</span>
+                </button>
+              </li>
+            )
+          })}
+        </ul>
+      ) : people.length > 0 ? (
+        <p className="text-sm text-gray-800">{people.map(p => `${names.get(p.id) ?? p.name} (${peopleOf(p)})`).join(' · ')}</p>
+      ) : (
+        <p className="text-sm text-gray-600">ยังไม่มีใครนั่งโต๊ะนี้</p>
+      )}
+      {!locked && (
+        <button type="button" className="btn-primary w-full" disabled={current} onClick={() => onAssign(t.id)}>
+          {current ? 'อยู่โต๊ะนี้แล้ว' : t.numbered ? 'จัดลงโต๊ะนี้ (เลือกที่นั่งให้อัตโนมัติ)' : 'จัดลงโต๊ะนี้'}
+        </button>
+      )}
+    </div>
   )
 }
 

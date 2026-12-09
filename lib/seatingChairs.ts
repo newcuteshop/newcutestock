@@ -431,6 +431,65 @@ export function suggestChairs(item: ChairItem, taken: ReadonlySet<string>, n: nu
 }
 
 /**
+ * 09/12/2569 แตะเก้าอี้ในผัง 3 มิติของหน้าต่างเลือกโต๊ะ (บอส: "กดเลือกตามที่นั่งได้เลย") — เก้าอี้ว่าง n ตัวที่นั่งติดกัน "เริ่มที่ตัวที่แตะ"
+ * - เดินจากตัวที่แตะไปทางเพื่อนบ้านที่เลขมากกว่า (ลำดับติดกันเดียวกับ suggestChairs) จนเจอเก้าอี้ไม่ว่าง
+ * - ข้างหน้าไม่พอ = ถอยกลับในช่วงว่างเดียวกัน (ยังติดกัน และยังมีตัวที่แตะ) ; ช่วงว่างทั้งช่วงไม่พอ = ทั้งช่วง + ที่เหลือตาม suggestChairs
+ *   (ที่ว่างอื่นของโต๊ะเดียวกัน — ไม่ทับใคร) ; ว่างทั้งโต๊ะไม่พอ = ได้เท่าที่ว่าง (ผู้เรียกแจ้ง "ที่นั่งไม่พอ")
+ * - ตัวที่แตะไม่ว่าง / ไม่มีในโต๊ะ = suggestChairs แบบเดิม ; ผลเหมือนเดิมทุกครั้ง
+ */
+export function suggestChairsFrom(item: ChairItem, taken: ReadonlySet<string>, start: string, n: number): string[] {
+  if (!(n > 0)) return []
+  const { keys, cyclic } = adjacency(item)
+  const N = keys.length
+  const s = keys.indexOf(start)
+  if (s < 0 || taken.has(start)) return suggestChairs(item, taken, n)
+  const lab = item.seatno?.labels ?? {}
+  const at = (i: number): string | undefined => (cyclic ? keys[((i % N) + N) % N] : i >= 0 && i < N ? keys[i] : undefined)
+  const higher = (k: string | undefined): boolean =>
+    k !== undefined && lab[k] !== undefined && lab[start] !== undefined && seatLabelCompare(lab[k], lab[start]) > 0
+  const d = higher(at(s + 1)) ? 1 : higher(at(s - 1)) ? -1 : 1
+  const free = (k: string | undefined): k is string => k !== undefined && !taken.has(k)
+  const fwd: string[] = [start]
+  for (let i = 1; i < N; i++) {
+    const k = at(s + d * i)
+    if (!free(k)) break
+    fwd.push(k)
+  }
+  if (fwd.length >= n) return fwd.slice(0, n)
+  const back: string[] = []
+  for (let i = 1; fwd.length + back.length < N; i++) {
+    const k = at(s - d * i)
+    if (!free(k)) break
+    back.push(k)
+  }
+  const run = [...back.reverse(), ...fwd]
+  if (run.length >= n) return run.slice(run.length - n)
+  const rest = suggestChairs(item, new Set([...Array.from(taken), ...run]), n - run.length)
+  return [...run, ...rest]
+}
+
+/** รหัสเก้าอี้ชุดนี้นั่งติดกันเป็นช่วงเดียวไหม (ลำดับติดกันเดียวกับ suggestChairs) — 0–1 ตัว = ติดกัน ; รหัสที่ไม่มีในโต๊ะ = ไม่ติด */
+export function chairsContiguous(item: ChairItem, list: readonly string[]): boolean {
+  const ks = Array.from(new Set(list))
+  if (ks.length <= 1) return true
+  const { keys, cyclic } = adjacency(item)
+  const N = keys.length
+  const pos = new Set<number>()
+  for (const k of ks) {
+    const i = keys.indexOf(k)
+    if (i < 0) return false
+    pos.add(i)
+  }
+  if (pos.size === N) return true
+  let starts = 0
+  pos.forEach(i => {
+    const prev = i > 0 ? pos.has(i - 1) : cyclic && pos.has(N - 1)
+    if (!prev) starts++
+  })
+  return starts === 1
+}
+
+/**
  * วางที่นั่งให้แขกหลายกลุ่มที่โต๊ะเดียว (ลากลงโต๊ะ / จัดทั้งกลุ่ม / ให้ระบบจัดให้ / ปุ่ม "เรียงให้อัตโนมัติ")
  * rows เรียงตามลำดับที่ต้องการ ; keep = กลุ่มที่นั่งอยู่แล้วและไม่ย้าย (กันเก้าอี้ของเขาไว้) ; คืน id → รหัสเก้าอี้ (เฉพาะแถวที่ไม่ keep)
  */

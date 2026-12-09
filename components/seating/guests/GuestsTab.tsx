@@ -7,6 +7,7 @@
 // - เริ่มที่ "ยังไม่มีโต๊ะ" (WORK_FACETS) = คิวงานจัดที่นั่ง ; ไม่มีใครค้างแล้ว = เริ่มที่ทั้งหมด
 // - จัดโต๊ะจากแถว/จากที่เลือกไว้ผ่านหน้าต่างเดียวกัน (TablePicker) → แสดงผลทันที (optimistic) + แถบ "ย้อนกลับ"
 // - โต๊ะมีเลขที่นั่ง: ระบบเลือกที่นั่งติดกันให้ (withSuggestedChairs) ; อยากเลือกเอง = ปุ่ม "เลือกที่นั่ง" ในแถบแจ้ง
+// - 09/12/2569 หน้าต่างเลือกโต๊ะเปิดเป็นผัง 3 มิติ: แตะเก้าอี้ว่าง = runAssign(…, startChair) → เก้าอี้ติดกันเริ่มที่ตัวนั้น (withChairsFrom)
 // 09/12/2569 บอส "การค้นหาอยากได้แบบ Google Sheets จะได้รู้ว่าอยู่ตรงแถวไหน ไม่ใช่การกรองโชว์แค่ชื่อนั้น":
 // - คำค้นไม่กรองรายการ (แถว = ตัวกรอง + การเรียงเท่านั้น) — แถวที่ตรง = ไฮไลต์ ; "1 จาก N" + ▲ ▼ / Enter เลื่อนไปทีละรายการ ตามลำดับในรายการ
 // - พิมพ์เสร็จ (หยุด 0.3 วินาที) = ไปที่รายการแรกที่ตรงเอง ; ตรงแต่ตัวกรองซ่อน/อยู่ในรอตรวจ = บอกจำนวน + ปุ่มแสดงทุกรายชื่อ
@@ -15,7 +16,8 @@ import clsx from 'clsx'
 import { AlertTriangle, Armchair, CheckSquare, FilterX, List, Upload, UserPlus, Users } from 'lucide-react'
 import PageToast, { useToast } from '@/components/wedding/settings/PageToast'
 import { ICON_SM, ICON_XS } from '@/components/theme/icons'
-import type { SeatParty } from '@/lib/seating'
+import { partyNeed, type SeatParty } from '@/lib/seating'
+import { chairsContiguous, hasSeatNumbers } from '@/lib/seatingChairs'
 import { useSeatEvent } from '@/components/seating/store/EventStore'
 import ActionToast, { type ActionToastValue } from './ActionToast'
 import BulkBar from './BulkBar'
@@ -33,7 +35,7 @@ import RsvpSummary from './RsvpSummary'
 import AssignBoard from './AssignBoard'
 import TablePicker from './TablePicker'
 import { useTableInfo } from './TableButton'
-import { seatTextOf, withSuggestedChairs } from './chairMoves'
+import { seatTextOf, tableItemOf, withChairsFrom, withSuggestedChairs } from './chairMoves'
 import {
   ALL_FACETS, WORK_FACETS, countText, facetCounts, isUnseated, notePriority, peopleOf, sameFacets, undoMoves,
   type GuestFacets, type SeatSnap,
@@ -260,13 +262,20 @@ export default function GuestsTab(props: { active: boolean }): JSX.Element {
     openSub('list')
   }
 
-  /** จัด (หรือเอาออก) แล้วแจ้งพร้อมปุ่มย้อนกลับ — แถวขยับทันที ไม่สำเร็จ = กลับที่เดิม */
-  async function runAssign(ids: string[], tableId: string | null) {
+  /**
+   * จัด (หรือเอาออก) แล้วแจ้งพร้อมปุ่มย้อนกลับ — แถวขยับทันที ไม่สำเร็จ = กลับที่เดิม
+   * startChair (09/12/2569 แตะเก้าอี้ว่างในผัง 3 มิติของหน้าต่างเลือกโต๊ะ) = เก้าอี้ติดกันเริ่มที่ตัวนั้น (withChairsFrom) ;
+   *   ไม่ส่ง = ระบบเลือกให้แบบเดิม (withSuggestedChairs) ; ที่นั่งว่างไม่พอ/ไม่ติดกัน = บอกในแถบแจ้ง (ไม่ทับใคร)
+   */
+  async function runAssign(ids: string[], tableId: string | null, startChair?: string) {
     setPickFor(null)
     const moving = ids.map(id => partiesById.get(id)).filter((p): p is SeatParty => !!p)
     if (moving.length === 0 || locked) return
     const snaps: SeatSnap[] = moving.map(p => ({ party_id: p.id, table_id: p.table_id, chairs: p.chairs }))
-    const moves = withSuggestedChairs(ev.layout, parties, moving.map(p => ({ party_id: p.id, table_id: tableId })), ev.kids_take_seat)
+    const base = moving.map(p => ({ party_id: p.id, table_id: tableId }))
+    const moves = tableId && startChair
+      ? withChairsFrom(ev.layout, parties, base, ev.kids_take_seat, tableId, startChair)
+      : withSuggestedChairs(ev.layout, parties, base, ev.kids_take_seat)
     const out = await assign(moves, undefined, { optimistic: true })
     if (out !== 'applied') return
     const movedIds = new Set(moving.map(p => p.id))
@@ -275,11 +284,24 @@ export default function GuestsTab(props: { active: boolean }): JSX.Element {
     const who = moving.length === 1 ? moving[0].name : countText(moving.length, people)
     const t = tableId ? info.byId.get(tableId) : undefined
     const single = moving.length === 1 ? moving[0] : null
-    const seat = single && tableId ? seatTextOf(ev.layout, { table_id: tableId, chairs: moves[0].chairs ?? null }) : ''
+    const allChairs = moves.flatMap(m => m.chairs ?? [])
+    const seat = tableId && (single || startChair)
+      ? seatTextOf(ev.layout, { table_id: tableId, chairs: single ? moves[0].chairs ?? null : allChairs })
+      : ''
+    let note = ''
+    const item = tableId && startChair ? tableItemOf(ev.layout, tableId) : null
+    if (item && hasSeatNumbers(item)) {
+      const need = moving.reduce((s, p) => s + partyNeed(p, ev.kids_take_seat), 0)
+      if (allChairs.length < need) note = ` · ที่นั่งว่างไม่พอ ขาด ${need - allChairs.length} ที่`
+      else if (!chairsContiguous(item, allChairs)) note = ' · ที่นั่งไม่ติดกัน'
+    }
     const text = tableId
-      ? `จัด ${who} ลงโต๊ะ ${t?.code ?? codes.get(tableId) ?? ''}${seat ? ` · ที่นั่ง ${seat}` : ''} แล้ว`
+      ? `จัด ${who} ลงโต๊ะ ${t?.code ?? codes.get(tableId) ?? ''}${seat ? ` · ที่นั่ง ${seat}` : ''} แล้ว${note}`
       : `เอา ${who} ออกจากโต๊ะแล้ว`
+    const sameList = (a: readonly string[] | null | undefined, b: readonly string[] | null | undefined): boolean =>
+      (a ?? []).length === (b ?? []).length && (a ?? []).every((k, i) => k === (b ?? [])[i])
     const changed = snaps.some(s => s.table_id !== tableId)
+      || (!!startChair && moves.some(m => m.chairs !== undefined && !sameList(snaps.find(s => s.party_id === m.party_id)?.chairs, m.chairs)))
     actionKey.current += 1
     setAction({
       key: actionKey.current,
@@ -461,7 +483,7 @@ export default function GuestsTab(props: { active: boolean }): JSX.Element {
           ids={pickFor}
           prio={prio}
           info={info}
-          onPick={(ids, tableId) => void runAssign(ids, tableId)}
+          onPick={(ids, tableId, startChair) => void runAssign(ids, tableId, startChair)}
           onClose={() => setPickFor(null)}
           locked={locked}
         />
