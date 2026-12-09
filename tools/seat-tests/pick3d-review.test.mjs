@@ -246,6 +246,50 @@ export default async function (t) {
     t.ok(!v2.includes('ยังไม่เลือกที่นั่ง'), 'ทุกคนมีที่นั่งครบ = ไม่มีบรรทัดนี้')
   })
 
+  t.test('ข้อ 11 (09/12/2569 บอส: "C6 ครบ 4 คนแล้วนะตามที่นั่งทำไมถึงยังไม่เป็นสีแดง"): สีโต๊ะ/ตัวเลข = คนที่นั่งอยู่จริง (นับคนที่กำลังจัด) ; ว่าง/ขาด ยังไม่นับเขา', async () => {
+    const req = createRequire(path.join(t.repo, 'package.json'))
+    const React = req('react')
+    const { renderToStaticMarkup } = req('react-dom/server')
+    const h = React.createElement
+    const { PickCard } = await t.load('components/seating/guests/TablePicker.tsx')
+    const { tableInfoOf } = await t.load('components/seating/guests/TableButton.tsx')
+    const { STATE_STYLE } = await t.load('lib/seatingTheme.ts')
+    const b4 = { ...rb, id: 'tC6', seats: 4 }
+    const T4 = { ...b4, code: 'C6', seatno: C.defaultSeatNo(b4) }
+    const info = tableInfoOf({ room: { w: 20, d: 12 }, view_rot: 0, items: [T4] }).byId.get('tC6')
+    const four = ['ทดสอบ หนึ่ง', 'ทดสอบ สอง', 'ทดสอบ สาม', 'ทดสอบ สี่'].map((nm, i) => party(nm, { table_id: 'tC6', chairs: [`r${i + 1}`] }))
+    const chairs = new Map(four.map((p, i) => [`r${i + 1}`, p]))
+    const card = (o) => renderToStaticMarkup(h(PickCard, {
+      sel: { tableId: 'tC6', chair: null }, t: info, need: 1, item: T4, locked: false, kts: true,
+      onTable() {}, onAssign() {}, onChair() {}, onClose() {}, ...o,
+    }))
+    const count = (st, a, b) => new RegExp(`style="color:${STATE_STYLE[st].text}">${a}(<!-- -->)?/(<!-- -->)?${b}<`)
+    // คนที่ 1 กำลังถูกจัด (เปิดหน้าต่างเลือกโต๊ะจากแถวของเขา) — โต๊ะเดิมของเขามี 4 คนครบ
+    const html = card({ fill: 3, seated: 4, seats: { list: four, chairs }, movingIds: new Set([four[0].id]), current: true })
+    t.ok(count('full', 4, 4).test(html), 'การ์ด C6: "4/4" สีเต็ม (เดิม 3/4 สีว่าง เพราะหักคนที่กำลังจัดออก)')
+    t.ok(html.includes('อยู่โต๊ะนี้'), 'โต๊ะของคนที่กำลังจัด = "อยู่โต๊ะนี้"')
+    // ไม่ส่ง seated = ใช้ fill (ที่เรียกแบบเดิมได้ผลเดิม)
+    const old = card({ fill: 2, seats: { list: four.slice(0, 2), chairs: new Map() }, movingIds: new Set(), current: false })
+    t.ok(count('free', 2, 4).test(old), 'ไม่ส่ง seated = ใช้ fill')
+    // ย้ายทั้งกลุ่ม: คนหนึ่งนั่งโต๊ะนี้อยู่ (2 ที่) + อีกคนยังไม่มีโต๊ะ (3 ที่) → ไม่ใช่ "อยู่โต๊ะนี้"
+    // ตัวเลข "ใช้/ทั้งหมด" กับ "ว่าง N ที่" ต้องบวกกันได้พอดี ; "ขาด" คิดแบบที่เดิมของเขาว่างให้ตัวเอง
+    const b10 = { ...rb, id: 'tC9', seats: 10 }
+    const T10 = { ...b10, code: 'C9', seatno: C.defaultSeatNo(b10) }
+    const info10 = tableInfoOf({ room: { w: 20, d: 12 }, view_rot: 0, items: [T10] }).byId.get('tC9')
+    const grp = (fill, seated, need) => renderToStaticMarkup(h(PickCard, {
+      sel: { tableId: 'tC9', chair: null }, t: info10, item: T10, locked: false, kts: true,
+      onTable() {}, onAssign() {}, onChair() {}, onClose() {},
+      fill, seated, need, seats: { list: [], chairs: new Map() }, movingIds: new Set(), current: false,
+    }))
+    const g1 = grp(4, 6, 5)
+    t.ok(count('free', 6, 10).test(g1) && g1.includes('ว่าง 4 ที่') && !g1.includes('ขาด'), 'ย้ายทั้งกลุ่ม: "6/10 · ว่าง 4 ที่" (เดิม "6/10 · ว่าง 6 ที่" บวกเกิน 10)')
+    const g2 = grp(7, 9, 5)
+    t.ok(count('near', 9, 10).test(g2) && g2.includes('ไม่พอ ขาด 2 ที่'), 'ขาด = ต้องใช้ 5 − ว่างหลังคืนที่เดิม 3 = 2')
+    const src = t.readText('components/seating/guests/TablePicker.tsx')
+    t.ok(/fillKey\(fills\.get\(t\.id\)\?\.fill \?\? 0, t\.seats\)/.test(src), 'สีโต๊ะในผัง 3 มิติ = fills (คนที่นั่งอยู่จริง)')
+    t.ok(!/fillKey\((calc\.)?fillEx|fillKey\(fill,/.test(src), 'ไม่มีที่ไหนเอาความเต็มที่หักคนที่กำลังจัดไปทำสีโต๊ะ')
+  })
+
   // ---------------------------------------------------------------------------
   const items = [
     { id: 't0', type: 'table', shape: 'round', role: 'guest', x: 10, y: 10, w: 1.8, h: 1.8, rot: 0, seats: 10, code: 'A1' },

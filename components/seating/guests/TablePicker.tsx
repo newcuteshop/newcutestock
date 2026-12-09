@@ -2,14 +2,14 @@
 // ===== ร้านผังงานแต่ง (แท็บแขก): หน้าต่างเลือกโต๊ะแบบเร็ว — 08/12/2569 บอส "การจัดแขกลงโต๊ะต้องง่ายและสะดวก" =====
 // เปิดจากปุ่มโต๊ะในแถว (1 รายชื่อ) หรือแถบล่าง "ย้ายไปโต๊ะ…" (หลายรายชื่อ) — แตะโต๊ะครั้งเดียว = จัดทันที (ย้อนกลับได้ที่โทสต์)
 // - พิมพ์รหัส/ชื่อโต๊ะเพื่อกรอง (Enter = โต๊ะแรกที่ตรง) ; โต๊ะแบ่งตามโซน สีโซนเดียวกับเก้าอี้ในผัง
-// - ทุกโต๊ะมี "ใช้/ทั้งหมด" + แถบความเต็มสีเดียวกับผัง (ว่าง เขียว · ใกล้เต็ม อำพัน · เต็ม น้ำตาล · เกิน แดง) — ไม่นับคนที่กำลังย้าย
+// - ทุกโต๊ะมี "ใช้/ทั้งหมด" + แถบความเต็มสีเดียวกับผัง (ว่าง เขียว · ใกล้เต็ม อำพัน · เต็ม แดง · เกิน แดงเข้ม) — สี/ตัวเลขนับทุกคนที่นั่งอยู่ตอนนี้ ; "ว่าง/ขาด" ไม่นับคนที่กำลังย้าย (09/12/2569)
 // - "แนะนำ" ด้านบน (guestUx.suggestTables): ตามไฟล์ > กลุ่มเดียวกัน > ฝ่ายเดียวกัน > ความสำคัญเดียวกัน > เติมโต๊ะให้เต็มพอดี > โต๊ะว่าง
 // - รายชื่อที่อยู่ในกลุ่ม → เลือก "ทั้งกลุ่ม (N คน)" ได้ (คนในกลุ่มที่ยังไม่มีโต๊ะ)
 // - โต๊ะที่นั่งไม่พอยังแตะได้ → ระบบถามก่อนจัดเกิน (OverCapacityDialog เดิม) ; โต๊ะมีเลขที่นั่ง = ระบบเลือกเก้าอี้ติดกันให้ (เลือกเองได้ทีหลัง)
 // 09/12/2569 บอส: "ตอนกดเลือกโต๊ะให้เด้งเป็นป็อปอัพผัง 3D ขึ้นมาครับ แล้วกดเลือกตามที่นั่งได้เลย แล้วก็แสดงด้วยว่าที่นั่งนั้นมีชื่อใครแล้วบ้าง"
 // - เปิดมาเป็นผัง 3 มิติ (TablePick3d → map3d/PickViewer) ; ปุ่ม "ผัง 3D / รายการ" สลับได้ จำไว้ในเครื่อง ; ใช้ผังไม่ได้ = รายการเดิมเงียบๆ (ไม่มีปุ่ม)
 //   แบบ "รายการ" ทำงานเหมือนเดิมทุกอย่าง
-// - ในผัง: สีโต๊ะ = ความเต็มชุดเดียวกับรายการ (ไม่นับคนที่กำลังย้าย) · เก้าอี้สีเข้ม = มีคนแล้ว · ป้าย "เลข ชื่อ" (โต๊ะที่เลือกเห็นเสมอ / โต๊ะอื่นเมื่อซูมใกล้)
+// - ในผัง: สีโต๊ะ = ความเต็มชุดเดียวกับรายการ (คนที่นั่งอยู่ตอนนี้ ตรงกับเก้าอี้ที่ระบาย) · เก้าอี้สีเข้ม = มีคนแล้ว · ป้าย "เลข ชื่อ" (โต๊ะที่เลือกเห็นเสมอ / โต๊ะอื่นเมื่อซูมใกล้)
 //   · แตะเก้าอี้ว่าง (โต๊ะมีเลขที่นั่ง) = จัดลงโต๊ะนั้นทันที เริ่มที่เก้าอี้ที่แตะ (withChairsFrom — กลุ่ม N คนได้เก้าอี้ติดกัน N ตัว ไม่ทับใคร)
 //   · แตะเก้าอี้ที่มีคนแล้ว = การ์ดบอกเลขที่นั่ง + ชื่อ (ไม่ย้ายใคร) · แตะโต๊ะ = กล้องไปที่โต๊ะ + การ์ด "ใครนั่งที่ไหน" + ปุ่มจัดแบบเลือกที่นั่งให้อัตโนมัติ
 //   · โต๊ะไม่มีเลขที่นั่ง: แตะเก้าอี้ = จัดลงโต๊ะ (แบบเดิม) · โต๊ะแนะนำ / พิมพ์รหัส+Enter = กล้องไปที่โต๊ะนั้น (ยังไม่จัด)
@@ -165,7 +165,9 @@ export default function TablePicker({
     const out = new Map<string, PickTableMark>()
     if (mode !== '3d' || !layout) return out
     for (const t of info.list) {
-      const st = STATE_STYLE[fillKey(calc.fillEx.get(t.id) ?? 0, t.seats)]
+      // 09/12/2569 บอส: "C6 ครบ 4 คนแล้วนะตามที่นั่งทำไมถึงยังไม่เป็นสีแดง" — สีโต๊ะ = คนที่นั่งอยู่จริงตอนนี้ (นับคนที่กำลังจัดด้วย)
+      // ให้ตรงกับเก้าอี้ที่ระบายในผัง ; เดิมใช้ fillEx (หักคนที่กำลังจัดออก) → โต๊ะเดิมของเขาดูว่างกว่าที่เห็น
+      const st = STATE_STYLE[fillKey(fills.get(t.id)?.fill ?? 0, t.seats)]
       const at = seatsAt.get(t.id)
       const item = tableItemOf(layout, t.id)
       // โต๊ะมีเลข = เก้าอี้จริง ; โต๊ะไม่มีเลข = ระบายเก้าอี้ตามจำนวนที่ใช้ + ป้ายชื่อ (09/12/2569 บอส: จัดแล้วไม่เห็นใครในผัง)
@@ -173,7 +175,7 @@ export default function TablePicker({
       out.set(t.id, { fill: st.fill, rim: st.rim, ...(st.dark ? { ink: st.ink } : {}), seats })
     }
     return out
-  }, [mode, layout, info.list, calc.fillEx, seatsAt, kts])
+  }, [mode, layout, info.list, fills, seatsAt, kts])
 
   function pick(tableId: string | null) {
     if (locked || moving.length === 0) return
@@ -248,6 +250,7 @@ export default function TablePicker({
       sel={sel}
       t={selTable}
       fill={calc.fillEx.get(sel.tableId) ?? 0}
+      seated={fills.get(sel.tableId)?.fill ?? 0}
       need={calc.need}
       seats={seatsAt.get(sel.tableId)}
       item={layout ? tableItemOf(layout, sel.tableId) : null}
@@ -366,6 +369,8 @@ export default function TablePicker({
             suggestions={q ? null : calc.suggestions}
             query={q}
             fillEx={calc.fillEx}
+            fills={fills}
+            currentId={onlyCurrent && moving.every(p => p.table_id === onlyCurrent) ? onlyCurrent : null}
             need={calc.need}
             focus={focus}
             onFocus={focusTable}
@@ -418,7 +423,7 @@ export default function TablePicker({
                   const t = info.byId.get(s.id)
                   if (!t) return null
                   return (
-                    <Tile key={s.id} t={t} fill={calc.fillEx.get(t.id) ?? 0} need={calc.need} current={false} suggestion={s}
+                    <Tile key={s.id} t={t} fill={calc.fillEx.get(t.id) ?? 0} seated={fills.get(t.id)?.fill ?? 0} need={calc.need} current={false} suggestion={s}
                       disabled={locked} onPick={pick} />
                   )
                 })}
@@ -443,7 +448,7 @@ export default function TablePicker({
                 </h4>
                 <div className="grid grid-cols-3 gap-2 sm:grid-cols-4 md:grid-cols-5">
                   {z.tables.map(t => (
-                    <Tile key={t.id} t={t} fill={calc.fillEx.get(t.id) ?? 0} need={calc.need}
+                    <Tile key={t.id} t={t} fill={calc.fillEx.get(t.id) ?? 0} seated={fills.get(t.id)?.fill ?? 0} need={calc.need}
                       current={onlyCurrent === t.id && moving.every(p => p.table_id === t.id)} disabled={locked} onPick={pick} />
                   ))}
                 </div>
@@ -457,20 +462,26 @@ export default function TablePicker({
 }
 
 /** สถานะโต๊ะแบบเดียวกับการ์ดในรายการ */
-function tableStatus(t: TableInfo, fill: number, need: number, current: boolean): { text: string; short: number } {
-  const free = t.seats - fill
-  const short = Math.max(0, need - Math.max(0, free))
-  return { text: current ? 'อยู่โต๊ะนี้' : short > 0 ? `ไม่พอ ขาด ${short} ที่` : `ว่าง ${free} ที่`, short }
+// 09/12/2569 ตรวจทาน: "ว่าง N ที่" = ที่นั่งว่างตอนนี้ (seats − seated) ให้บวกกับตัวเลข "ใช้/ทั้งหมด" ได้พอดีเสมอ
+//   ส่วน "ขาด N" ยังคิดจาก fill ที่ไม่นับคนที่กำลังย้าย (ย้ายทั้งกลุ่ม: ที่เดิมของเขาในโต๊ะนี้ว่างให้ตัวเองได้) — ค่าเดิม
+function tableStatus(t: TableInfo, fill: number, need: number, current: boolean, seated: number = fill): { text: string; short: number; free: number } {
+  const free = t.seats - seated
+  const short = Math.max(0, need - Math.max(0, t.seats - fill))
+  return { text: current ? 'อยู่โต๊ะนี้' : short > 0 ? `ไม่พอ ขาด ${short} ที่` : `ว่าง ${free} ที่`, short, free }
 }
 
 /** ผัง: โต๊ะแนะนำ / โต๊ะที่ตรงคำค้น เป็นแถวปุ่มเลื่อนข้าง — แตะ = กล้องไปที่โต๊ะ (ยังไม่จัด) */
 function TableChips({
-  tables, suggestions, query, fillEx, need, focus, onFocus,
+  tables, suggestions, query, fillEx, fills, currentId, need, focus, onFocus,
 }: {
   tables: readonly TableInfo[]
   suggestions: readonly Suggestion[] | null
   query: string
   fillEx: ReadonlyMap<string, number>
+  /** คนที่นั่งอยู่จริงตอนนี้ (สีโต๊ะ) */
+  fills: ReadonlyMap<string, { fill: number }>
+  /** โต๊ะที่รายชื่อที่กำลังจัดนั่งอยู่ (ทุกคนโต๊ะเดียวกัน) */
+  currentId: string | null
   need: number
   focus: string | null
   onFocus: (id: string) => void
@@ -488,8 +499,10 @@ function TableChips({
       )}
       {tables.map(t => {
         const fill = fillEx.get(t.id) ?? 0
-        const st = STATE_STYLE[fillKey(fill, t.seats)]
-        const s = tableStatus(t, fill, need, false)
+        const seated = fills.get(t.id)?.fill ?? 0
+        const st = STATE_STYLE[fillKey(seated, t.seats)]
+        const here = currentId === t.id
+        const s = tableStatus(t, fill, need, here, seated)
         const reasons = why.get(t.id) ?? []
         return (
           <button
@@ -497,12 +510,12 @@ function TableChips({
             type="button"
             className="chip-toggle shrink-0 !gap-2 !px-3"
             aria-pressed={focus === t.id}
-            aria-label={`โต๊ะ ${t.code}${t.title ? ` ${t.title}` : ''} · ${fill}/${t.seats} · ${s.text}${reasons.length ? ` · ${reasons.join(' · ')}` : ''} · แสดงในผัง`}
+            aria-label={`โต๊ะ ${t.code}${t.title ? ` ${t.title}` : ''} · ${seated}/${t.seats} · ${s.text}${reasons.length ? ` · ${reasons.join(' · ')}` : ''} · แสดงในผัง`}
             onClick={() => onFocus(t.id)}
           >
             <span aria-hidden="true" className="inline-block h-3 w-3 shrink-0 rounded-sm border-2" style={{ backgroundColor: st.fill, borderColor: st.rim }} />
             <span className="font-bold">{t.code}</span>
-            <span className={clsx('text-xs', s.short > 0 ? 'font-semibold text-red-700' : 'opacity-80')}>{s.short > 0 ? `ขาด ${s.short}` : `ว่าง ${t.seats - fill}`}</span>
+            <span className={clsx('text-xs', s.short > 0 && !here ? 'font-semibold text-red-700' : 'opacity-80')}>{here ? 'อยู่โต๊ะนี้' : s.short > 0 ? `ขาด ${s.short}` : `ว่าง ${s.free}`}</span>
           </button>
         )
       })}
@@ -561,11 +574,14 @@ const CARD_ACTION = 'sticky bottom-0 z-[1] -mx-3 -mb-2.5 bg-white px-3 pb-2.5 pt
  *   "ยังไม่เลือกที่นั่ง: ชื่อ (N ที่)" — เดิมไม่มีชื่อเลย ตารางขึ้น "ว่าง" ทุกตัวทั้งที่หัวการ์ดบอกว่ามีคนแล้ว
  */
 export function PickCard({
-  sel, t, fill, need, seats, item, movingIds, current, locked, kts, mover = '', onTable, onAssign, onChair, onRemove, onReplace, onClose,
+  sel, t, fill, seated = fill, need, seats, item, movingIds, current, locked, kts, mover = '', onTable, onAssign, onChair, onRemove, onReplace, onClose,
 }: {
   sel: PickTarget
   t: TableInfo
+  /** ที่นั่งที่ใช้แล้ว ไม่นับคนที่กำลังจัด — ใช้คิดว่าจัดลงได้ไหม (ว่าง/ขาด) */
   fill: number
+  /** คนที่นั่งอยู่จริงตอนนี้ (นับคนที่กำลังจัดด้วย) — สี + ตัวเลข "ใช้/ทั้งหมด" ตรงกับเก้าอี้ในผัง ; ไม่ส่ง = fill */
+  seated?: number
   need: number
   seats: SeatsAt | undefined
   item: ReturnType<typeof tableItemOf>
@@ -583,8 +599,8 @@ export function PickCard({
   onReplace?: (partyId: string) => void
   onClose: () => void
 }) {
-  const st = STATE_STYLE[fillKey(fill, t.seats)]
-  const s = tableStatus(t, fill, need, current)
+  const st = STATE_STYLE[fillKey(seated, t.seats)]
+  const s = tableStatus(t, fill, need, current, seated)
   const people = (seats?.list ?? []).filter(p => partyNeed(p, kts) > 0)
   const names = distinctShortNames(people)
   const canReplace = (p: SeatParty): boolean => !locked && !!onReplace && !!mover && !movingIds.has(p.id) && partyNeed(p, kts) > 0
@@ -599,7 +615,7 @@ export function PickCard({
           {t.title ? <span className="ml-1.5 text-sm font-normal text-gray-600">{t.title}</span> : null}
         </p>
         <p className="text-xs">
-          <span className="font-semibold tabular-nums" style={{ color: st.text }}>{fill}/{t.seats}</span>
+          <span className="font-semibold tabular-nums" style={{ color: st.text }}>{seated}/{t.seats}</span>
           <span className={clsx('ml-1.5', s.short > 0 && !current ? 'font-semibold text-red-700' : 'text-gray-600')}>{s.text}</span>
         </p>
       </div>
@@ -767,26 +783,27 @@ function PersonActions({
 }
 
 function Tile({
-  t, fill, need, current, suggestion, disabled, onPick,
+  t, fill, seated = fill, need, current, suggestion, disabled, onPick,
 }: {
   t: TableInfo
+  /** ใช้แล้ว ไม่นับคนที่กำลังจัด — คิดว่าง/ขาด */
   fill: number
+  /** คนที่นั่งอยู่จริงตอนนี้ — สี + ตัวเลข + แถบ ; ไม่ส่ง = fill */
+  seated?: number
   need: number
   current: boolean
   suggestion?: Suggestion
   disabled: boolean
   onPick: (id: string) => void
 }) {
-  const st = STATE_STYLE[fillKey(fill, t.seats)]
-  const free = t.seats - fill
-  const short = Math.max(0, need - Math.max(0, free))
-  const status = current ? 'อยู่โต๊ะนี้' : short > 0 ? `ไม่พอ ขาด ${short} ที่` : `ว่าง ${free} ที่`
+  const st = STATE_STYLE[fillKey(seated, t.seats)]
+  const { text: status, short } = tableStatus(t, fill, need, current, seated)
   return (
     <button
       type="button"
       disabled={disabled || current}
       onClick={() => onPick(t.id)}
-      aria-label={`โต๊ะ ${t.code}${t.title ? ` ${t.title}` : ''} · ${fill}/${t.seats} · ${status}${suggestion ? ` · ${suggestion.reasons.join(' · ')}` : ''}`}
+      aria-label={`โต๊ะ ${t.code}${t.title ? ` ${t.title}` : ''} · ${seated}/${t.seats} · ${status}${suggestion ? ` · ${suggestion.reasons.join(' · ')}` : ''}`}
       className={clsx(
         'flex min-h-[64px] min-w-0 flex-col gap-1 rounded-lg border bg-white py-2 pl-3 pr-2 text-left transition-colors',
         'border-gray-200 [@media(hover:hover)]:hover:border-gray-350 [@media(hover:hover)]:hover:bg-gray-50 active:bg-gray-100',
@@ -797,10 +814,10 @@ function Tile({
     >
       <span className="flex w-full items-baseline justify-between gap-1">
         <span className="min-w-0 truncate text-base font-bold leading-tight" style={{ color: t.colors.text }}>{t.code}</span>
-        <span className="shrink-0 text-xs font-semibold tabular-nums" style={{ color: st.text }}>{fill}/{t.seats}</span>
+        <span className="shrink-0 text-xs font-semibold tabular-nums" style={{ color: st.text }}>{seated}/{t.seats}</span>
       </span>
       <span aria-hidden="true" className="block h-1.5 w-full overflow-hidden rounded-full bg-gray-150">
-        <span className="block h-full rounded-full" style={{ width: `${fillPct(fill, t.seats)}%`, backgroundColor: st.rim }} />
+        <span className="block h-full rounded-full" style={{ width: `${fillPct(seated, t.seats)}%`, backgroundColor: st.rim }} />
       </span>
       <span className={clsx('flex w-full items-center gap-1 text-xs', short > 0 && !current ? 'font-semibold text-red-700' : 'text-gray-600')}>
         <span className="min-w-0 truncate">{status}</span>
