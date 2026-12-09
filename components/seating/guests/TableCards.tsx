@@ -9,8 +9,8 @@ import clsx from 'clsx'
 import { AlertTriangle, Armchair, MoveDown, UserPlus } from 'lucide-react'
 import { ICON_XS } from '@/components/theme/icons'
 import { TABLE_ROLE_LABEL } from '@/lib/seatingItems'
-import type { LayoutItem, SeatGroup, SeatParty, SeatTableRole } from '@/lib/seating'
-import { chairsText, formatSeatLabels, hasSeatNumbers, validChairs } from '@/lib/seatingChairs'
+import { partyNeed, type LayoutItem, type SeatGroup, type SeatParty, type SeatTableRole } from '@/lib/seating'
+import { chairsText, formatSeatLabels, hasSeatNumbers, heldChairs } from '@/lib/seatingChairs'
 import { STATE_STYLE } from '@/lib/seatingTheme'
 import { FillChip } from './partyBits'
 import { fillPct } from './guestUx'
@@ -28,8 +28,10 @@ export interface TableCardData extends TableOption {
 export type SeatNoteFn = (p: SeatParty) => { text: string; tone: 'muted' | 'warn' } | null
 
 export default function TableCards({
-  tables, selectedCount, selectedNeed = 0, selected, pending, over, groupsById, onTableTap, onChipTap, onRemove, dragBind, locked, onSeatChart, seatNote,
+  tables, selectedCount, selectedNeed = 0, selected, pending, over, groupsById, onTableTap, onChipTap, onRemove, dragBind, locked, onSeatChart, seatNote, kts,
 }: {
+  /** งานนี้นับเด็กเป็นที่นั่ง (เก้าอี้ที่ใช้อยู่จริง = heldChairs) */
+  kts: boolean
   onSeatChart?: (tableId: string) => void
   seatNote?: SeatNoteFn
   tables: TableCardData[]
@@ -73,6 +75,7 @@ export default function TableCards({
           locked={locked}
           onSeatChart={onSeatChart}
           seatNote={seatNote}
+          kts={kts}
         />
       ))}
     </ul>
@@ -80,8 +83,9 @@ export default function TableCards({
 }
 
 const TableCard = memo(function TableCard({
-  t, selectedCount, selectedNeed, selected, pending, isOver, groupsById, onTableTap, onChipTap, onRemove, dragBind, locked, onSeatChart, seatNote,
+  t, selectedCount, selectedNeed, selected, pending, isOver, groupsById, onTableTap, onChipTap, onRemove, dragBind, locked, onSeatChart, seatNote, kts,
 }: {
+  kts: boolean
   onSeatChart?: (tableId: string) => void
   seatNote?: SeatNoteFn
   t: TableCardData
@@ -100,7 +104,9 @@ const TableCard = memo(function TableCard({
   const role = t.role && t.role !== 'guest' ? TABLE_ROLE_LABEL[t.role] : null
   const numbered = !!t.item && hasSeatNumbers(t.item)
   const seatCount = numbered && t.item?.seatno ? Object.keys(t.item.seatno.labels).length : 0
-  const picked = numbered ? t.parties.reduce((s, p) => s + validChairs(t.item, p.chairs).length, 0) : 0
+  // 09/12/2569 นับเฉพาะเก้าอี้ที่ใช้อยู่จริง (ตอบไม่มา/ตัวที่เกินจำนวนคน = ว่างให้คนอื่น เหมือนในผัง)
+  const held = (p: SeatParty): string[] => heldChairs(t.item, p.chairs, partyNeed(p, kts))
+  const picked = numbered ? t.parties.reduce((s, p) => s + (partyNeed(p, kts) > 0 ? held(p).length : 0), 0) : 0
   const st = t.fill ? STATE_STYLE[t.fill.state] : null
   // แขกที่เลือกไว้ซึ่งนั่งโต๊ะนี้อยู่แล้วไม่ต้องใช้ที่เพิ่ม — ประมาณจากที่ว่าง (เกินจริงเซิร์ฟเวอร์ถามอีกครั้งก่อนบันทึก)
   const short = selectedCount > 0 && t.fill ? Math.max(0, selectedNeed - t.fill.free) : 0
@@ -179,7 +185,7 @@ const TableCard = memo(function TableCard({
                 onRemove={() => onRemove(p)}
                 groupColor={p.group_id ? groupsById.get(p.group_id)?.color : undefined}
                 disabled={locked}
-                seatText={numbered ? chairsText(t.item, p.chairs) : undefined}
+                seatText={numbered ? chairsText(t.item, held(p)) : undefined}
                 seatNote={numbered && seatNote ? seatNote(p) : null}
               />
             </li>

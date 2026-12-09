@@ -1,8 +1,8 @@
 // ===== ร้านผังงานแต่ง: ข้อมูลสำหรับเอกสารพิมพ์ (ฟังก์ชันล้วน) =====
-import { tableCode, tableTitle, type LayoutItem, type SeatEvent, type SeatGroup, type SeatParty, type SeatSide } from '@/lib/seating'
+import { partyNeed, tableCode, tableTitle, type LayoutItem, type SeatNeedInput, type SeatEvent, type SeatGroup, type SeatParty, type SeatSide } from '@/lib/seating'
 import { byFileOrder, seatClean, thaiCollator } from '@/lib/seatingSearch'
 import { zoneOf } from '@/lib/seatingGeo'
-import { chairsText, seatLabel, seatLabelCompare, validChairs } from '@/lib/seatingChairs'
+import { chairsText, heldChairs, seatLabel, seatLabelCompare } from '@/lib/seatingChairs'
 import { codeCollator, sortedTables } from '@/components/seating/onsite/onsiteModel'
 
 export type SideFilter = 'all' | SeatSide
@@ -73,15 +73,18 @@ export function shortName(p: Pick<SeatParty, 'name' | 'nickname'>): string {
   return (t.split(/\s+/)[0] ?? '') || p.name.trim()
 }
 
-/** เลขที่นั่งของแขก ("5–8") จากโต๊ะของเขา (fix-14) — ไม่มี = '' */
-export function partySeatText(table: LayoutItem | null | undefined, p: Pick<SeatParty, 'chairs'>): string {
-  return chairsText(table, p.chairs)
+/**
+ * เลขที่นั่งของแขก ("5–8") จากโต๊ะของเขา (fix-14) — ไม่มี = ''
+ * 09/12/2569 เฉพาะเก้าอี้ที่ใช้อยู่จริงตามจำนวนคนตอนนี้ (heldChairs — ตัวที่เกิน = ว่างให้คนอื่น fix-19)
+ */
+export function partySeatText(table: LayoutItem | null | undefined, p: Pick<SeatParty, 'chairs'> & SeatNeedInput, kts: boolean): string {
+  return chairsText(table, heldChairs(table, p.chairs, partyNeed(p, kts)))
 }
 
 /** เลขที่นั่งน้อยสุดของแขก (เรียงตามที่นั่ง) — ไม่มี = null */
-export function lowestSeat(table: LayoutItem | null | undefined, p: Pick<SeatParty, 'chairs'>): string | null {
+export function lowestSeat(table: LayoutItem | null | undefined, p: Pick<SeatParty, 'chairs'> & SeatNeedInput, kts: boolean): string | null {
   let best: string | null = null
-  for (const k of validChairs(table, p.chairs)) {
+  for (const k of heldChairs(table, p.chairs, partyNeed(p, kts))) {
     const l = seatLabel(table, k)
     if (l !== null && (best === null || seatLabelCompare(l, best) < 0)) best = l
   }
@@ -89,10 +92,10 @@ export function lowestSeat(table: LayoutItem | null | undefined, p: Pick<SeatPar
 }
 
 /** ในโต๊ะเดียวกัน: เรียงตามเลขที่นั่งน้อยสุด (คนที่ยังไม่เลือกที่นั่งไว้ท้าย) แล้วตามชื่อ */
-export function bySeatThenName(table: LayoutItem | null | undefined): (a: SeatParty, b: SeatParty) => number {
+export function bySeatThenName(table: LayoutItem | null | undefined, kts: boolean): (a: SeatParty, b: SeatParty) => number {
   return (a, b) => {
-    const la = lowestSeat(table, a)
-    const lb = lowestSeat(table, b)
+    const la = lowestSeat(table, a, kts)
+    const lb = lowestSeat(table, b, kts)
     if (la !== null && lb !== null) return seatLabelCompare(la, lb) || byFileOrder(a, b)
     if (la !== null) return -1
     if (lb !== null) return 1

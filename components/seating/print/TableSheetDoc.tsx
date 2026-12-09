@@ -48,7 +48,7 @@ export default function TableSheetDoc({
   const all = zero()
   const byZone = new Map<string, Tot & { tables: number }>()
   const blocks = tables.map(t => {
-    const ps = coming.filter(p => p.table_id === t.table.id).sort(hasSeatNumbers(t.table) ? bySeatThenName(t.table) : byFile)
+    const ps = coming.filter(p => p.table_id === t.table.id).sort(hasSeatNumbers(t.table) ? bySeatThenName(t.table, event.kids_take_seat) : byFile)
     const tot = zero()
     for (const p of ps) add(tot, p)
     const key = (t.table.prefix ?? '').trim() || t.zone || 'อื่นๆ'
@@ -103,16 +103,16 @@ export default function TableSheetDoc({
                 const f = partyFlags(p)
                 return (
                   <li key={p.id} style={{ borderTop: `${u(0.15)} dotted #AAAAAA`, padding: `${u(0.5)} 0` }}>
-                    {partySeatText(t.table, p) && <b>ที่ {partySeatText(t.table, p)} · </b>}
+                    {partySeatText(t.table, p, event.kids_take_seat) && <b>ที่ {partySeatText(t.table, p, event.kids_take_seat)} · </b>}
                     {p.vip && <b>[VIP] </b>}{p.name}{p.nickname ? ` (${p.nickname})` : ''} · {sizeText(e.adults, e.kids)}
                     {f.filter(x => x !== 'VIP').length > 0 && <span> · {f.filter(x => x !== 'VIP').join(', ')}</span>}
                   </li>
                 )
               })}
             </ul>
-            {hasSeatNumbers(t.table) && ps.some(p => !partySeatText(t.table, p)) && (
+            {hasSeatNumbers(t.table) && ps.some(p => !partySeatText(t.table, p, event.kids_take_seat)) && (
               <p className="sdoc-small" style={{ marginTop: u(0.8) }}>
-                ยังไม่ระบุที่นั่ง: {ps.filter(p => !partySeatText(t.table, p)).map(p => p.nickname || p.name).join(', ')}
+                ยังไม่ระบุที่นั่ง: {ps.filter(p => !partySeatText(t.table, p, event.kids_take_seat)).map(p => p.nickname || p.name).join(', ')}
               </p>
             )}
           </section>

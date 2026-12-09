@@ -13,7 +13,7 @@ import { Armchair, Loader2, RefreshCw, Sparkles } from 'lucide-react'
 import DialogShell, { DialogMessage } from '@/components/rental/booking/DialogShell'
 import { ICON, ICON_SM } from '@/components/theme/icons'
 import { partyNeed, tableCode, type SeatParty } from '@/lib/seating'
-import { chairSlots, chairsText, planChairs, validChairs } from '@/lib/seatingChairs'
+import { chairSlots, chairsText, heldChairs, planChairs } from '@/lib/seatingChairs'
 import { byFileOrder } from '@/lib/seatingSearch'
 import { useSeatEvent } from '@/components/seating/store/EventStore'
 import type { ChairMark } from '@/components/seating/map/ItemShape'
@@ -85,7 +85,9 @@ export default function ChairPickerDialog({
   )
   const names = useMemo(() => distinctShortNames(atTable), [atTable])
   const nameOf = (id: string) => names.get(id) ?? ''
-  const initDraft = () => new Map(atTable.map(p => [p.id, validChairs(item, p.chairs)]))
+  // 09/12/2569 เก้าอี้ที่ใช้อยู่จริง (heldChairs) — ตัวที่เลือกไว้เกินจำนวนคนตอนนี้ = ว่าง เลือกให้กลุ่มอื่นได้ (เซิร์ฟเวอร์ถอดให้เอง fix-19)
+  const heldOf = (p: SeatParty): string[] => heldChairs(item, p.chairs, partyNeed(p, kts))
+  const initDraft = () => new Map(atTable.map(p => [p.id, heldOf(p)]))
   const [base, setBase] = useState<Map<string, string[]>>(initDraft)
   const [draft, setDraft] = useState<Map<string, string[]>>(initDraft)
   const baseRef = useRef(base)
@@ -99,7 +101,7 @@ export default function ChairPickerDialog({
     let nb: Map<string, string[]> | null = null
     let nd: Map<string, string[]> | null = null
     for (const p of atTable) {
-      const fresh = validChairs(item, p.chairs)
+      const fresh = heldChairs(item, p.chairs, partyNeed(p, kts))
       const bv = b.get(p.id)
       if (bv === undefined) {
         (nb ??= new Map(b)).set(p.id, fresh)
@@ -115,11 +117,11 @@ export default function ChairPickerDialog({
     }
     if (nb) setBase(nb)
     if (nd) setDraft(nd)
-  }, [atTable, item])
+  }, [atTable, item, kts])
   const [chartBox, chartW] = useBoxWidth<HTMLDivElement>(320)
   const [active, setActive] = useState<string | null>(() => {
     if (focusPartyId && atTable.some(p => p.id === focusPartyId)) return focusPartyId
-    return atTable.find(p => validChairs(item, p.chairs).length === 0 && partyNeed(p, kts) > 0)?.id ?? atTable[0]?.id ?? null
+    return atTable.find(p => heldOf(p).length === 0 && partyNeed(p, kts) > 0)?.id ?? atTable[0]?.id ?? null
   })
   const [hint, setHint] = useState('')
   const [busy, setBusy] = useState(false)
@@ -130,10 +132,10 @@ export default function ChairPickerDialog({
   useEffect(() => {
     if (!reinit) return
     setReinit(false)
-    const fresh = new Map(atTable.map(p => [p.id, validChairs(item, p.chairs)]))
+    const fresh = new Map(atTable.map(p => [p.id, heldChairs(item, p.chairs, partyNeed(p, kts))]))
     setBase(fresh)
     setDraft(fresh)
-  }, [reinit, atTable, item])
+  }, [reinit, atTable, item, kts])
 
   const chairsOf = (id: string) => draft.get(id) ?? base.get(id) ?? []
   const owner = useMemo(() => {

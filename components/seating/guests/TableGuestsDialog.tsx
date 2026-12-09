@@ -16,7 +16,7 @@ import { SIDE_LABEL, partyNeed, type SeatParty, type SeatSide } from '@/lib/seat
 import { dupNameCounts, seatQueryKey } from '@/lib/seatingSearch'
 import { fileCodeKey, noteNamesTable } from '@/lib/seatingFileCode'
 import { TABLE_ROLE_LABEL } from '@/lib/seatingItems'
-import { chairsText, hasSeatNumbers } from '@/lib/seatingChairs'
+import { chairsText, hasSeatNumbers, heldChairs } from '@/lib/seatingChairs'
 import { useSeatEvent } from '@/components/seating/store/EventStore'
 import { applyGuestView } from './FilterBar'
 import { FillChip, RsvpChip, partyLabel, partyWords, sizeText } from './partyBits'
@@ -252,7 +252,7 @@ export default function TableGuestsDialog({
         ) : (
           <ul className="space-y-1.5">
             {table.parties.map(p => {
-              const seat = numbered ? chairsText(table.item, p.chairs) : ''
+              const seat = numbered ? chairsText(table.item, heldChairs(table.item, p.chairs, partyNeed(p, kts))) : ''
               const isPending = pending.has(p.id)
               return (
                 <li key={p.id} className={clsx('flex min-h-[44px] items-center gap-2 rounded-lg border border-gray-200 bg-white py-1.5 pl-3 pr-1.5', isPending && 'opacity-60')}>

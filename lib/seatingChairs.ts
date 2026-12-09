@@ -342,6 +342,23 @@ export function chairsText(item: { seatno?: SeatNo | null } | null | undefined, 
   return formatSeatLabels(keys.map(k => seatLabel(item, k)).filter((v): v is string => v !== null))
 }
 
+/**
+ * 09/12/2569 เก้าอี้ที่กลุ่มนี้ "ใช้อยู่จริง" ตามจำนวนที่นั่งที่ใช้ตอนนี้ (need = partyNeed) — ตรงกับ seat_assign ใน fix-19
+ * - ใช้ที่นั่ง N ที่ = N ตัวแรกตามลำดับที่เลือกไว้ ; ตัวที่เกิน (คนน้อยลงทีหลัง: ตอบรับลดคน/เช็คอินมาไม่ครบ/เด็กไม่นับที่นั่ง)
+ *   = "สำรอง" แสดงเป็นเก้าอี้ว่าง คนอื่นเลือกได้ (เซิร์ฟเวอร์ถอดออกจากกลุ่มนี้ให้เอง) ; ยังไม่มีใครเลือก + คนกลับมาครบ = เป็นของเขาเหมือนเดิม
+ * - ไม่ใช้ที่นั่ง (need ≤ 0: ตอบไม่มา/รอตรวจ) = ทุกตัวที่ยังถือไว้ (ผู้เรียกนับเป็นว่างอยู่แล้ว — แบบเดิม)
+ */
+export function heldChairs(item: { seatno?: SeatNo | null } | null | undefined, keys: readonly string[] | null | undefined, need: number): string[] {
+  if (!item || !keys) return []
+  return validChairs(item, need >= 1 ? keys.slice(0, need) : keys)
+}
+
+/** เก้าอี้สำรองของกลุ่ม (เลือกไว้เกินจำนวนที่ใช้ตอนนี้) — ไม่ใช้ที่นั่ง/ไม่เกิน = [] */
+export function spareChairs(item: { seatno?: SeatNo | null } | null | undefined, keys: readonly string[] | null | undefined, need: number): string[] {
+  if (!item || !keys || need < 1) return []
+  return validChairs(item, keys.slice(need))
+}
+
 /** รหัสเก้าอี้ที่ยังมีเลขอยู่จริงในโต๊ะนี้ */
 export function validChairs(item: { seatno?: SeatNo | null } | null | undefined, keys: readonly string[] | null | undefined): string[] {
   if (!item || !keys) return []

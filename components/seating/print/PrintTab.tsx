@@ -82,21 +82,22 @@ export default function PrintTab({ active }: { active: boolean }): JSX.Element {
   const sideParties = useMemo(() => coming.filter(p => sideOk(p, side)), [coming, side])
   const deskParties = useMemo(() => parties.filter(p => !p.needs_review && sideOk(p, side)), [parties, side])
   // fix-14: เรียงตามโต๊ะ แล้วตามเลขที่นั่ง (ไม่มีเลขที่นั่ง = ตามไฟล์รายชื่อ — 09/12/2569)
+  const kts = event?.kids_take_seat ?? true
   const tableItems = useMemo(() => new Map((event?.layout.items ?? []).filter(i => i.type === 'table').map(i => [i.id, i])), [event?.layout])
   const placeParties = useMemo(
     () => sideParties.filter(p => p.table_id && codes.has(p.table_id)).sort((a, b) =>
       codeCollator.compare(codes.get(a.table_id ?? '') ?? '', codes.get(b.table_id ?? '') ?? '')
-      || (a.table_id === b.table_id ? bySeatThenName(tableItems.get(a.table_id ?? ''))(a, b) : byFile(a, b))),
-    [sideParties, codes, tableItems],
+      || (a.table_id === b.table_id ? bySeatThenName(tableItems.get(a.table_id ?? ''), kts)(a, b) : byFile(a, b))),
+    [sideParties, codes, tableItems, kts],
   )
   const placeSeats = useMemo(() => {
     const m = new Map<string, string>()
     for (const p of placeParties) {
-      const s = partySeatText(tableItems.get(p.table_id ?? ''), p)
+      const s = partySeatText(tableItems.get(p.table_id ?? ''), p, kts)
       if (s) m.set(p.id, s)
     }
     return m
-  }, [placeParties, tableItems])
+  }, [placeParties, tableItems, kts])
   const dataSig = useMemo(() => {
     let max = ''
     for (const p of parties) if (p.updated_at > max) max = p.updated_at

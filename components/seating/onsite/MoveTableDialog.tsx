@@ -52,7 +52,7 @@ export default function MoveTableDialog({
     [target, event?.layout, event?.kids_take_seat, store.parties, party.id],
   )
   const newSeatText = move?.chairs && target ? chairsText(tableItemOf(event?.layout, target), move.chairs) : ''
-  const oldSeatText = seatTextOf(event?.layout, party)
+  const oldSeatText = seatTextOf(event?.layout, party, event?.kids_take_seat ?? true)
 
   async function submit(force: boolean) {
     if (busyRef.current || target === undefined || !event) return

@@ -324,6 +324,7 @@ export default function AssignBoard({
               locked={locked}
               onSeatChart={openSeatChart}
               seatNote={seatNote}
+              kts={kts}
             />
           ) : (
             <>
@@ -355,7 +356,7 @@ export default function AssignBoard({
                           <PartyChip p={p} selected={selected.has(p.id)} pending={pending.has(p.id)} onClick={() => onChipTap(p.id)}
                             drag={drag.bind(p.id)} onRemove={() => void move([p.id], null)}
                             groupColor={p.group_id ? groupsById.get(p.group_id)?.color : undefined} disabled={locked}
-                            seatText={seatTextOf(event.layout, p)} seatNote={seatNote(p)} />
+                            seatText={seatTextOf(event.layout, p, kts)} seatNote={seatNote(p)} />
                         </li>
                       ))}
                     </ul>

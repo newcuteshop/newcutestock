@@ -16,10 +16,10 @@ import clsx from 'clsx'
 import { AlertTriangle, Armchair, CheckSquare, FilterX, List, Upload, UserPlus, Users } from 'lucide-react'
 import PageToast, { useToast } from '@/components/wedding/settings/PageToast'
 import { ICON_SM, ICON_XS } from '@/components/theme/icons'
-import type { LayoutDoc, SeatParty } from '@/lib/seating'
+import { partyNeed, type LayoutDoc, type SeatParty } from '@/lib/seating'
 import { createClient } from '@/lib/supabase/client'
 import { isLayoutConflict, seatErrorText, seatRpc } from '@/components/seating/rpc'
-import { chairsContiguous, hasSeatNumbers } from '@/lib/seatingChairs'
+import { chairsContiguous, chairsText, hasSeatNumbers } from '@/lib/seatingChairs'
 import { useSeatEvent } from '@/components/seating/store/EventStore'
 import ActionToast, { type ActionToastValue } from './ActionToast'
 import BulkBar from './BulkBar'
@@ -296,12 +296,21 @@ export default function GuestsTab(props: { active: boolean }): JSX.Element {
     return false
   }
 
+  /**
+   * ที่นั่งก่อนจัด (สำหรับ "ย้อนกลับ") — 09/12/2569 เฉพาะเก้าอี้ที่ใช้อยู่จริง (fix-19)
+   * seat_assign รับที่นั่งไม่เกินจำนวนคนตอนนี้ → ส่งตัวสำรองกลับไปด้วย = ย้อนกลับไม่ได้ทั้งชุด ; ไม่ใช้ที่นั่ง = ไม่ส่งเก้าอี้ (null)
+   */
+  function snapOf(p: SeatParty): SeatSnap {
+    const need = partyNeed(p, ev?.kids_take_seat ?? true)
+    return { party_id: p.id, table_id: p.table_id, chairs: need >= 1 && p.chairs ? p.chairs.slice(0, need) : null }
+  }
+
   /** keepOpen (09/12/2569 ปุ่ม "เอาออก" ในการ์ดโต๊ะของหน้าต่างเลือกโต๊ะ) = หน้าต่างยังเปิดอยู่ จัดคนที่กำลังจัดต่อได้ */
   async function runAssign(ids: string[], tableId: string | null, startChair?: string, keepOpen = false) {
     if (!keepOpen) setPickFor(null)
     const moving = ids.map(id => partiesById.get(id)).filter((p): p is SeatParty => !!p)
     if (moving.length === 0 || locked) return
-    const snaps: SeatSnap[] = moving.map(p => ({ party_id: p.id, table_id: p.table_id, chairs: p.chairs }))
+    const snaps: SeatSnap[] = moving.map(snapOf)
     const base = moving.map(p => ({ party_id: p.id, table_id: tableId }))
     // 09/12/2569 แตะเก้าอี้ว่างของโต๊ะที่ยังไม่มีเลขที่นั่ง = เปิดเลขที่นั่งโต๊ะนี้ก่อน (บันทึกผัง) แล้วจัดลงเก้าอี้นั้น
     const plan = tableId && startChair ? numberTableAndSeat(ev.layout, parties, base, ev.kids_take_seat, tableId, startChair) : null
@@ -330,7 +339,7 @@ export default function GuestsTab(props: { active: boolean }): JSX.Element {
     const mineMoves = moves.filter(m => movedIds.has(m.party_id))
     const allChairs = mineMoves.flatMap(m => m.chairs ?? [])
     const seat = tableId && (single || startChair)
-      ? seatTextOf(layout, { table_id: tableId, chairs: single ? mineMoves[0]?.chairs ?? null : allChairs })
+      ? chairsText(tableItemOf(layout, tableId), single ? mineMoves[0]?.chairs ?? null : allChairs)
       : ''
     let note = opened
     const item = tableId && startChair ? tableItemOf(layout, tableId) : null
@@ -376,7 +385,7 @@ export default function GuestsTab(props: { active: boolean }): JSX.Element {
     const plan = out && !locked ? replaceMoves(ev.layout, parties, outId, moving.map(p => p.id), ev.kids_take_seat) : null
     if (!out || !plan || moving.length === 0) return
     const { tableId, moves, mine, rest } = plan
-    const snaps: SeatSnap[] = [out, ...moving].map(p => ({ party_id: p.id, table_id: p.table_id, chairs: p.chairs }))
+    const snaps: SeatSnap[] = [out, ...moving].map(snapOf)
     const item = tableItemOf(ev.layout, tableId)
     const res = await assign(moves, undefined, { optimistic: true })
     if (res !== 'applied') return
@@ -386,7 +395,7 @@ export default function GuestsTab(props: { active: boolean }): JSX.Element {
     const who = moving.length === 1 ? moving[0].name : countText(moving.length, people)
     const code = info.byId.get(tableId)?.code ?? codes.get(tableId) ?? ''
     const chairs = mine.flatMap(m => m.chairs ?? [])
-    const seat = chairs.length > 0 ? seatTextOf(ev.layout, { table_id: tableId, chairs }) : ''
+    const seat = chairs.length > 0 ? chairsText(item, chairs) : ''
     const short = item && hasSeatNumbers(item) ? seatShortOf(ev.layout, rest, mine, ev.kids_take_seat, tableId) : 0
     const single = moving.length === 1 ? moving[0] : null
     actionKey.current += 1
@@ -528,6 +537,7 @@ export default function GuestsTab(props: { active: boolean }): JSX.Element {
               rows={view.rows}
               resetKey={resetKey}
               doc={ev.layout ?? null}
+              kts={ev.kids_take_seat}
               groupsById={groupsById}
               selected={selected}
               onToggle={toggle}

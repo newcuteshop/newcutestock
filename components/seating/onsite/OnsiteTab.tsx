@@ -11,9 +11,9 @@ import { Maximize2, Minimize2 } from 'lucide-react'
 import { ICON_SM } from '@/components/theme/icons'
 import PageToast, { useToast } from '@/components/wedding/settings/PageToast'
 import type { ScanFeedback } from '@/components/BarcodeScanner'
-import { coupleTitle, parseSeatQrText, tableCode, type SeatParty } from '@/lib/seating'
+import { coupleTitle, parseSeatQrText, partyNeed, tableCode, type SeatParty } from '@/lib/seating'
 import { byFileOrder, searchParties } from '@/lib/seatingSearch'
-import { chairsText } from '@/lib/seatingChairs'
+import { chairsText, heldChairs } from '@/lib/seatingChairs'
 import { useSeatEvent } from '@/components/seating/store/EventStore'
 import Counters from './Counters'
 import CheckinSearch from './CheckinSearch'
@@ -52,7 +52,12 @@ export default function OnsiteTab({ active }: { active: boolean }): JSX.Element 
   const tables = useMemo(() => sortedTables(event?.layout), [event?.layout])
   const tableCodes = useMemo(() => new Map(tables.map(t => [t.id, tableCode(t)])), [tables])
   const tableById = useMemo(() => new Map(tables.map(t => [t.id, t])), [tables])
-  const seatTextOf = useCallback((p: SeatParty) => chairsText(p.table_id ? tableById.get(p.table_id) : null, p.chairs), [tableById])
+  // 09/12/2569 เฉพาะเก้าอี้ที่ใช้อยู่จริง (ตัวที่เกินจำนวนคนตอนนี้ = ว่างให้คนอื่น — fix-19)
+  const kts = event?.kids_take_seat ?? true
+  const seatTextOf = useCallback((p: SeatParty) => {
+    const t = p.table_id ? tableById.get(p.table_id) : null
+    return chairsText(t, heldChairs(t, p.chairs, partyNeed(p, kts)))
+  }, [tableById, kts])
   const words = useMemo(() => partyWordsMap(parties, tableCodes), [parties, tableCodes])
   const counts = useMemo(() => onsiteCounts(parties), [parties])
   const arrived = useMemo(() => arrivedByTable(parties), [parties])

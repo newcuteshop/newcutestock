@@ -52,7 +52,7 @@ export default function DeskListDoc({
                 <td className="nw">{SIDE_LABEL[p.side].replace('ฝ่าย', '')}</td>
                 <td>{p.group_id ? groupNames.get(p.group_id) ?? '' : ''}</td>
                 <td className="c">{e.adults}/{e.kids}</td>
-                <td className="c" style={{ fontWeight: 700 }}>{p.table_id ? `${code.get(p.table_id) ?? ''}${partySeatText(tableOf.get(p.table_id), p) ? ` · ${partySeatText(tableOf.get(p.table_id), p)}` : ''}` : '-'}</td>
+                <td className="c" style={{ fontWeight: 700 }}>{p.table_id ? `${code.get(p.table_id) ?? ''}${partySeatText(tableOf.get(p.table_id), p, event.kids_take_seat) ? ` · ${partySeatText(tableOf.get(p.table_id), p, event.kids_take_seat)}` : ''}` : '-'}</td>
                 <td className="c"><span className="sdoc-blank" /></td>
                 <td>{notes.join(', ')}</td>
               </tr>

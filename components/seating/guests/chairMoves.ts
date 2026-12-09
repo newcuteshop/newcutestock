@@ -3,19 +3,26 @@
 // - โต๊ะปลายทางที่เปิดเลขที่นั่ง: กันเก้าอี้ของแขกที่นั่งอยู่แล้ว (และไม่ได้ย้ายออก) → แขกที่ย้ายเข้าได้เก้าอี้ติดกันตามลำดับ
 // - ย้ายภายในโต๊ะเดิม / โต๊ะไม่มีเลขที่นั่ง / เอาออกจากโต๊ะ = ไม่แตะ (เซิร์ฟเวอร์ล้างที่นั่งเองเมื่อเปลี่ยนโต๊ะ)
 // - เก้าอี้ของกลุ่มที่ไม่ต้องใช้ที่นั่งแล้ว (ตอบไม่มา/รอตรวจ/เด็กไม่นับ) = ว่าง — เซิร์ฟเวอร์คืนเก้าอี้ตัวที่ถูกเลือกให้เอง
+// - 09/12/2569 เก้าอี้ที่เลือกไว้เกินจำนวนคนตอนนี้ (คนน้อยลงทีหลัง) = ว่างเหมือนกัน — กันเฉพาะ partyChairs (fix-19)
 // - 09/12/2569 แตะเก้าอี้ว่างในผัง 3 มิติของหน้าต่างเลือกโต๊ะ = withChairsFrom (เริ่มที่เก้าอี้ที่แตะ)
 //   · แขกที่นั่งโต๊ะนี้อยู่แล้ว = same_table (ถูกย้ายโต๊ะจากเครื่องอื่นแล้ว → เซิร์ฟเวอร์ไม่บันทึกทั้งชุด + "โหลดใหม่" แบบหน้าต่างเลือกที่นั่ง)
 //   · ที่นั่งว่างไม่พอ = แขกที่นั่งโต๊ะนี้อยู่แล้วคงเก้าอี้เดิม คนที่ย้ายเข้าใหม่ได้เท่าที่เหลือ (แบบ withSuggestedChairs — ไม่ล้างที่นั่งของใคร)
 import type { LayoutDoc, LayoutItem, SeatNeedInput, SeatParty } from '@/lib/seating'
 import { partyNeed } from '@/lib/seating'
 import {
-  chairsInLabelOrder, chairsText, defaultSeatNo, formatSeatLabels, hasSeatNumbers, perimeterKeys, planChairs, seatLabel, suggestChairsFrom, validChairs,
+  chairsInLabelOrder, chairsText, defaultSeatNo, formatSeatLabels, hasSeatNumbers, heldChairs, perimeterKeys, planChairs, seatLabel, spareChairs,
+  suggestChairsFrom, validChairs,
 } from '@/lib/seatingChairs'
 import type { AssignMove } from './useAssign'
 
 export function tableItemOf(doc: LayoutDoc | null | undefined, tableId: string | null | undefined): LayoutItem | null {
   if (!doc || !tableId) return null
   return doc.items.find(i => i.id === tableId && i.type === 'table') ?? null
+}
+
+/** เก้าอี้ที่กลุ่มนี้ใช้อยู่จริงตอนนี้ (heldChairs: N ตัวแรกตามจำนวนที่ใช้ ; ตัวที่เกิน = สำรอง ว่างให้คนอื่น) */
+export function partyChairs(item: LayoutItem | null | undefined, p: Pick<SeatParty, 'chairs'> & SeatNeedInput, kidsTakeSeat: boolean): string[] {
+  return heldChairs(item, p.chairs, partyNeed(p, kidsTakeSeat))
 }
 
 /** moves เดิม + chairs ที่เสนอให้แขกที่ย้ายเข้าโต๊ะที่มีเลขที่นั่ง */
@@ -35,13 +42,13 @@ export function withSuggestedChairs(
     if (!item || !hasSeatNumbers(item)) continue
     const rows: { id: string; need: number; chairs?: readonly string[] | null; keep?: boolean }[] = []
     for (const p of parties) {
-      if (p.table_id === tid && !moving.has(p.id) && partyNeed(p, kidsTakeSeat) > 0) rows.push({ id: p.id, need: 0, chairs: p.chairs, keep: true })
+      if (p.table_id === tid && !moving.has(p.id) && partyNeed(p, kidsTakeSeat) > 0) rows.push({ id: p.id, need: 0, chairs: partyChairs(item, p, kidsTakeSeat), keep: true })
     }
     const incoming = out.filter(m => m.table_id === tid && (byId.get(m.party_id)?.table_id ?? null) !== tid && m.chairs === undefined)
     // แขกที่ย้ายภายในโต๊ะเดิม (อยู่ใน moves แต่ไม่เปลี่ยนโต๊ะ) ยังนั่งเก้าอี้เดิม
     for (const m of out) {
       const p = byId.get(m.party_id)
-      if (m.table_id === tid && p && p.table_id === tid && partyNeed(p, kidsTakeSeat) > 0) rows.push({ id: p.id, need: 0, chairs: m.chairs === undefined ? p.chairs : m.chairs, keep: true })
+      if (m.table_id === tid && p && p.table_id === tid && partyNeed(p, kidsTakeSeat) > 0) rows.push({ id: p.id, need: 0, chairs: m.chairs === undefined ? partyChairs(item, p, kidsTakeSeat) : m.chairs, keep: true })
     }
     for (const m of incoming) {
       const p = byId.get(m.party_id)
@@ -83,7 +90,7 @@ export function withChairsFrom(
   const out = moves.map(m => ({ ...m }))
   const taken = new Set<string>()
   for (const p of parties) {
-    if (p.table_id === tableId && !moving.has(p.id) && partyNeed(p, kidsTakeSeat) > 0) for (const k of validChairs(item, p.chairs)) taken.add(k)
+    if (p.table_id === tableId && !moving.has(p.id) && partyNeed(p, kidsTakeSeat) > 0) for (const k of partyChairs(item, p, kidsTakeSeat)) taken.add(k)
   }
   const needOf = (m: AssignMove): number => { const p = byId.get(m.party_id); return p ? partyNeed(p, kidsTakeSeat) : 0 }
   const here = (m: AssignMove): boolean => (byId.get(m.party_id)?.table_id ?? null) === tableId
@@ -95,7 +102,10 @@ export function withChairsFrom(
     // ว่างไม่พอ: คนที่นั่งโต๊ะนี้อยู่แล้วคงเก้าอี้เดิม (กันเก้าอี้ของเขาไว้) → แบ่งที่เหลือให้คนที่ย้ายเข้าใหม่
     const stay = incoming.filter(m => here(m) && needOf(m) > 0)
     if (stay.length > 0) {
-      for (const m of stay) for (const k of validChairs(item, byId.get(m.party_id)?.chairs)) taken.add(k)
+      for (const m of stay) {
+        const p = byId.get(m.party_id)
+        if (p) for (const k of partyChairs(item, p, kidsTakeSeat)) taken.add(k)
+      }
       list = incoming.filter(m => !here(m))
       pick = suggestChairsFrom(item, taken, startKey, sum(list))
     }
@@ -133,7 +143,7 @@ export function seatShortOf(
     if (!p) continue
     const need = partyNeed(p, kidsTakeSeat)
     if (need <= 0) continue
-    const have = m.chairs !== undefined ? validChairs(item, m.chairs).length : p.table_id === tableId ? validChairs(item, p.chairs).length : 0
+    const have = m.chairs !== undefined ? validChairs(item, m.chairs).length : p.table_id === tableId ? partyChairs(item, p, kidsTakeSeat).length : 0
     short += Math.max(0, need - have)
   }
   return short
@@ -154,7 +164,7 @@ export function unseatedAt(
     if (p.table_id !== item.id) continue
     const need = partyNeed(p, kidsTakeSeat)
     if (need <= 0) continue
-    const have = validChairs(item, p.chairs).length
+    const have = partyChairs(item, p, kidsTakeSeat).length
     if (have < need) out.push({ party: p, missing: need - have })
   }
   return out
@@ -238,9 +248,14 @@ export function numberTableAndSeat(
   return { doc: nextDoc, moves: out, held: hold.size, range: formatSeatLabels(Object.values(seatno.labels)) }
 }
 
-/** ข้อความที่นั่งของแขก ("5–8") — ไม่มี = '' */
-export function seatTextOf(doc: LayoutDoc | null | undefined, p: Pick<SeatParty, 'table_id' | 'chairs'>): string {
-  return chairsText(tableItemOf(doc, p.table_id), p.chairs)
+/** ข้อความที่นั่งของแขก ("5–8") — ไม่มี = '' ; 09/12/2569 เฉพาะเก้าอี้ที่ใช้อยู่จริง (partyChairs — ตัวสำรองบอกใน seatNoteOf) */
+export function seatTextOf(
+  doc: LayoutDoc | null | undefined,
+  p: Pick<SeatParty, 'table_id' | 'chairs'> & SeatNeedInput,
+  kidsTakeSeat: boolean,
+): string {
+  const item = tableItemOf(doc, p.table_id)
+  return chairsText(item, partyChairs(item, p, kidsTakeSeat))
 }
 
 /** หมายเหตุที่นั่งของแขกที่โต๊ะมีเลขที่นั่ง: เลือกเกิน / ยังไม่เลือก — ไม่มีอะไร = null */
@@ -254,7 +269,11 @@ export function seatNoteOf(
   const have = (p.chairs ?? []).filter(k => item.seatno?.labels[k] !== undefined).length
   const need = partyNeed(p, kidsTakeSeat)
   if (need === 0 && have > 0) return { text: `${needZeroReason(p, kidsTakeSeat)} แต่ยังถือที่นั่ง ${have} ที่`, tone: 'warn' }
-  if (have > need) return { text: `เลือกไว้เกิน ${have - need} ที่`, tone: 'warn' }
+  // 09/12/2569 คนน้อยลงหลังเลือกที่นั่ง → ตัวที่เกินว่างให้คนอื่นแล้ว (fix-19) ; ยังไม่มีใครเลือก + คนกลับมาครบ = ของเขาเหมือนเดิม
+  if (have > need) {
+    const spare = chairsText(item, spareChairs(item, p.chairs, need))
+    return { text: spare ? `ใช้ ${need} ที่ · ที่นั่ง ${spare} ว่างให้คนอื่นนั่งได้` : `เลือกไว้เกิน ${have - need} ที่`, tone: 'warn' }
+  }
   if (have < need) return { text: have === 0 ? 'ยังไม่เลือกที่นั่ง' : `ยังไม่เลือกที่นั่ง ${need - have} ที่`, tone: 'muted' }
   return null
 }
@@ -288,7 +307,8 @@ export function replaceMoves(
   const inIds = ids.filter(id => id !== outId && parties.some(p => p.id === id))
   if (!out || !tableId || inIds.length === 0) return null
   const item = tableItemOf(doc, tableId)
-  const freed = item && hasSeatNumbers(item) ? validChairs(item, out.chairs) : []
+  // เริ่มที่เก้าอี้ที่เขาใช้อยู่จริง (partyChairs — ตรงกับ "ที่นั่ง …" ที่การ์ดแสดง ; ตัวสำรองของเขาว่างให้คนอื่นอยู่แล้ว)
+  const freed = item && hasSeatNumbers(item) ? partyChairs(item, out, kidsTakeSeat) : []
   const start = item && freed.length > 0 ? chairsInLabelOrder(item).find(k => freed.includes(k)) : undefined
   const rest = parties.map(p => (p.id === outId ? { ...p, table_id: null, chairs: null } : p))
   const base = inIds.map(id => ({ party_id: id, table_id: tableId }))

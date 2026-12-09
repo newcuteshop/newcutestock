@@ -23,7 +23,7 @@ export default function BoardDoc({
 }) {
   const code = new Map(tables.map(t => [t.table.id, t.code]))
   const tableOf = new Map(tables.map(t => [t.table.id, t.table]))
-  const seatOf = (p: SeatParty) => partySeatText(tableOf.get(p.table_id ?? ''), p)
+  const seatOf = (p: SeatParty) => partySeatText(tableOf.get(p.table_id ?? ''), p, event.kids_take_seat)
   const list = parties.filter(p => p.table_id && code.has(p.table_id)).slice().sort(byThaiName)
   const fs = FONT[size]
   const cols = paper === 'A4' ? Math.max(1, COLS[size] - 1) : COLS[size]
@@ -40,7 +40,7 @@ export default function BoardDoc({
   let body: JSX.Element
   if (byTable) {
     const groups = tables
-      .map(t => ({ t, ps: list.filter(p => p.table_id === t.table.id).sort(bySeatThenName(t.table)) }))
+      .map(t => ({ t, ps: list.filter(p => p.table_id === t.table.id).sort(bySeatThenName(t.table, event.kids_take_seat)) }))
       .filter(g => g.ps.length > 0)
     body = (
       <div style={{ columnCount: cols, columnGap: u(6), fontSize: u(fs) }}>

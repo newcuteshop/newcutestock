@@ -31,6 +31,8 @@ export interface GuestListProps {
   /** เปลี่ยนเมื่อเปลี่ยนตัวกรอง/การเรียง → กลับไปแสดงหน้าแรก (คำค้นไม่กรองแล้ว — ไม่รีเซ็ต) */
   resetKey: string
   doc: LayoutDoc | null
+  /** งานนี้นับเด็กเป็นที่นั่ง (ข้อความที่นั่ง = เก้าอี้ที่ใช้อยู่จริง) */
+  kts: boolean
   groupsById: ReadonlyMap<string, SeatGroup>
   selected: ReadonlySet<string>
   onToggle: (id: string) => void
@@ -144,6 +146,7 @@ export default function GuestList(props: GuestListProps) {
             prio={props.prio.get(p.id)}
             info={p.table_id ? props.info.byId.get(p.table_id) : undefined}
             doc={props.doc}
+            kts={props.kts}
             locked={props.locked}
             onToggle={props.onToggle}
             onOpen={props.onOpen}
@@ -165,7 +168,7 @@ export default function GuestList(props: GuestListProps) {
 }
 
 const GuestRow = memo(function GuestRow({
-  p, group, selected, pending, dup, dupRows, hit, groupsById, infoSet, prio, info, doc, locked, onToggle, onOpen, onDelete, onPickTable,
+  p, group, selected, pending, dup, dupRows, hit, groupsById, infoSet, prio, info, doc, kts, locked, onToggle, onOpen, onDelete, onPickTable,
 }: {
   p: SeatParty
   group: SeatGroup | undefined
@@ -180,6 +183,7 @@ const GuestRow = memo(function GuestRow({
   prio: string | undefined
   info: TableInfo | undefined
   doc: LayoutDoc | null
+  kts: boolean
   locked: boolean
   onToggle: (id: string) => void
   onOpen: (p: SeatParty) => void
@@ -187,7 +191,7 @@ const GuestRow = memo(function GuestRow({
   onPickTable: (id: string) => void
 }) {
   const note = noteWithoutPriority(p.note)
-  const seat = p.table_id && p.chairs ? seatTextOf(doc, p) : ''
+  const seat = p.table_id && p.chairs ? seatTextOf(doc, p, kts) : ''
   const [dupOpen, setDupOpen] = useState(false)
   const dupList = dupRows && dupRows.length > 1 ? dupRows : undefined
   const showDups = dupOpen && !!dupList

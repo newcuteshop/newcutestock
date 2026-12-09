@@ -43,6 +43,7 @@ export const MIGRATIONS = [
   'supabase-fix-16-seating-more-items.sql',
   'supabase-fix-17-seating-priority.sql',
   'supabase-fix-18-seating-mate-chairs.sql',
+  'supabase-fix-19-seating-spare-chairs.sql',
 ];
 
 // ----- ของ Supabase ที่ไฟล์ SQL พึ่ง (จำลองแบบน้อยที่สุด) -----

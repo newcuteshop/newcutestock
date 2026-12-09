@@ -69,7 +69,7 @@ export default function ExportMenu({
   }, [open])
 
   function exportCsv(list: readonly SeatParty[]) {
-    downloadCsv(csvBase(event, 'guests'), guestCsvRows(list, groupsById, codes, p => seatTextOf(event.layout, p)))
+    downloadCsv(csvBase(event, 'guests'), guestCsvRows(list, groupsById, codes, p => seatTextOf(event.layout, p, event.kids_take_seat)))
     setOpen(false)
   }
 

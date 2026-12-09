@@ -109,9 +109,10 @@ export default async function (t) {
 
   // ---------------------------------------------------------------------------
   t.test('ข้อ 2: ที่นั่งไม่พอ = คนที่นั่งโต๊ะนี้อยู่แล้วคงเก้าอี้เดิม · ไม่ส่ง chairs [] · ขาดกี่ที่นับถูก', () => {
-    // ตัวอย่างจากผลตรวจ: B (2) r1–2 · C (ตอนนี้ 2 คน แต่ถือ r3–6) · D r9–10 · A (4) ยังไม่มีโต๊ะ — เลือก A แล้ว B แตะเก้าอี้ 7
+    // ตัวอย่างจากผลตรวจ: B (2) r1–2 · C (4) r3–6 · D r9–10 · A (4) ยังไม่มีโต๊ะ — เลือก A แล้ว B แตะเก้าอี้ 7
+    // (09/12/2569 fix-19: เดิม C เป็น "ตอนนี้ 2 คน แต่ถือ r3–6" — ตัวที่เกินว่างให้คนอื่นแล้ว จึงตั้ง C ใช้ครบ 4 ; กรณีถือเกินอยู่ท้ายข้อนี้)
     const B = party('บี', { table_id: tid, chairs: ['r1', 'r2'], adults: 2 })
-    const Cp = party('ซี', { table_id: tid, chairs: ['r3', 'r4', 'r5', 'r6'], adults: 2 })
+    const Cp = party('ซี', { table_id: tid, chairs: ['r3', 'r4', 'r5', 'r6'], adults: 4 })
     const D = party('ดี', { table_id: tid, chairs: ['r9', 'r10'], adults: 2 })
     const A = party('เอ', { adults: 4 })
     const all = [A, B, Cp, D]
@@ -141,6 +142,13 @@ export default async function (t) {
     const m5 = CM.withChairsFrom(doc, [big, P], mv([big]), true, tid, 'r5')
     t.eq(CM.seatShortOf(doc, [big, P], m5, true, tid), 12 - m5[0].chairs.length, 'คนย้ายเข้าอย่างเดียว = สูตรเดิม')
     t.eq(CM.seatShortOf(doc, [big], mv([big], 'tU'), true, 'tU'), 0, 'โต๊ะไม่มีเลขที่นั่ง = 0')
+    // 09/12/2569 fix-19: C ตอนนี้ 2 คนแต่ถือ r3–6 → r5–6 เป็นสำรอง ว่างให้ A — A ได้ครบ 4 ไม่ทับ B/D/2 ตัวแรกของ C
+    const C2 = { ...Cp, adults: 2 }
+    const ms = CM.withChairsFrom(doc, [A, B, C2, D], mv([A, B]), true, tid, 'r7')
+    const gotA = ms[0].chairs ?? []
+    t.ok(gotA.length === 4 && !gotA.some(k => ['r3', 'r4', 'r9', 'r10'].includes(k)), `A ได้ครบ 4 รวมเก้าอี้สำรองของ C (${gotA})`)
+    t.ok(!gotA.some(k => (ms[1].chairs ?? ['r1', 'r2']).includes(k)), 'ไม่ทับ B')
+    t.eq(CM.seatShortOf(doc, [A, B, C2, D], ms, true, tid), 0, 'ไม่ขาดที่นั่ง')
   })
 
   t.test('ข้อ 2 (สุ่ม 400 แบบ): ไม่มี chairs [] · ไม่ทับใคร · คนที่นั่งอยู่แล้วไม่เสียที่ (≥ min(ต้องใช้, ที่ถืออยู่))', () => {
@@ -168,7 +176,9 @@ export default async function (t) {
       const startKey = free.length ? free[rnd(free.length)] : 'r' + (1 + rnd(10))
       const moves = CM.withChairsFrom(doc, ps, mv(moving), true, tid, startKey)
       const movingSet = new Set(moving.map(p => p.id))
-      const others = new Set(ps.filter(p => !movingSet.has(p.id) && C.validChairs(R, p.chairs).length && p.rsvp !== 'no').flatMap(p => p.chairs))
+      // 09/12/2569 fix-19: กันเฉพาะเก้าอี้ที่ใช้อยู่จริง (N ตัวแรกตามจำนวนคน) — ตัวที่ถือเกินว่างให้คนอื่น
+      const heldOf = p => (p.rsvp === 'no' ? [] : C.heldChairs(R, p.chairs, p.adults))
+      const others = new Set(ps.filter(p => !movingSet.has(p.id)).flatMap(heldOf))
       const given = moves.flatMap(m => m.chairs ?? [])
       if (moves.some(m => Array.isArray(m.chairs) && m.chairs.length === 0)) bad++
       if (given.some(k => others.has(k)) || new Set(given).size !== given.length) bad++
@@ -176,10 +186,10 @@ export default async function (t) {
       const after = new Map()
       for (const m of moves) {
         const p = ps.find(x => x.id === m.party_id)
-        const keys = m.chairs !== undefined ? m.chairs : (p.table_id === tid && p.rsvp !== 'no' ? p.chairs ?? [] : [])
+        const keys = m.chairs !== undefined ? m.chairs : (p.table_id === tid ? heldOf(p) : [])
         for (const k of keys) { if (after.has(k) || others.has(k)) bad++; after.set(k, p.id) }
         if (p.table_id === tid && p.rsvp !== 'no') {
-          const need = p.adults, have = C.validChairs(R, p.chairs).length
+          const need = p.adults, have = heldOf(p).length
           if (keys.length < Math.min(need, have)) bad++
         }
         if (m.same_table !== (p.table_id === tid ? true : undefined)) bad++

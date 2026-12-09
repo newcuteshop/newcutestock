@@ -11,7 +11,7 @@ import { ICON_SM } from '@/components/theme/icons'
 import { createClient } from '@/lib/supabase/client'
 import { formatThaiTime } from '@/lib/format'
 import { SIDE_LABEL, RSVP_LABEL, parseSeatParty, partyNeed, tableCode, tableTitle, type SeatParty } from '@/lib/seating'
-import { chairsText, validChairs } from '@/lib/seatingChairs'
+import { chairsText, heldChairs } from '@/lib/seatingChairs'
 import type { ChairMark } from '@/components/seating/map/ItemShape'
 import { focusViewBox, viewTransform } from '@/lib/seatingGeo'
 import LayoutSvg from '@/components/seating/map/LayoutSvg'
@@ -56,7 +56,15 @@ export default function CheckinDialog({
   const [kids, setKids] = useState(init.kids)
   const [desk, setDesk] = useState(() => readDeskName())
   const seatItem = party?.table_id && event ? event.layout.items.find(i => i.id === party.table_id && i.type === 'table') ?? null : null
-  const seatKeys = useMemo(() => validChairs(seatItem, party?.chairs), [seatItem, party?.chairs])
+  // 09/12/2569 เก้าอี้ที่ใช้อยู่จริงตามจำนวนคน (fix-19: ตัวที่เกินจำนวนคน = ว่างให้คนอื่น)
+  //   ฟอร์มเปิดอยู่ (ยังไม่เช็คอิน / กำลังแก้จำนวน) = ตามตัวเลขที่กรอก → บอกแขกตรงกับที่ระบบจะกันไว้หลังกดเช็คอิน
+  const kts = event?.kids_take_seat ?? true
+  const formOpen = !!party && (!party.checked_in_at || editing)
+  const formNeed = adults + (kts ? kids : 0)
+  const seatKeys = useMemo(
+    () => (party ? heldChairs(seatItem, party.chairs, formOpen ? formNeed : partyNeed(party, kts)) : []),
+    [seatItem, party, kts, formOpen, formNeed],
+  )
   const chairMarks = useMemo(() => {
     if (!seatItem || seatKeys.length === 0) return null
     const marks: Record<string, ChairMark> = {}
@@ -82,7 +90,7 @@ export default function CheckinDialog({
   const inv = expectedCounts(party)
   const view = viewTransform(event.layout)
   const seatText = chairsText(table, seatKeys)
-  const seatNeed = partyNeed(party, event.kids_take_seat)
+  const seatNeed = showForm ? formNeed : partyNeed(party, kts)
 
   async function submit() {
     if (busyRef.current || !party || !event) return
@@ -120,6 +128,15 @@ export default function CheckinDialog({
         return
       }
       unsureRef.current = false
+      // 09/12/2569 มาเพิ่ม แต่เก้าอี้สำรองถูกให้คนอื่นไปแล้ว (fix-19) = บันทึกแล้ว แต่ไม่ปิดหน้าต่าง — บอกให้หาที่นั่งเพิ่ม
+      const after = fresh ?? party
+      const needNow = partyNeed(after, event.kids_take_seat)
+      const heldNow = heldChairs(seatItem, after.chairs, needNow)
+      if (heldNow.length > 0 && heldNow.length < needNow) {
+        setEditing(false)
+        setMsg({ tone: 'warn', text: `${update ? 'แก้จำนวนแล้ว' : 'เช็คอินแล้ว'} — มา ${needNow} คน แต่มีที่นั่ง ${chairsText(seatItem, heldNow)} แค่ ${heldNow.length} ที่ (ขาด ${needNow - heldNow.length} ที่) — กด "ย้ายโต๊ะ" หรือเพิ่มที่นั่งที่แท็บ "จัดการแขก"` })
+        return
+      }
       const n = fresh ? (fresh.arrived_adults ?? 0) + (fresh.arrived_kids ?? 0) : adults + kids
       onDone(update ? `แก้จำนวนของ ${party.name} เป็น ${n} คนแล้ว` : `เช็คอิน ${party.name} แล้ว (${n} คน)`)
     } finally {
@@ -189,7 +206,7 @@ export default function CheckinDialog({
               <p className="text-6xl font-extrabold leading-tight text-brand-700 break-all">{tableCode(table) || '-'}</p>
               {seatText && <p className="text-2xl font-extrabold leading-tight text-gray-900 break-words">ที่นั่ง {seatText}</p>}
               {table.name && <p className="text-sm text-gray-700 break-words">{tableTitle(table)}</p>}
-              {checked && seatText && seatKeys.length < seatNeed && (
+              {seatText && seatKeys.length < seatNeed && (
                 <p className="text-xs text-gray-600">มา {seatNeed} คน เลือกที่นั่งไว้ {seatKeys.length} ที่ — เพิ่มที่นั่งได้ที่แท็บ "จัดการแขก"</p>
               )}
               {seatText && chairMarks && (

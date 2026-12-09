@@ -32,7 +32,7 @@ import { Armchair, Box, List, Lock, MousePointerClick, MoveRight, Repeat, Search
 import DialogShell from '@/components/rental/booking/DialogShell'
 import { ICON, ICON_SM } from '@/components/theme/icons'
 import { partyNeed, type SeatParty } from '@/lib/seating'
-import { chairsInLabelOrder, chairsText, seatLabel, validChairs } from '@/lib/seatingChairs'
+import { chairsInLabelOrder, chairsText, seatLabel, spareChairs } from '@/lib/seatingChairs'
 import { fileTableCodes } from '@/lib/seatingFileCode'
 import { searchSeated, seatQueryKey } from '@/lib/seatingSearch'
 import { FILL_STATES, STATE_STYLE } from '@/lib/seatingTheme'
@@ -40,7 +40,7 @@ import { useSeatEvent } from '@/components/seating/store/EventStore'
 import type { PickTableMark, PickTarget } from '@/components/seating/map3d/types'
 import type { ActionToastValue } from './ActionToast'
 import { distinctShortNames } from './ChairPickerDialog'
-import { tableItemOf, tableSeatMarks, unseatedAt } from './chairMoves'
+import { partyChairs, tableItemOf, tableSeatMarks, unseatedAt } from './chairMoves'
 import {
   commonValue, countText, fillKey, fillPct, filterTables, groupMoveIds, peopleOf, suggestTables, tableOccupancy,
   zoneGroups, zoneTitle, type Suggestion,
@@ -222,7 +222,8 @@ export default function TablePicker({
       // ไม่ใช้ที่นั่งแล้ว (ตอบไม่มา/รอตรวจ/เด็กไม่นับ) = เก้าอี้ของเขานับเป็นว่าง (เหมือนตอนจัด — เซิร์ฟเวอร์คืนเก้าอี้ให้เอง)
       if (partyNeed(p, kts) <= 0) continue
       const item = tableItemOf(layout, p.table_id)
-      for (const k of validChairs(item, p.chairs)) if (!e.chairs.has(k)) e.chairs.set(k, p)
+      // 09/12/2569 คนน้อยลงหลังเลือกที่นั่ง = ระบายเฉพาะเก้าอี้ที่ใช้อยู่จริง ตัวที่เกินว่างให้คนอื่นเลือกได้ (fix-19)
+      for (const k of partyChairs(item, p, kts)) if (!e.chairs.has(k)) e.chairs.set(k, p)
     }
     return m
   }, [mode, layout, parties, kts])
@@ -444,6 +445,7 @@ export default function TablePicker({
             focusGuest={focusGuest}
             onGuest={(pid, tid) => { setFocusGuest(pid); focusTable(tid) }}
             layout={layout}
+            kts={kts}
             byId={info.byId}
             suggestions={q ? null : calc.suggestions}
             query={q}
@@ -554,8 +556,10 @@ function tableStatus(t: TableInfo, fill: number, need: number, current: boolean,
 
 /** ผัง: โต๊ะแนะนำ / โต๊ะที่ตรงคำค้น เป็นแถวปุ่มเลื่อนข้าง — แตะ = กล้องไปที่โต๊ะ (ยังไม่จัด) */
 function TableChips({
-  tables, guests, shortOf, emptyText, focusGuest, onGuest, layout, suggestions, query, fillEx, fills, currentId, byId, need, focus, onFocus,
+  tables, guests, shortOf, emptyText, focusGuest, onGuest, layout, suggestions, query, fillEx, fills, currentId, byId, need, focus, onFocus, kts,
 }: {
+  /** งานนี้นับเด็กเป็นที่นั่ง (เลขที่นั่งของแขกที่ค้นเจอ = เก้าอี้ที่ใช้อยู่จริง) */
+  kts: boolean
   tables: readonly TableInfo[]
   /** 09/12/2569 แขกที่ชื่อตรงคำค้น (นั่งโต๊ะแล้ว) — แสดงก่อนโต๊ะที่รหัสตรง */
   guests: readonly SeatParty[]
@@ -593,7 +597,7 @@ function TableChips({
         const t = p.table_id ? byId.get(p.table_id) : undefined
         if (!t) return null
         const item = layout ? tableItemOf(layout, t.id) : null
-        const seat = item && t.numbered && validChairs(item, p.chairs).length > 0 ? chairsText(item, p.chairs) : ''
+        const seat = item && t.numbered ? chairsText(item, partyChairs(item, p, kts)) : ''
         return (
           <button
             key={`g-${p.id}`}
@@ -765,7 +769,7 @@ export function PickCard({
   if (sel.chair !== null && item) {
     const who = seats?.chairs.get(sel.chair) ?? null
     const label = seatLabel(item, sel.chair) ?? sel.chair
-    const range = who ? chairsText(item, who.chairs) : ''
+    const range = who ? chairsText(item, partyChairs(item, who, kts)) : ''
     return (
       <div className="space-y-2">
         {head}
@@ -846,10 +850,14 @@ export function PickCard({
             {roster.map(p => {
               const mine = movingIds.has(p.id)
               const use = partyNeed(p, kts) > 0
-              const has = item ? validChairs(item, p.chairs).length > 0 : false
+              const held = item ? partyChairs(item, p, kts) : []
               const miss = missing.get(p.id) ?? 0
+              // ตัวที่เลือกไว้เกินจำนวนคนตอนนี้ = ว่างให้คนอื่นแล้ว (ยังไม่มีใครเลือก + คนกลับมาครบ = ของเขาเหมือนเดิม)
+              const spare = use && item ? chairsText(item, spareChairs(item, p.chairs, partyNeed(p, kts))) : ''
               const where = !use ? (p.rsvp === 'no' ? 'ตอบไม่มา' : 'ไม่ใช้ที่นั่ง')
-                : order.length === 0 ? '' : has ? `ที่นั่ง ${chairsText(item, p.chairs)}${miss > 0 ? ` · ยังขาด ${miss} ที่` : ''}` : 'ยังไม่เลือกที่นั่ง'
+                : order.length === 0 ? '' : held.length > 0
+                  ? `ที่นั่ง ${chairsText(item, held)}${miss > 0 ? ` · ยังขาด ${miss} ที่` : ''}${spare ? ` · ที่นั่ง ${spare} ว่างให้คนอื่นแล้ว` : ''}`
+                  : 'ยังไม่เลือกที่นั่ง'
               return (
                 <li key={p.id} className={clsx('rounded-lg border px-2.5 py-2', mine ? 'border-brand-400 bg-brand-50' : 'border-gray-200 bg-white')}
                   style={!mine && hits?.has(p.id) ? { backgroundColor: HIT_BG_UI, borderColor: HIT_RIM_UI } : undefined}>
@@ -886,7 +894,7 @@ export function PickCard({
 function rosterOf(list: readonly SeatParty[], item: ReturnType<typeof tableItemOf>, order: readonly string[], kts: boolean): SeatParty[] {
   const idx = new Map(order.map((k, i) => [k, i]))
   const firstAt = (p: SeatParty): number => {
-    const ks = item ? validChairs(item, p.chairs) : []
+    const ks = item ? partyChairs(item, p, kts) : []
     return ks.reduce((m, k) => Math.min(m, idx.get(k) ?? Number.MAX_SAFE_INTEGER), Number.MAX_SAFE_INTEGER)
   }
   const uses = (p: SeatParty): number => (partyNeed(p, kts) > 0 ? 0 : 1)

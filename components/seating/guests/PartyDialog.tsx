@@ -270,9 +270,9 @@ export default function PartyDialog({
         <div>
           <label className="field-label" htmlFor="pd-table">โต๊ะ</label>
           <TableSelect id="pd-table" value={form.table_id} onChange={v => set('table_id', v)} options={tableOptions} />
-          {base && base.chairs && seatTextOf(event?.layout, base) && (
+          {base && base.chairs && seatTextOf(event?.layout, base, kts) && (
             <p className="field-hint">
-              ที่นั่ง {seatTextOf(event?.layout, base)}
+              ที่นั่ง {seatTextOf(event?.layout, base, kts)}
               {form.table_id !== base.table_id ? ' — เปลี่ยนโต๊ะแล้วต้องเลือกที่นั่งใหม่' : ''}
             </p>
           )}
