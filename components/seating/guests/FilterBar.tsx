@@ -6,15 +6,18 @@
 //   เลือกได้กลุ่มละ 1 ค่า ทุกกลุ่มต้องตรงพร้อมกัน ; ตัวเลขในชิป = จำนวน "คน" ถ้าเลือกชิปนั้น (guestUx.facetCounts)
 //   สีชิป = สีสถานะชุดเดียวกับป้ายในแถว (guestUx.TONE) ; เลือกอยู่ = พื้นสี + ขอบเข้ม ; มือถือ: ฝ่าย/ความสำคัญ/อื่นๆ พับไว้
 // matchFilter/applyGuestView (ตัวกรองค่าเดียวแบบเดิม) ยังใช้ในหน้าต่างโต๊ะ (TableGuestsDialog)
-import { useState, type ReactNode } from 'react'
+// 09/12/2569 บอส "การค้นหาผมอยากได้แบบนี้ (Google Sheets) จะได้รู้ว่าอยู่ตรงแถวไหน ไม่ใช่การกรองโชว์แค่ชื่อนั้น":
+//   ช่องค้นหาแยกเป็น GuestSearch — ค้นแล้ว "ไม่กรอง" รายการ: บอก "1 จาก 2" + ปุ่ม ▲ ▼ (Enter = ถัดไป, Shift+Enter = ก่อนหน้า)
+//   กำลังค้นหา = ช่องค้นหาติดบนจอตอนเลื่อน (กด ▲ ▼ ต่อได้เลย) ; ตัวกรองยังใช้ได้ตามเดิม (FilterBar ไม่มีช่องค้นหาแล้ว)
+import { useState, type ReactNode, type Ref } from 'react'
 import clsx from 'clsx'
 import {
-  AlertTriangle, Armchair, Check, CheckCircle2, ChevronDown, HelpCircle, Crown, Eye, Leaf, Plus, Search, SlidersHorizontal, Baby, X, Ban,
+  AlertTriangle, Armchair, Check, CheckCircle2, ChevronDown, ChevronUp, HelpCircle, Crown, Eye, Leaf, Plus, Search, SlidersHorizontal, Baby, X, Ban,
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { ICON_SM } from '@/components/theme/icons'
 import type { SeatGroup, SeatParty } from '@/lib/seating'
-import { byFileOrder, searchParties, seatQueryKey, thaiCollator } from '@/lib/seatingSearch'
+import { byFileOrder, matchTier, searchParties, seatQueryKey, thaiCollator } from '@/lib/seatingSearch'
 import { naturalCompare } from './plan'
 import { partyCounts } from './partyBits'
 import {
@@ -57,6 +60,25 @@ export function isSearching(query: string): boolean {
   if (!q) return false
   if (/^[\d\s+-]{3,}$/.test(q) && q.replace(/\D/g, '').length >= 3) return true
   return seatQueryKey(q).length >= 2
+}
+
+/** ค้นหาแบบ Google Sheets: id ของแถวที่ตรงคำค้น (กติกาเดียวกับ searchAndSort — ไม่กรอง ไม่เรียง) ; ยังไม่ได้ค้น/สั้นเกิน = null */
+export function findHits(
+  parties: readonly SeatParty[],
+  query: string,
+  words: ReadonlyMap<string, readonly string[]>,
+): Set<string> | null {
+  const q = query.trim()
+  if (!q) return null
+  if (/^[\d\s+-]{3,}$/.test(q)) {
+    const d = q.replace(/\D/g, '')
+    if (d.length >= 3) return new Set(parties.filter(p => (p.phone ?? '').replace(/\D/g, '').includes(d)).map(p => p.id))
+  }
+  const key = seatQueryKey(q)
+  if (key.length < 2) return null
+  const out = new Set<string>()
+  for (const p of parties) if (matchTier(words.get(p.id) ?? [], key) !== 0) out.add(p.id)
+  return out
 }
 
 /** ค้นหา + เรียง (ค้นหาอยู่ = เรียงตามความตรง) ; prio = id → อักษรความสำคัญ (เรียง 'prio') */
@@ -192,8 +214,102 @@ function Row({ label, children, className }: { label: string; children: ReactNod
   )
 }
 
+/** ผลค้นหาแบบ Google Sheets (ไม่กรองรายการ) — n = จำนวนแถวที่ตรงในรายการที่เห็น · at = ผลที่กำลังดู (เริ่ม 0)
+ *  hidden = ตรงแต่ตัวกรองซ่อนไว้ · review = ตรงแต่อยู่ในรายการรอตรวจด้านบน */
+export interface FindState { n: number; at: number; hidden: number; review: number }
+
+/** ช่องค้นหา + "1 จาก 2" + ▲ ▼ + เรียงลำดับ — sticky = ติดบนจอตอนเลื่อน (กำลังค้นหาอยู่) ; boxRef = กล่องที่ติดบนจอ (วัดความสูง) */
+export function GuestSearch({
+  query, onQuery, sort, onSort, prioLetters, find, onNext, onPrev, onShowAll, sticky = false, boxRef,
+}: {
+  query: string
+  onQuery: (q: string) => void
+  sort: GuestSort
+  onSort: (s: GuestSort) => void
+  prioLetters: readonly string[]
+  find: FindState | null
+  onNext: () => void
+  onPrev: () => void
+  /** ล้างตัวกรองให้เห็นแถวที่ตัวกรองซ่อนไว้ */
+  onShowAll: () => void
+  sticky?: boolean
+  boxRef?: Ref<HTMLDivElement>
+}) {
+  const short = query.trim() !== '' && !isSearching(query) && seatQueryKey(query).length < 2
+  const n = find?.n ?? 0
+  const at = find && find.at >= 0 ? find.at : -1
+  return (
+    <div
+      ref={boxRef}
+      className={clsx('space-y-2', sticky && 'sticky top-0 z-20 -mx-2 border-b border-gray-200 bg-canvas px-2 pb-2 pt-2 sm:-mx-3 sm:px-3')}
+    >
+      <div className="flex flex-col gap-2 sm:flex-row">
+        <div className="flex min-w-0 flex-1 items-center gap-1">
+          <div className="relative min-w-0 flex-1">
+            <Search {...ICON_SM} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-gray-500" />
+            <input
+              type="search"
+              className="input pl-10 pr-11"
+              placeholder="ค้นหาชื่อ ชื่อเล่น ชื่อคนในกลุ่ม หรือเบอร์"
+              aria-label="ค้นหาแขก"
+              aria-describedby={query ? 'guest-find-count' : undefined}
+              autoComplete="off"
+              enterKeyHint="search"
+              value={query}
+              onChange={e => onQuery(e.target.value)}
+              onKeyDown={e => {
+                if (e.key !== 'Enter' || e.nativeEvent.isComposing) return
+                e.preventDefault()
+                if (e.shiftKey) onPrev()
+                else onNext()
+              }}
+            />
+            {query && (
+              <button type="button" className="btn-icon btn-icon-plain absolute right-0 top-1/2 -translate-y-1/2" aria-label="ล้างคำค้นหา" onClick={() => onQuery('')}>
+                <X {...ICON_SM} />
+              </button>
+            )}
+          </div>
+          {query && find && (
+            <>
+              <span id="guest-find-count" className="shrink-0 whitespace-nowrap px-1 text-sm font-medium tabular-nums text-gray-800" aria-live="polite">
+                {n === 0 ? 'ไม่พบ' : at >= 0 ? `${at + 1} จาก ${n}` : `พบ ${n}`}
+              </span>
+              <button type="button" className="btn-icon" aria-label="ผลก่อนหน้า" title="ก่อนหน้า (Shift+Enter)" disabled={n === 0} onClick={onPrev}>
+                <ChevronUp {...ICON_SM} />
+              </button>
+              <button type="button" className="btn-icon" aria-label="ผลถัดไป" title="ถัดไป (Enter)" disabled={n === 0} onClick={onNext}>
+                <ChevronDown {...ICON_SM} />
+              </button>
+            </>
+          )}
+        </div>
+        <select className={clsx('input sm:w-52', sticky && 'hidden sm:block')} aria-label="เรียงลำดับ" value={sort} onChange={e => onSort(e.target.value as GuestSort)}>
+          <option value="file">เรียงตามไฟล์รายชื่อ</option>
+          <option value="name">เรียงชื่อ ก–ฮ</option>
+          {prioLetters.length > 0 && <option value="prio">เรียงความสำคัญ A → C</option>}
+          <option value="table">เรียงตามโต๊ะ</option>
+          <option value="recent">เพิ่มล่าสุดก่อน</option>
+        </select>
+      </div>
+      {short && <p className="text-xs text-gray-600">พิมพ์อย่างน้อย 2 ตัวอักษร</p>}
+      {find && (find.hidden > 0 || find.review > 0) && (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-gray-700" role="status">
+          {find.hidden > 0 && (
+            <span className="flex flex-wrap items-center gap-2">
+              พบอีก {find.hidden} รายชื่อที่ตัวกรองซ่อนไว้
+              <button type="button" className="btn-secondary" onClick={onShowAll}>แสดงทุกรายชื่อ</button>
+            </span>
+          )}
+          {find.review > 0 && <span>อยู่ในรายการรอตรวจด้านบน {find.review} รายชื่อ</span>}
+        </div>
+      )}
+    </div>
+  )
+}
+
 export default function FilterBar({
-  facets, onFacets, counts, totals, groups, prioLetters, query, onQuery, sort, onSort,
+  facets, onFacets, counts, totals, groups, prioLetters,
 }: {
   facets: GuestFacets
   onFacets: (f: GuestFacets) => void
@@ -203,13 +319,8 @@ export default function FilterBar({
   totals: FacetCounts
   groups: readonly SeatGroup[]
   prioLetters: readonly string[]
-  query: string
-  onQuery: (q: string) => void
-  sort: GuestSort
-  onSort: (s: GuestSort) => void
 }) {
   const [more, setMore] = useState(false)
-  const short = query.trim() !== '' && !isSearching(query) && seatQueryKey(query).length < 2
   const set = (k: FacetKey, v: string) => onFacets({ ...facets, [k]: v } as GuestFacets)
   const moreActive = (['side', 'group', 'prio', 'other'] as FacetKey[]).filter(k => facets[k] !== ALL_FACETS[k]).length
   const openMore = more || moreActive > 0
@@ -222,35 +333,6 @@ export default function FilterBar({
 
   return (
     <div className="space-y-3">
-      <div className="flex flex-col gap-2 sm:flex-row">
-        <div className="relative min-w-0 flex-1">
-          <Search {...ICON_SM} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-gray-500" />
-          <input
-            type="search"
-            className="input pl-10 pr-11"
-            placeholder="ค้นหาชื่อ ชื่อเล่น ชื่อคนในกลุ่ม หรือเบอร์"
-            aria-label="ค้นหาแขก"
-            autoComplete="off"
-            enterKeyHint="search"
-            value={query}
-            onChange={e => onQuery(e.target.value)}
-          />
-          {query && (
-            <button type="button" className="btn-icon btn-icon-plain absolute right-0 top-1/2 -translate-y-1/2" aria-label="ล้างคำค้นหา" onClick={() => onQuery('')}>
-              <X {...ICON_SM} />
-            </button>
-          )}
-        </div>
-        <select className="input sm:w-52" aria-label="เรียงลำดับ" value={sort} onChange={e => onSort(e.target.value as GuestSort)}>
-          <option value="file">เรียงตามไฟล์รายชื่อ</option>
-          <option value="name">เรียงชื่อ ก–ฮ</option>
-          {prioLetters.length > 0 && <option value="prio">เรียงความสำคัญ A → C</option>}
-          <option value="table">เรียงตามโต๊ะ</option>
-          <option value="recent">เพิ่มล่าสุดก่อน</option>
-        </select>
-      </div>
-      {short && <p className="text-xs text-gray-600">พิมพ์อย่างน้อย 2 ตัวอักษร</p>}
-
       <div className="grid gap-x-6 gap-y-2.5 rounded-xl border border-gray-200 bg-white p-3 2xl:grid-cols-2" aria-label="ตัวกรองแขก">
         <Row label="ตอบรับ">
           {RSVP_CHIPS.map(c => (

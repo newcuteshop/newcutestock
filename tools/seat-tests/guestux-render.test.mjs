@@ -91,7 +91,6 @@ export default async function (t) {
     const facets = { ...ux.WORK_FACETS }
     const html = await render(h(FilterBar, {
       facets, onFacets() {}, counts: ux.facetCounts(parties, facets, ctx), totals, groups, prioLetters: ['A', 'B'],
-      query: '', onQuery() {}, sort: 'name', onSort() {},
     }))
     const v = text(html)
     for (const label of ['ตอบรับ', 'โต๊ะ', 'ฝ่าย', 'ความสำคัญ']) t.ok(v.includes(label), `มีกลุ่ม ${label}`)
@@ -99,6 +98,57 @@ export default async function (t) {
     const on = Array.from(html.matchAll(/<button[^>]*aria-pressed="true"[^>]*>([\s\S]*?)<\/button>/g)).map(m => text(m[1]).trim())
     t.ok(on.some(s => s.startsWith('ยังไม่มีโต๊ะ') && /\b6\b/.test(s)), `ชิป "ยังไม่มีโต๊ะ 6" กดค้าง — ${on.join(' | ')}`)
     t.ok(on.some(s => s.startsWith('ทั้งหมด')), 'ตอบรับ = ทั้งหมด กดค้าง')
+  })
+
+  t.test('ค้นหาแบบ Google Sheets (09/12/2569): ไม่กรองรายการ · ไฮไลต์แถวที่ตรง · "1 จาก N" + ▲ ▼ · ตัวกรองซ่อน = บอกจำนวน', async () => {
+    const fb = await t.load('components/seating/guests/FilterBar.tsx')
+    const words = new Map(parties.map(p => [p.id, p.name.split(/\s+/).concat(p.name.replace(/\s+/g, ''), p.nickname ? [p.nickname] : [])]))
+    // ค้น "ทดสอบ" = 3 รายการ (สมชาย สมศรี สมปอง) ; ค้นสั้นเกิน/ว่าง = null (ไม่ได้ค้น)
+    const hits = fb.findHits(parties, 'ทดสอบ', words)
+    t.eq(hits ? [...hits].sort().join(',') : null, [parties[0].id, parties[1].id, parties[2].id].join(','), 'findHits("ทดสอบ") = 3 รายการ')
+    t.eq(fb.findHits(parties, '', words), null, 'คำค้นว่าง = null')
+    t.eq(fb.findHits(parties, 'ท', words), null, 'สั้นกว่า 2 ตัว = null')
+    t.eq(fb.findHits(parties, 'ไม่มีชื่อนี้', words)?.size, 0, 'ไม่ตรงใครเลย = ชุดว่าง (ไม่ใช่ null)')
+    const withPhone = parties.map((p, i) => (i === 3 ? { ...p, phone: '081-234-5678' } : p))
+    t.eq([...(fb.findHits(withPhone, '2345', words) ?? [])].join(','), parties[3].id, 'ค้นเบอร์ (≥ 3 หลัก) เจอ')
+
+    // คำค้นไม่กรอง: applyFacetView ด้วยคำค้นว่าง = ทุกแถวตามตัวกรอง
+    const all = fb.applyFacetView(parties, ux.ALL_FACETS, ctx, '', 'file', words, new Map())
+    t.eq(all.rows.length, parties.filter(p => !p.needs_review).length, 'แถว = ตามตัวกรองเท่านั้น (ไม่ใช่แค่ที่ค้นเจอ)')
+
+    const box = async (props) => text(await render(h(fb.GuestSearch, {
+      query: 'ทดสอบ', onQuery() {}, sort: 'file', onSort() {}, prioLetters: [], onNext() {}, onPrev() {}, onShowAll() {}, ...props,
+    })))
+    const s1 = await box({ find: { n: 3, at: 1, hidden: 0, review: 0 }, sticky: true })
+    t.ok(/2 จาก 3/.test(s1), `ตัวนับ "2 จาก 3" — ${s1}`)
+    const sHtml = await render(h(fb.GuestSearch, {
+      query: 'ทดสอบ', onQuery() {}, sort: 'file', onSort() {}, prioLetters: [], onNext() {}, onPrev() {}, onShowAll() {},
+      find: { n: 3, at: 0, hidden: 2, review: 1 }, sticky: true,
+    }))
+    t.ok(/aria-label="ผลก่อนหน้า"/.test(sHtml) && /aria-label="ผลถัดไป"/.test(sHtml), 'มีปุ่ม ▲ ผลก่อนหน้า / ▼ ผลถัดไป')
+    t.ok(/class="[^"]*sticky top-0/.test(sHtml), 'กำลังค้นหา = ช่องค้นหาติดบนจอ')
+    const sv = text(sHtml)
+    t.ok(/พบอีก 2 รายชื่อที่ตัวกรองซ่อนไว้/.test(sv) && sv.includes('แสดงทุกรายชื่อ'), 'ตัวกรองซ่อนผลไว้ = บอกจำนวน + ปุ่มแสดงทุกรายชื่อ')
+    t.ok(/รอตรวจด้านบน 1 รายชื่อ/.test(sv), 'ผลที่อยู่ในรอตรวจ = บอกว่าอยู่ด้านบน')
+    t.ok(/ไม่พบ/.test(await box({ find: { n: 0, at: -1, hidden: 0, review: 0 } })), 'ไม่ตรงใคร = "ไม่พบ"')
+    const idle = await render(h(fb.GuestSearch, {
+      query: '', onQuery() {}, sort: 'file', onSort() {}, prioLetters: [], onNext() {}, onPrev() {}, onShowAll() {}, find: null,
+    }))
+    t.ok(!/ผลถัดไป|จาก \d|sticky top-0/.test(idle), 'ไม่ได้ค้น = ไม่มีตัวนับ/ปุ่ม ▲ ▼ และไม่ติดบนจอ')
+
+    // รายชื่อ: แถวที่ตรง = พื้นเหลืองอ่อน · ผลที่กำลังดู = กรอบส้ม + aria-current · แถวอื่นไม่เปลี่ยน
+    const rows = all.rows
+    const lHtml = await render(h(GuestList, {
+      rows, resetKey: 'k', doc: layout, groupsById: new Map(groups.map(g => [g.id, g])), selected: new Set(),
+      onToggle() {}, onToggleAll() {}, onOpen() {}, onPickTable() {}, pending: new Set(), dups: new Map(), prio, info, locked: false,
+      hits, current: parties[1].id, jump: null,
+    }))
+    t.eq(rows.length, (lHtml.match(/<li[^>]*id="guest-row-/g) ?? []).length, 'แสดงครบทุกแถว (ไม่กรองตามคำค้น)')
+    const li = id => (lHtml.match(new RegExp(`<li[^>]*id="guest-row-${id}"[^>]*>`)) ?? [''])[0]
+    t.ok(/aria-current="true"/.test(li(parties[1].id)) && /outline-orange-500/.test(li(parties[1].id)), 'ผลที่กำลังดู = กรอบส้ม + aria-current')
+    t.ok(/bg-amber-50/.test(li(parties[0].id)) && !/aria-current/.test(li(parties[0].id)), 'แถวที่ตรงอื่นๆ = พื้นเหลืองอ่อน')
+    t.ok(!/amber|aria-current/.test(li(parties[3].id)), 'แถวที่ไม่ตรง = ปกติ')
+    t.eq((lHtml.match(/aria-current="true"/g) ?? []).length, 1, 'ผลที่กำลังดูมีแถวเดียว')
   })
 
   t.test('แถวรายชื่อ: ปุ่มส้ม "เลือกโต๊ะ" · ป้ายโต๊ะ A1 สีโซน · ตอบรับมีข้อความ · ความสำคัญเป็นป้าย', async () => {
@@ -158,39 +208,6 @@ export default async function (t) {
     t.ok(panel.includes('คนเดียวกัน') && panel.includes('คนละคน'), 'คำแนะนำ ลบ/แก้ชื่อ')
     const locked = text(await render(h(DupPanel, { id: 'dup-y', self: d1, rows: dupGroups.get(d1.id), groupsById: gm, infoSet: info, locked: true, onOpen() {} })))
     t.ok(!locked.includes('แก้ไข') && (locked.match(/ดู/g) ?? []).length >= 2, 'งานล็อก = ปุ่ม "ดู"')
-    t.ok(!/ดูตำแหน่ง|ต่อจาก|ลำดับที่/.test(panel), 'ไม่ส่ง filePos/onLocate = ไม่มีบรรทัดตำแหน่ง/ปุ่มดูตำแหน่ง (แบบเดิม)')
-  })
-
-  t.test('ชื่อซ้ำ: แต่ละรายการบอก "ต่อจาก" ใคร · ถัดไป · ลำดับที่ในรายชื่อทั้งหมด + ปุ่มดูตำแหน่ง (09/12/2569)', async () => {
-    const { DupPanel, default: List, guestRowDomId } = await t.load('components/seating/guests/GuestList.tsx')
-    const { dupNameGroups, dupNameCounts, filePositions } = await t.load('lib/seatingSearch.ts')
-    const T = ms => new Date(Date.UTC(2026, 11, 7, 1, 15, 0, ms)).toISOString()
-    const a = party('พี่เอ', { created_at: T(0) })
-    const f1 = party('แฟน', { created_at: T(1) })
-    const c = party('ลุงชัย', { created_at: T(2) })
-    const b = party('พี่บี', { side: 'bride', created_at: T(3) })
-    const f2 = party('แฟน', { side: 'bride', created_at: T(4) })
-    const all = [a, f1, c, b, f2] // ในแอป parties เรียงตามไฟล์แล้ว (EventStore) → กลุ่มชื่อซ้ำเรียงตามไฟล์ด้วย
-    const dg = dupNameGroups(all)
-    const pos = filePositions(all)
-    const gm = new Map(groups.map(g => [g.id, g]))
-    const located = []
-    const html = await render(h(DupPanel, { id: 'dup-f', self: f1, rows: dg.get(f1.id), groupsById: gm, infoSet: info, locked: false, onOpen() {}, onDelete() {}, filePos: pos, onLocate: id => located.push(id) }))
-    const v = text(html)
-    t.ok(/รายการที่ 1 แถวนี้[^]*ต่อจาก พี่เอ · ถัดไป ลุงชัย · ลำดับที่ 2 จาก 5 \(ฝ่ายเจ้าบ่าว คนที่ 2\)/.test(v), 'รายการที่ 1 = ต่อจาก พี่เอ · ถัดไป ลุงชัย · ลำดับที่ 2 จาก 5')
-    t.ok(/รายการที่ 2[^]*ต่อจาก พี่บี · ลำดับที่ 5 จาก 5 \(ฝ่ายเจ้าสาว คนที่ 2\)/.test(v), 'รายการที่ 2 = ต่อจาก พี่บี (ไม่มีคนถัดไป)')
-    t.eq((html.match(/aria-label="ดูตำแหน่ง รายการที่ \d ในรายชื่อ"/g) ?? []).length, 2, 'ปุ่มดูตำแหน่งทุกรายการ')
-    t.ok(/aria-label="ดูตำแหน่ง รายการที่ 1 ในรายชื่อ"[^]*?aria-label="แก้ไข รายการที่ 1"[^]*?aria-label="ลบ รายการที่ 1"/.test(html), 'ดูตำแหน่ง · แก้ไข · ลบ อยู่ด้วยกัน')
-    const first = filePositions([b, f2])
-    const v2 = text(await render(h(DupPanel, { id: 'dup-g', self: b, rows: [b, f2], groupsById: gm, infoSet: info, locked: true, onOpen() {}, filePos: first, onLocate() {} })))
-    t.ok(v2.includes('คนแรกของฝ่ายเจ้าสาว'), 'คนแรกของฝ่าย = บอกว่าเป็นคนแรก')
-    t.ok(v2.includes('ดูตำแหน่ง'), 'งานล็อกก็ดูตำแหน่งได้ (ไม่ได้แก้ข้อมูล)')
-    const list = await render(h(List, {
-      rows: [a, f1], resetKey: 'k', doc: layout, groupsById: gm, selected: new Set(),
-      onToggle() {}, onToggleAll() {}, onOpen() {}, onPickTable() {}, pending: new Set(), dups: dupNameCounts(all), dupGroups: dg, filePos: pos, onReveal() {}, prio, info, locked: false,
-    }))
-    t.ok(list.includes(`id="${guestRowDomId(f1.id)}"`) && list.includes(`id="${guestRowDomId(a.id)}"`), 'ทุกแถวมี id ให้เลื่อนไปหา')
-    t.eq((list.match(/data-row-name=""/g) ?? []).length, 2, 'ปุ่มชื่อมีที่ให้โฟกัสหลังเลื่อนไป')
   })
 
   t.test('รอตรวจ: หัวข้อเป็นปุ่มพับ/กาง (ค่าเริ่มต้นกาง) · ไม่มีรอตรวจ = ไม่แสดง', async () => {

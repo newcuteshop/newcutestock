@@ -7,9 +7,12 @@
 // - เริ่มที่ "ยังไม่มีโต๊ะ" (WORK_FACETS) = คิวงานจัดที่นั่ง ; ไม่มีใครค้างแล้ว = เริ่มที่ทั้งหมด
 // - จัดโต๊ะจากแถว/จากที่เลือกไว้ผ่านหน้าต่างเดียวกัน (TablePicker) → แสดงผลทันที (optimistic) + แถบ "ย้อนกลับ"
 // - โต๊ะมีเลขที่นั่ง: ระบบเลือกที่นั่งติดกันให้ (withSuggestedChairs) ; อยากเลือกเอง = ปุ่ม "เลือกที่นั่ง" ในแถบแจ้ง
+// 09/12/2569 บอส "การค้นหาอยากได้แบบ Google Sheets จะได้รู้ว่าอยู่ตรงแถวไหน ไม่ใช่การกรองโชว์แค่ชื่อนั้น":
+// - คำค้นไม่กรองรายการ (แถว = ตัวกรอง + การเรียงเท่านั้น) — แถวที่ตรง = ไฮไลต์ ; "1 จาก N" + ▲ ▼ / Enter เลื่อนไปทีละรายการ ตามลำดับในรายการ
+// - พิมพ์เสร็จ (หยุด 0.3 วินาที) = ไปที่รายการแรกที่ตรงเอง ; ตรงแต่ตัวกรองซ่อน/อยู่ในรอตรวจ = บอกจำนวน + ปุ่มแสดงทุกรายชื่อ
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import clsx from 'clsx'
-import { AlertTriangle, Armchair, CheckSquare, FilterX, List, Search, Upload, UserPlus, Users } from 'lucide-react'
+import { AlertTriangle, Armchair, CheckSquare, FilterX, List, Upload, UserPlus, Users } from 'lucide-react'
 import PageToast, { useToast } from '@/components/wedding/settings/PageToast'
 import { ICON_SM, ICON_XS } from '@/components/theme/icons'
 import type { SeatParty } from '@/lib/seating'
@@ -19,7 +22,7 @@ import BulkBar from './BulkBar'
 import ChairPickerDialog from './ChairPickerDialog'
 import DeleteDialog from './DeleteDialog'
 import ExportMenu from './ExportMenu'
-import FilterBar, { applyFacetView, type GuestSort } from './FilterBar'
+import FilterBar, { GuestSearch, applyFacetView, findHits, type FindState, type GuestSort } from './FilterBar'
 import GroupsDialog from './GroupsDialog'
 import GuestList from './GuestList'
 import ImportDialog from './ImportDialog'
@@ -36,7 +39,7 @@ import {
   type GuestFacets, type SeatSnap,
 } from './guestUx'
 import { partyWords, tableCodeMap } from './partyBits'
-import { dupNameCounts, dupNameGroups, filePositions } from '@/lib/seatingSearch'
+import { dupNameCounts, dupNameGroups } from '@/lib/seatingSearch'
 import { useSeatAssign } from './useAssign'
 
 type Dlg =
@@ -93,8 +96,6 @@ export default function GuestsTab(props: { active: boolean }): JSX.Element {
   const words = useMemo(() => new Map(parties.map(p => [p.id, partyWords(p)])), [parties])
   const dups = useMemo(() => dupNameCounts(parties), [parties])
   const dupGroups = useMemo(() => dupNameGroups(parties), [parties])
-  // ตำแหน่งในไฟล์รายชื่อ (ต่อจากใคร / ลำดับที่) — รายการชื่อซ้ำใช้ (09/12/2569)
-  const filePos = useMemo(() => filePositions(parties), [parties])
   const prio = useMemo(() => {
     const m = new Map<string, string>()
     for (const p of parties) {
@@ -107,18 +108,109 @@ export default function GuestsTab(props: { active: boolean }): JSX.Element {
   const ctx = useMemo(() => ({ dups, prio }), [dups, prio])
   const counts = useMemo(() => facetCounts(parties, facets, ctx), [parties, facets, ctx])
   const totals = useMemo(() => facetCounts(parties, ALL_FACETS, ctx), [parties, ctx])
-  const view = useMemo(() => applyFacetView(parties, facets, ctx, query, sort, words, codes), [parties, facets, ctx, query, sort, words, codes])
+  // คำค้นไม่กรองรายการ (แบบ Google Sheets) — แถว = ตัวกรอง + การเรียงเท่านั้น
+  const view = useMemo(() => applyFacetView(parties, facets, ctx, '', sort, words, codes), [parties, facets, ctx, sort, words, codes])
   const viewPeople = useMemo(() => view.rows.reduce((s, p) => s + peopleOf(p), 0), [view.rows])
-  // ค้นหาอยู่แต่ตัวกรองซ่อนบางคน (เช่น ค้นคนที่มีโต๊ะแล้วในคิว "ยังไม่มีโต๊ะ") → บอกจำนวน + ปุ่มค้นทุกรายชื่อ
-  const outside = useMemo(() => {
-    if (!view.searching || sameFacets(facets, ALL_FACETS)) return 0
-    return applyFacetView(parties, ALL_FACETS, ctx, query, sort, words, codes).rows.length - view.rows.length
-  }, [view, facets, parties, ctx, query, sort, words, codes])
+  const hits = useMemo(() => findHits(parties, query, words), [parties, query, words])
+  // ผลค้นหาในรายการ เรียงตามลำดับที่เห็น
+  const matchIds = useMemo(() => (hits ? view.rows.filter(p => hits.has(p.id)).map(p => p.id) : []), [hits, view.rows])
+  const [cur, setCur] = useState<string | null>(null)
+  const [jump, setJump] = useState<{ id: string; n: number } | null>(null)
+  const jumpSeq = useRef(0)
+  const lastAt = useRef(0)
+  const matchRef = useRef(matchIds)
+  useEffect(() => { matchRef.current = matchIds })
+  const goTo = useCallback((id: string) => {
+    setCur(id)
+    jumpSeq.current += 1
+    setJump({ id, n: jumpSeq.current })
+  }, [])
+  // พิมพ์คำค้นแล้วหยุด → ไปที่รายการแรกที่ตรง ; ล้างคำค้น = เลิกไฮไลต์
+  // กด ▲ ▼ / Enter ก่อนครบ 0.3 วินาที = ยกเลิกการไปรายการแรกเอง (ไม่ดึงกลับ)
+  const autoJump = useRef<ReturnType<typeof setTimeout> | null>(null)
+  useEffect(() => {
+    lastAt.current = 0
+    if (!query.trim()) {
+      setCur(null)
+      setJump(null)
+      return
+    }
+    autoJump.current = setTimeout(() => {
+      autoJump.current = null
+      const first = matchRef.current[0]
+      if (first) goTo(first)
+      else setCur(null)
+    }, 300)
+    return () => {
+      if (autoJump.current) clearTimeout(autoJump.current)
+      autoJump.current = null
+    }
+  }, [query, goTo])
+  const curAt = cur ? matchIds.indexOf(cur) : -1
+  useEffect(() => { if (curAt >= 0) lastAt.current = curAt }, [curAt])
+  const step = useCallback((dir: 1 | -1) => {
+    const ids = matchRef.current
+    if (ids.length === 0) return
+    if (autoJump.current) {
+      clearTimeout(autoJump.current)
+      autoJump.current = null
+    }
+    const at = cur ? ids.indexOf(cur) : -1
+    let next: number
+    if (at >= 0) next = (at + dir + ids.length) % ids.length
+    // ผลที่ดูอยู่หายจากรายการ (จัดโต๊ะแล้ว/ถูกลบ) → ต่อจากตำแหน่งเดิม
+    else next = dir === 1 ? Math.min(lastAt.current, ids.length - 1) : Math.max(Math.min(lastAt.current, ids.length) - 1, 0)
+    goTo(ids[next])
+  }, [cur, goTo])
+  // "แสดงทุกรายชื่อ" (ผลที่ตัวกรองซ่อนไว้) → รายการยาวขึ้น → พากลับไปผลที่ดูอยู่ (ยังไม่มี = รายการแรกที่ตรง)
+  const revealRef = useRef(false)
+  const showAllMatches = useCallback(() => {
+    revealRef.current = true
+    setFacets({ ...ALL_FACETS })
+  }, [])
+  useEffect(() => {
+    if (!revealRef.current) return
+    revealRef.current = false
+    const target = cur && matchIds.includes(cur) ? cur : matchIds[0]
+    if (target) goTo(target)
+  }, [matchIds, cur, goTo])
+  const findNext = useCallback(() => step(1), [step])
+  const findPrev = useCallback(() => step(-1), [step])
+  const find = useMemo<FindState | null>(() => {
+    if (!hits) return null
+    const shown = new Set(view.rows.map(p => p.id))
+    let hidden = 0
+    let review = 0
+    hits.forEach(id => {
+      if (shown.has(id)) return
+      if (partiesById.get(id)?.needs_review) review++
+      else hidden++
+    })
+    return { n: matchIds.length, at: curAt, hidden, review }
+  }, [hits, view.rows, matchIds.length, curAt, partiesById])
+  // ช่องค้นหาติดบนจอตอนค้นหา → หัวตารางรายชื่อติดใต้ช่องค้นหา (--guest-search-h)
+  const searchSticky = query.trim() !== ''
+  const listBox = useRef<HTMLDivElement | null>(null)
+  const searchBox = useRef<HTMLDivElement | null>(null)
+  useEffect(() => {
+    const box = listBox.current
+    const el = searchBox.current
+    if (!box) return
+    if (!searchSticky || !el || typeof ResizeObserver === 'undefined') {
+      box.style.removeProperty('--guest-search-h')
+      return
+    }
+    const set = () => box.style.setProperty('--guest-search-h', `${el.offsetHeight}px`)
+    set()
+    const ro = new ResizeObserver(set)
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [searchSticky])
   const selectedParties = useMemo(
     () => Array.from(selected).map(id => partiesById.get(id)).filter((p): p is SeatParty => !!p),
     [selected, partiesById],
   )
-  const resetKey = `${JSON.stringify(facets)}|${query}|${sort}`
+  const resetKey = `${JSON.stringify(facets)}|${sort}`
 
   // กลุ่มที่ถูกลบหายจากรายการ → ตัวกรองกลุ่มกลับเป็นทั้งหมด
   useEffect(() => {
@@ -147,19 +239,15 @@ export default function GuestsTab(props: { active: boolean }): JSX.Element {
   const openParty = useCallback((p: SeatParty) => setDlg({ kind: 'party', party: p }), [])
   const deleteParty = useCallback((p: SeatParty) => setDlg({ kind: 'delete', parties: [p] }), [])
   const pickTable = useCallback((id: string) => setPickFor([id]), [])
-  // "ดูตำแหน่ง" ไปแถวที่ตัวกรอง/คำค้นซ่อนอยู่ → เห็นทุกรายชื่อ (การเรียงคงเดิม) ; รายการรอตรวจไม่อยู่ใน "ทั้งหมด" → ตัวกรอง "รอตรวจ"
-  const revealAll = useCallback((id: string) => {
-    setFacets(partiesById.get(id)?.needs_review ? { ...ALL_FACETS, other: 'review' } : { ...ALL_FACETS })
-    setQuery('')
-  }, [partiesById])
   const closeAction = useCallback(() => setAction(null), [])
 
   if (!event) return <div />
   const ev = event
   const locked = ev.archived || !!ev.purged_at
-  const filtered = !sameFacets(facets, ALL_FACETS) || query.trim() !== ''
+  // คำค้นไม่ได้กรองแล้ว (09/12/2569) → "กรองอยู่" = ตัวกรองเท่านั้น
+  const filtered = !sameFacets(facets, ALL_FACETS)
   // ลิงก์ส่วนตัว: คิวงานเริ่มต้นไม่นับเป็น "กรอง" (จัดครบแล้วคิวว่าง — ไม่ให้หน้าลิงก์ว่างตาม)
-  const linksFiltered = query.trim() !== '' || !(sameFacets(facets, ALL_FACETS) || sameFacets(facets, WORK_FACETS))
+  const linksFiltered = !(sameFacets(facets, ALL_FACETS) || sameFacets(facets, WORK_FACETS))
   const allShownSelected = view.rows.length > 0 && view.rows.every(p => selected.has(p.id))
 
   function openSub(s: 'list' | 'assign') {
@@ -169,7 +257,6 @@ export default function GuestsTab(props: { active: boolean }): JSX.Element {
 
   function pickFacets(f: GuestFacets) {
     setFacets({ ...f })
-    setQuery('')
     openSub('list')
   }
 
@@ -269,7 +356,7 @@ export default function GuestsTab(props: { active: boolean }): JSX.Element {
         </div>
       </div>
 
-      <div hidden={sub !== 'list'} className="space-y-3">
+      <div ref={listBox} hidden={sub !== 'list'} className="space-y-3">
         {parties.length === 0 ? (
           <div className="card empty-state">
             <p className="empty-state-title">ยังไม่มีแขก</p>
@@ -287,6 +374,20 @@ export default function GuestsTab(props: { active: boolean }): JSX.Element {
           </div>
         ) : (
           <>
+            {/* ลูกโดยตรงของกล่องรายชื่อ — ติดบนจอได้ตลอดความยาวรายการ */}
+            <GuestSearch
+              boxRef={searchBox}
+              query={query}
+              onQuery={setQuery}
+              sort={sort}
+              onSort={setSort}
+              prioLetters={prioLetters}
+              find={find}
+              onNext={findNext}
+              onPrev={findPrev}
+              onShowAll={showAllMatches}
+              sticky={searchSticky}
+            />
             <FilterBar
               facets={facets}
               onFacets={f => setFacets({ ...f })}
@@ -294,19 +395,14 @@ export default function GuestsTab(props: { active: boolean }): JSX.Element {
               totals={totals}
               groups={groups}
               prioLetters={prioLetters}
-              query={query}
-              onQuery={setQuery}
-              sort={sort}
-              onSort={setSort}
             />
             <div className="flex flex-wrap items-center gap-2">
               <p className="min-w-0 flex-1 text-sm text-gray-700" aria-live="polite">
                 แสดง <span className="font-semibold text-gray-900 tabular-nums">{countText(view.rows.length, viewPeople)}</span>
                 <span className="text-gray-500"> จาก {parties.length} รายชื่อ</span>
-                {view.searching ? <span className="text-gray-500"> (เรียงตามความตรงของชื่อ)</span> : null}
               </p>
               {filtered && (
-                <button type="button" className="btn-ghost" onClick={() => { setFacets({ ...ALL_FACETS }); setQuery('') }}>
+                <button type="button" className="btn-ghost" onClick={() => setFacets({ ...ALL_FACETS })}>
                   <FilterX {...ICON_SM} />
                   ล้างตัวกรอง
                 </button>
@@ -319,13 +415,6 @@ export default function GuestsTab(props: { active: boolean }): JSX.Element {
                 </button>
               )}
             </div>
-            {outside > 0 && (
-              <div className="alert-info flex flex-wrap items-center gap-2" role="status">
-                <Search {...ICON_SM} />
-                <p className="min-w-0 flex-1">พบชื่อนี้อีก {outside} รายชื่อที่ตัวกรองซ่อนไว้</p>
-                <button type="button" className="btn-secondary" onClick={() => setFacets({ ...ALL_FACETS })}>ค้นทุกรายชื่อ</button>
-              </div>
-            )}
             <GuestList
               rows={view.rows}
               resetKey={resetKey}
@@ -340,11 +429,12 @@ export default function GuestsTab(props: { active: boolean }): JSX.Element {
               pending={pending}
               dups={dups}
               dupGroups={dupGroups}
-              filePos={filePos}
-              onReveal={revealAll}
               prio={prio}
               info={info}
               locked={locked}
+              hits={hits ?? undefined}
+              current={cur}
+              jump={jump}
             />
             {selectedParties.length > 0 && (
               <BulkBar

@@ -109,45 +109,6 @@ export function byFileOrder(
     || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
 }
 
-/** ตำแหน่งของแขกในรายชื่อทั้งหมดตามไฟล์ (byFileOrder) — ใช้บอก "รายการนี้อยู่ตรงไหนของทั้งหมด" ในรายการชื่อซ้ำ */
-export interface FilePos {
-  /** ลำดับที่ในรายชื่อทั้งหมด (เริ่ม 1) */
-  n: number
-  total: number
-  /** ลำดับที่ในฝ่ายของตัวเอง (เริ่ม 1) */
-  sideN: number
-  sideTotal: number
-  /** คนก่อนหน้า/ถัดไปในฝ่ายเดียวกัน (ไม่ข้ามฝ่าย) — ไม่มี = null */
-  prev: { id: string; name: string } | null
-  next: { id: string; name: string } | null
-}
-
-/** 09/12/2569 บอส "ชื่อที่ซ้ำ… ต้องกดเข้าไปดูได้ว่าชื่ออยู่ตรงส่วนไหนของทั้งหมด" — เรียงสำเนาเอง (ไม่แก้ลำดับของผู้เรียก) */
-export function filePositions<T extends { id: string; side: string; created_at: string; name: string }>(
-  rows: readonly T[],
-): Map<string, FilePos> {
-  const sorted = rows.slice().sort(byFileOrder)
-  const sideTotal = new Map<string, number>()
-  for (const r of sorted) sideTotal.set(r.side, (sideTotal.get(r.side) ?? 0) + 1)
-  const out = new Map<string, FilePos>()
-  let sideN = 0
-  for (let i = 0; i < sorted.length; i++) {
-    const r = sorted[i]
-    const before = i > 0 ? sorted[i - 1] : undefined
-    const after = i + 1 < sorted.length ? sorted[i + 1] : undefined
-    sideN = before && before.side === r.side ? sideN + 1 : 1
-    out.set(r.id, {
-      n: i + 1,
-      total: sorted.length,
-      sideN,
-      sideTotal: sideTotal.get(r.side) ?? 0,
-      prev: before && before.side === r.side ? { id: before.id, name: before.name } : null,
-      next: after && after.side === r.side ? { id: after.id, name: after.name } : null,
-    })
-  }
-  return out
-}
-
 /** ชื่อสำหรับตรวจ "ชื่อซ้ำทุกตัวอักษร": ตัดช่องว่างหัวท้าย + ช่องว่างซ้อนนับเป็นช่องเดียว (ไม่ตัดคำนำหน้า/วรรณยุกต์ ต่างกันตัวเดียว = ไม่ซ้ำ) */
 export function exactNameKey(name: string | null | undefined): string {
   return String(name ?? '').replace(/\s+/g, ' ').trim()
