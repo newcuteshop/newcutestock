@@ -219,7 +219,7 @@ export default function GuestsTab(props: { active: boolean }): JSX.Element {
       />
 
       <div className="flex flex-wrap items-center gap-2">
-        <div role="group" aria-label="มุมมองแท็บแขก" className="grid grid-cols-2 gap-1 rounded-xl border border-gray-200 bg-white p-1">
+        <div role="group" aria-label="มุมมองแท็บจัดการแขก" className="grid grid-cols-2 gap-1 rounded-xl border border-gray-200 bg-white p-1">
           {([['list', 'รายชื่อ', List], ['assign', 'จัดที่นั่ง', Armchair]] as const).map(([k, label, Icon]) => (
             <button
               key={k}

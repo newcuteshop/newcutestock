@@ -98,7 +98,7 @@ export default function EnvelopesTab({ active }: { active: boolean }): JSX.Eleme
 
       {book.status === 'ready' && (
         <>
-          <div role="group" aria-label="ส่วนของแท็บซอง" className="grid grid-cols-2 gap-1 rounded-xl border border-gray-200 bg-white p-1 sm:grid-cols-4">
+          <div role="group" aria-label="ส่วนของแท็บจัดการซอง" className="grid grid-cols-2 gap-1 rounded-xl border border-gray-200 bg-white p-1 sm:grid-cols-4">
             {sections.map(s => (
               <button
                 key={s.key}

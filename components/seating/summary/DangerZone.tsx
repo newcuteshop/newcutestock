@@ -93,7 +93,7 @@ export default function DangerZone({ onDone }: { onDone(text: string): void }) {
       else if (!e) void store.reload()
       const text = kind === 'archive'
         ? (ev.archived ? 'เปิดงานกลับจากที่เก็บถาวรแล้ว' : 'เก็บงานนี้ถาวรแล้ว')
-        : kind === 'rotate' ? 'เปลี่ยนลิงก์หน้าแขกแล้ว — QR/ลิงก์เดิมใช้ไม่ได้ พิมพ์ QR ใหม่ในแท็บพิมพ์' : 'ลบข้อมูลส่วนตัวของแขกแล้ว'
+        : kind === 'rotate' ? 'เปลี่ยนลิงก์หน้าแขกแล้ว — QR/ลิงก์เดิมใช้ไม่ได้ พิมพ์ QR ใหม่ในแท็บ "QR รายละเอียดของงานต่างๆ"' : 'ลบข้อมูลส่วนตัวของแขกแล้ว'
       setKind(null)
       router.refresh()
       onDone(text)

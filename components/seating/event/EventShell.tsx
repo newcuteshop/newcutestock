@@ -35,12 +35,13 @@ export function parseSeatEventTab(v: unknown): SeatEventTab {
   return typeof v === 'string' && (SEAT_EVENT_TABS as readonly string[]).includes(v) ? (v as SeatEventTab) : 'layout'
 }
 
+// 09/12/2569 บอสเปลี่ยนชื่อแท็บ: แขก → จัดการแขก · หน้างาน → จุดต้อนรับ · ซอง → จัดการซอง · พิมพ์/QR → QR รายละเอียดของงานต่างๆ
 const TABS: readonly TabDef<SeatEventTab>[] = [
   { key: 'layout', label: 'ผัง', icon: LayoutGrid },
-  { key: 'guests', label: 'แขก', icon: Users },
-  { key: 'onsite', label: 'หน้างาน', icon: ScanLine },
-  { key: 'envelopes', label: 'ซอง', icon: Mail },
-  { key: 'print', label: 'พิมพ์/QR', icon: Printer },
+  { key: 'guests', label: 'จัดการแขก', icon: Users },
+  { key: 'onsite', label: 'จุดต้อนรับ', icon: ScanLine },
+  { key: 'envelopes', label: 'จัดการซอง', icon: Mail },
+  { key: 'print', label: 'QR รายละเอียดของงานต่างๆ', icon: Printer },
   { key: 'summary', label: 'สรุป & ตั้งค่างาน', icon: BarChart3 },
 ]
 

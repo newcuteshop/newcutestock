@@ -242,7 +242,7 @@ export default function EventInfoDialog({ onClose, onSaved }: { onClose(): void;
         />
         <SwitchRow
           label="เปิดตอบรับแบบเปิด (แขกที่ยังไม่มีชื่อ ผ่าน QR งาน)"
-          note={'คำตอบใหม่เข้า "รอตรวจ" ในแท็บแขกก่อน ไม่ทับรายชื่อเดิม'}
+          note={'คำตอบใหม่เข้า "รอตรวจ" ในแท็บ "จัดการแขก" ก่อน ไม่ทับรายชื่อเดิม'}
           on={form.rsvp_open_enabled}
           onToggle={() => set('rsvp_open_enabled', !form.rsvp_open_enabled)}
           disabled={busy}

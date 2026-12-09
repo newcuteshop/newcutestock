@@ -190,7 +190,7 @@ export default function CheckinDialog({
               {seatText && <p className="text-2xl font-extrabold leading-tight text-gray-900 break-words">ที่นั่ง {seatText}</p>}
               {table.name && <p className="text-sm text-gray-700 break-words">{tableTitle(table)}</p>}
               {checked && seatText && seatKeys.length < seatNeed && (
-                <p className="text-xs text-gray-600">มา {seatNeed} คน เลือกที่นั่งไว้ {seatKeys.length} ที่ — เพิ่มที่นั่งได้ที่แท็บแขก</p>
+                <p className="text-xs text-gray-600">มา {seatNeed} คน เลือกที่นั่งไว้ {seatKeys.length} ที่ — เพิ่มที่นั่งได้ที่แท็บ "จัดการแขก"</p>
               )}
               {seatText && chairMarks && (
                 <div className="mt-2 w-full max-w-[260px]">
