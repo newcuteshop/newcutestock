@@ -8,7 +8,9 @@
 //   · ที่นั่งว่างไม่พอ = แขกที่นั่งโต๊ะนี้อยู่แล้วคงเก้าอี้เดิม คนที่ย้ายเข้าใหม่ได้เท่าที่เหลือ (แบบ withSuggestedChairs — ไม่ล้างที่นั่งของใคร)
 import type { LayoutDoc, LayoutItem, SeatNeedInput, SeatParty } from '@/lib/seating'
 import { partyNeed } from '@/lib/seating'
-import { chairsText, hasSeatNumbers, perimeterKeys, planChairs, seatLabel, suggestChairsFrom, validChairs } from '@/lib/seatingChairs'
+import {
+  chairsText, defaultSeatNo, formatSeatLabels, hasSeatNumbers, nextFirstNumber, perimeterKeys, planChairs, seatLabel, suggestChairsFrom, validChairs,
+} from '@/lib/seatingChairs'
 import type { AssignMove } from './useAssign'
 
 export function tableItemOf(doc: LayoutDoc | null | undefined, tableId: string | null | undefined): LayoutItem | null {
@@ -191,6 +193,48 @@ export function tableSeatMarks(
     for (let j = 0; j < need && k < keys.length; j++, k++) out.push({ key: keys[k], label: '', name: nameOf(p), party: p.id })
   }
   return out
+}
+
+/**
+ * 09/12/2569 บอส: "ต้องเลือกนั่งได้ตามจุดของเก้าอี้ด้วย" — แตะเก้าอี้ว่างของโต๊ะที่ยังไม่มีเลขที่นั่ง (ผัง 3 มิติของหน้าต่างเลือกโต๊ะ)
+ * ฐานข้อมูลเก็บเก้าอี้ได้เฉพาะโต๊ะที่มีเลขที่นั่ง → เปิดเลขที่นั่งให้โต๊ะนี้ตัวเดียว (ค่าเริ่มต้นเดียวกับปุ่มเปิดในแท็บผัง: defaultSeatNo + เลขต่อจากโต๊ะก่อนหน้า)
+ * - แขกที่นั่งโต๊ะนี้อยู่แล้ว (ไม่ได้ย้าย) ได้เก้าอี้ "ตัวที่เห็นในผังตอนนี้" (ลำดับเดียวกับ tableSeatMarks) → ภาพไม่ขยับ ไม่มีใครหายจากผัง
+ *   ส่ง same_table: true (ถูกย้ายโต๊ะจากเครื่องอื่นระหว่างนั้น = เซิร์ฟเวอร์ไม่บันทึกทั้งชุด)
+ * - แขกที่จัด = withChairsFrom บนผังใหม่ (เริ่มที่เก้าอี้ที่แตะ ติดกัน ไม่ทับใคร)
+ * - โต๊ะมีเลขอยู่แล้ว / ไม่ใช่โต๊ะ / เก้าอี้นี้ไม่มีในโต๊ะ = null (ผู้เรียกใช้ทางเดิม)
+ */
+export function numberTableAndSeat(
+  doc: LayoutDoc | null | undefined,
+  parties: readonly SeatParty[],
+  moves: readonly AssignMove[],
+  kidsTakeSeat: boolean,
+  tableId: string,
+  startKey: string,
+): { doc: LayoutDoc; moves: AssignMove[]; held: number; range: string } | null {
+  const item = tableItemOf(doc, tableId)
+  if (!doc || !item || hasSeatNumbers(item)) return null
+  const seatno = defaultSeatNo(item, nextFirstNumber(doc, item))
+  if (!seatno || !(startKey in seatno.labels)) return null
+  const next: LayoutItem = { ...item, seatno }
+  const nextDoc: LayoutDoc = { ...doc, items: doc.items.map(i => (i.id === item.id ? next : i)) }
+  const moving = new Set(moves.map(m => m.party_id))
+  // ตำแหน่งที่ผังแสดงอยู่ตอนนี้ (ทุกคนที่นั่งโต๊ะนี้ รวมคนที่กำลังย้าย — ภาพเดียวกับ tableSeatMarks)
+  const keys = perimeterKeys(item)
+  const shown = new Map<string, string[]>()
+  let k = 0
+  for (const p of parties) {
+    if (p.table_id !== tableId) continue
+    const need = partyNeed(p, kidsTakeSeat)
+    const mine: string[] = []
+    for (let j = 0; j < need && k < keys.length; j++, k++) mine.push(keys[k])
+    if (mine.length > 0) shown.set(p.id, mine)
+  }
+  const hold = new Map<string, string[]>()
+  shown.forEach((ks, id) => { if (!moving.has(id)) hold.set(id, ks) })
+  const virt = parties.map(p => (hold.has(p.id) ? { ...p, chairs: hold.get(p.id) as string[] } : p))
+  const out = withChairsFrom(nextDoc, virt, moves, kidsTakeSeat, tableId, startKey)
+  hold.forEach((ks, id) => out.push({ party_id: id, table_id: tableId, chairs: ks, same_table: true }))
+  return { doc: nextDoc, moves: out, held: hold.size, range: formatSeatLabels(Object.values(seatno.labels)) }
 }
 
 /** ข้อความที่นั่งของแขก ("5–8") — ไม่มี = '' */

@@ -569,4 +569,53 @@ export default async function (t) {
     const mk = src.slice(src.indexOf('const marks = useMemo'), src.indexOf('function pick('))
     t.ok(/tableSeatMarks\(item, at\.chairs, at\.list, kts,/.test(mk) && !/t\.numbered/.test(mk), 'ทุกโต๊ะส่งที่นั่งเข้าผัง (ไม่จำกัดเฉพาะโต๊ะมีเลข)')
   })
+  // ---------------------------------------------------------------------------
+  t.test('09/12/2569 บอส: "ต้องเลือกนั่งได้ตามจุดของเก้าอี้ด้วย" — โต๊ะไม่มีเลข: แตะเก้าอี้ว่าง = เปิดเลขที่นั่งโต๊ะนี้ + จัดลงเก้าอี้นั้น', () => {
+    const U = doc.items[1]
+    const ring = C.perimeterKeys(U)
+    const a = party('พ่อแม็ก', { table_id: 'tU', adults: 2 })
+    const no = party('ตอบไม่มา', { table_id: 'tU', rsvp: 'no' })
+    const b = party('แม่แม็ก', { table_id: 'tU', adults: 1, kids: 1 })
+    const x = party('แขกใหม่', { adults: 2 })
+    const all = [a, no, b, x]
+    const start = ring[6]
+    const plan = CM.numberTableAndSeat(doc, all, mv([x], 'tU'), true, 'tU', start)
+    t.ok(plan, 'มีแผน')
+    const nu = plan.doc.items.find(i => i.id === 'tU')
+    t.ok(C.hasSeatNumbers(nu), 'โต๊ะนี้มีเลขที่นั่งแล้ว')
+    t.eq(nu.seatno, C.defaultSeatNo(U, C.nextFirstNumber(doc, U)), 'ค่าเริ่มต้นเดียวกับปุ่มเปิดในแท็บผัง (เลขต่อจากโต๊ะก่อนหน้า)')
+    t.eq(plan.doc.items[0], doc.items[0], 'โต๊ะอื่นไม่ถูกแตะ')
+    t.ok(!C.hasSeatNumbers(doc.items[1]), 'ผังเดิมไม่ถูกแก้ (สร้างผังใหม่)')
+    const byId = new Map(plan.moves.map(m => [m.party_id, m]))
+    t.eq(byId.get(x.id), { party_id: x.id, table_id: 'tU', chairs: [ring[6], ring[7]] }, 'แขกที่จัดได้เก้าอี้ที่แตะ + ตัวถัดไป (ติดกัน)')
+    const marks = CM.tableSeatMarks(U, new Map(), all, true, new Map())
+    t.eq(byId.get(a.id), { party_id: a.id, table_id: 'tU', chairs: marks.filter(m => m.party === a.id).map(m => m.key), same_table: true }, 'แขกเดิมได้เก้าอี้ตัวที่เห็นในผังตอนนี้ (same_table)')
+    t.eq(byId.get(b.id).chairs, marks.filter(m => m.party === b.id).map(m => m.key), 'แขกเดิมคนที่ 2 ด้วย')
+    t.ok(!byId.has(no.id), 'คนที่ไม่ใช้ที่นั่งไม่ได้เก้าอี้')
+    t.eq(plan.held, 2, 'นับแขกเดิมที่ได้เก้าอี้')
+    t.ok(plan.range.length > 0, `ช่วงเลขสำหรับแจ้ง (${plan.range})`)
+    // แตะเก้าอี้ที่ติดกับคนเดิม = ไม่ทับใคร
+    const p2 = CM.numberTableAndSeat(doc, all, mv([x], 'tU'), true, 'tU', ring[3])
+    const got = new Map(p2.moves.map(m => [m.party_id, m])).get(x.id).chairs
+    t.ok(got.every(k => !marks.some(m => m.key === k)), 'ไม่ทับเก้าอี้ของแขกเดิม')
+    // ย้ายคนเดิมของโต๊ะนี้ไปเก้าอี้ใหม่ = เก้าอี้เดิมของเขาว่าง ; คนอื่นคงที่
+    const p3 = CM.numberTableAndSeat(doc, all, mv([a], 'tU'), true, 'tU', ring[8])
+    const m3 = new Map(p3.moves.map(m => [m.party_id, m]))
+    t.eq(m3.get(a.id), { party_id: a.id, table_id: 'tU', chairs: [ring[8], ring[9]], same_table: true }, 'คนที่ย้ายในโต๊ะเดิม = เก้าอี้ใหม่ + same_table')
+    t.eq(m3.get(b.id).chairs, marks.filter(m => m.party === b.id).map(m => m.key), 'คนอื่นคงที่เดิมที่เห็น')
+    // ไม่ใช่กรณีนี้ = null (ใช้ทางเดิม)
+    t.eq(CM.numberTableAndSeat(doc, all, mv([x]), true, tid, 'r3'), null, 'โต๊ะมีเลขอยู่แล้ว = null')
+    t.eq(CM.numberTableAndSeat(doc, all, mv([x], 'tU'), true, 'tU', 'zz9'), null, 'เก้าอี้ไม่มีในโต๊ะ = null')
+    t.eq(CM.numberTableAndSeat(doc, all, mv([x], 'tU'), true, 'nope', ring[0]), null, 'ไม่มีโต๊ะ = null')
+    // ต่อสาย: แตะเก้าอี้ว่างโต๊ะไม่มีเลข = pickChair ; เก้าอี้ที่ระบายว่ามีคน = ดูโต๊ะ ; GuestsTab บันทึกผังก่อนจัด
+    const src = t.readText('components/seating/guests/TablePicker.tsx')
+    const body = src.slice(src.indexOf('if (!t.numbered) {', src.indexOf('function onPick3d')), src.indexOf('setFocus(hit.tableId)\n    // เก้าอี้มีคนแล้ว'))
+    t.ok(/shown\.some\(m => m\.key === hit\.chair\)\) focusTable/.test(body) && /else pickChair\(hit\.tableId, hit\.chair\)/.test(body), 'โต๊ะไม่มีเลข: เก้าอี้ว่าง = pickChair')
+    const gt = t.readText('components/seating/guests/GuestsTab.tsx')
+    const ra = gt.slice(gt.indexOf('async function runAssign'), gt.indexOf('const out = await assign(moves'))
+    t.ok(/numberTableAndSeat\(/.test(ra) && /if \(!\(await saveNumbering\(plan\.doc, tableId\)\)\) return/.test(ra), 'บันทึกผัง (เปิดเลขที่นั่ง) สำเร็จก่อน ถึงจัด — ไม่สำเร็จ = ไม่จัดใคร')
+    const sv = gt.slice(gt.indexOf('async function saveNumbering'), gt.indexOf('async function runAssign'))
+    t.ok(/'seat_save_layout', \{ p_id: ev\.id, p_layout: doc, p_rev: ev\.layout_rev, p_unassign_removed: false \}/.test(sv), 'ใช้ rev ที่โหลดมา + ไม่ยอมให้แขกหลุดโต๊ะ')
+    t.ok(/setLayoutLocal\(doc, r,/.test(sv), 'สำเร็จ = แท็บอื่นเห็นผังใหม่ทันที')
+  })
 }

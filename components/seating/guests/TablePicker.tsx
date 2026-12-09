@@ -172,9 +172,11 @@ export default function TablePicker({
       return
     }
     if (!t.numbered) {
-      // โต๊ะไม่มีเลขที่นั่ง = แตะเก้าอี้คือแตะโต๊ะ (จัดลงโต๊ะแบบเดิม) ; งานล็อก/อยู่โต๊ะนี้แล้ว = ดูข้อมูลโต๊ะ
-      if (locked || moving.length === 0 || moving.every(p => p.table_id === hit.tableId)) focusTable(hit.tableId)
-      else pick(hit.tableId)
+      // 09/12/2569 บอส: "ต้องเลือกนั่งได้ตามจุดของเก้าอี้ด้วย" — โต๊ะไม่มีเลขที่นั่ง: แตะเก้าอี้ว่าง = จัดลงเก้าอี้นั้น
+      //   (GuestsTab เปิดเลขที่นั่งให้โต๊ะนี้ก่อน — แขกเดิมได้เก้าอี้ตัวที่เห็นอยู่) ; เก้าอี้ที่ระบายว่ามีคน / งานล็อก = ดูข้อมูลโต๊ะ
+      const shown = marks.get(hit.tableId)?.seats ?? []
+      if (locked || moving.length === 0 || shown.some(m => m.key === hit.chair)) focusTable(hit.tableId)
+      else pickChair(hit.tableId, hit.chair)
       return
     }
     setFocus(hit.tableId)

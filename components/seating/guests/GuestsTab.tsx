@@ -16,7 +16,9 @@ import clsx from 'clsx'
 import { AlertTriangle, Armchair, CheckSquare, FilterX, List, Upload, UserPlus, Users } from 'lucide-react'
 import PageToast, { useToast } from '@/components/wedding/settings/PageToast'
 import { ICON_SM, ICON_XS } from '@/components/theme/icons'
-import type { SeatParty } from '@/lib/seating'
+import type { LayoutDoc, SeatParty } from '@/lib/seating'
+import { createClient } from '@/lib/supabase/client'
+import { isLayoutConflict, seatErrorText, seatRpc } from '@/components/seating/rpc'
 import { chairsContiguous, hasSeatNumbers } from '@/lib/seatingChairs'
 import { useSeatEvent } from '@/components/seating/store/EventStore'
 import ActionToast, { type ActionToastValue } from './ActionToast'
@@ -35,14 +37,14 @@ import RsvpSummary from './RsvpSummary'
 import AssignBoard from './AssignBoard'
 import TablePicker from './TablePicker'
 import { useTableInfo } from './TableButton'
-import { seatShortOf, seatTextOf, tableItemOf, withChairsFrom, withSuggestedChairs } from './chairMoves'
+import { numberTableAndSeat, seatShortOf, seatTextOf, tableItemOf, withChairsFrom, withSuggestedChairs } from './chairMoves'
 import {
   ALL_FACETS, WORK_FACETS, countText, facetCounts, isUnseated, notePriority, peopleOf, sameFacets, undoMoves,
   type GuestFacets, type SeatSnap,
 } from './guestUx'
 import { partyWords, tableCodeMap } from './partyBits'
 import { dupNameCounts, dupNameGroups } from '@/lib/seatingSearch'
-import { useSeatAssign } from './useAssign'
+import { useSeatAssign, type AssignMove } from './useAssign'
 
 type Dlg =
   | { kind: 'party'; party: SeatParty | null }
@@ -62,10 +64,11 @@ function startFacets(parties: readonly SeatParty[]): GuestFacets {
 export default function GuestsTab(props: { active: boolean }): JSX.Element {
   const { active } = props
   const store = useSeatEvent()
-  const { event, parties, groups, partiesById, setPollMs } = store
+  const { event, parties, groups, partiesById, setPollMs, setLayoutLocal, sync } = store
   const [toast, setToast] = useToast()
   const notify = useCallback((t: { ok: boolean; text: string }) => setToast(t), [setToast])
   const { assign, pending, dialog: assignDialog } = useSeatAssign(notify)
+  const sb = useMemo(() => createClient(), [])
 
   const [sub, setSub] = useState<'list' | 'assign'>('list')
   const [assignVisited, setAssignVisited] = useState(false)
@@ -267,15 +270,53 @@ export default function GuestsTab(props: { active: boolean }): JSX.Element {
    * startChair (09/12/2569 แตะเก้าอี้ว่างในผัง 3 มิติของหน้าต่างเลือกโต๊ะ) = เก้าอี้ติดกันเริ่มที่ตัวนั้น (withChairsFrom) ;
    *   ไม่ส่ง = ระบบเลือกให้แบบเดิม (withSuggestedChairs) ; ที่นั่งว่างไม่พอ/ไม่ติดกัน = บอกในแถบแจ้ง (ไม่ทับใคร)
    */
+  /**
+   * 09/12/2569 เปิดเลขที่นั่งให้โต๊ะ 1 ตัว (ผังจาก numberTableAndSeat) — seat_save_layout ตัวเดียวกับแท็บผัง (rev ที่โหลดมา)
+   * สำเร็จ = setLayoutLocal (แท็บผัง/การ์ดโต๊ะเห็นเลขที่นั่งทันที) ; ผังถูกแก้จากเครื่องอื่น / ไม่รู้ผล = ไม่จัดใคร ดึงผังล่าสุด ให้แตะใหม่
+   */
+  async function saveNumbering(doc: LayoutDoc, tableId: string | null): Promise<boolean> {
+    const code = tableId ? info.byId.get(tableId)?.code ?? codes.get(tableId) ?? '' : ''
+    setToast({ ok: true, text: `กำลังเปิดเลขที่นั่งโต๊ะ ${code}…` })
+    const res = await seatRpc(sb, 'seat_save_layout', { p_id: ev.id, p_layout: doc, p_rev: ev.layout_rev, p_unassign_removed: false })
+    if (res.ok) {
+      const d = (res.data ?? {}) as { rev?: unknown; saved_at?: unknown }
+      const r = Number(d.rev)
+      if (Number.isFinite(r)) {
+        setLayoutLocal(doc, r, typeof d.saved_at === 'string' ? d.saved_at : new Date().toISOString())
+        setToast(null)
+        return true
+      }
+    }
+    void sync()
+    if (!res.ok && res.answered && !isLayoutConflict(res.error)) {
+      setToast({ ok: false, text: `เปิดเลขที่นั่งโต๊ะ ${code} ไม่สำเร็จ — ${seatErrorText(res.error)} (ยังไม่ได้จัดใคร)` })
+    } else {
+      setToast({ ok: false, text: 'ผังเพิ่งถูกแก้จากอีกเครื่อง หรือเน็ตหลุด — โหลดผังล่าสุดแล้ว ลองแตะเก้าอี้อีกครั้ง (ยังไม่ได้จัดใคร)' })
+    }
+    return false
+  }
+
   async function runAssign(ids: string[], tableId: string | null, startChair?: string) {
     setPickFor(null)
     const moving = ids.map(id => partiesById.get(id)).filter((p): p is SeatParty => !!p)
     if (moving.length === 0 || locked) return
     const snaps: SeatSnap[] = moving.map(p => ({ party_id: p.id, table_id: p.table_id, chairs: p.chairs }))
     const base = moving.map(p => ({ party_id: p.id, table_id: tableId }))
-    const moves = tableId && startChair
-      ? withChairsFrom(ev.layout, parties, base, ev.kids_take_seat, tableId, startChair)
-      : withSuggestedChairs(ev.layout, parties, base, ev.kids_take_seat)
+    // 09/12/2569 แตะเก้าอี้ว่างของโต๊ะที่ยังไม่มีเลขที่นั่ง = เปิดเลขที่นั่งโต๊ะนี้ก่อน (บันทึกผัง) แล้วจัดลงเก้าอี้นั้น
+    const plan = tableId && startChair ? numberTableAndSeat(ev.layout, parties, base, ev.kids_take_seat, tableId, startChair) : null
+    let layout = ev.layout
+    let opened = ''
+    let moves: AssignMove[]
+    if (plan) {
+      if (!(await saveNumbering(plan.doc, tableId))) return
+      layout = plan.doc
+      moves = plan.moves
+      opened = ` · เปิดเลขที่นั่งโต๊ะนี้แล้ว (${plan.range})`
+    } else {
+      moves = tableId && startChair
+        ? withChairsFrom(ev.layout, parties, base, ev.kids_take_seat, tableId, startChair)
+        : withSuggestedChairs(ev.layout, parties, base, ev.kids_take_seat)
+    }
     const out = await assign(moves, undefined, { optimistic: true })
     if (out !== 'applied') return
     const movedIds = new Set(moving.map(p => p.id))
@@ -284,17 +325,19 @@ export default function GuestsTab(props: { active: boolean }): JSX.Element {
     const who = moving.length === 1 ? moving[0].name : countText(moving.length, people)
     const t = tableId ? info.byId.get(tableId) : undefined
     const single = moving.length === 1 ? moving[0] : null
-    const allChairs = moves.flatMap(m => m.chairs ?? [])
+    // ที่นั่งของคนที่จัดเท่านั้น (ไม่รวมเก้าอี้ที่ตั้งให้แขกเดิมของโต๊ะตอนเปิดเลขที่นั่ง)
+    const mineMoves = moves.filter(m => movedIds.has(m.party_id))
+    const allChairs = mineMoves.flatMap(m => m.chairs ?? [])
     const seat = tableId && (single || startChair)
-      ? seatTextOf(ev.layout, { table_id: tableId, chairs: single ? moves[0].chairs ?? null : allChairs })
+      ? seatTextOf(layout, { table_id: tableId, chairs: single ? mineMoves[0]?.chairs ?? null : allChairs })
       : ''
-    let note = ''
-    const item = tableId && startChair ? tableItemOf(ev.layout, tableId) : null
+    let note = opened
+    const item = tableId && startChair ? tableItemOf(layout, tableId) : null
     if (tableId && item && hasSeatNumbers(item)) {
       // 09/12/2569 ขาดกี่ที่ = นับเก้าอี้เดิมของคนที่นั่งโต๊ะนี้อยู่แล้วและคงไว้ด้วย (ว่างไม่พอ = เขาไม่ถูกย้ายที่ — withChairsFrom)
-      const short = seatShortOf(ev.layout, parties, moves, ev.kids_take_seat, tableId)
-      if (short > 0) note = ` · ที่นั่งว่างไม่พอ ขาด ${short} ที่`
-      else if (!chairsContiguous(item, allChairs)) note = ' · ที่นั่งไม่ติดกัน'
+      const short = seatShortOf(layout, parties, mineMoves, ev.kids_take_seat, tableId)
+      if (short > 0) note += ` · ที่นั่งว่างไม่พอ ขาด ${short} ที่`
+      else if (!chairsContiguous(item, allChairs)) note += ' · ที่นั่งไม่ติดกัน'
     }
     const text = tableId
       ? `จัด ${who} ลงโต๊ะ ${t?.code ?? codes.get(tableId) ?? ''}${seat ? ` · ที่นั่ง ${seat}` : ''} แล้ว${note}`
@@ -302,7 +345,7 @@ export default function GuestsTab(props: { active: boolean }): JSX.Element {
     const sameList = (a: readonly string[] | null | undefined, b: readonly string[] | null | undefined): boolean =>
       (a ?? []).length === (b ?? []).length && (a ?? []).every((k, i) => k === (b ?? [])[i])
     const changed = snaps.some(s => s.table_id !== tableId)
-      || (!!startChair && moves.some(m => m.chairs !== undefined && !sameList(snaps.find(s => s.party_id === m.party_id)?.chairs, m.chairs)))
+      || (!!startChair && mineMoves.some(m => m.chairs !== undefined && !sameList(snaps.find(s => s.party_id === m.party_id)?.chairs, m.chairs)))
     actionKey.current += 1
     setAction({
       key: actionKey.current,
@@ -311,7 +354,7 @@ export default function GuestsTab(props: { active: boolean }): JSX.Element {
         setAction(null)
         void assign(undoMoves(snaps), 'ย้อนกลับแล้ว', { optimistic: true })
       } : undefined,
-      seat: single && tableId && t?.numbered ? () => {
+      seat: single && tableId && (t?.numbered || !!plan) ? () => {
         setAction(null)
         setChairFor({ tableId, partyId: single.id })
       } : undefined,
