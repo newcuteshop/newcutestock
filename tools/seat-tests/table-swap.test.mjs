@@ -159,7 +159,7 @@ export default async function (t) {
 
   t.test('ต่อสายครบ: หน้าต่างเต็มจอ + ผังเต็ม + เอาออก/ย้ายโต๊ะไม่ปิดหน้าต่าง + แตะโต๊ะตอนย้าย = ย้ายทันที', () => {
     const tp = t.readText('components/seating/guests/TablePicker.tsx')
-    t.ok(/\r?\n {6}full\r?\n/.test(tp) && /\r?\n {16}fill\r?\n/.test(tp), 'DialogShell full + TablePick3d fill')
+    t.ok(/\r?\n {6}full\r?\n/.test(tp) && /\r?\n {16}fill=\{!browse\}\r?\n/.test(tp), 'DialogShell full + TablePick3d fill (หน้าต่าง)')
     t.ok(/card=\{wide \? null : card\}/.test(tp), 'จอกว้าง: การ์ดอยู่แผงขวา ไม่ซ้อนในผัง')
     t.ok(/shownNotice\.undo\?\.\(\)/.test(tp), 'ย้อนกลับได้ในหน้าต่าง')
     const gt = t.readText('components/seating/guests/GuestsTab.tsx')

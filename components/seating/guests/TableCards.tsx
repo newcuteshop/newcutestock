@@ -52,7 +52,7 @@ export default function TableCards({
     return (
       <div className="empty-state">
         <p className="empty-state-title">ยังไม่มีโต๊ะในผัง</p>
-        <p>เพิ่มโต๊ะในแท็บ &quot;ผัง&quot; ก่อน แล้วกลับมาจัดที่นั่ง</p>
+        <p>เพิ่มโต๊ะที่เมนู &quot;ผังสถานที่&quot; ก่อน แล้วกลับมาจัดที่นั่ง</p>
       </div>
     )
   }

@@ -103,7 +103,7 @@ export default async function (t) {
     t.ok(stale[0].same_table === true && stale[0].table_id === tid, 'ข้อมูลเก่าบนเครื่อง → ยังส่ง same_table ให้เซิร์ฟเวอร์ตรวจ')
     // โต๊ะไม่มีเลขที่นั่ง / รหัสเก้าอี้ผิด = withSuggestedChairs เดิม (ย้ายในโต๊ะเดิมไม่มี chairs → ไม่ถูกส่ง)
     t.eq(CM.withChairsFrom(doc, all, mv([B], 'tU'), true, 'tU', 'r1'), CM.withSuggestedChairs(doc, all, mv([B], 'tU'), true), 'โต๊ะไม่มีเลขที่นั่ง = แบบเดิม')
-    const g = t.readText('components/seating/guests/GuestsTab.tsx')
+    const g = t.readText('components/seating/guests/useRunAssign.ts') // 10/12/2569 ตัวจัดย้ายจาก GuestsTab มาที่ hook (ใช้ร่วมกับแท็บผัง)
     t.ok(/withChairsFrom\(ev\.layout, parties, base, ev\.kids_take_seat, tableId, startChair\)/.test(g), 'แตะเก้าอี้ (startChair) ใช้ withChairsFrom → move ที่มี same_table ไปถึง seat_assign')
   })
 
@@ -676,7 +676,7 @@ export default async function (t) {
     const src = t.readText('components/seating/guests/TablePicker.tsx')
     const body = src.slice(src.indexOf('if (!t.numbered) {', src.indexOf('function onPick3d')), src.indexOf('setFocus(hit.tableId)\n    // เก้าอี้มีคนแล้ว'))
     t.ok(/shown\.some\(m => m\.key === hit\.chair\)\) focusTable/.test(body) && /else pickChair\(hit\.tableId, hit\.chair\)/.test(body), 'โต๊ะไม่มีเลข: เก้าอี้ว่าง = pickChair')
-    const gt = t.readText('components/seating/guests/GuestsTab.tsx')
+    const gt = t.readText('components/seating/guests/useRunAssign.ts')
     const ra = gt.slice(gt.indexOf('async function runAssign'), gt.indexOf('const out = await assign(moves'))
     t.ok(/numberTableAndSeat\(/.test(ra) && /if \(!\(await saveNumbering\(plan\.doc, tableId\)\)\) return/.test(ra), 'บันทึกผัง (เปิดเลขที่นั่ง) สำเร็จก่อน ถึงจัด — ไม่สำเร็จ = ไม่จัดใคร')
     const sv = gt.slice(gt.indexOf('async function saveNumbering'), gt.indexOf('async function runAssign'))

@@ -220,7 +220,7 @@ export default function PrintTab({ active }: { active: boolean }): JSX.Element {
                 })}
               </div>
               {tables.length > signable.length && (
-                <p className="text-sm text-amber-800">โต๊ะที่ยังไม่มีเลขหรือชื่อ {tables.length - signable.length} โต๊ะ — ไม่พิมพ์ป้าย (ตั้งเลข/ชื่อโต๊ะในแท็บผังก่อน)</p>
+                <p className="text-sm text-amber-800">โต๊ะที่ยังไม่มีเลขหรือชื่อ {tables.length - signable.length} โต๊ะ — ไม่พิมพ์ป้าย (ตั้งเลข/ชื่อโต๊ะที่เมนูผังสถานที่ก่อน)</p>
               )}
             </div>
           </>

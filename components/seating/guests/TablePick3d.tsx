@@ -63,6 +63,8 @@ type HostProps = Omit<PickViewerProps, 'onError' | 'onBuild' | 'onFirstFrame'> &
   fill?: boolean
   /** เปลี่ยน = วัดความสูงใหม่ (ของเหนือผังถูกสลับ เช่นโต๊ะแนะนำ ↔ "ไม่พบโต๊ะ") */
   fitKey?: string
+  /** 10/12/2569 ความสูงคงที่ (แท็บผังของงาน — อยู่ในหน้า ไม่ใช่หน้าต่าง) ; มี = ไม่วัดตามหน้าต่าง */
+  height?: string
 }
 
 /** กล่องสูงพอดีจอ (มือถือ ~460px · คอมพิวเตอร์ ≤ 560px) — ช่องค้นหา/โต๊ะแนะนำ/คำอธิบายสียังเห็นในหน้าต่างเดียวกัน */
@@ -97,7 +99,7 @@ export function fitBox(box: HTMLElement, fill = false): void {
   if (room < box.offsetHeight) box.style.height = Math.max(BOX_MIN, room) + 'px'
 }
 
-export default function TablePick3d({ onFail, fill = false, fitKey = '', ...viewer }: HostProps) {
+export default function TablePick3d({ onFail, fill = false, fitKey = '', height, ...viewer }: HostProps) {
   const failRef = useRef(onFail)
   failRef.current = onFail
   // ----- ตัวกันดับซ้ำ (แบบ GuestMap3d) -----
@@ -165,6 +167,7 @@ export default function TablePick3d({ onFail, fill = false, fitKey = '', ...view
   useEffect(() => {
     const box = boxRef.current
     if (!box) return
+    if (height) { box.style.height = height; return }
     const fit = (): void => { try { fitBox(box, fill) } catch { /* วัดไม่ได้ = ความสูงเดิม */ } }
     fit()
     window.addEventListener('resize', fit)
@@ -180,7 +183,7 @@ export default function TablePick3d({ onFail, fill = false, fitKey = '', ...view
       }
     }
     return () => { window.removeEventListener('resize', fit); ro?.disconnect() }
-  }, [fill, fitKey])
+  }, [fill, fitKey, height])
 
   const loading = <div className="flex flex-1 items-center justify-center text-[15px] text-gray-600" role="status">กำลังเปิดผัง 3 มิติ</div>
   return (

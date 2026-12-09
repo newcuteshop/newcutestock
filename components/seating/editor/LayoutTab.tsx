@@ -1,32 +1,52 @@
 'use client'
-// ===== แท็บ "ผัง" ของงาน — ต่อตัวแก้ผัง (Editor) เข้ากับ EventStore + seat_save_layout =====
-// - บันทึก: seat_save_layout(p_id, p_layout, p_rev = layout_rev ที่โหลดมา, p_unassign_removed)
-//   ไม่รู้ผล → อ่านงานใหม่ (seat_get_event) เทียบผัง: ตรงกัน = บันทึกแล้ว ; rev เดิม = ยังไม่บันทึก (ลองใหม่ได้) ; rev ใหม่แต่ผังไม่ตรง = เครื่องอื่นบันทึก (ชน)
-// - บันทึกสำเร็จ → store.setLayoutLocal (แท็บอื่นเห็นผังใหม่ทันที) ; มีแขกหลุดโต๊ะ → store.sync() ดึงแขกที่เปลี่ยน
-// - แท็บนี้แสดงอยู่ → อัปเดตข้อมูลทุก 60 วินาที (ตามสเปก) ; งานเก็บถาวร/ลบข้อมูลส่วนตัวแล้ว → ดูผังได้อย่างเดียว
-// - fix-15: แถบสถานะการผูกผังกับผังสถานที่ (LayoutLinkBar) ; ผู้จัดการ + งานยังไม่ปิด = ใช้ผังสถานที่แล้วผูกไว้
-//   สร้างงานใหม่แล้วมีงานอื่นถูกเลิกผูก → ฟอร์มสร้างงานฝากข้อความไว้ (sessionStorage, ไม่ใส่ใน URL) แสดงครั้งเดียวที่นี่
+// ===== แท็บ "ผัง" ของงาน — ภาพรวมแขกทั้งงานตามโต๊ะ (ผัง 3 มิติ) =====
+// 10/12/2569 บอส: "ปรับเปลี่ยนการทำงานของผังที่หน้านี้ใหม่ โดยที่หน้านี้จะแก้ไขผังไม่ได้ เพิ่มลบวัตถุไม่ได้
+//   แต่จะใช้เป็นสำหรับดูรายชื่อแขกรวมตามโต๊ะได้ แบบ 3D เหมือนตอนเพิ่มแขกเข้าโต๊ะ"
+//   + "การแก้ไขผังต่างๆได้ จะต้องเข้าไปที่เมนูผังสถานที่อย่างเดียว"
+//   + "ผังที่อยู่เมนูงานทั้งหมด จะไว้ใช้ดูภาพรวมงานทั้งหมดที่มีรายชื่อแขก แล้วกดเข้าไปตามโต๊ะก็สามารถย้าย หรือเพิ่มแขกเข้าโต๊ะได้เลย"
+// - ผัง 3 มิติตัวเดียวกับหน้าต่างเลือกโต๊ะ (TablePicker browse): ค้นชื่อแขก · สีโต๊ะตามความเต็ม · ป้าย "เลข ชื่อ" / "เสริม ชื่อ"
+//   แตะโต๊ะ = รายชื่อทุกคน + เลขที่นั่ง + เอาออก/ย้ายโต๊ะ ; "เพิ่มแขกเข้าโต๊ะนี้" = TableGuestsDialog (ตัวเดียวกับหน้าจัดที่นั่ง)
+//   จัด/ย้าย/เอาออก = useRunAssign (ทางเดียวกับแท็บแขก: ถามก่อนจัดเกิน · แถบแจ้ง "ย้อนกลับ" · เลือกที่นั่ง)
+// - แก้ผัง (เพิ่ม/ลบ/ย้ายโต๊ะ วัตถุ) = เมนู "ผังสถานที่" เท่านั้น — แถบ LayoutLinkBar มีปุ่มไปหน้านั้น
+//   งานไม่ได้ผูก: ผู้จัดการ "ใช้ผังสถานที่ + ผูกไว้" (ApplyVenueDialog เดิม — โต๊ะที่หายไปแต่มีแขก ถามก่อน)
+//   (แตะเก้าอี้ว่างของโต๊ะที่ยังไม่มีเลขที่นั่งตอนย้าย = เปิดเลขที่นั่งให้โต๊ะนั้นก่อน — เหมือนแท็บแขก ไม่ใช่การแก้ผัง)
+// - แท็บนี้แสดงอยู่ → อัปเดตข้อมูลทุก 60 วินาที ; งานเก็บถาวร/ลบข้อมูลส่วนตัวแล้ว → ผังแบบเดิม (ดูอย่างเดียว)
+// - สร้างงานใหม่แล้วมีงานอื่นถูกเลิกผูก → ฟอร์มสร้างงานฝากข้อความไว้ (sessionStorage, ไม่ใส่ใน URL) แสดงครั้งเดียวที่นี่
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Info, Lock, X } from 'lucide-react'
 import { ICON_SM } from '@/components/theme/icons'
-import { createClient } from '@/lib/supabase/client'
-import { formatThaiDate, formatThaiDayLong } from '@/lib/format'
-import { coupleTitle, parseSeatBundle, seatLinkFlashKey, type LayoutDoc, type SeatEventBundle, type SeatParty } from '@/lib/seating'
-import { isLayoutConflict, seatClearRequired, seatErrorText, seatRpc, unassignChairs, unassignRequired } from '@/components/seating/rpc'
+import { coupleTitle, seatLinkFlashKey, tablesOf, type SeatParty } from '@/lib/seating'
+import { formatSeatLabels } from '@/lib/seatingChairs'
+import { byFileOrder } from '@/lib/seatingSearch'
 import { useSeatEvent } from '@/components/seating/store/EventStore'
 import LayoutSvg from '@/components/seating/map/LayoutSvg'
 import Map3dButton from '@/components/seating/map3d/Map3dButton'
-import Editor, { type LayoutRev, type LayoutSaveFn, type LayoutSaveResult } from './Editor'
+import PageToast, { useToast } from '@/components/wedding/settings/PageToast'
+import ActionToast from '@/components/seating/guests/ActionToast'
+import ChairPickerDialog from '@/components/seating/guests/ChairPickerDialog'
+import TableGuestsDialog, { type TableMoveFn } from '@/components/seating/guests/TableGuestsDialog'
+import TablePicker from '@/components/seating/guests/TablePicker'
+import { useTableInfo } from '@/components/seating/guests/TableButton'
+import { useTableOptions } from '@/components/seating/guests/TableSelect'
+import type { TableCardData } from '@/components/seating/guests/TableCards'
+import { tableItemOf, withSuggestedChairs } from '@/components/seating/guests/chairMoves'
+import { notePriority } from '@/components/seating/guests/guestUx'
+import { tableCodeMap } from '@/components/seating/guests/partyBits'
+import { useSeatAssign, type Notify } from '@/components/seating/guests/useAssign'
+import { useRunAssign } from '@/components/seating/guests/useRunAssign'
+import ApplyVenueDialog, { briefText } from './ApplyVenueDialog'
 import LayoutLinkBar from './LayoutLinkBar'
-import { layoutHash } from './ops'
 
-const thai = new Intl.Collator('th')
+const NO_IDS: readonly string[] = []
+const noop = (): void => {}
 
 export default function LayoutTab(props: { active: boolean }): JSX.Element {
   const { active } = props
   const store = useSeatEvent()
-  const { event, parties, setPollMs, applyEvent, applyParties, setLayoutLocal, sync } = store
-  const sb = useMemo(() => createClient(), [])
+  const { event, parties, fills, setPollMs, setLayoutLocal, sync } = store
+  const [toast, setToast] = useToast()
+  const notify = useCallback((t: { ok: boolean; text: string }) => setToast(t), [setToast])
+  const { assign, pending, dialog: assignDialog } = useSeatAssign(notify)
 
   useEffect(() => {
     if (active) setPollMs(60000)
@@ -45,90 +65,71 @@ export default function LayoutTab(props: { active: boolean }): JSX.Element {
     }
   }, [flashId])
 
+  const kts = event?.kids_take_seat ?? true
+  // แขกต่อโต๊ะ (ไม่นับรอตรวจ — เหมือนหน้าจัดที่นั่ง) — หน้าต่างเพิ่มแขก + หน้าต่างใช้ผังสถานที่
   const byTable = useMemo(() => {
     const m = new Map<string, SeatParty[]>()
     for (const p of parties) {
-      if (!p.table_id) continue
+      if (!p.table_id || p.needs_review) continue
       const list = m.get(p.table_id)
       if (list) list.push(p)
       else m.set(p.table_id, [p])
     }
-    m.forEach(list => list.sort((a, b) => thai.compare(a.name, b.name)))
+    m.forEach(list => list.sort(byFileOrder))
     return m
   }, [parties])
-  const kidsTakeSeat = event?.kids_take_seat ?? true
-  const editorParties = useMemo(() => ({ byTable, kidsTakeSeat }), [byTable, kidsTakeSeat])
-  const eventId = event?.id ?? ''
-
-  /** อ่านงานล่าสุดจากฐานข้อมูล (ยังไม่รวมเข้าข้อมูลกลาง) */
-  const fetchFresh = useCallback(async (): Promise<{ bundle: SeatEventBundle } | { error: string }> => {
-    const res = await seatRpc(sb, 'seat_get_event', { p_id: eventId })
-    if (!res.ok) return { error: seatErrorText(res.error) }
-    const b = parseSeatBundle(res.data)
-    return b ? { bundle: b } : { error: 'อ่านข้อมูลงานไม่ได้ — ลองใหม่อีกครั้ง' }
-  }, [sb, eventId])
-
-  const onSave: LayoutSaveFn = useCallback(async (doc, rev, opts) => {
-    const verify = async (): Promise<LayoutSaveResult> => {
-      const fresh = await fetchFresh()
-      if ('error' in fresh) return { status: 'unsure', message: 'ไม่แน่ใจว่าบันทึกผังแล้วหรือยัง (เน็ตหลุด) — แตะเพื่อลองใหม่ ระบบไม่บันทึกซ้ำ' }
-      const e = fresh.bundle.event
-      if (layoutHash(e.layout) === layoutHash(doc)) return { status: 'ok', rev: e.layout_rev, savedAt: e.layout_saved_at }
-      if (e.layout_rev === rev) return { status: 'error', message: 'บันทึกผังไม่สำเร็จ (อินเทอร์เน็ตขัดข้อง) — แตะเพื่อลองใหม่' }
-      return { status: 'conflict' }
+  const info = useTableInfo(event?.layout)
+  const codes = useMemo(() => tableCodeMap(event?.layout), [event?.layout])
+  const options = useTableOptions(event?.layout, fills)
+  const roles = useMemo(() => new Map(tablesOf(event?.layout).map(t => [t.id, t.role])), [event?.layout])
+  const prio = useMemo(() => {
+    const m = new Map<string, string>()
+    for (const p of parties) {
+      const v = notePriority(p.note)
+      if (v) m.set(p.id, v)
     }
-    const res = await seatRpc(sb, 'seat_save_layout', { p_id: eventId, p_layout: doc, p_rev: rev, p_unassign_removed: opts.unassign })
-    if (res.ok) {
-      const d = (res.data ?? {}) as { rev?: unknown; saved_at?: unknown; unassigned?: unknown }
-      const r = Number(d.rev)
-      if (!Number.isFinite(r)) return verify()
-      if (Number(d.unassigned) > 0 || Number((d as { chairs_cleared?: unknown }).chairs_cleared) > 0) void sync()
-      return { status: 'ok', rev: r, savedAt: typeof d.saved_at === 'string' ? d.saved_at : new Date().toISOString() }
-    }
-    if (res.answered) {
-      const n = unassignRequired(res.error)
-      if (n !== null) return { status: 'unassign', count: n, chairs: unassignChairs(res.error) }
-      const c = seatClearRequired(res.error)
-      if (c !== null) return { status: 'unassign', count: c, kind: 'chairs' }
-      if (isLayoutConflict(res.error)) {
-        if (opts.wasUnsure) {
-          const v = await verify()
-          if (v.status === 'ok') return v
-        }
-        return { status: 'conflict' }
-      }
-      return { status: 'error', message: seatErrorText(res.error) }
-    }
-    return verify()
-  }, [sb, eventId, fetchFresh, sync])
+    return m
+  }, [parties])
 
-  const onLoadLatest = useCallback(async (): Promise<{ doc: LayoutDoc; rev: LayoutRev } | { error: string }> => {
-    const fresh = await fetchFresh()
-    if ('error' in fresh) return fresh
-    applyEvent(fresh.bundle.event)
-    applyParties(fresh.bundle.parties)
-    return { doc: fresh.bundle.event.layout, rev: fresh.bundle.event.layout_rev }
-  }, [fetchFresh, applyEvent, applyParties])
+  // เลือกที่นั่ง (แถบแจ้งหลังจัด / หน้าต่างเพิ่มแขก) ; notify = ผลไปแสดงในหน้าต่างเพิ่มแขก (โทสต์ของหน้าถูกบัง)
+  const [chairFor, setChairFor] = useState<{ tableId: string; partyId?: string; notify?: Notify } | null>(null)
+  const { runAssign, action, closeAction } = useRunAssign({
+    assign, info, codes, setToast,
+    onSeat: (tableId, partyId) => setChairFor({ tableId, partyId }),
+  })
 
-  const onSaved = useCallback((doc: LayoutDoc, rev: LayoutRev, savedAt: string) => {
-    setLayoutLocal(doc, Number(rev), savedAt)
-  }, [setLayoutLocal])
+  // หน้าต่าง "เพิ่มแขกเข้าโต๊ะนี้" — ข้อมูลโต๊ะคิดใหม่ทุกครั้งที่ข้อมูลเปลี่ยน
+  const [addFor, setAddFor] = useState<string | null>(null)
+  const addTable: TableCardData | null = useMemo(() => {
+    const o = addFor ? options.find(x => x.id === addFor) : undefined
+    if (!o) return null
+    return { ...o, role: roles.get(o.id), parties: byTable.get(o.id) ?? [], item: tableItemOf(event?.layout, o.id), zone: info.byId.get(o.id) }
+  }, [addFor, options, roles, byTable, event?.layout, info])
+  const move: TableMoveFn = useCallback(async (ids, tableId, opts) => {
+    const code = tableId ? codes.get(tableId) ?? '' : ''
+    const moves = withSuggestedChairs(event?.layout, parties, ids.map(id => ({ party_id: id, table_id: tableId })), kts)
+    const withSeats = moves.filter(m => m.chairs && m.chairs.length > 0)
+    const item = tableItemOf(event?.layout, tableId)
+    const seatText = withSeats.length === 1 && item?.seatno
+      ? formatSeatLabels((withSeats[0].chairs ?? []).map(k => item.seatno?.labels[k] ?? '').filter(Boolean))
+      : ''
+    const text = opts?.successText ?? (tableId ? `จัดลงโต๊ะ ${code} แล้ว${seatText ? ` · ที่นั่ง ${seatText}` : ''}` : 'เอาออกจากโต๊ะแล้ว')
+    return assign(moves, text, opts?.notify ? { notify: opts.notify } : undefined)
+  }, [assign, codes, event?.layout, parties, kts])
+
+  // หน้าต่างใช้ผังสถานที่: null = ปิด ; { venueId } = เปิด (เลือกผังนั้นไว้ก่อน)
+  const [apply, setApply] = useState<{ venueId: string | null } | null>(null)
 
   if (!event) return <div className="empty-state">กำลังโหลดผัง…</div>
 
   const title = coupleTitle(event)
-  const subtitle = [formatThaiDayLong(event.event_date), event.start_time ? `${event.start_time} น.` : '', event.venue_name ?? '']
-    .filter(Boolean).join(' · ')
-  const fileBase = `ผัง-${event.name1}-${event.name2}-${formatThaiDate(event.event_date).replace(/\//g, '-')}`
-
-  const canLink = store.canManage && event.status !== 'closed' && !event.purged_at
 
   if (event.archived || event.purged_at) {
     return (
       <div className="space-y-3">
         <p className="alert-info">
           <Lock {...ICON_SM} />
-          <span>{event.archived ? 'งานนี้ถูกเก็บถาวรแล้ว — เปิดกลับในแท็บ "สรุป & ตั้งค่างาน" ก่อนแก้ผัง' : 'ลบข้อมูลส่วนตัวของงานนี้ไปแล้ว — ดูผังได้อย่างเดียว'}</span>
+          <span>{event.archived ? 'งานนี้ถูกเก็บถาวรแล้ว — ดูผังได้อย่างเดียว (เปิดกลับในแท็บ "สรุป & ตั้งค่างาน" ก่อนจัดแขก)' : 'ลบข้อมูลส่วนตัวของงานนี้ไปแล้ว — ดูผังได้อย่างเดียว'}</span>
         </p>
         <div className="relative h-[60dvh] min-h-[320px] overflow-hidden rounded-xl border border-gray-200 bg-gray-100">
           {/* ดูอย่างเดียว: ลากไม่ได้ = เคอร์เซอร์ปกติ ; ไม่มี <title> ลอยทับผัง (08/12/2569) — ชื่อผังอยู่ที่ aria-label */}
@@ -139,39 +140,72 @@ export default function LayoutTab(props: { active: boolean }): JSX.Element {
     )
   }
 
+  const canLink = store.canManage && event.status !== 'closed' && !event.purged_at
+
   return (
-    <Editor
-      key={event.id}
-      doc={event.layout}
-      rev={event.layout_rev}
-      savedAt={event.layout_saved_at || null}
-      mode="event"
-      active={active}
-      onSave={onSave}
-      onLoadLatest={onLoadLatest}
-      onSaved={onSaved}
-      parties={editorParties}
-      canManage={store.canManage}
-      eventId={event.id}
-      onRecheck={() => void sync()}
-      exportTitle={title}
-      exportSubtitle={subtitle}
-      exportFileBase={fileBase}
-      saveAsVenueName={event.venue_name ? `${event.venue_name} (จากงาน ${title})` : `ผังจากงาน ${title}`}
-      canLink={canLink}
-      linkedVenueId={event.layout_linked ? event.venue_id : null}
-      renderTop={({ openApply, clean }) => (
-        <>
-          {flash && (
-            <div className="alert-info items-center" role="status">
-              <Info {...ICON_SM} />
-              <p className="min-w-0 flex-1 break-words">{flash}</p>
-              <button type="button" className="btn-icon" aria-label="ปิดข้อความ" onClick={() => setFlash(null)}><X {...ICON_SM} /></button>
-            </div>
-          )}
-          <LayoutLinkBar event={event} canLink={canLink} clean={clean} openApply={openApply} onUpdated={applyEvent} onRecheck={sync} />
-        </>
+    <div className="space-y-3">
+      {flash && (
+        <div className="alert-info items-center" role="status">
+          <Info {...ICON_SM} />
+          <p className="min-w-0 flex-1 break-words">{flash}</p>
+          <button type="button" className="btn-icon" aria-label="ปิดข้อความ" onClick={() => setFlash(null)}><X {...ICON_SM} /></button>
+        </div>
       )}
-    />
+      <LayoutLinkBar event={event} canLink={canLink} openApply={venueId => setApply({ venueId })} />
+      <TablePicker
+        browse
+        locked={false}
+        ids={NO_IDS}
+        prio={prio}
+        info={info}
+        onPick={(ids, tableId, startChair) => void runAssign(ids, tableId, startChair)}
+        onRemove={id => void runAssign([id], null)}
+        onAdd={setAddFor}
+        notice={action}
+        onClose={noop}
+      />
+      {addTable && (
+        <TableGuestsDialog
+          table={addTable}
+          locked={false}
+          pending={pending}
+          covered={!!chairFor}
+          codes={codes}
+          onMove={move}
+          onSeatChart={(tableId, n) => setChairFor({ tableId, notify: n })}
+          onClose={() => setAddFor(null)}
+        />
+      )}
+      {chairFor && (
+        <ChairPickerDialog tableId={chairFor.tableId} focusPartyId={chairFor.partyId} assign={assign} locked={false}
+          onClose={() => setChairFor(null)} notify={chairFor.notify} />
+      )}
+      {apply && (
+        <ApplyVenueDialog
+          eventId={event.id}
+          getRev={() => event.layout_rev}
+          clean
+          partiesByTable={byTable}
+          canLink={canLink}
+          initialVenueId={apply.venueId}
+          linkedVenueId={event.layout_linked ? event.venue_id : null}
+          onApplied={(d, rev, savedAt, out) => {
+            setLayoutLocal(d, rev, savedAt)
+            void sync()
+            setToast({
+              ok: true,
+              text: out.linked
+                ? `ใช้ผังสถานที่ "${out.venueName}" และผูกไว้แล้ว — แก้ผังที่เมนูผังสถานที่ งานนี้เปลี่ยนตาม${out.unlinked ? ` (งาน ${briefText(out.unlinked)} เลิกผูกแล้ว)` : ''}`
+                : `ใช้ผังสถานที่ "${out.venueName}" แล้ว`,
+            })
+          }}
+          onRecheck={() => void sync()}
+          onClose={() => setApply(null)}
+        />
+      )}
+      {assignDialog}
+      {!addTable && <ActionToast value={action} onClose={closeAction} raised={false} />}
+      <PageToast toast={toast} onClose={() => setToast(null)} />
+    </div>
   )
 }

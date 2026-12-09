@@ -139,7 +139,7 @@ export default function VenueEditorClient({ venue: initial }: { venue: SeatVenue
         <div className="alert-info flex-wrap items-center" role="status">
           <Link2 {...ICON_SM} />
           <p className="min-w-0 flex-1 break-words">
-            ผูกกับงาน <span className="font-semibold">{briefText(venue.linked_event)}</span> — แก้ที่นี่ งานเปลี่ยนตาม (แก้ที่งาน ผังนี้ก็เปลี่ยนตาม)
+            ผูกกับงาน <span className="font-semibold">{briefText(venue.linked_event)}</span> — แก้ที่นี่ งานเปลี่ยนตามทันที (แก้ผังได้ที่หน้านี้เท่านั้น)
           </p>
           <Link href={`/seating/events/${encodeURIComponent(venue.linked_event.id)}?tab=layout`} className="btn-secondary w-full sm:w-auto">
             <ExternalLink {...ICON_SM} />เปิดงาน

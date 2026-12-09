@@ -243,7 +243,7 @@ export default function NewEventForm({
         {source === 'venue' && sortedVenues.length > 0 && (() => {
           const sel = sortedVenues.find(v => v.id === venueId) ?? null
           if (!canManage) {
-            return <p className="field-hint">ผังของงานคัดลอกจากผังร้าน แก้แยกกัน (ผู้จัดการผูกให้แก้ตามกันได้ในแท็บผัง)</p>
+            return <p className="field-hint">ผังของงานคัดลอกจากผังร้าน — แก้ผังได้ที่เมนูผังสถานที่ (ผู้จัดการผูกให้งานเปลี่ยนตามได้ในแท็บผัง)</p>
           }
           return (
             <div className="space-y-2">
