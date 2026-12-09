@@ -98,7 +98,8 @@ export default function SeatNumbersPanel({
             setSn(null)
             setEditKey(null)
           } else {
-            const d = defaultSeatNo(item, nextFirstNumber(doc, item))
+            // 09/12/2569 เปิดเลขที่นั่ง = เริ่มที่ 1 (โต๊ะ 4 ที่ = 1–4) ; อยากต่อจากโต๊ะก่อนหน้า กดปุ่ม "ต่อจากโต๊ะก่อนหน้า" เอง
+            const d = defaultSeatNo(item, 1)
             if (d) setSn(d)
           }
         }}

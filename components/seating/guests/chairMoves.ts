@@ -9,7 +9,7 @@
 import type { LayoutDoc, LayoutItem, SeatNeedInput, SeatParty } from '@/lib/seating'
 import { partyNeed } from '@/lib/seating'
 import {
-  chairsText, defaultSeatNo, formatSeatLabels, hasSeatNumbers, nextFirstNumber, perimeterKeys, planChairs, seatLabel, suggestChairsFrom, validChairs,
+  chairsText, defaultSeatNo, formatSeatLabels, hasSeatNumbers, perimeterKeys, planChairs, seatLabel, suggestChairsFrom, validChairs,
 } from '@/lib/seatingChairs'
 import type { AssignMove } from './useAssign'
 
@@ -197,7 +197,7 @@ export function tableSeatMarks(
 
 /**
  * 09/12/2569 บอส: "ต้องเลือกนั่งได้ตามจุดของเก้าอี้ด้วย" — แตะเก้าอี้ว่างของโต๊ะที่ยังไม่มีเลขที่นั่ง (ผัง 3 มิติของหน้าต่างเลือกโต๊ะ)
- * ฐานข้อมูลเก็บเก้าอี้ได้เฉพาะโต๊ะที่มีเลขที่นั่ง → เปิดเลขที่นั่งให้โต๊ะนี้ตัวเดียว (ค่าเริ่มต้นเดียวกับปุ่มเปิดในแท็บผัง: defaultSeatNo + เลขต่อจากโต๊ะก่อนหน้า)
+ * ฐานข้อมูลเก็บเก้าอี้ได้เฉพาะโต๊ะที่มีเลขที่นั่ง → เปิดเลขที่นั่งให้โต๊ะนี้ตัวเดียว (ค่าเริ่มต้นเดียวกับปุ่มเปิดในแท็บผัง: defaultSeatNo เริ่มที่ 1)
  * - แขกที่นั่งโต๊ะนี้อยู่แล้ว (ไม่ได้ย้าย) ได้เก้าอี้ "ตัวที่เห็นในผังตอนนี้" (ลำดับเดียวกับ tableSeatMarks) → ภาพไม่ขยับ ไม่มีใครหายจากผัง
  *   ส่ง same_table: true (ถูกย้ายโต๊ะจากเครื่องอื่นระหว่างนั้น = เซิร์ฟเวอร์ไม่บันทึกทั้งชุด)
  * - แขกที่จัด = withChairsFrom บนผังใหม่ (เริ่มที่เก้าอี้ที่แตะ ติดกัน ไม่ทับใคร)
@@ -213,7 +213,8 @@ export function numberTableAndSeat(
 ): { doc: LayoutDoc; moves: AssignMove[]; held: number; range: string } | null {
   const item = tableItemOf(doc, tableId)
   if (!doc || !item || hasSeatNumbers(item)) return null
-  const seatno = defaultSeatNo(item, nextFirstNumber(doc, item))
+  // 09/12/2569 บอส: "แต่ในโต๊ะก็มีแค่ 4 ที่นั่งนะ" (โต๊ะ C23 4 ที่ ขึ้น "ที่นั่ง 8") — เปิดเลขให้เอง = เริ่มที่ 1 ทุกโต๊ะ (ไม่ต่อจากโต๊ะก่อนหน้า)
+  const seatno = defaultSeatNo(item, 1)
   if (!seatno || !(startKey in seatno.labels)) return null
   const next: LayoutItem = { ...item, seatno }
   const nextDoc: LayoutDoc = { ...doc, items: doc.items.map(i => (i.id === item.id ? next : i)) }

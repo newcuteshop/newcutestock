@@ -583,7 +583,18 @@ export default async function (t) {
     t.ok(plan, 'มีแผน')
     const nu = plan.doc.items.find(i => i.id === 'tU')
     t.ok(C.hasSeatNumbers(nu), 'โต๊ะนี้มีเลขที่นั่งแล้ว')
-    t.eq(nu.seatno, C.defaultSeatNo(U, C.nextFirstNumber(doc, U)), 'ค่าเริ่มต้นเดียวกับปุ่มเปิดในแท็บผัง (เลขต่อจากโต๊ะก่อนหน้า)')
+    t.eq(nu.seatno, C.defaultSeatNo(U, 1), 'ค่าเริ่มต้นเดียวกับปุ่มเปิดในแท็บผัง (เริ่มที่ 1)')
+    // 09/12/2569 บอส: "แต่ในโต๊ะก็มีแค่ 4 ที่นั่งนะ" (C23 4 ที่ ขึ้น "ที่นั่ง 8") — มีโต๊ะก่อนหน้าที่เปิดเลขแล้ว ก็ยังเริ่มที่ 1
+    const prev = { ...doc.items[0], prefix: 'C', num: 18 }
+    const cur = { ...U, prefix: 'C', num: 23 }
+    const doc2 = { ...doc, items: [prev, cur, ...doc.items.slice(2)] }
+    t.ok(C.hasSeatNumbers(prev) && C.nextFirstNumber(doc2, cur) > 1, `มีโต๊ะก่อนหน้าที่มีเลขแล้ว (เดิมจะต่อเป็น ${C.nextFirstNumber(doc2, cur)})`)
+    const p4 = CM.numberTableAndSeat(doc2, all, mv([x], 'tU'), true, 'tU', ring[0])
+    const nums4 = Object.values(p4.doc.items.find(i => i.id === 'tU').seatno.labels).map(Number)
+    t.eq([Math.min(...nums4), Math.max(...nums4)], [1, nums4.length], 'เลขที่นั่ง 1 ถึงจำนวนที่นั่งของโต๊ะนี้')
+    t.ok(p4.range.startsWith('1'), `ข้อความแจ้งเริ่มที่ 1 (${p4.range})`)
+    const panel = t.readText('components/seating/editor/SeatNumbersPanel.tsx')
+    t.ok(panel.includes('defaultSeatNo(item, 1)') && panel.includes('ต่อจากโต๊ะก่อนหน้า'), 'แท็บผัง: เปิดเลขที่นั่ง = เริ่มที่ 1 ; ปุ่มต่อจากโต๊ะก่อนหน้ายังอยู่')
     t.eq(plan.doc.items[0], doc.items[0], 'โต๊ะอื่นไม่ถูกแตะ')
     t.ok(!C.hasSeatNumbers(doc.items[1]), 'ผังเดิมไม่ถูกแก้ (สร้างผังใหม่)')
     const byId = new Map(plan.moves.map(m => [m.party_id, m]))
