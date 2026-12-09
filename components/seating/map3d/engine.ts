@@ -637,6 +637,7 @@ export function createEngine(o: EngineOpts): Engine {
       const t = tint.get(l.spec.i)
       l.el.style.background = t ? t.fill : ''
       l.el.style.borderColor = t ? t.rim : ''
+      l.el.style.color = t?.ink ?? '' // 09/12/2569 โต๊ะเต็ม/เกิน = พื้นแดง ตัวขาว
     }
     HUD = null
     invalidate()

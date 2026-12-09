@@ -139,7 +139,7 @@ export default async function (t) {
     t.ok(contrast(S.water.ink, S.water.base) >= 4.5, 'ชื่อบ่อน้ำอ่านได้')
   })
 
-  t.test('สีสถานะความเต็ม: ว่าง เขียว · ใกล้เต็ม อำพัน · เต็ม สีหลักร้าน · เกิน แดง — ไม่ซ้ำกัน และไม่ซ้ำสีหมวด/สีโซน', () => {
+  t.test('สีสถานะความเต็ม: ว่าง เขียว · ใกล้เต็ม อำพัน · เต็ม แดง ตัวขาว · เกิน แดงเข้ม ตัวขาว — ไม่ซ้ำกัน และไม่ซ้ำสีหมวด/สีโซน', () => {
     t.eq(FILL_STATES, ['free', 'near', 'full', 'over'], 'ครบ 4 สถานะ')
     t.eq(FILL_STATES.map(s => STATE_STYLE[s].th), ['ว่าง', 'ใกล้เต็ม', 'เต็ม', 'เกิน'], 'ชื่อไทย')
     t.eq(new Set(FILL_STATES.map(s => STATE_STYLE[s].fill)).size, 4, 'พื้นไม่ซ้ำ')
@@ -150,9 +150,18 @@ export default async function (t) {
     t.ok(r2 > g2 && g2 > b2, 'ใกล้เต็ม = อำพัน')
     const [r3, g3, b3] = rgb(STATE_STYLE.over.rim)
     t.ok(r3 > 2 * g3 && r3 > 2 * b3, 'เกิน = แดง')
-    t.ok(STATE_STYLE.full.fill.includes('--c-brand-') && STATE_STYLE.full.rim.includes('--c-brand-'), 'เต็ม = สีหลักของร้าน (ตามธีม)')
-    for (const s of ['free', 'near', 'over']) {
-      t.ok(contrast(STATE_STYLE[s].text, STATE_STYLE[s].fill) >= 4.5, `ตัวเลข "8/10" ${STATE_STYLE[s].th} อ่านได้บนพื้นสถานะ`)
+    // 09/12/2569 บอส: "โต๊ะไหนเต็มแล้วให้ขึ้นเป็นโต๊ะสีแดง ตัวหนังสือขาวครับ" — เต็ม แดงสด · เกิน แดงเข้ม ตัวขาวทั้งคู่
+    for (const s of ['full', 'over']) {
+      const [rr, gg, bb] = rgb(STATE_STYLE[s].fill)
+      t.ok(rr > 2 * gg && rr > 2 * bb, `${STATE_STYLE[s].th} = พื้นแดง`)
+      t.eq([STATE_STYLE[s].ink, STATE_STYLE[s].dark], ['#FFFFFF', true], `${STATE_STYLE[s].th} = ตัวหนังสือขาว`)
+    }
+    t.ok(lum(STATE_STYLE.over.fill) < lum(STATE_STYLE.full.fill) && lum(STATE_STYLE.full.fill) < lum(STATE_STYLE.near.fill) && lum(STATE_STYLE.near.fill) < lum(STATE_STYLE.free.fill) + 1,
+      'ตาบอดสีแยกได้ด้วยความสว่าง: เกิน มืดกว่า เต็ม มืดกว่า ใกล้เต็ม/ว่าง')
+    for (const s of FILL_STATES) {
+      t.ok(contrast(STATE_STYLE[s].ink, STATE_STYLE[s].fill) >= 4.5, `รหัสโต๊ะ/ตัวเลข "8/10" ${STATE_STYLE[s].th} อ่านได้บนพื้นสถานะ (${contrast(STATE_STYLE[s].ink, STATE_STYLE[s].fill).toFixed(2)})`)
+      t.ok(contrast(STATE_STYLE[s].text, '#FFFFFF') >= 4.5, `ตัวหนังสือสถานะ${STATE_STYLE[s].th} อ่านได้บนพื้นขาว`)
+      t.eq(STATE_STYLE[s].dark, STATE_STYLE[s].ink === '#FFFFFF', `${STATE_STYLE[s].th}: dark ตรงกับตัวขาว`)
     }
     const cats = new Set(['ceremony', 'food', 'desk', 'facility'].map(k => S.cat[k].fill))
     for (const s of FILL_STATES) t.ok(!cats.has(STATE_STYLE[s].fill), `พื้น${STATE_STYLE[s].th} ไม่ซ้ำสีหมวด`)

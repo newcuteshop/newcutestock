@@ -135,7 +135,7 @@ export default function TablePicker({
       const item = tableItemOf(layout, t.id)
       // โต๊ะมีเลข = เก้าอี้จริง ; โต๊ะไม่มีเลข = ระบายเก้าอี้ตามจำนวนที่ใช้ + ป้ายชื่อ (09/12/2569 บอส: จัดแล้วไม่เห็นใครในผัง)
       const seats = at && item ? tableSeatMarks(item, at.chairs, at.list, kts, distinctShortNames(at.list)) : []
-      out.set(t.id, { fill: st.fill, rim: st.rim, seats })
+      out.set(t.id, { fill: st.fill, rim: st.rim, ...(st.dark ? { ink: st.ink } : {}), seats })
     }
     return out
   }, [mode, layout, info.list, calc.fillEx, seatsAt, kts])

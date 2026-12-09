@@ -178,13 +178,13 @@ function PickScene({ built, doc, marks, focusId, fly, onPick, onError, onFirstFr
 
   // สี/เก้าอี้ที่มีคน/ป้าย → ตัวขับ (ทุกครั้งที่ข้อมูลงานหรือโต๊ะที่เลือกเปลี่ยน)
   const pickMarks = useMemo<PickMarks>(() => {
-    const tables: { i: number; fill: string; rim: string }[] = []
+    const tables: { i: number; fill: string; rim: string; ink?: string }[] = []
     const taken: { i: number; key: string }[] = []
     const seats: PickSeat[] = []
     marks.forEach((m, id) => {
       const i = built.byId.get(id)
       if (i === undefined) return
-      tables.push({ i, fill: m.fill, rim: m.rim })
+      tables.push({ i, fill: m.fill, rim: m.rim, ...(m.ink ? { ink: m.ink } : {}) })
       for (const s of m.seats) {
         taken.push({ i, key: s.key })
         seats.push({ i, key: s.key, label: s.label, name: s.name, party: s.party })

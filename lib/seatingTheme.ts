@@ -222,12 +222,17 @@ export function softColor(c: string, t: number): string {
 // ---------------------------------------------------------------------------
 // แก้ 07/12/2569 (QA): "เต็ม" = สีหลักร้านเข้มขึ้น (brand-300 #DFB98C + ขอบ brand-700) — brand-200 เดิมกลืนกับพื้นกรวด (#EFDBB0)
 //   และเข้มกว่า "เกิน" (ชมพูอ่อน) ชัด → ตาบอดสีแดง-เขียวยังแยก เต็ม/เกิน ได้ด้วยความสว่าง ; "เกิน" มีขอบหนากว่าด้วย (stateRimBoost)
+// 09/12/2569 บอส: "โต๊ะไหนเต็มแล้วให้ขึ้นเป็นโต๊ะสีแดง ตัวหนังสือขาวครับ"
+//   เต็ม = แดงสด ตัวขาว · เกิน = แดงเข้ม (เลือดหมู) ตัวขาว + ขอบหนากว่า — แดงทั้งคู่ = ไม่มีที่ว่างแล้ว ; ว่าง/ใกล้เต็ม สีอ่อนเหมือนเดิม
+//   ตาบอดสีแดง-เขียวยังแยกได้ด้วยความสว่าง (ว่าง/ใกล้เต็ม สว่าง · เต็ม กลาง · เกิน มืด) ; ink = สีตัวหนังสือบนพื้นสถานะ (รหัสโต๊ะ / "8/10")
+//   text = สีตัวหนังสือสถานะบนพื้นขาว (การ์ด/รายการ) ; dark = พื้นเข้ม (ตัวขาว — ขอบตัวอักษรใช้สีขอบโต๊ะแทนขาว)
 export type FillStateKey = 'free' | 'near' | 'full' | 'over'
-export const STATE_STYLE: Readonly<Record<FillStateKey, { th: string; fill: string; rim: string; text: string }>> = {
-  free: { th: 'ว่าง', fill: '#D9F2E3', rim: '#2A7D50', text: '#1F6B43' },
-  near: { th: 'ใกล้เต็ม', fill: '#FFE7B8', rim: '#B7700D', text: '#874F0F' },
-  full: { th: 'เต็ม', fill: 'rgb(var(--c-brand-300))', rim: 'rgb(var(--c-brand-700))', text: 'rgb(var(--c-brand-800))' },
-  over: { th: 'เกิน', fill: '#FDDADA', rim: '#BF2B2B', text: '#BF2B2B' },
+export interface FillStateStyle { th: string; fill: string; rim: string; text: string; ink: string; dark: boolean }
+export const STATE_STYLE: Readonly<Record<FillStateKey, FillStateStyle>> = {
+  free: { th: 'ว่าง', fill: '#D9F2E3', rim: '#2A7D50', text: '#1F6B43', ink: '#1F6B43', dark: false },
+  near: { th: 'ใกล้เต็ม', fill: '#FFE7B8', rim: '#B7700D', text: '#874F0F', ink: '#874F0F', dark: false },
+  full: { th: 'เต็ม', fill: '#D12F2F', rim: '#8E1C1C', text: '#B42323', ink: '#FFFFFF', dark: true },
+  over: { th: 'เกิน', fill: '#7A1515', rim: '#3F0A0A', text: '#8E1414', ink: '#FFFFFF', dark: true },
 }
 export const FILL_STATES: readonly FillStateKey[] = ['free', 'near', 'full', 'over']
 /** ขอบโต๊ะ (px บนจอ) ที่เพิ่มตามสถานะ — "เกิน" หนากว่า (ไม่พึ่งสีอย่างเดียว) */

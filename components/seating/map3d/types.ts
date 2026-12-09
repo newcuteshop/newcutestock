@@ -24,6 +24,8 @@ export interface Map3dHeading { fromGate: boolean; rotated: boolean }
 export interface PickTableMark {
   fill: string
   rim: string
+  /** 09/12/2569 สีตัวหนังสือรหัสโต๊ะบนพื้นสถานะ (เต็ม/เกิน = ขาว) ; ไม่มี = สีเดิมของป้าย */
+  ink?: string
   seats: readonly { key: string; label: string; name: string; party: string }[]
 }
 /**

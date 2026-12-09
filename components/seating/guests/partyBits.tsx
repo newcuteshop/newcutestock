@@ -39,10 +39,10 @@ export function tableCodeMap(doc: LayoutDoc | null | undefined): Map<string, str
   return new Map(tablesOf(doc).map(t => [t.id, tableCode(t) || '?']))
 }
 
-/** สีความเต็มของโต๊ะ = สีเดียวกับโต๊ะในผัง (STATE_STYLE: ว่าง เขียว · ใกล้เต็ม เหลือง · เต็ม น้ำตาล · เกิน แดง) — 08/12/2569 */
+/** สีความเต็มของโต๊ะ = สีเดียวกับโต๊ะในผัง (STATE_STYLE: ว่าง เขียว · ใกล้เต็ม เหลือง · เต็ม แดง ตัวขาว · เกิน แดงเข้ม ตัวขาว — 09/12/2569) */
 export function fillStyle(state: SeatFillState): { backgroundColor: string; borderColor: string; color: string } {
   const st = STATE_STYLE[state]
-  return { backgroundColor: st.fill, borderColor: st.rim, color: st.text }
+  return { backgroundColor: st.fill, borderColor: st.rim, color: st.ink }
 }
 
 /** ป้ายความเต็มของโต๊ะ: "8/10 · ว่าง" (จุดสี + ข้อความเสมอ) */

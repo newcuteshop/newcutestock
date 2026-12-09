@@ -293,8 +293,10 @@ function ItemShapeImpl({
     const st = state ? STATE_STYLE[state] : null
     const rimC = st ? st.rim : head ? cer.stroke : soft ? softColor(cr, 0.2) : cr
     const topFill = st ? st.fill : mine ? T.table.mineTop : head ? cer.fill : T.table.top
-    const ink = soft ? T.table.inkSoft : head && !st ? cer.ink : T.table.ink
-    const fillInk = st ? st.text : T.table.inkSoft
+    // 09/12/2569 โต๊ะเต็ม/เกิน = พื้นแดง ตัวขาว (st.dark) — ขอบตัวอักษรตอนตัวเล็กใช้สีขอบโต๊ะแทนขาว (ไม่งั้นตัวขาวหาย)
+    const ink = st?.dark ? st.ink : soft ? T.table.inkSoft : head && !st ? cer.ink : T.table.ink
+    const fillInk = st ? st.ink : T.table.inkSoft
+    const haloC = st?.dark ? st.rim : WHITE
     // เก้าอี้ปกติ: สีโซน ; มีสถานะ = สีกลาง ; จางลง/โต๊ะที่มีเก้าอี้เน้น = สีโซนอ่อน (เก้าอี้ที่เน้นเด่นขึ้น)
     //   เลขบนเก้าอี้สีอ่อน/ใบพิมพ์ = สีขอบเข้มขึ้น 35% (คอนทราสต์ ≥ 4.5:1 ทุกโซน — ชุดทดสอบ map-style)
     const plainChair = st
@@ -406,7 +408,7 @@ function ItemShapeImpl({
         let halo: string | null = null
         if (isCode) {
           fs = clamp(Math.min(minSide * 0.45, (vw * 0.86) / codeWidth(code, 1)), 0.3, Math.min(0.95, LABEL_PX.codeMax / px))
-          if (fs * px < LABEL_PX.code) { fs = LABEL_PX.code / px; halo = WHITE }
+          if (fs * px < LABEL_PX.code) { fs = LABEL_PX.code / px; halo = haloC }
         } else if (tableNameFits(code, minSide, vw, px)) {
           fs = tableNameFs(minSide, px)
         }
@@ -424,7 +426,7 @@ function ItemShapeImpl({
           // ชื่อภาษาไทยไม่พอดีในตัวโต๊ะ (ป้ายชื่อแปะข้างโต๊ะ — LayoutSvg) → จำนวนจัดแล้ว/ที่นั่งยังอยู่ในตัวโต๊ะ (เหมือนเดิม)
           let f2 = clamp(Math.min(minSide * 0.45, (vw * 0.86) / codeWidth(fillTxt, 1)), 0.3, Math.min(0.95, LABEL_PX.codeMax / px))
           let h2: string | null = null
-          if (f2 * px < LABEL_PX.code) { f2 = LABEL_PX.code / px; h2 = WHITE }
+          if (f2 * px < LABEL_PX.code) { f2 = LABEL_PX.code / px; h2 = haloC }
           texts.push(txt('fill', 0, f2 * 0.36, fillTxt, f2, fillInk, { weight: 700, halo: h2, haloW: 3 / px }))
         }
       }

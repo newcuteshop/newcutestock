@@ -1448,7 +1448,7 @@ export interface PickChair { i: number; key: string; x: number; y: number; fx: n
 export type PickHit = { kind: 'chair'; i: number; key: string; info?: boolean } | { kind: 'table'; i: number }
 /** สีโต๊ะ/เก้าอี้ที่มีคน/โต๊ะที่เลือก (focus -1 = ไม่มี) */
 export interface PickPaint {
-  tables: readonly { i: number; fill: string; rim: string }[]
+  tables: readonly { i: number; fill: string; rim: string; ink?: string }[]
   taken: readonly { i: number; key: string }[]
   focus: number
 }
