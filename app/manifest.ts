@@ -18,7 +18,13 @@ export default function manifest(): MetadataRoute.Manifest {
     // เปิดแอปทุกครั้ง → หน้าเข้าสู่ระบบ (ต้องเข้าสู่ระบบเองทุกครั้ง — ดู lib/auth/entry-gate.ts)
     start_url: '/login',
     scope: '/',
+    // 09/12/2569 บอสอยากได้ปุ่มย้อนกลับ/รีเฟรชบนแถบบนของหน้าต่างแอป (แบบ SlipTrack)
+    //   minimal-ui = หน้าต่างแอปเดิม + แถบบางๆ มีปุ่มย้อนกลับ/รีเฟรช (ไม่มีช่องพิมพ์ URL) — Chrome/Edge คอม + Android
+    //   display ยังเป็น standalone: iOS Safari ไม่อ่าน display_override → ใช้ standalone เหมือนเดิม
+    //   (ถ้าใส่ display: 'minimal-ui' ตรงๆ iOS จะเปิดไอคอนหน้าจอโฮมเป็นแท็บ Safari แทนแอป)
+    // ⚠ เครื่องที่ติดตั้งไว้แล้วอาจยังเป็นแบบเดิมจนกว่า Chrome จะดึงไฟล์นี้ใหม่ — ไม่ขึ้น = ถอนการติดตั้งแล้วติดตั้งใหม่
     display: 'standalone',
+    display_override: ['minimal-ui', 'standalone'],
     orientation: 'any',
     background_color: CANVAS,
     theme_color: BAR,
