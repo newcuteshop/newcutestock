@@ -11,7 +11,7 @@
 //   แต่ละรายการบอกจุดต่าง (ชื่อเล่น/กลุ่ม/ฝ่าย/คน/ตอบรับ/โต๊ะ/เบอร์/หมายเหตุ/เพิ่มจากไหน เมื่อไร) + ปุ่ม "แก้ไข" (หน้าต่างแขกเดิม — แก้ชื่อ/ลบได้)
 import { memo, useEffect, useRef, useState } from 'react'
 import clsx from 'clsx'
-import { AlertTriangle, ChevronDown, Pencil } from 'lucide-react'
+import { AlertTriangle, ChevronDown, Pencil, Trash2 } from 'lucide-react'
 import type { LayoutDoc, SeatGroup, SeatParty } from '@/lib/seating'
 import { formatThaiDateTime } from '@/lib/format'
 import { CheckinTick, FlagChips, GroupDot, PriorityBadge, RsvpChip, SideTag, sizeText } from './partyBits'
@@ -32,6 +32,8 @@ export interface GuestListProps {
   onToggle: (id: string) => void
   onToggleAll: (ids: string[], on: boolean) => void
   onOpen: (p: SeatParty) => void
+  /** ลบรายการ (หน้าต่างลบเดิม — ต้องใส่เหตุผล) — ใช้ในรายการชื่อซ้ำ */
+  onDelete?: (p: SeatParty) => void
   onPickTable: (id: string) => void
   pending: ReadonlySet<string>
   /** แขกที่ชื่อซ้ำทุกตัวอักษร → จำนวนรายการที่ใช้ชื่อนี้ */
@@ -115,6 +117,7 @@ export default function GuestList(props: GuestListProps) {
             locked={props.locked}
             onToggle={props.onToggle}
             onOpen={props.onOpen}
+            onDelete={props.onDelete}
             onPickTable={props.onPickTable}
           />
         ))}
@@ -132,7 +135,7 @@ export default function GuestList(props: GuestListProps) {
 }
 
 const GuestRow = memo(function GuestRow({
-  p, group, selected, pending, dup, dupRows, groupsById, infoSet, prio, info, doc, locked, onToggle, onOpen, onPickTable,
+  p, group, selected, pending, dup, dupRows, groupsById, infoSet, prio, info, doc, locked, onToggle, onOpen, onDelete, onPickTable,
 }: {
   p: SeatParty
   group: SeatGroup | undefined
@@ -148,6 +151,7 @@ const GuestRow = memo(function GuestRow({
   locked: boolean
   onToggle: (id: string) => void
   onOpen: (p: SeatParty) => void
+  onDelete: ((p: SeatParty) => void) | undefined
   onPickTable: (id: string) => void
 }) {
   const note = noteWithoutPriority(p.note)
@@ -199,7 +203,7 @@ const GuestRow = memo(function GuestRow({
       </div>
 
       {showDups && dupList && (
-        <DupPanel id={dupPanelId} self={p} rows={dupList} groupsById={groupsById} infoSet={infoSet} locked={locked} onOpen={onOpen} />
+        <DupPanel id={dupPanelId} self={p} rows={dupList} groupsById={groupsById} infoSet={infoSet} locked={locked} onOpen={onOpen} onDelete={onDelete} />
       )}
     </li>
   )
@@ -245,8 +249,8 @@ const SOURCE_TEXT: Record<SeatParty['source'], string> = {
   rsvp_open: 'แขกลงชื่อเองจากลิงก์',
 }
 
-/** รายการที่ชื่อซ้ำกัน (กางใต้แถว) — บอกจุดต่างของแต่ละรายการ + ปุ่มแก้ไข (เปลี่ยนชื่อ/ลบ ในหน้าต่างแขกเดิม) */
-export function DupPanel({ id, self, rows, groupsById, infoSet, locked, onOpen }: {
+/** รายการที่ชื่อซ้ำกัน (กางใต้แถว) — บอกจุดต่างของแต่ละรายการ + ปุ่มแก้ไข (หน้าต่างแขกเดิม) + ปุ่มลบ (หน้าต่างลบเดิม ต้องใส่เหตุผล — 09/12/2569) */
+export function DupPanel({ id, self, rows, groupsById, infoSet, locked, onOpen, onDelete }: {
   id: string
   self: SeatParty
   rows: readonly SeatParty[]
@@ -254,6 +258,7 @@ export function DupPanel({ id, self, rows, groupsById, infoSet, locked, onOpen }
   infoSet: TableInfoSet
   locked: boolean
   onOpen: (p: SeatParty) => void
+  onDelete?: (p: SeatParty) => void
 }) {
   return (
     <div id={id} className="col-span-full row-start-3 mt-1 rounded-lg border border-orange-200 bg-orange-50/70 p-2 lg:row-start-2 lg:mb-1 lg:mt-0">
@@ -283,9 +288,16 @@ export function DupPanel({ id, self, rows, groupsById, infoSet, locked, onOpen }
               {d.phone && <span className="whitespace-nowrap tabular-nums text-gray-700">โทร {d.phone}</span>}
               {note && <span className="min-w-0 max-w-full truncate text-xs text-gray-600" title={note}>{note}</span>}
               <span className="whitespace-nowrap text-xs text-gray-500">{SOURCE_TEXT[d.source] ?? ''} · {formatThaiDateTime(d.created_at)}</span>
-              <button type="button" className="btn-secondary ml-auto !min-h-[2.25rem] !px-3 !py-1 text-sm" onClick={() => onOpen(d)}>
-                <Pencil size={14} aria-hidden="true" />{locked ? 'ดู' : 'แก้ไข'}
-              </button>
+              <span className="ml-auto flex shrink-0 gap-2">
+                <button type="button" className="btn-secondary !min-h-[2.25rem] !px-3 !py-1 text-sm" onClick={() => onOpen(d)} aria-label={`${locked ? 'ดู' : 'แก้ไข'} รายการที่ ${i + 1}`}>
+                  <Pencil size={14} aria-hidden="true" />{locked ? 'ดู' : 'แก้ไข'}
+                </button>
+                {onDelete && !locked && (
+                  <button type="button" className="btn-danger-soft !min-h-[2.25rem] !px-3 !py-1 text-sm" onClick={() => onDelete(d)} aria-label={`ลบ รายการที่ ${i + 1}`}>
+                    <Trash2 size={14} aria-hidden="true" />ลบ
+                  </button>
+                )}
+              </span>
             </li>
           )
         })}

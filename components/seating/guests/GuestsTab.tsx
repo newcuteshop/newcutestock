@@ -143,6 +143,7 @@ export default function GuestsTab(props: { active: boolean }): JSX.Element {
   }, [])
   const clearSelection = useCallback(() => setSelected(new Set()), [])
   const openParty = useCallback((p: SeatParty) => setDlg({ kind: 'party', party: p }), [])
+  const deleteParty = useCallback((p: SeatParty) => setDlg({ kind: 'delete', parties: [p] }), [])
   const pickTable = useCallback((id: string) => setPickFor([id]), [])
   const closeAction = useCallback(() => setAction(null), [])
 
@@ -327,6 +328,7 @@ export default function GuestsTab(props: { active: boolean }): JSX.Element {
               onToggle={toggle}
               onToggleAll={toggleAll}
               onOpen={openParty}
+              onDelete={deleteParty}
               onPickTable={pickTable}
               pending={pending}
               dups={dups}

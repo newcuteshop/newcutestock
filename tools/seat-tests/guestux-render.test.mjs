@@ -148,6 +148,13 @@ export default async function (t) {
     t.ok(panel.includes('แขกลงชื่อเองจากลิงก์') && panel.includes('นำเข้าจากไฟล์'), 'เพิ่มจากไหน')
     t.ok(panel.includes('เจ้าบ่าว') && panel.includes('เจ้าสาว'), 'ฝ่าย')
     t.eq((panel.match(/แก้ไข/g) ?? []).length, 2, 'ปุ่มแก้ไขทุกรายการ')
+    t.eq((panel.match(/>ลบ</g) ?? []).length, 0, 'ไม่ส่ง onDelete = ไม่มีปุ่มลบ')
+    const deleted = []
+    const withDel = await render(h(DupPanel, { id: 'dup-z', self: d2, rows: dupGroups.get(d2.id), groupsById: gm, infoSet: info, locked: false, onOpen() {}, onDelete: p => deleted.push(p.id) }))
+    t.eq((withDel.match(/aria-label="ลบ รายการที่ \d"/g) ?? []).length, 2, 'ปุ่มลบติดกับปุ่มแก้ไขทุกรายการ')
+    t.ok(/aria-label="แก้ไข รายการที่ 1"[^]*?aria-label="ลบ รายการที่ 1"[^]*?aria-label="แก้ไข รายการที่ 2"/.test(withDel), 'ลบอยู่ถัดจากแก้ไขในรายการเดียวกัน')
+    const lockedDel = await render(h(DupPanel, { id: 'dup-w', self: d2, rows: dupGroups.get(d2.id), groupsById: gm, infoSet: info, locked: true, onOpen() {}, onDelete() {} }))
+    t.ok(!/aria-label="ลบ /.test(lockedDel), 'งานล็อก = ไม่มีปุ่มลบ')
     t.ok(panel.includes('คนเดียวกัน') && panel.includes('คนละคน'), 'คำแนะนำ ลบ/แก้ชื่อ')
     const locked = text(await render(h(DupPanel, { id: 'dup-y', self: d1, rows: dupGroups.get(d1.id), groupsById: gm, infoSet: info, locked: true, onOpen() {} })))
     t.ok(!locked.includes('แก้ไข') && (locked.match(/ดู/g) ?? []).length >= 2, 'งานล็อก = ปุ่ม "ดู"')
