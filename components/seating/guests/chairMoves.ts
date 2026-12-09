@@ -205,6 +205,30 @@ export function tableSeatMarks(
   return out
 }
 
+/** คนที่โต๊ะนี้ที่ไม่มีเก้าอี้ในผัง: n = ขาดกี่ที่ ; full = โต๊ะไม่มีเก้าอี้ว่างแล้ว (นั่งเก้าอี้เสริม) — ยังมีเก้าอี้ว่าง = ยังไม่เลือกที่นั่ง */
+export interface SeatExtra { name: string; party: string; n: number; full: boolean }
+
+/**
+ * 09/12/2569 บอส: "ทำให้โต๊ะใส่จำนวนคนเกินจำนวนที่นั่งได้ และต้องเห็นชื่ออยู่ในโต๊ะให้ครบทุกคน"
+ * เดิมคนที่เกินเก้าอี้ (โต๊ะเกิน) ไม่มีป้ายในผังเลย → ผังขึ้นแค่คนที่มีเก้าอี้ ; ตอนนี้ = ป้ายชื่อกลางโต๊ะ (pickSeatLabels extras)
+ * marks = ผลของ tableSeatMarks โต๊ะเดียวกัน (ใครได้เก้าอี้ในผังกี่ตัว) ; seats = จำนวนที่นั่งของโต๊ะ
+ */
+export function tableSeatExtras(
+  marks: readonly SeatMark[], list: readonly SeatParty[], tableId: string, seats: number, kidsTakeSeat: boolean,
+  names: ReadonlyMap<string, string>,
+): SeatExtra[] {
+  const have = new Map<string, number>()
+  for (const m of marks) have.set(m.party, (have.get(m.party) ?? 0) + 1)
+  const full = marks.length >= seats
+  const out: SeatExtra[] = []
+  for (const p of list) {
+    if (p.table_id !== tableId) continue
+    const n = partyNeed(p, kidsTakeSeat) - (have.get(p.id) ?? 0)
+    if (n > 0) out.push({ name: names.get(p.id) ?? p.name, party: p.id, n, full })
+  }
+  return out
+}
+
 /**
  * 09/12/2569 บอส: "ต้องเลือกนั่งได้ตามจุดของเก้าอี้ด้วย" — แตะเก้าอี้ว่างของโต๊ะที่ยังไม่มีเลขที่นั่ง (ผัง 3 มิติของหน้าต่างเลือกโต๊ะ)
  * ฐานข้อมูลเก็บเก้าอี้ได้เฉพาะโต๊ะที่มีเลขที่นั่ง → เปิดเลขที่นั่งให้โต๊ะนี้ตัวเดียว (ค่าเริ่มต้นเดียวกับปุ่มเปิดในแท็บผัง: defaultSeatNo เริ่มที่ 1)

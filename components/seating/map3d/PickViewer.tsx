@@ -16,7 +16,7 @@ import { ITEM_CATALOG } from '@/lib/seatingItems'
 import { chairRadius, chairSlots } from '@/lib/seatingChairs'
 import {
   buildScene3d, pickChairs, pickSeatLabels,
-  type Cam, type Map3dDeps, type PickChair, type PickMarks, type PickSeat, type Scene3d,
+  type Cam, type Map3dDeps, type PickChair, type PickExtra, type PickMarks, type PickSeat, type Scene3d,
 } from '@/lib/seatingMap3d'
 import { createEngine, type Engine, type EngineView } from './engine'
 import { M3D_CSS, M3D_PICK_CSS } from './styles'
@@ -181,6 +181,7 @@ function PickScene({ built, doc, marks, focusId, fly, onPick, onError, onFirstFr
     const tables: { i: number; fill: string; rim: string; ink?: string }[] = []
     const taken: { i: number; key: string }[] = []
     const seats: PickSeat[] = []
+    const extras: PickExtra[] = []
     marks.forEach((m, id) => {
       const i = built.byId.get(id)
       if (i === undefined) return
@@ -189,10 +190,11 @@ function PickScene({ built, doc, marks, focusId, fly, onPick, onError, onFirstFr
         taken.push({ i, key: s.key })
         seats.push({ i, key: s.key, label: s.label, name: s.name, party: s.party, ...(s.hit ? { hit: true } : {}) })
       }
+      for (const x of m.extra ?? []) extras.push({ i, name: x.name, party: x.party, n: x.n, full: x.full, ...(x.hit ? { hit: true } : {}) })
     })
     const item = focusId ? doc.items.find(x => x.id === focusId && x.type === 'table') : undefined
     const nums = item?.seatno?.labels ?? null
-    return { tables, taken, focus: focusI, labels: pickSeatLabels(built.scene, built.chairs, seats, focusI, nums) }
+    return { tables, taken, focus: focusI, labels: pickSeatLabels(built.scene, built.chairs, seats, focusI, nums, extras) }
   }, [built, marks, focusI, focusId, doc])
   useLayoutEffect(() => { engRef.current?.setPick(pickMarks) }, [pickMarks])
 

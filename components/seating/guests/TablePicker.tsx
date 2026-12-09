@@ -40,7 +40,7 @@ import { useSeatEvent } from '@/components/seating/store/EventStore'
 import type { PickTableMark, PickTarget } from '@/components/seating/map3d/types'
 import type { ActionToastValue } from './ActionToast'
 import { distinctShortNames } from './ChairPickerDialog'
-import { partyChairs, tableItemOf, tableSeatMarks, unseatedAt } from './chairMoves'
+import { partyChairs, tableItemOf, tableSeatExtras, tableSeatMarks, unseatedAt } from './chairMoves'
 import {
   commonValue, countText, fillKey, fillPct, filterTables, groupMoveIds, peopleOf, suggestTables, tableOccupancy,
   zoneGroups, zoneTitle, type Suggestion,
@@ -237,9 +237,13 @@ export default function TablePicker({
       const at = seatsAt.get(t.id)
       const item = tableItemOf(layout, t.id)
       // โต๊ะมีเลข = เก้าอี้จริง ; โต๊ะไม่มีเลข = ระบายเก้าอี้ตามจำนวนที่ใช้ + ป้ายชื่อ (09/12/2569 บอส: จัดแล้วไม่เห็นใครในผัง)
-      const all = at && item ? tableSeatMarks(item, at.chairs, at.list, kts, distinctShortNames(at.list)) : []
+      const nm = at ? distinctShortNames(at.list) : new Map<string, string>()
+      const all = at && item ? tableSeatMarks(item, at.chairs, at.list, kts, nm) : []
       const seats = hitIds.size > 0 ? all.map(m => (hitIds.has(m.party) ? { ...m, hit: true } : m)) : all
-      out.set(t.id, { fill: st.fill, rim: st.rim, ...(st.dark ? { ink: st.ink } : {}), seats })
+      // 09/12/2569 บอส: "ต้องเห็นชื่ออยู่ในโต๊ะให้ครบทุกคน" — คนที่เกินเก้าอี้ (โต๊ะเกิน) = ป้าย "เสริม ชื่อ" กลางโต๊ะ
+      const ex = at && item ? tableSeatExtras(all, at.list, t.id, t.seats, kts, nm) : []
+      const extra = hitIds.size > 0 ? ex.map(x => (hitIds.has(x.party) ? { ...x, hit: true } : x)) : ex
+      out.set(t.id, { fill: st.fill, rim: st.rim, ...(st.dark ? { ink: st.ink } : {}), seats, ...(extra.length ? { extra } : {}) })
     }
     return out
   }, [mode, layout, info.list, fills, seatsAt, kts, hitIds])
@@ -686,6 +690,10 @@ function MapLegend({ searching = false }: { searching?: boolean }) {
         เก้าอี้มีคนแล้ว
       </li>
       <li className="flex items-center gap-1.5">
+        <span aria-hidden="true" className="rounded border border-gray-400 bg-white px-1 text-[10px] font-semibold leading-4 text-gray-800">เสริม</span>
+        คนเกินที่นั่ง (เก้าอี้เสริม)
+      </li>
+      <li className="flex items-center gap-1.5">
         <span aria-hidden="true" className="inline-block h-3 w-3 rounded-full border-2" style={{ borderColor: PICK_COLOR_UI }} />
         โต๊ะที่เลือก
       </li>
@@ -741,6 +749,7 @@ export function PickCard({
 }) {
   const st = STATE_STYLE[fillKey(seated, t.seats)]
   const s = tableStatus(t, fill, need, current, seated)
+  const tableFull = seated >= t.seats
   const people = (seats?.list ?? []).filter(p => partyNeed(p, kts) > 0)
   const names = distinctShortNames(people)
   const canReplace = (p: SeatParty): boolean => !locked && !!onReplace && !!mover && !movingIds.has(p.id) && partyNeed(p, kts) > 0
@@ -854,10 +863,11 @@ export function PickCard({
               const miss = missing.get(p.id) ?? 0
               // ตัวที่เลือกไว้เกินจำนวนคนตอนนี้ = ว่างให้คนอื่นแล้ว (ยังไม่มีใครเลือก + คนกลับมาครบ = ของเขาเหมือนเดิม)
               const spare = use && item ? chairsText(item, spareChairs(item, p.chairs, partyNeed(p, kts))) : ''
+              // 09/12/2569 โต๊ะเต็ม/เกินแล้ว = คนที่ไม่มีเก้าอี้นั่ง "เก้าอี้เสริม" (ในผังขึ้นป้าย "เสริม ชื่อ" กลางโต๊ะ) ; ยังมีเก้าอี้ว่าง = ยังไม่เลือกที่นั่ง
               const where = !use ? (p.rsvp === 'no' ? 'ตอบไม่มา' : 'ไม่ใช้ที่นั่ง')
                 : order.length === 0 ? '' : held.length > 0
-                  ? `ที่นั่ง ${chairsText(item, held)}${miss > 0 ? ` · ยังขาด ${miss} ที่` : ''}${spare ? ` · ที่นั่ง ${spare} ว่างให้คนอื่นแล้ว` : ''}`
-                  : 'ยังไม่เลือกที่นั่ง'
+                  ? `ที่นั่ง ${chairsText(item, held)}${miss > 0 ? (tableFull ? ` · เก้าอี้เสริม ${miss} ที่` : ` · ยังขาด ${miss} ที่`) : ''}${spare ? ` · ที่นั่ง ${spare} ว่างให้คนอื่นแล้ว` : ''}`
+                  : tableFull ? 'นั่งเก้าอี้เสริม (โต๊ะเต็ม)' : 'ยังไม่เลือกที่นั่ง'
               return (
                 <li key={p.id} className={clsx('rounded-lg border px-2.5 py-2', mine ? 'border-brand-400 bg-brand-50' : 'border-gray-200 bg-white')}
                   style={!mine && hits?.has(p.id) ? { backgroundColor: HIT_BG_UI, borderColor: HIT_RIM_UI } : undefined}>

@@ -30,6 +30,8 @@ export interface PickTableMark {
   ink?: string
   /** hit = ชื่อตรงคำค้น (09/12/2569) — ป้ายเหลือง */
   seats: readonly { key: string; label: string; name: string; party: string; hit?: boolean }[]
+  /** 09/12/2569 คนที่โต๊ะนี้ที่ไม่มีเก้าอี้ในผัง (โต๊ะเกิน) — ป้าย "เสริม ชื่อ" กลางโต๊ะ ; full = ไม่มีเก้าอี้ว่างแล้ว */
+  extra?: readonly { name: string; party: string; n: number; full: boolean; hit?: boolean }[]
 }
 /**
  * สิ่งที่แตะในผัง: โต๊ะ (chair = null) หรือเก้าอี้ของโต๊ะนั้น

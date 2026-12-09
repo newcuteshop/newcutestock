@@ -1509,6 +1509,8 @@ export interface PickSeat {
   /** 09/12/2569 ชื่อตรงคำค้นในหน้าต่างเลือกโต๊ะ — ป้ายสีเหลือง (เจอไม่เกิน PICK_HIT_FORCE กลุ่ม = ไม่ต้องซูม) */
   hit?: boolean
 }
+/** 09/12/2569 คนที่โต๊ะ i ที่ไม่มีเก้าอี้ในผัง (โต๊ะเกิน) — ป้ายกลางโต๊ะ "เสริม ชื่อ" (full) / "รอที่นั่ง ชื่อ" (ยังมีเก้าอี้ว่าง) ; n = ขาดกี่ที่ */
+export interface PickExtra { i: number; name: string; party: string; n: number; full: boolean; hit?: boolean }
 export const PICK_RADIUS = 22
 /** ชื่อที่ตรงคำค้นไม่เกินกี่กลุ่มจึงขึ้นป้ายโดยไม่ต้องซูม (หน้าต่างเลือกโต๊ะ) */
 export const PICK_HIT_FORCE = 5
@@ -1701,7 +1703,7 @@ const clipName = (s: string, n: number): string => { const a = Array.from(s.trim
  */
 export function pickSeatLabels(
   scene: Pick<Scene3d, 'items' | 'bldOf'>, chairs: readonly PickChair[], seats: readonly PickSeat[], focus: number,
-  focusNums?: Readonly<Record<string, string>> | null,
+  focusNums?: Readonly<Record<string, string>> | null, extras: readonly PickExtra[] = [],
 ): Label3d[] {
   const pos = new Map<string, PickChair>()
   for (const c of chairs) pos.set(c.i + ':' + c.key, c)
@@ -1718,7 +1720,7 @@ export function pickSeatLabels(
     else groups.set(gk, { i: s.i, name: s.name, hit: !!s.hit, list: [{ label: s.label, x: c.x, y: c.y, key: s.key }] })
   }
   // 09/12/2569 ชื่อที่ตรงคำค้น: เจอไม่เกิน PICK_HIT_FORCE กลุ่ม = ขึ้นโดยไม่ต้องซูม ; เจอเยอะ = ซูมก่อนเหมือนป้ายอื่น (ไม่บังรหัสโต๊ะทั้งผัง)
-  const hitParties = new Set(seats.filter(s => s.hit).map(s => s.party))
+  const hitParties = new Set(seats.filter(s => s.hit).map(s => s.party).concat(extras.filter(e => e.hit).map(e => e.party)))
   const force = hitParties.size > 0 && hitParties.size <= PICK_HIT_FORCE
   const out: Label3d[] = []
   groups.forEach(g => {
@@ -1741,6 +1743,22 @@ export function pickSeatLabels(
       out.push(spec)
     })
   })
+  // 09/12/2569 บอส: "ต้องเห็นชื่ออยู่ในโต๊ะให้ครบทุกคน" — คนที่เกินเก้าอี้ = ป้ายกลางโต๊ะ (ไม่ผูกเก้าอี้ แตะแล้วเป็นการแตะโต๊ะ)
+  //   ความสำคัญต่ำกว่ารหัสโต๊ะ (700) นิดเดียว → รหัสโต๊ะวางก่อน ป้ายนี้หลบขึ้น/ลงเป็นแถว (เหมือนป้ายชื่อที่นั่ง)
+  const at = new Map<number, Pick<Item3d, 'x' | 'y'>>()
+  for (const it of scene.items) at.set(it.i, it)
+  for (const e of extras) {
+    const it = at.get(e.i)
+    if (!it || !(e.n > 0)) continue
+    const f = e.i === focus
+    const spec: Label3d = {
+      i: e.i, text: ((e.full ? 'เสริม' : 'รอที่นั่ง') + (e.n > 1 ? ' ×' + e.n : '') + ' ' + clipName(e.name, 12)).trim(), kind: 'pk',
+      x: it.x, y: it.y, z: H3.back + 0.12, pri: f ? (e.hit ? 699.5 : 699) : e.hit ? 889 : 689, anchor: 'b', bi: scene.bldOf[e.i] ?? -1,
+    }
+    if (e.hit) spec.hit = true
+    if (!f && !(e.hit && force)) spec.minScale = 22
+    out.push(spec)
+  }
   if (focus >= 0 && focusNums) {
     for (const c of chairs) {
       if (c.i !== focus || used.has(c.i + ':' + c.key)) continue
