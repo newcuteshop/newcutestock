@@ -9,7 +9,7 @@
 import type { LayoutDoc, LayoutItem, SeatNeedInput, SeatParty } from '@/lib/seating'
 import { partyNeed } from '@/lib/seating'
 import {
-  chairsText, defaultSeatNo, formatSeatLabels, hasSeatNumbers, perimeterKeys, planChairs, seatLabel, suggestChairsFrom, validChairs,
+  chairsInLabelOrder, chairsText, defaultSeatNo, formatSeatLabels, hasSeatNumbers, perimeterKeys, planChairs, seatLabel, suggestChairsFrom, validChairs,
 } from '@/lib/seatingChairs'
 import type { AssignMove } from './useAssign'
 
@@ -267,4 +267,31 @@ export function needZeroReason(p: SeatNeedInput, kidsTakeSeat: boolean): string 
   if (!kidsTakeSeat && partyNeed(p, true) > 0) return 'งานนี้เด็กไม่นับที่นั่ง'
   if (arrived) return 'มาถึงแล้ว 0 คน'
   return 'จำนวนคนเป็น 0'
+}
+
+/**
+ * 09/12/2569 บอส: "เอาคนที่กดอยู่เข้าไปแทนได้ตามต้องการ" (การ์ดโต๊ะในหน้าต่างเลือกโต๊ะ → "ให้ … นั่งแทน")
+ * เอา outId ออกจากโต๊ะ (ล้างที่นั่ง) + จัด ids ลงโต๊ะเดิมของเขา — moves[0] = คนที่ออก ส่งพร้อมกันครั้งเดียว
+ * เก้าอี้: เริ่มที่เก้าอี้แรก (ตามเลขที่นั่ง) ของคนที่ออก ติดกันตามจำนวนคน คิดเหมือนเขาลุกแล้ว (withChairsFrom) ;
+ * คนที่ออกไม่มีเก้าอี้ / โต๊ะไม่มีเลข = ระบบเลือกให้แบบเดิม (withSuggestedChairs)
+ * rest = รายชื่อหลังคนนั้นลุก (ใช้นับที่นั่งขาด) ; ทำไม่ได้ (ไม่มีโต๊ะ / ไม่มีใครเข้าแทน) = null
+ */
+export function replaceMoves(
+  doc: LayoutDoc | null | undefined,
+  parties: readonly SeatParty[],
+  outId: string,
+  ids: readonly string[],
+  kidsTakeSeat: boolean,
+): { tableId: string; moves: AssignMove[]; mine: AssignMove[]; rest: SeatParty[] } | null {
+  const out = parties.find(p => p.id === outId)
+  const tableId = out?.table_id ?? null
+  const inIds = ids.filter(id => id !== outId && parties.some(p => p.id === id))
+  if (!out || !tableId || inIds.length === 0) return null
+  const item = tableItemOf(doc, tableId)
+  const freed = item && hasSeatNumbers(item) ? validChairs(item, out.chairs) : []
+  const start = item && freed.length > 0 ? chairsInLabelOrder(item).find(k => freed.includes(k)) : undefined
+  const rest = parties.map(p => (p.id === outId ? { ...p, table_id: null, chairs: null } : p))
+  const base = inIds.map(id => ({ party_id: id, table_id: tableId }))
+  const mine = start ? withChairsFrom(doc, rest, base, kidsTakeSeat, tableId, start) : withSuggestedChairs(doc, rest, base, kidsTakeSeat)
+  return { tableId, moves: [{ party_id: outId, table_id: null, chairs: null }, ...mine], mine, rest }
 }

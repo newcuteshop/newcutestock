@@ -14,9 +14,15 @@
 //   · แตะเก้าอี้ที่มีคนแล้ว = การ์ดบอกเลขที่นั่ง + ชื่อ (ไม่ย้ายใคร) · แตะโต๊ะ = กล้องไปที่โต๊ะ + การ์ด "ใครนั่งที่ไหน" + ปุ่มจัดแบบเลือกที่นั่งให้อัตโนมัติ
 //   · โต๊ะไม่มีเลขที่นั่ง: แตะเก้าอี้ = จัดลงโต๊ะ (แบบเดิม) · โต๊ะแนะนำ / พิมพ์รหัส+Enter = กล้องไปที่โต๊ะนั้น (ยังไม่จัด)
 //   · งานล็อก (เก็บถาวร/ลบข้อมูลส่วนตัว) = ดูอย่างเดียว ; ทุกการจัดผ่าน onPick → GuestsTab.runAssign (โทสต์ย้อนกลับ + ถามก่อนจัดเกินเหมือนเดิม)
-import { useMemo, useState } from 'react'
+// 09/12/2569 บอส: "ขยายป็อปอัพนี้ให้เกือบเต็มจอเลยครับ สามารถกดเข้าไปที่โต๊ะนั้น แล้วเอาคนออกจากโต๊ะนั้นได้
+//   และสามารถเอาคนที่กดอยู่เข้าไปแทนได้ตามต้องการ"
+// - หน้าต่างเกือบเต็มจอ (DialogShell full) ; ผังสูงเต็มที่เหลือ (TablePick3d fill) ; จอกว้าง ≥1024px = การ์ดโต๊ะอยู่แผงขวาข้างผัง (ไม่ทับผัง)
+// - การ์ดโต๊ะ: "คนที่โต๊ะนี้" ทุกรายชื่อ + ปุ่ม "เอาออก" (หน้าต่างยังเปิดอยู่ จัดต่อได้) / "ให้ <คนที่กำลังจัด> นั่งแทน"
+//   (เอาคนนั้นออก + จัดคนที่กำลังจัดลงเก้าอี้ของเขา ส่งครั้งเดียว — GuestsTab.runReplace) ; แตะเก้าอี้ที่มีคน = ปุ่มเดียวกัน
+// - แถบแจ้งโทสต์อยู่ใต้หน้าต่างนี้ → ผลล่าสุด + "ย้อนกลับ" แสดงในแถบล่างของหน้าต่างเอง (เฉพาะที่ทำตอนหน้าต่างเปิดอยู่)
+import { useEffect, useMemo, useState } from 'react'
 import clsx from 'clsx'
-import { Armchair, Box, List, Lock, MoveRight, Search, Sparkles, UserMinus, X } from 'lucide-react'
+import { Armchair, Box, List, Lock, MousePointerClick, MoveRight, Repeat, Search, Sparkles, Undo2, UserMinus, X } from 'lucide-react'
 import DialogShell from '@/components/rental/booking/DialogShell'
 import { ICON, ICON_SM } from '@/components/theme/icons'
 import { partyNeed, type SeatParty } from '@/lib/seating'
@@ -25,6 +31,7 @@ import { fileTableCodes } from '@/lib/seatingFileCode'
 import { FILL_STATES, STATE_STYLE } from '@/lib/seatingTheme'
 import { useSeatEvent } from '@/components/seating/store/EventStore'
 import type { PickTableMark, PickTarget } from '@/components/seating/map3d/types'
+import type { ActionToastValue } from './ActionToast'
 import { distinctShortNames } from './ChairPickerDialog'
 import { tableItemOf, tableSeatMarks, unseatedAt } from './chairMoves'
 import {
@@ -41,8 +48,23 @@ export const PICK_TAKEN_UI = '#3F3F46'
 
 type SeatsAt = { list: SeatParty[]; chairs: Map<string, SeatParty> }
 
+/** จอกว้างพอวางแผงโต๊ะข้างผัง (≥1024px) — ค่าแรกอ่านทันที ผังไม่ต้องสร้างใหม่ตอนเปิด */
+const WIDE_MQ = '(min-width: 1024px)'
+function useWide(): boolean {
+  const [wide, setWide] = useState(() => typeof window !== 'undefined' && !!window.matchMedia?.(WIDE_MQ).matches)
+  useEffect(() => {
+    const mq = window.matchMedia?.(WIDE_MQ)
+    if (!mq) return
+    const on = (): void => setWide(mq.matches)
+    on()
+    mq.addEventListener?.('change', on)
+    return () => mq.removeEventListener?.('change', on)
+  }, [])
+  return wide
+}
+
 export default function TablePicker({
-  ids, prio, info, onPick, onClose, locked,
+  ids, prio, info, onPick, onRemove, onReplace, notice, onClose, locked,
 }: {
   /** รายชื่อที่กำลังจัด (1 = จากแถว · หลายรายการ = เลือกไว้) */
   ids: readonly string[]
@@ -50,6 +72,12 @@ export default function TablePicker({
   info: TableInfoSet
   /** startChair (ผัง 3 มิติ) = แตะเก้าอี้ว่างตัวนี้ → เก้าอี้ติดกันเริ่มที่ตัวนี้ */
   onPick: (ids: string[], tableId: string | null, startChair?: string) => void
+  /** เอารายชื่อนี้ออกจากโต๊ะ — หน้าต่างยังเปิดอยู่ */
+  onRemove: (partyId: string) => void
+  /** เอา outId ออก + จัด ids ลงโต๊ะเดิมของเขา (เก้าอี้ของเขา) — ปิดหน้าต่าง */
+  onReplace: (outId: string, ids: string[]) => void
+  /** ผลล่าสุด (โทสต์ของแท็บ) — แสดงในหน้าต่างนี้เมื่อเกิดหลังเปิดหน้าต่าง */
+  notice: ActionToastValue | null
   onClose: () => void
   locked: boolean
 }) {
@@ -64,6 +92,13 @@ export default function TablePicker({
   const [sel, setSel] = useState<PickTarget | null>(null)
   const [focus, setFocus] = useState<string | null>(null)
   const [fly, setFly] = useState(0)
+  const wide = useWide()
+  // ผลล่าสุดที่ทำตอนหน้าต่างเปิด — ค้างไว้จนทำอย่างอื่น/ปิดหน้าต่าง (โทสต์ของแท็บหายเองใน 8 วินาที แต่ในหน้าต่างนี้ยังย้อนกลับได้)
+  const [openKey] = useState(() => notice?.key ?? 0)
+  const [shownNotice, setShownNotice] = useState<ActionToastValue | null>(null)
+  useEffect(() => {
+    if (notice && notice.key > openKey) setShownNotice(notice)
+  }, [notice, openKey])
   const base = useMemo(() => ids.map(id => partiesById.get(id)).filter((p): p is SeatParty => !!p), [ids, partiesById])
   const single = base.length === 1 ? base[0] : null
   const groupIds = useMemo(() => (single?.group_id ? groupMoveIds(single, parties) : []), [single, parties])
@@ -150,6 +185,16 @@ export default function TablePicker({
     if (locked || moving.length === 0) return
     onPick(moving.map(p => p.id), tableId, chair)
   }
+  /** การ์ดโต๊ะ: เอารายชื่อออกจากโต๊ะ (หน้าต่างยังเปิด — ย้อนกลับได้ที่แถบล่าง) */
+  function removeParty(id: string) {
+    if (locked) return
+    onRemove(id)
+  }
+  /** การ์ดโต๊ะ: ให้รายชื่อที่กำลังจัดนั่งแทนคนนี้ */
+  function replaceParty(id: string) {
+    if (locked || moving.length === 0 || moving.some(p => p.id === id)) return
+    onReplace(id, moving.map(p => p.id))
+  }
   function setView(v: PickView) {
     setViewState(v)
     savePickView(v)
@@ -186,6 +231,8 @@ export default function TablePicker({
   }
 
   const title = single ? `เลือกโต๊ะ — ${partyLabel(single)}` : `ย้าย ${base.length} รายชื่อไปโต๊ะ`
+  /** ชื่อบนปุ่ม "ให้ … นั่งแทน" — ชื่อจริง (ชื่อเล่นอาจซ้ำกับคนที่นั่งโต๊ะนั้นอยู่) */
+  const mover = moving.length === 1 ? moving[0].name : moving.length > 1 ? `${moving.length} รายชื่อ` : ''
   const curInfo = onlyCurrent ? info.byId.get(onlyCurrent) : undefined
   const subtitle = (
     <>
@@ -208,9 +255,12 @@ export default function TablePicker({
       current={moving.length > 0 && moving.every(p => p.table_id === sel.tableId)}
       locked={locked}
       kts={kts}
+      mover={mover}
       onTable={id => setSel({ tableId: id, chair: null })}
       onAssign={pick}
       onChair={pickChair}
+      onRemove={removeParty}
+      onReplace={replaceParty}
       onClose={() => setSel(null)}
     />
   ) : null
@@ -220,13 +270,24 @@ export default function TablePicker({
       title={title}
       subtitle={subtitle}
       icon={<MoveRight {...ICON} />}
-      wide
+      full
       onClose={onClose}
       footer={
         <div className="flex flex-wrap items-center gap-2">
+          {shownNotice && (
+            <div role="status" className="flex w-full flex-wrap items-center gap-2 rounded-lg border border-gray-200 bg-gray-50 px-3 py-1.5 text-sm text-gray-900">
+              <span className="min-w-[10rem] flex-1 break-words">{shownNotice.text}</span>
+              {shownNotice.undo && (
+                <button type="button" className="btn-secondary min-h-[44px] !px-3" onClick={() => { shownNotice.undo?.(); setShownNotice(null) }}>
+                  <Undo2 {...ICON_SM} />
+                  ย้อนกลับ
+                </button>
+              )}
+            </div>
+          )}
           <p className="min-w-0 flex-1 text-xs text-gray-600">
             {mode === '3d'
-              ? 'แตะเก้าอี้ว่าง = จัดลงที่นั่งนั้นทันที · แตะโต๊ะ = ดูว่าใครนั่ง · ย้อนกลับได้ที่แถบแจ้ง'
+              ? 'แตะเก้าอี้ว่าง = จัดลงที่นั่งนั้นทันที · แตะโต๊ะ = ดูว่าใครนั่ง เอาออก หรือให้นั่งแทน'
               : 'แตะโต๊ะ = จัดทันที · ย้อนกลับได้ที่แถบแจ้งด้านล่าง'}
           </p>
           {calc.seated && !locked && (
@@ -315,19 +376,34 @@ export default function TablePicker({
               <p>เพิ่มโต๊ะในแท็บ &quot;ผัง&quot; ก่อน</p>
             </div>
           ) : (
-            <TablePick3d
-              doc={event.layout}
-              scope={event.id}
-              marks={marks}
-              focusId={focus}
-              fly={fly}
-              onPick={onPick3d}
-              card={card}
-              cardKey={sel ? `${sel.tableId}:${sel.chair ?? ''}` : ''}
-              onFail={() => { setCan3d(false); setSel(null) }}
-            />
+            // จอกว้าง: ผัง | แผงโต๊ะที่เลือก (โครงเดียวกันทุกขนาด — ผังไม่ถูกสร้างใหม่ตอนหมุนจอ/ย่อหน้าต่าง)
+            <div className={wide ? 'grid grid-cols-[minmax(0,1fr)_400px] gap-3' : ''}>
+              <TablePick3d
+                doc={event.layout}
+                scope={event.id}
+                marks={marks}
+                focusId={focus}
+                fly={fly}
+                onPick={onPick3d}
+                card={wide ? null : card}
+                cardKey={!wide && sel ? `${sel.tableId}:${sel.chair ?? ''}` : ''}
+                fill
+                fitKey={`${wide ? 1 : 0}:${q ? 1 : 0}:${matches.length > 0 ? 1 : 0}:${calc.suggestions.length > 0 ? 1 : 0}:${scope}`}
+                onFail={() => { setCan3d(false); setSel(null) }}
+              />
+              {wide && (
+                <aside aria-label="โต๊ะที่เลือก" className="relative min-h-0">
+                  <div className="absolute inset-0 flex flex-col overflow-y-auto overscroll-contain rounded-xl border border-gray-200 bg-white px-3 py-2.5">
+                    {card ?? <SidePlaceholder mover={mover} locked={locked} />}
+                    <div className="mt-auto border-t border-gray-200 pt-2.5">
+                      <MapLegend />
+                    </div>
+                  </div>
+                </aside>
+              )}
+            </div>
           )}
-          <MapLegend />
+          {!wide && <MapLegend />}
         </>
       ) : (
         <>
@@ -434,6 +510,22 @@ function TableChips({
   )
 }
 
+/** แผงขวา (จอกว้าง) ตอนยังไม่ได้แตะโต๊ะ */
+function SidePlaceholder({ mover, locked }: { mover: string; locked: boolean }) {
+  return (
+    <div className="flex flex-col items-center gap-2 px-2 py-6 text-center text-sm text-gray-700">
+      <MousePointerClick size={28} aria-hidden="true" className="text-gray-400" />
+      <p className="font-semibold text-gray-900">แตะโต๊ะในผัง เพื่อดูว่าใครนั่ง</p>
+      {!locked && (
+        <ul className="space-y-1 text-xs text-gray-600">
+          <li>แตะเก้าอี้ว่าง = {mover ? `ให้ ${mover} ` : ''}นั่งที่นั่นทันที</li>
+          <li>ในโต๊ะ: เอาคนออก หรือให้{mover ? ` ${mover}` : ''} นั่งแทนได้</li>
+        </ul>
+      )}
+    </div>
+  )
+}
+
 /** คำอธิบายสีใต้ผัง (สีเดียวกับในผัง) */
 function MapLegend() {
   return (
@@ -469,7 +561,7 @@ const CARD_ACTION = 'sticky bottom-0 z-[1] -mx-3 -mb-2.5 bg-white px-3 pb-2.5 pt
  *   "ยังไม่เลือกที่นั่ง: ชื่อ (N ที่)" — เดิมไม่มีชื่อเลย ตารางขึ้น "ว่าง" ทุกตัวทั้งที่หัวการ์ดบอกว่ามีคนแล้ว
  */
 export function PickCard({
-  sel, t, fill, need, seats, item, movingIds, current, locked, kts, onTable, onAssign, onChair, onClose,
+  sel, t, fill, need, seats, item, movingIds, current, locked, kts, mover = '', onTable, onAssign, onChair, onRemove, onReplace, onClose,
 }: {
   sel: PickTarget
   t: TableInfo
@@ -481,15 +573,24 @@ export function PickCard({
   current: boolean
   locked: boolean
   kts: boolean
+  /** ชื่อคนที่กำลังจัด (ปุ่ม "ให้ … นั่งแทน") — ว่าง = ไม่มีปุ่มนั่งแทน */
+  mover?: string
   onTable: (id: string) => void
   onAssign: (id: string) => void
   onChair: (id: string, chair: string) => void
+  /** ไม่ส่ง = การ์ดแบบเดิม (ไม่มีรายชื่อพร้อมปุ่ม) */
+  onRemove?: (partyId: string) => void
+  onReplace?: (partyId: string) => void
   onClose: () => void
 }) {
   const st = STATE_STYLE[fillKey(fill, t.seats)]
   const s = tableStatus(t, fill, need, current)
   const people = (seats?.list ?? []).filter(p => partyNeed(p, kts) > 0)
   const names = distinctShortNames(people)
+  const canReplace = (p: SeatParty): boolean => !locked && !!onReplace && !!mover && !movingIds.has(p.id) && partyNeed(p, kts) > 0
+  const actions = (p: SeatParty) => (!locked && onRemove ? (
+    <PersonActions p={p} tableCode={t.code} mover={mover} canReplace={canReplace(p)} onRemove={onRemove} onReplace={onReplace} />
+  ) : null)
   const head = (
     <div className="flex items-start gap-2">
       <div className="min-w-0 flex-1">
@@ -527,9 +628,16 @@ export function PickCard({
               {movingIds.has(who.id) && <span className="ml-1 font-semibold text-brand-700">(รายชื่อที่กำลังจัด)</span>}
             </p>
           )}
-          {who && !locked && <p className="mt-1 text-xs text-gray-600">ที่นั่งนี้มีคนแล้ว — ไม่ย้ายใคร แตะเก้าอี้ว่างเพื่อจัด</p>}
+          {who && !locked && !onRemove && <p className="mt-1 text-xs text-gray-600">ที่นั่งนี้มีคนแล้ว — ไม่ย้ายใคร แตะเก้าอี้ว่างเพื่อจัด</p>}
+          {who && actions(who)}
         </div>
-        <div className={CARD_ACTION}>
+        <div className={clsx(CARD_ACTION, 'space-y-1.5')}>
+          {/* 09/12/2569 เอาคนออกแล้ว เก้าอี้ว่าง = ให้คนที่กำลังจัดนั่งตรงนี้ได้เลย */}
+          {!who && !locked && onRemove && mover && (
+            <button type="button" className="btn-primary w-full" onClick={() => onChair(t.id, sel.chair as string)}>
+              ให้ {mover} นั่งที่นั่ง {label}
+            </button>
+          )}
           <button type="button" className="btn-secondary w-full" onClick={() => onTable(t.id)}>ดูทั้งโต๊ะ</button>
         </div>
       </div>
@@ -540,6 +648,9 @@ export function PickCard({
   const order = item && t.numbered ? chairsInLabelOrder(item) : []
   // นั่งโต๊ะนี้แต่ยังไม่มีเก้าอี้ (หรือไม่ครบ) — ไม่อยู่ในตาราง จึงบอกชื่อไว้ใต้ตาราง
   const unseated = order.length > 0 ? unseatedAt(item, people, kts) : []
+  // 09/12/2569 รายชื่อทุกคนที่โต๊ะนี้ + ปุ่มเอาออก/นั่งแทน (หน้าต่างเลือกโต๊ะ) — คนใช้ที่นั่งก่อน เรียงตามเลขที่นั่ง
+  const roster = onRemove ? rosterOf(seats?.list ?? [], item, order, kts) : []
+  const missing = new Map(unseated.map(u => [u.party.id, u.missing]))
   return (
     <div className="space-y-2">
       {head}
@@ -571,11 +682,36 @@ export function PickCard({
           })}
         </ul>
       ) : people.length > 0 ? (
-        <p className="text-sm text-gray-800">{people.map(p => `${names.get(p.id) ?? p.name} (${peopleOf(p)})`).join(' · ')}</p>
-      ) : (
+        onRemove ? null : <p className="text-sm text-gray-800">{people.map(p => `${names.get(p.id) ?? p.name} (${peopleOf(p)})`).join(' · ')}</p>
+      ) : roster.length === 0 ? (
         <p className="text-sm text-gray-600">ยังไม่มีใครนั่งโต๊ะนี้</p>
+      ) : null}
+      {roster.length > 0 && (
+        <section aria-label={`คนที่โต๊ะ ${t.code}`} className="space-y-1.5">
+          <p className="text-xs font-semibold text-gray-700">คนที่โต๊ะนี้ · {roster.length} รายชื่อ</p>
+          <ul className="space-y-1.5">
+            {roster.map(p => {
+              const mine = movingIds.has(p.id)
+              const use = partyNeed(p, kts) > 0
+              const has = item ? validChairs(item, p.chairs).length > 0 : false
+              const miss = missing.get(p.id) ?? 0
+              const where = !use ? (p.rsvp === 'no' ? 'ตอบไม่มา' : 'ไม่ใช้ที่นั่ง')
+                : order.length === 0 ? '' : has ? `ที่นั่ง ${chairsText(item, p.chairs)}${miss > 0 ? ` · ยังขาด ${miss} ที่` : ''}` : 'ยังไม่เลือกที่นั่ง'
+              return (
+                <li key={p.id} className={clsx('rounded-lg border px-2.5 py-2', mine ? 'border-brand-400 bg-brand-50' : 'border-gray-200 bg-white')}>
+                  <p className="break-words text-sm font-semibold text-gray-900">
+                    {partyLabel(p)}
+                    {mine && <span className="ml-1 text-xs font-semibold text-brand-700">(กำลังจัด)</span>}
+                  </p>
+                  <p className="text-xs text-gray-600">{peopleOf(p)} คน{where ? ` · ${where}` : ''}</p>
+                  {actions(p)}
+                </li>
+              )
+            })}
+          </ul>
+        </section>
       )}
-      {unseated.length > 0 && (
+      {!onRemove && unseated.length > 0 && (
         <p className="text-sm text-gray-800">
           <span className="font-semibold">ยังไม่เลือกที่นั่ง:</span>{' '}
           {unseated.map(u => `${names.get(u.party.id) ?? u.party.name} (${u.missing} ที่)`).join(' · ')}
@@ -587,6 +723,44 @@ export function PickCard({
             {current ? 'อยู่โต๊ะนี้แล้ว' : t.numbered ? 'จัดลงโต๊ะนี้ (เลือกที่นั่งให้อัตโนมัติ)' : 'จัดลงโต๊ะนี้'}
           </button>
         </div>
+      )}
+    </div>
+  )
+}
+
+/** คนที่โต๊ะนี้: ใช้ที่นั่งก่อน → เลขที่นั่งน้อยก่อน (ยังไม่เลือกที่นั่งไว้ท้าย) → ชื่อ */
+function rosterOf(list: readonly SeatParty[], item: ReturnType<typeof tableItemOf>, order: readonly string[], kts: boolean): SeatParty[] {
+  const idx = new Map(order.map((k, i) => [k, i]))
+  const firstAt = (p: SeatParty): number => {
+    const ks = item ? validChairs(item, p.chairs) : []
+    return ks.reduce((m, k) => Math.min(m, idx.get(k) ?? Number.MAX_SAFE_INTEGER), Number.MAX_SAFE_INTEGER)
+  }
+  const uses = (p: SeatParty): number => (partyNeed(p, kts) > 0 ? 0 : 1)
+  return list.slice().sort((a, b) => uses(a) - uses(b) || firstAt(a) - firstAt(b) || a.name.localeCompare(b.name, 'th'))
+}
+
+/** ปุ่มของแต่ละรายชื่อในการ์ด: เอาออกจากโต๊ะ / ให้คนที่กำลังจัดนั่งแทน */
+function PersonActions({
+  p, tableCode, mover, canReplace, onRemove, onReplace,
+}: {
+  p: SeatParty
+  tableCode: string
+  mover: string
+  canReplace: boolean
+  onRemove: (id: string) => void
+  onReplace?: (id: string) => void
+}) {
+  return (
+    <div className="mt-1.5 flex flex-wrap gap-1.5">
+      <button type="button" className="btn-secondary min-h-[44px] !px-3" aria-label={`เอา ${partyLabel(p)} ออกจากโต๊ะ ${tableCode}`} onClick={() => onRemove(p.id)}>
+        <UserMinus {...ICON_SM} />
+        เอาออก
+      </button>
+      {canReplace && onReplace && (
+        <button type="button" className="btn-primary min-h-[44px] min-w-0 !px-3" aria-label={`ให้ ${mover} นั่งแทน ${partyLabel(p)}`} onClick={() => onReplace(p.id)}>
+          <Repeat {...ICON_SM} />
+          <span className="min-w-0 truncate">ให้ {mover} นั่งแทน</span>
+        </button>
       )}
     </div>
   )

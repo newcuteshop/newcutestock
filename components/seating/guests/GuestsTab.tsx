@@ -37,7 +37,7 @@ import RsvpSummary from './RsvpSummary'
 import AssignBoard from './AssignBoard'
 import TablePicker from './TablePicker'
 import { useTableInfo } from './TableButton'
-import { numberTableAndSeat, seatShortOf, seatTextOf, tableItemOf, withChairsFrom, withSuggestedChairs } from './chairMoves'
+import { numberTableAndSeat, replaceMoves, seatShortOf, seatTextOf, tableItemOf, withChairsFrom, withSuggestedChairs } from './chairMoves'
 import {
   ALL_FACETS, WORK_FACETS, countText, facetCounts, isUnseated, notePriority, peopleOf, sameFacets, undoMoves,
   type GuestFacets, type SeatSnap,
@@ -296,8 +296,9 @@ export default function GuestsTab(props: { active: boolean }): JSX.Element {
     return false
   }
 
-  async function runAssign(ids: string[], tableId: string | null, startChair?: string) {
-    setPickFor(null)
+  /** keepOpen (09/12/2569 ปุ่ม "เอาออก" ในการ์ดโต๊ะของหน้าต่างเลือกโต๊ะ) = หน้าต่างยังเปิดอยู่ จัดคนที่กำลังจัดต่อได้ */
+  async function runAssign(ids: string[], tableId: string | null, startChair?: string, keepOpen = false) {
+    if (!keepOpen) setPickFor(null)
     const moving = ids.map(id => partiesById.get(id)).filter((p): p is SeatParty => !!p)
     if (moving.length === 0 || locked) return
     const snaps: SeatSnap[] = moving.map(p => ({ party_id: p.id, table_id: p.table_id, chairs: p.chairs }))
@@ -339,9 +340,11 @@ export default function GuestsTab(props: { active: boolean }): JSX.Element {
       if (short > 0) note += ` · ที่นั่งว่างไม่พอ ขาด ${short} ที่`
       else if (!chairsContiguous(item, allChairs)) note += ' · ที่นั่งไม่ติดกัน'
     }
+    const fromIds = Array.from(new Set(snaps.map(s => s.table_id).filter((x): x is string => !!x)))
+    const from = fromIds.length === 1 ? info.byId.get(fromIds[0])?.code ?? codes.get(fromIds[0]) ?? '' : ''
     const text = tableId
       ? `จัด ${who} ลงโต๊ะ ${t?.code ?? codes.get(tableId) ?? ''}${seat ? ` · ที่นั่ง ${seat}` : ''} แล้ว${note}`
-      : `เอา ${who} ออกจากโต๊ะแล้ว`
+      : `เอา ${who} ออกจากโต๊ะ${from ? ` ${from} ` : ''}แล้ว`
     const sameList = (a: readonly string[] | null | undefined, b: readonly string[] | null | undefined): boolean =>
       (a ?? []).length === (b ?? []).length && (a ?? []).every((k, i) => k === (b ?? [])[i])
     const changed = snaps.some(s => s.table_id !== tableId)
@@ -355,6 +358,46 @@ export default function GuestsTab(props: { active: boolean }): JSX.Element {
         void assign(undoMoves(snaps), 'ย้อนกลับแล้ว', { optimistic: true })
       } : undefined,
       seat: single && tableId && (t?.numbered || !!plan) ? () => {
+        setAction(null)
+        setChairFor({ tableId, partyId: single.id })
+      } : undefined,
+    })
+  }
+
+  /**
+   * 09/12/2569 บอส: "เอาคนที่กดอยู่เข้าไปแทนได้ตามต้องการ" — เอา outId ออกจากโต๊ะ + จัด ids ลงโต๊ะเดิมของเขา
+   * เก้าอี้: เริ่มที่เก้าอี้แรก (ตามเลขที่นั่ง) ของคนที่ออก ติดกันตามจำนวนคน (withChairsFrom — คิดเหมือนเขาลุกแล้ว)
+   * ส่งครั้งเดียว (seat_assign ตรวจเก้าอี้ชนจากผลสุดท้าย) — ไม่สำเร็จ = ไม่เปลี่ยนใคร ; ย้อนกลับ = ทั้งสองฝั่งกลับที่เดิม
+   */
+  async function runReplace(outId: string, ids: string[]) {
+    setPickFor(null)
+    const out = partiesById.get(outId)
+    const moving = ids.filter(id => id !== outId).map(id => partiesById.get(id)).filter((p): p is SeatParty => !!p)
+    const plan = out && !locked ? replaceMoves(ev.layout, parties, outId, moving.map(p => p.id), ev.kids_take_seat) : null
+    if (!out || !plan || moving.length === 0) return
+    const { tableId, moves, mine, rest } = plan
+    const snaps: SeatSnap[] = [out, ...moving].map(p => ({ party_id: p.id, table_id: p.table_id, chairs: p.chairs }))
+    const item = tableItemOf(ev.layout, tableId)
+    const res = await assign(moves, undefined, { optimistic: true })
+    if (res !== 'applied') return
+    const movedIds = new Set([outId, ...moving.map(p => p.id)])
+    setSelected(cur => (Array.from(cur).some(id => movedIds.has(id)) ? new Set(Array.from(cur).filter(id => !movedIds.has(id))) : cur))
+    const people = moving.reduce((s, p) => s + peopleOf(p), 0)
+    const who = moving.length === 1 ? moving[0].name : countText(moving.length, people)
+    const code = info.byId.get(tableId)?.code ?? codes.get(tableId) ?? ''
+    const chairs = mine.flatMap(m => m.chairs ?? [])
+    const seat = chairs.length > 0 ? seatTextOf(ev.layout, { table_id: tableId, chairs }) : ''
+    const short = item && hasSeatNumbers(item) ? seatShortOf(ev.layout, rest, mine, ev.kids_take_seat, tableId) : 0
+    const single = moving.length === 1 ? moving[0] : null
+    actionKey.current += 1
+    setAction({
+      key: actionKey.current,
+      text: `ให้ ${who} นั่งแทน ${out.name} ที่โต๊ะ ${code}${seat ? ` · ที่นั่ง ${seat}` : ''} แล้ว${short > 0 ? ` · ที่นั่งว่างไม่พอ ขาด ${short} ที่` : ''} · ${out.name} ยังไม่มีโต๊ะ`,
+      undo: () => {
+        setAction(null)
+        void assign(undoMoves(snaps), 'ย้อนกลับแล้ว', { optimistic: true })
+      },
+      seat: single && info.byId.get(tableId)?.numbered ? () => {
         setAction(null)
         setChairFor({ tableId, partyId: single.id })
       } : undefined,
@@ -528,6 +571,9 @@ export default function GuestsTab(props: { active: boolean }): JSX.Element {
           prio={prio}
           info={info}
           onPick={(ids, tableId, startChair) => void runAssign(ids, tableId, startChair)}
+          onRemove={id => void runAssign([id], null, undefined, true)}
+          onReplace={(outId, ids) => void runReplace(outId, ids)}
+          notice={action}
           onClose={() => setPickFor(null)}
           locked={locked}
         />

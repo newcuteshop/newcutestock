@@ -15,6 +15,7 @@ export default function DialogShell({
   tone = 'brand',
   busy = false,
   wide = false,
+  full = false,
   onClose,
   children,
   footer,
@@ -25,6 +26,8 @@ export default function DialogShell({
   tone?: 'brand' | 'warn' | 'err' | 'ok'
   busy?: boolean
   wide?: boolean
+  /** 09/12/2569 เกือบเต็มจอ (หน้าต่างเลือกโต๊ะแบบผัง 3 มิติ) — สูง 96dvh กว้างเกือบสุดจอ */
+  full?: boolean
   onClose(): void
   children: ReactNode
   footer?: ReactNode
@@ -51,7 +54,7 @@ export default function DialogShell({
 
   return (
     <div
-      className="fixed inset-0 z-[60] !mt-0 flex items-end sm:items-center justify-center scrim sm:p-4"
+      className={clsx('fixed inset-0 z-[60] !mt-0 flex items-end sm:items-center justify-center scrim', full ? 'sm:p-3' : 'sm:p-4')}
       onClick={e => { if (e.target === e.currentTarget && !busyRef.current) closeRef.current() }}
     >
       <div
@@ -61,8 +64,8 @@ export default function DialogShell({
         aria-modal="true"
         aria-labelledby={titleId}
         className={clsx(
-          'sheet flex w-full flex-col max-h-[94dvh] sm:max-h-[90dvh] overflow-hidden rounded-b-none border-b-0 sm:rounded-4xl sm:border-b animate-fade-up outline-none',
-          wide ? 'max-w-2xl' : 'max-w-lg',
+          'sheet flex w-full flex-col overflow-hidden rounded-b-none border-b-0 sm:rounded-4xl sm:border-b animate-fade-up outline-none',
+          full ? 'h-[96dvh] max-h-[96dvh] max-w-[1800px]' : clsx('max-h-[94dvh] sm:max-h-[90dvh]', wide ? 'max-w-2xl' : 'max-w-lg'),
         )}
       >
         <div className="shrink-0 flex items-center justify-between gap-3 border-b border-gray-200 px-4 sm:px-5 py-3">
