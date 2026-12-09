@@ -284,6 +284,8 @@ export interface Label3d {
   minScale?: number
   /** 09/12/2569 ป้ายของหน้าต่างเลือกโต๊ะ: รหัสเก้าอี้ที่ป้ายนี้หมายถึง (pk = เก้าอี้ตัวแรกของกลุ่ม · pkf = เก้าอี้ตัวนั้น) — แตะป้าย = pickLabelAt */
   key?: string
+  /** 09/12/2569 ป้าย pk ของแขกที่ชื่อตรงคำค้น (คลาส "hit" = พื้นเหลือง) */
+  hit?: boolean
 }
 export interface Paint3d { id: number; x: number; y: number; ang: number }
 export interface Cull3d { i: number; pts: [number, number, number][] }
@@ -1502,8 +1504,14 @@ export interface PickPaint {
 }
 export interface PickMarks extends PickPaint { labels: readonly Label3d[] }
 /** ที่นั่งที่มีคนแล้ว 1 ตัว (party = กลุ่มแขก — ป้ายรวมเก้าอี้ติดกันของกลุ่มเดียวกัน) */
-export interface PickSeat { i: number; key: string; label: string; name: string; party: string }
+export interface PickSeat {
+  i: number; key: string; label: string; name: string; party: string
+  /** 09/12/2569 ชื่อตรงคำค้นในหน้าต่างเลือกโต๊ะ — ป้ายสีเหลือง (เจอไม่เกิน PICK_HIT_FORCE กลุ่ม = ไม่ต้องซูม) */
+  hit?: boolean
+}
 export const PICK_RADIUS = 22
+/** ชื่อที่ตรงคำค้นไม่เกินกี่กลุ่มจึงขึ้นป้ายโดยไม่ต้องซูม (หน้าต่างเลือกโต๊ะ) */
+export const PICK_HIT_FORCE = 5
 export const PICK_MIN_CHAIR_PX = 7
 export const PICK_COLOR = '#1D4ED8'
 export const PICK_TAKEN = '#3F3F46'
@@ -1698,7 +1706,7 @@ export function pickSeatLabels(
   const pos = new Map<string, PickChair>()
   for (const c of chairs) pos.set(c.i + ':' + c.key, c)
   const used = new Set<string>()
-  const groups = new Map<string, { i: number; name: string; list: { label: string; x: number; y: number; key: string }[] }>()
+  const groups = new Map<string, { i: number; name: string; hit: boolean; list: { label: string; x: number; y: number; key: string }[] }>()
   for (const s of seats) {
     const id = s.i + ':' + s.key
     const c = pos.get(id)
@@ -1706,9 +1714,12 @@ export function pickSeatLabels(
     used.add(id)
     const gk = s.i + '|' + s.party
     const g = groups.get(gk)
-    if (g) g.list.push({ label: s.label, x: c.x, y: c.y, key: s.key })
-    else groups.set(gk, { i: s.i, name: s.name, list: [{ label: s.label, x: c.x, y: c.y, key: s.key }] })
+    if (g) { g.list.push({ label: s.label, x: c.x, y: c.y, key: s.key }); if (s.hit) g.hit = true }
+    else groups.set(gk, { i: s.i, name: s.name, hit: !!s.hit, list: [{ label: s.label, x: c.x, y: c.y, key: s.key }] })
   }
+  // 09/12/2569 ชื่อที่ตรงคำค้น: เจอไม่เกิน PICK_HIT_FORCE กลุ่ม = ขึ้นโดยไม่ต้องซูม ; เจอเยอะ = ซูมก่อนเหมือนป้ายอื่น (ไม่บังรหัสโต๊ะทั้งผัง)
+  const hitParties = new Set(seats.filter(s => s.hit).map(s => s.party))
+  const force = hitParties.size > 0 && hitParties.size <= PICK_HIT_FORCE
   const out: Label3d[] = []
   groups.forEach(g => {
     const cs = g.list
@@ -1722,9 +1733,11 @@ export function pickSeatLabels(
       const spec: Label3d = {
         i: g.i, text: (seatRange(p.map(c => c.label)) + ' ' + clipName(g.name, 12)).trim(), kind: 'pk',
         x: r3(p.reduce((a, c) => a + c.x, 0) / p.length), y: r3(p.reduce((a, c) => a + c.y, 0) / p.length), z: H3.back + 0.12,
-        pri: f ? 930 : 690, anchor: 'b', bi: scene.bldOf[g.i] ?? -1, key: p[0].key,
+        // โต๊ะที่เลือก: ชื่อตรง 960 > ชื่ออื่น 930 ; โต๊ะอื่น: ชื่อตรง 890 (ต่ำกว่าป้ายของโต๊ะที่เลือก + เลขเก้าอี้ว่าง 900 — ไม่บังที่นั่งที่จะแตะ) > รหัสโต๊ะ 700 > ชื่ออื่น 690
+        pri: f ? (g.hit ? 960 : 930) : g.hit ? 890 : 690, anchor: 'b', bi: scene.bldOf[g.i] ?? -1, key: p[0].key,
       }
-      if (!f) spec.minScale = 22
+      if (g.hit) spec.hit = true
+      if (!f && !(g.hit && force)) spec.minScale = 22
       out.push(spec)
     })
   })

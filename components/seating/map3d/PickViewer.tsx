@@ -187,7 +187,7 @@ function PickScene({ built, doc, marks, focusId, fly, onPick, onError, onFirstFr
       tables.push({ i, fill: m.fill, rim: m.rim, ...(m.ink ? { ink: m.ink } : {}) })
       for (const s of m.seats) {
         taken.push({ i, key: s.key })
-        seats.push({ i, key: s.key, label: s.label, name: s.name, party: s.party })
+        seats.push({ i, key: s.key, label: s.label, name: s.name, party: s.party, ...(s.hit ? { hit: true } : {}) })
       }
     })
     const item = focusId ? doc.items.find(x => x.id === focusId && x.type === 'table') : undefined

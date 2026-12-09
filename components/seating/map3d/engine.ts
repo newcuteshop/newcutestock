@@ -639,7 +639,7 @@ export function createEngine(o: EngineOpts): Engine {
     const lbs: LbEl[] = []
     for (const spec of m.labels) {
       const el = document.createElement('div')
-      el.className = 'm3d-lb ' + spec.kind
+      el.className = 'm3d-lb ' + spec.kind + (spec.hit ? ' hit' : '') // 09/12/2569 ชื่อตรงคำค้น = พื้นเหลือง
       el.textContent = spec.text
       labelsEl.appendChild(el)
       lbs.push({ spec, el, w: 0, h: 0, on: false, x: 0, y: 0, alt: -1, tf: '', shown: false })

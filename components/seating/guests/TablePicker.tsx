@@ -19,8 +19,14 @@
 // - หน้าต่างเกือบเต็มจอ (DialogShell full) ; ผังสูงเต็มที่เหลือ (TablePick3d fill) ; จอกว้าง ≥1024px = การ์ดโต๊ะอยู่แผงขวาข้างผัง (ไม่ทับผัง)
 // - การ์ดโต๊ะ: "คนที่โต๊ะนี้" ทุกรายชื่อ + ปุ่ม "เอาออก" (หน้าต่างยังเปิดอยู่ จัดต่อได้) / "ให้ <คนที่กำลังจัด> นั่งแทน"
 //   (เอาคนนั้นออก + จัดคนที่กำลังจัดลงเก้าอี้ของเขา ส่งครั้งเดียว — GuestsTab.runReplace) ; แตะเก้าอี้ที่มีคน = ปุ่มเดียวกัน
+// 09/12/2569 บอส: "บาร์ค้นหาตรงนี้เปลี่ยนเป็นค้นหาชื่อแขกที่นั่งอยู่ดีกว่าครับ"
+// - ช่องค้นหา = ชื่อแขกที่นั่งโต๊ะแล้ว (searchSeated — ตัวค้นเดียวกับแท็บจัดการแขก สะกดวรรณยุกต์ผิดก็เจอ) ; รหัส/ชื่อโต๊ะยังพิมพ์ได้ (ต่อท้าย)
+// - ผัง: แถวผลค้น "พบ N รายชื่อ · ชื่อสั้น · โต๊ะ X · ที่นั่ง N" แตะ/Enter = กล้องไปที่โต๊ะ + การ์ดโต๊ะ (ยังไม่จัด)
+//   ป้ายชื่อที่ตรงบนเก้าอี้ + แถวในการ์ด = พื้นเหลือง ; เจอไม่เกิน 5 คน = ป้ายขึ้นโดยไม่ต้องซูม (นอกอาคารที่หลังคาปิด) — เกินนั้นเห็นเมื่อซูมเหมือนป้ายอื่น
+// - รายการ: ค้นชื่อ = ไม่ซ่อนโต๊ะ (กฎค้นหาแบบ Google Sheets ของบอส) โต๊ะที่มีชื่อตรง = ขอบ + บรรทัด "พบ: ชื่อ" สีเหลือง + เลื่อนไปโต๊ะแรกที่เจอ
+//   ค้นรหัสโต๊ะ (ไม่มีชื่อตรง) = กรองโต๊ะแบบเดิม ; Enter จัดทันทีเฉพาะพิมพ์รหัสโต๊ะตรงตัว (ค้นชื่อ + Enter = แค่เลื่อนไปโต๊ะนั้น ไม่จัด)
 // - แถบแจ้งโทสต์อยู่ใต้หน้าต่างนี้ → ผลล่าสุด + "ย้อนกลับ" แสดงในแถบล่างของหน้าต่างเอง (เฉพาะที่ทำตอนหน้าต่างเปิดอยู่)
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import clsx from 'clsx'
 import { Armchair, Box, List, Lock, MousePointerClick, MoveRight, Repeat, Search, Sparkles, Undo2, UserMinus, X } from 'lucide-react'
 import DialogShell from '@/components/rental/booking/DialogShell'
@@ -28,6 +34,7 @@ import { ICON, ICON_SM } from '@/components/theme/icons'
 import { partyNeed, type SeatParty } from '@/lib/seating'
 import { chairsInLabelOrder, chairsText, seatLabel, validChairs } from '@/lib/seatingChairs'
 import { fileTableCodes } from '@/lib/seatingFileCode'
+import { searchSeated, seatQueryKey } from '@/lib/seatingSearch'
 import { FILL_STATES, STATE_STYLE } from '@/lib/seatingTheme'
 import { useSeatEvent } from '@/components/seating/store/EventStore'
 import type { PickTableMark, PickTarget } from '@/components/seating/map3d/types'
@@ -38,13 +45,18 @@ import {
   commonValue, countText, fillKey, fillPct, filterTables, groupMoveIds, peopleOf, suggestTables, tableOccupancy,
   zoneGroups, zoneTitle, type Suggestion,
 } from './guestUx'
-import { partyLabel } from './partyBits'
+import { partyLabel, partyWords } from './partyBits'
 import TablePick3d, { pick3dAvailable, savedPickView, savePickView, type PickView } from './TablePick3d'
 import type { TableInfo, TableInfoSet } from './TableButton'
 
 /** สีเดียวกับในผัง: PICK_COLOR (โต๊ะที่เลือก) / PICK_TAKEN (เก้าอี้มีคน) ของ lib/seatingMap3d.ts — ไม่ import ไฟล์ฉากทั้งไฟล์มาที่นี่ (ชุดทดสอบเทียบให้) */
 export const PICK_COLOR_UI = '#1D4ED8'
 export const PICK_TAKEN_UI = '#3F3F46'
+/** 09/12/2569 ชื่อแขกที่ตรงคำค้น: พื้นเหลือง / ขอบ / ตัวอักษร — สีเดียวกับป้าย pk.hit ในผัง */
+export const HIT_BG_UI = '#FEF08A'
+export const HIT_RIM_UI = '#A16207'
+export const HIT_INK_UI = '#422006'
+const HIT_STYLE = { backgroundColor: HIT_BG_UI, borderColor: HIT_RIM_UI, color: HIT_INK_UI } as const
 
 type SeatsAt = { list: SeatParty[]; chairs: Map<string, SeatParty> }
 
@@ -140,8 +152,61 @@ export default function TablePicker({
   }, [moving, kts, info.list, fills, parties, partiesById, prio])
 
   const q = query.trim()
-  const matches = useMemo(() => filterTables(info.list, q), [info.list, q])
+  // 09/12/2569 ค้นชื่อแขกที่นั่งโต๊ะในผังแล้ว (ยังใช้ที่นั่ง — คนตอบไม่มา/รอตรวจไม่มีเก้าอี้ในผัง จึงไม่นับ)
+  const words = useMemo(() => new Map(parties.map(p => [p.id, partyWords(p)])), [parties])
+  const guestHits = useMemo(
+    () => searchSeated(parties, p => words.get(p.id) ?? [], q, id => info.byId.has(id), p => partyNeed(p, kts) > 0),
+    [parties, words, q, info.byId, kts],
+  )
+  // ตรวจทาน: Set ใหม่ทุกตัวอักษร = ผังลบ/สร้างป้ายทุกป้ายใหม่ทุกครั้งที่พิมพ์ (มือถือหน่วง) → ผูกกับรายชื่อ id ที่ตรง (เปลี่ยนเมื่อคนที่ตรงเปลี่ยนเท่านั้น)
+  const hitKey = useMemo(() => guestHits.map(p => p.id).sort().join('|'), [guestHits])
+  const hitIds = useMemo(() => new Set(hitKey ? hitKey.split('|') : []), [hitKey])
+  // ชื่อสั้นของคนที่ตรง = ชื่อเดียวกับป้ายบนเก้าอี้ (distinctShortNames ต่อโต๊ะ — ชื่อเล่นซ้ำในโต๊ะเดียวกันได้ชื่อที่ต่างกัน)
+  const hitShort = useMemo(() => {
+    const m = new Map<string, string>()
+    const tids = new Set(guestHits.map(p => p.table_id).filter((x): x is string => !!x))
+    tids.forEach(tid => {
+      const names = distinctShortNames(parties.filter(p => p.table_id === tid))
+      for (const p of guestHits) if (p.table_id === tid) m.set(p.id, names.get(p.id) ?? p.name)
+    })
+    return m
+  }, [guestHits, parties])
+  // คำค้นสั้นเกิน = ยังไม่ได้ค้นชื่อ (บอกให้พิมพ์ต่อ แทน "ไม่พบ")
+  const shortQ = q !== '' && seatQueryKey(q).length < 2
+  const noneText = shortQ ? 'พิมพ์ชื่ออย่างน้อย 2 ตัวอักษร' : `ไม่พบแขกที่นั่งโต๊ะแล้ว หรือรหัสโต๊ะ "${q}"`
+  // รหัส/ชื่อโต๊ะที่ตรง (แบบเดิม) — ต่อท้ายผลชื่อแขก
+  const codeMatches = useMemo(() => (q ? filterTables(info.list, q) : []), [info.list, q])
+  // รายการ: ค้นชื่อเจอ = ทุกโต๊ะ (ไม่ซ่อนโต๊ะข้างๆ — กฎค้นหาแบบ Google Sheets) ; ค้นรหัสโต๊ะ = กรองแบบเดิม ; ไม่ได้ค้น = ทุกโต๊ะ
+  const matches = useMemo(
+    () => (q && guestHits.length === 0 ? codeMatches : filterTables(info.list, '')),
+    [q, guestHits.length, codeMatches, info.list],
+  )
+  // รายการ: ชื่อที่ตรงในแต่ละโต๊ะ (บรรทัด "พบ: …")
+  const hitNamesAt = useMemo(() => {
+    const m = new Map<string, string[]>()
+    for (const p of guestHits) {
+      if (!p.table_id) continue
+      const l = m.get(p.table_id)
+      const n = hitShort.get(p.id) ?? p.name
+      if (l) l.push(n); else m.set(p.table_id, [n])
+    }
+    return m
+  }, [guestHits, hitShort])
+  // รายการ: เลื่อนไปโต๊ะแรกที่มีชื่อตรง (แบบ "ค้นหา" ของ Google Sheets) — เมื่อโต๊ะแรกที่เจอเปลี่ยน
+  const firstHitTable = guestHits[0]?.table_id ?? null
+  const listRef = useRef<HTMLDivElement | null>(null)
+  function scrollToTile(id: string | null): void {
+    if (!id) return
+    const el = listRef.current?.querySelector<HTMLElement>(`[data-pick-tile="${id}"]`)
+    el?.scrollIntoView?.({ block: 'nearest' })
+  }
   const zones = useMemo(() => zoneGroups(matches), [matches])
+  useEffect(() => {
+    if (mode === 'list') scrollToTile(firstHitTable)
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- เลื่อนเฉพาะตอนโต๊ะแรกที่เจอเปลี่ยน
+  }, [mode, firstHitTable])
+  // ผัง: ปุ่มผลค้นที่แตะล่าสุด (ชื่อหลายคนโต๊ะเดียวกัน = กดค้างเฉพาะปุ่มที่แตะ)
+  const [focusGuest, setFocusGuest] = useState<string | null>(null)
   const onlyCurrent = calc.current.size === 1 ? Array.from(calc.current)[0] : null
 
   // ----- ผัง 3 มิติ: ใครนั่งเก้าอี้ไหน (ต่อโต๊ะ) + สีความเต็ม -----
@@ -171,11 +236,12 @@ export default function TablePicker({
       const at = seatsAt.get(t.id)
       const item = tableItemOf(layout, t.id)
       // โต๊ะมีเลข = เก้าอี้จริง ; โต๊ะไม่มีเลข = ระบายเก้าอี้ตามจำนวนที่ใช้ + ป้ายชื่อ (09/12/2569 บอส: จัดแล้วไม่เห็นใครในผัง)
-      const seats = at && item ? tableSeatMarks(item, at.chairs, at.list, kts, distinctShortNames(at.list)) : []
+      const all = at && item ? tableSeatMarks(item, at.chairs, at.list, kts, distinctShortNames(at.list)) : []
+      const seats = hitIds.size > 0 ? all.map(m => (hitIds.has(m.party) ? { ...m, hit: true } : m)) : all
       out.set(t.id, { fill: st.fill, rim: st.rim, ...(st.dark ? { ink: st.ink } : {}), seats })
     }
     return out
-  }, [mode, layout, info.list, fills, seatsAt, kts])
+  }, [mode, layout, info.list, fills, seatsAt, kts, hitIds])
 
   function pick(tableId: string | null) {
     if (locked || moving.length === 0) return
@@ -255,6 +321,7 @@ export default function TablePicker({
       seats={seatsAt.get(sel.tableId)}
       item={layout ? tableItemOf(layout, sel.tableId) : null}
       movingIds={new Set(moving.map(p => p.id))}
+      hits={hitIds}
       current={moving.length > 0 && moving.every(p => p.table_id === sel.tableId)}
       locked={locked}
       kts={kts}
@@ -332,19 +399,24 @@ export default function TablePicker({
           <input
             type="search"
             className="input pl-10"
-            placeholder="พิมพ์รหัสโต๊ะ เช่น A12"
-            aria-label="ค้นหาโต๊ะ"
+            placeholder="ค้นหาชื่อแขก หรือรหัสโต๊ะ"
+            aria-label="ค้นหาชื่อแขกที่นั่งอยู่ หรือรหัสโต๊ะ"
             autoComplete="off"
             enterKeyHint="go"
             value={query}
             onChange={e => setQuery(e.target.value)}
             onKeyDown={e => {
-              if (e.key === 'Enter' && q && matches.length > 0) {
-                e.preventDefault()
-                // ผัง: กล้องไปที่โต๊ะ (ยังไม่จัด) ; รายการ: จัดทันทีแบบเดิม
-                if (mode === '3d') focusTable(matches[0].id)
-                else pick(matches[0].id)
+              if (e.key !== 'Enter' || !q) return
+              // ผัง: กล้องไปที่โต๊ะของชื่อแรกที่ตรง (ยังไม่จัด) ; ไม่มีชื่อตรง = โต๊ะแรกที่รหัสตรง
+              if (mode === '3d') {
+                const id = guestHits[0]?.table_id ?? codeMatches[0]?.id
+                if (id) { e.preventDefault(); setFocusGuest(guestHits[0]?.id ?? null); focusTable(id) }
+                return
               }
+              // รายการ: จัดทันทีเฉพาะพิมพ์รหัสโต๊ะตรงตัว ; ค้นชื่อ + Enter (ปุ่ม Go ปิดคีย์บอร์ด) = เลื่อนไปโต๊ะแรกที่เจอ ไม่จัดใคร
+              const exact = codeMatches.find(t => sameCode(t.code, q))
+              if (exact) { e.preventDefault(); pick(exact.id); return }
+              if (firstHitTable) { e.preventDefault(); e.currentTarget.blur(); scrollToTile(firstHitTable) }
             }}
           />
         </div>
@@ -365,7 +437,14 @@ export default function TablePicker({
       {mode === '3d' && event ? (
         <>
           <TableChips
-            tables={q ? matches.slice(0, 12) : calc.suggestions.map(s => info.byId.get(s.id)).filter((t): t is TableInfo => !!t)}
+            tables={q ? codeMatches.slice(0, 12) : calc.suggestions.map(s => info.byId.get(s.id)).filter((t): t is TableInfo => !!t)}
+            guests={q ? guestHits : []}
+            shortOf={hitShort}
+            emptyText={noneText}
+            focusGuest={focusGuest}
+            onGuest={(pid, tid) => { setFocusGuest(pid); focusTable(tid) }}
+            layout={layout}
+            byId={info.byId}
             suggestions={q ? null : calc.suggestions}
             query={q}
             fillEx={calc.fillEx}
@@ -373,7 +452,7 @@ export default function TablePicker({
             currentId={onlyCurrent && moving.every(p => p.table_id === onlyCurrent) ? onlyCurrent : null}
             need={calc.need}
             focus={focus}
-            onFocus={focusTable}
+            onFocus={id => { setFocusGuest(null); focusTable(id) }}
           />
           {info.list.length === 0 ? (
             <div className="empty-state">
@@ -393,7 +472,7 @@ export default function TablePicker({
                 card={wide ? null : card}
                 cardKey={!wide && sel ? `${sel.tableId}:${sel.chair ?? ''}` : ''}
                 fill
-                fitKey={`${wide ? 1 : 0}:${q ? 1 : 0}:${matches.length > 0 ? 1 : 0}:${calc.suggestions.length > 0 ? 1 : 0}:${scope}`}
+                fitKey={`${wide ? 1 : 0}:${q ? 1 : 0}:${guestHits.length + codeMatches.length > 0 ? 1 : 0}:${calc.suggestions.length > 0 ? 1 : 0}:${scope}`}
                 onFail={() => { setCan3d(false); setSel(null) }}
               />
               {wide && (
@@ -401,14 +480,14 @@ export default function TablePicker({
                   <div className="absolute inset-0 flex flex-col overflow-y-auto overscroll-contain rounded-xl border border-gray-200 bg-white px-3 py-2.5">
                     {card ?? <SidePlaceholder mover={mover} locked={locked} />}
                     <div className="mt-auto border-t border-gray-200 pt-2.5">
-                      <MapLegend />
+                      <MapLegend searching={guestHits.length > 0} />
                     </div>
                   </div>
                 </aside>
               )}
             </div>
           )}
-          {!wide && <MapLegend />}
+          {!wide && <MapLegend searching={guestHits.length > 0} />}
         </>
       ) : (
         <>
@@ -437,9 +516,10 @@ export default function TablePicker({
               <p>เพิ่มโต๊ะในแท็บ &quot;ผัง&quot; ก่อน</p>
             </div>
           ) : zones.length === 0 ? (
-            <p className="py-4 text-center text-sm text-gray-600">ไม่พบโต๊ะ &quot;{q}&quot;</p>
+            <p className="py-4 text-center text-sm text-gray-600">{noneText}</p>
           ) : (
-            zones.map(z => (
+            <div ref={listRef} className="space-y-4">
+            {zones.map(z => (
               <section key={z.zone} aria-label={zoneTitle(z.zone, info.zoneNames.get(z.zone))} className="space-y-2">
                 <h4 className="flex items-center gap-2 text-sm font-semibold text-gray-900">
                   <span aria-hidden="true" className="inline-block h-3 w-3 rounded-sm" style={{ backgroundColor: z.tables[0].colors.swatch }} />
@@ -449,11 +529,13 @@ export default function TablePicker({
                 <div className="grid grid-cols-3 gap-2 sm:grid-cols-4 md:grid-cols-5">
                   {z.tables.map(t => (
                     <Tile key={t.id} t={t} fill={calc.fillEx.get(t.id) ?? 0} seated={fills.get(t.id)?.fill ?? 0} need={calc.need}
+                      found={hitNamesAt.get(t.id)}
                       current={onlyCurrent === t.id && moving.every(p => p.table_id === t.id)} disabled={locked} onPick={pick} />
                   ))}
                 </div>
               </section>
-            ))
+            ))}
+            </div>
           )}
         </>
       )}
@@ -472,9 +554,18 @@ function tableStatus(t: TableInfo, fill: number, need: number, current: boolean,
 
 /** ผัง: โต๊ะแนะนำ / โต๊ะที่ตรงคำค้น เป็นแถวปุ่มเลื่อนข้าง — แตะ = กล้องไปที่โต๊ะ (ยังไม่จัด) */
 function TableChips({
-  tables, suggestions, query, fillEx, fills, currentId, need, focus, onFocus,
+  tables, guests, shortOf, emptyText, focusGuest, onGuest, layout, suggestions, query, fillEx, fills, currentId, byId, need, focus, onFocus,
 }: {
   tables: readonly TableInfo[]
+  /** 09/12/2569 แขกที่ชื่อตรงคำค้น (นั่งโต๊ะแล้ว) — แสดงก่อนโต๊ะที่รหัสตรง */
+  guests: readonly SeatParty[]
+  /** ชื่อสั้นของคนที่ตรง (ตรงกับป้ายบนเก้าอี้) */
+  shortOf: ReadonlyMap<string, string>
+  /** ข้อความเมื่อไม่พบ / คำค้นสั้นเกิน */
+  emptyText: string
+  focusGuest: string | null
+  onGuest: (partyId: string, tableId: string) => void
+  layout: Parameters<typeof tableItemOf>[0]
   suggestions: readonly Suggestion[] | null
   query: string
   fillEx: ReadonlyMap<string, number>
@@ -482,15 +573,43 @@ function TableChips({
   fills: ReadonlyMap<string, { fill: number }>
   /** โต๊ะที่รายชื่อที่กำลังจัดนั่งอยู่ (ทุกคนโต๊ะเดียวกัน) */
   currentId: string | null
+  byId: ReadonlyMap<string, TableInfo>
   need: number
   focus: string | null
   onFocus: (id: string) => void
 }) {
-  if (query && tables.length === 0) return <p className="text-sm text-gray-600">ไม่พบโต๊ะ &quot;{query}&quot;</p>
-  if (tables.length === 0) return null
+  if (query && tables.length === 0 && guests.length === 0) return <p className="text-sm text-gray-600">{emptyText}</p>
+  if (tables.length === 0 && guests.length === 0) return null
+  const shownGuests = guests.slice(0, GUEST_CHIPS)
   const why = new Map((suggestions ?? []).map(s => [s.id, s.reasons]))
   return (
-    <section aria-label={query ? 'โต๊ะที่ตรงคำค้น' : 'โต๊ะแนะนำ'} className="flex items-center gap-2 overflow-x-auto pb-1">
+    <section aria-label={query ? 'แขกและโต๊ะที่ตรงคำค้น' : 'โต๊ะแนะนำ'} className="flex items-center gap-2 overflow-x-auto pb-1">
+      {guests.length > 0 && (
+        <span className="shrink-0 text-sm font-semibold text-gray-900">
+          พบ {guests.length} รายชื่อ{guests.length > shownGuests.length ? ` (แสดง ${shownGuests.length} แรก)` : ''}
+        </span>
+      )}
+      {shownGuests.map(p => {
+        const t = p.table_id ? byId.get(p.table_id) : undefined
+        if (!t) return null
+        const item = layout ? tableItemOf(layout, t.id) : null
+        const seat = item && t.numbered && validChairs(item, p.chairs).length > 0 ? chairsText(item, p.chairs) : ''
+        return (
+          <button
+            key={`g-${p.id}`}
+            type="button"
+            className="chip-toggle shrink-0 !gap-1.5 !px-3"
+            aria-pressed={focusGuest === p.id && focus === t.id}
+            aria-label={`${partyLabel(p)} นั่งโต๊ะ ${t.code}${seat ? ` ที่นั่ง ${seat}` : ''} · แสดงในผัง`}
+            title={partyLabel(p)}
+            onClick={() => onGuest(p.id, t.id)}
+          >
+            <span aria-hidden="true" className="inline-block h-3 w-3 shrink-0 rounded-sm border-2" style={{ backgroundColor: HIT_BG_UI, borderColor: HIT_RIM_UI }} />
+            <span className="max-w-[8rem] truncate font-semibold">{shortOf.get(p.id) ?? p.name}</span>
+            <span className="shrink-0 text-xs opacity-80">โต๊ะ <span className="font-bold">{t.code}</span>{seat ? ` · ที่นั่ง ${seat}` : ''}</span>
+          </button>
+        )
+      })}
       {!query && (
         <span className="flex shrink-0 items-center gap-1 text-sm font-semibold text-gray-900">
           <Sparkles {...ICON_SM} className="text-brand-600" />
@@ -523,6 +642,15 @@ function TableChips({
   )
 }
 
+/** แถวผลค้นในผัง: แสดงชื่อแขกได้สูงสุดเท่านี้ (เลื่อนข้าง) — เกินนี้บอกจำนวนที่เหลือ */
+const GUEST_CHIPS = 30
+
+/** รหัสโต๊ะเท่ากัน (ไม่สนช่องว่าง/ตัวพิมพ์) */
+function sameCode(a: string, b: string): boolean {
+  const k = (x: string) => x.replace(/\s+/g, '').toLowerCase()
+  return k(a) !== '' && k(a) === k(b)
+}
+
 /** แผงขวา (จอกว้าง) ตอนยังไม่ได้แตะโต๊ะ */
 function SidePlaceholder({ mover, locked }: { mover: string; locked: boolean }) {
   return (
@@ -540,7 +668,7 @@ function SidePlaceholder({ mover, locked }: { mover: string; locked: boolean }) 
 }
 
 /** คำอธิบายสีใต้ผัง (สีเดียวกับในผัง) */
-function MapLegend() {
+function MapLegend({ searching = false }: { searching?: boolean }) {
   return (
     <ul aria-label="คำอธิบายสีในผัง" className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-gray-700">
       {FILL_STATES.map(k => (
@@ -557,6 +685,12 @@ function MapLegend() {
         <span aria-hidden="true" className="inline-block h-3 w-3 rounded-full border-2" style={{ borderColor: PICK_COLOR_UI }} />
         โต๊ะที่เลือก
       </li>
+      {searching && (
+        <li className="flex items-center gap-1.5">
+          <span aria-hidden="true" className="inline-block h-3 w-3 rounded-sm border-2" style={{ backgroundColor: HIT_BG_UI, borderColor: HIT_RIM_UI }} />
+          ชื่อที่ค้นเจอ
+        </li>
+      )}
     </ul>
   )
 }
@@ -574,7 +708,7 @@ const CARD_ACTION = 'sticky bottom-0 z-[1] -mx-3 -mb-2.5 bg-white px-3 pb-2.5 pt
  *   "ยังไม่เลือกที่นั่ง: ชื่อ (N ที่)" — เดิมไม่มีชื่อเลย ตารางขึ้น "ว่าง" ทุกตัวทั้งที่หัวการ์ดบอกว่ามีคนแล้ว
  */
 export function PickCard({
-  sel, t, fill, seated = fill, need, seats, item, movingIds, current, locked, kts, mover = '', onTable, onAssign, onChair, onRemove, onReplace, onClose,
+  sel, t, fill, seated = fill, need, seats, item, movingIds, hits, current, locked, kts, mover = '', onTable, onAssign, onChair, onRemove, onReplace, onClose,
 }: {
   sel: PickTarget
   t: TableInfo
@@ -586,6 +720,8 @@ export function PickCard({
   seats: SeatsAt | undefined
   item: ReturnType<typeof tableItemOf>
   movingIds: ReadonlySet<string>
+  /** 09/12/2569 แขกที่ชื่อตรงคำค้น — แถว/ช่องที่นั่งพื้นเหลือง */
+  hits?: ReadonlySet<string>
   current: boolean
   locked: boolean
   kts: boolean
@@ -678,7 +814,8 @@ export function PickCard({
             if (p) {
               return (
                 <li key={k} className={clsx('flex min-h-[44px] min-w-0 items-center gap-1 rounded-lg border px-2 py-1 text-xs',
-                  movingIds.has(p.id) ? 'border-brand-400 bg-brand-50' : 'border-gray-200 bg-gray-100')}>
+                  movingIds.has(p.id) ? 'border-brand-400 bg-brand-50' : 'border-gray-200 bg-gray-100')}
+                  style={!movingIds.has(p.id) && hits?.has(p.id) ? HIT_STYLE : undefined}>
                   <span className="shrink-0 font-bold tabular-nums text-gray-900">{label}</span>
                   <span className="min-w-0 truncate text-gray-800">{names.get(p.id) ?? p.name}</span>
                 </li>
@@ -714,7 +851,8 @@ export function PickCard({
               const where = !use ? (p.rsvp === 'no' ? 'ตอบไม่มา' : 'ไม่ใช้ที่นั่ง')
                 : order.length === 0 ? '' : has ? `ที่นั่ง ${chairsText(item, p.chairs)}${miss > 0 ? ` · ยังขาด ${miss} ที่` : ''}` : 'ยังไม่เลือกที่นั่ง'
               return (
-                <li key={p.id} className={clsx('rounded-lg border px-2.5 py-2', mine ? 'border-brand-400 bg-brand-50' : 'border-gray-200 bg-white')}>
+                <li key={p.id} className={clsx('rounded-lg border px-2.5 py-2', mine ? 'border-brand-400 bg-brand-50' : 'border-gray-200 bg-white')}
+                  style={!mine && hits?.has(p.id) ? { backgroundColor: HIT_BG_UI, borderColor: HIT_RIM_UI } : undefined}>
                   <p className="break-words text-sm font-semibold text-gray-900">
                     {partyLabel(p)}
                     {mine && <span className="ml-1 text-xs font-semibold text-brand-700">(กำลังจัด)</span>}
@@ -783,7 +921,7 @@ function PersonActions({
 }
 
 function Tile({
-  t, fill, seated = fill, need, current, suggestion, disabled, onPick,
+  t, fill, seated = fill, need, current, suggestion, found, disabled, onPick,
 }: {
   t: TableInfo
   /** ใช้แล้ว ไม่นับคนที่กำลังจัด — คิดว่าง/ขาด */
@@ -793,6 +931,8 @@ function Tile({
   need: number
   current: boolean
   suggestion?: Suggestion
+  /** 09/12/2569 ชื่อแขกที่ตรงคำค้นที่นั่งโต๊ะนี้ */
+  found?: readonly string[]
   disabled: boolean
   onPick: (id: string) => void
 }) {
@@ -803,14 +943,22 @@ function Tile({
       type="button"
       disabled={disabled || current}
       onClick={() => onPick(t.id)}
-      aria-label={`โต๊ะ ${t.code}${t.title ? ` ${t.title}` : ''} · ${seated}/${t.seats} · ${status}${suggestion ? ` · ${suggestion.reasons.join(' · ')}` : ''}`}
+      data-pick-tile={t.id}
+      aria-label={`โต๊ะ ${t.code}${t.title ? ` ${t.title}` : ''} · ${seated}/${t.seats} · ${status}${found?.length ? ` · พบ ${found.join(', ')}` : ''}${suggestion ? ` · ${suggestion.reasons.join(' · ')}` : ''}`}
       className={clsx(
         'flex min-h-[64px] min-w-0 flex-col gap-1 rounded-lg border bg-white py-2 pl-3 pr-2 text-left transition-colors',
         'border-gray-200 [@media(hover:hover)]:hover:border-gray-350 [@media(hover:hover)]:hover:bg-gray-50 active:bg-gray-100',
         'disabled:cursor-not-allowed',
         current && 'bg-gray-50 opacity-70',
       )}
-      style={{ borderLeftWidth: 5, borderLeftColor: t.colors.swatch }}
+      style={{
+        borderLeftWidth: 5, borderLeftColor: t.colors.swatch,
+        // ชื่อตรงคำค้น: ขอบอีก 3 ด้านสีเหลืองเข้ม (เขียนทีละด้าน ไม่ปนกับ shorthand)
+        ...(found?.length ? {
+          borderTopWidth: 2, borderRightWidth: 2, borderBottomWidth: 2,
+          borderTopColor: HIT_RIM_UI, borderRightColor: HIT_RIM_UI, borderBottomColor: HIT_RIM_UI,
+        } : {}),
+      }}
     >
       <span className="flex w-full items-baseline justify-between gap-1">
         <span className="min-w-0 truncate text-base font-bold leading-tight" style={{ color: t.colors.text }}>{t.code}</span>
@@ -823,6 +971,9 @@ function Tile({
         <span className="min-w-0 truncate">{status}</span>
         {t.numbered && <Armchair size={13} aria-hidden="true" className="ml-auto shrink-0 text-gray-500" />}
       </span>
+      {found && found.length > 0 && (
+        <span className="line-clamp-2 w-full break-words rounded px-1 text-xs font-semibold" style={HIT_STYLE}>พบ: {found.join(', ')}</span>
+      )}
       {t.title && !suggestion && <span className="w-full truncate text-xs text-gray-500">{t.title}</span>}
       {suggestion && suggestion.reasons.length > 0 && (
         <span className="w-full text-xs font-medium leading-snug text-brand-700">{suggestion.reasons.join(' · ')}</span>

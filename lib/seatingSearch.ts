@@ -94,6 +94,22 @@ export function searchParties<T>(
   return out.map(({ tier, row }) => ({ tier, row }))
 }
 
+/**
+ * 09/12/2569 บอส: "บาร์ค้นหาตรงนี้เปลี่ยนเป็นค้นหาชื่อแขกที่นั่งอยู่ดีกว่าครับ" (หน้าต่างเลือกโต๊ะ)
+ * แขกที่นั่งโต๊ะในผังแล้ว (onTable) และยังใช้ที่นั่ง (uses — ตอบไม่มา/รอตรวจ ไม่นับ เหมือนเก้าอี้ที่ระบายในผัง) ที่ชื่อตรงคำค้น
+ * เรียงแบบ searchParties (ตรงทั้งคำ → ขึ้นต้น → มีอยู่ในคำ แล้ว ก–ฮ) ; คำค้นสั้นกว่า 2 ตัว = []
+ */
+export function searchSeated<T extends { table_id: string | null }>(
+  rows: readonly T[],
+  getWords: (row: T) => readonly string[],
+  q: string,
+  onTable: (tableId: string) => boolean,
+  uses: (row: T) => boolean,
+): T[] {
+  if (seatQueryKey(q).length < 2) return []
+  return searchParties(rows.filter(r => !!r.table_id && onTable(r.table_id) && uses(r)), getWords, q).map(x => x.row)
+}
+
 /** ลำดับฝ่ายในไฟล์รายชื่อของบ่าวสาว: คอลัมน์เจ้าบ่าว → คอลัมน์เจ้าสาว → ทั้งสองฝ่าย */
 const FILE_SIDE: Record<string, number> = { groom: 0, bride: 1, both: 2 }
 

@@ -121,11 +121,13 @@ export const M3D_CSS = `
 
 // 09/12/2569 หน้าต่างเลือกโต๊ะของหลังร้าน (PickViewer) — ต่อท้าย M3D_CSS เฉพาะในหน้าต่างนั้น (หน้าแขก/กรอบเต็มจอไม่มีกฎเหล่านี้)
 // .pkl = เก้าอี้ที่มีคนแบบแบนบนพื้น (เห็นเฉพาะตอนเก้าอี้ 3 มิติซ่อน: ไกล/มุมบน) ; ป้าย pk = "เลข ชื่อ" (เทาเข้ม) · pkf = เลขเก้าอี้ว่างของโต๊ะที่เลือก (น้ำเงิน)
+// pk.hit = ชื่อตรงคำค้นของหน้าต่างเลือกโต๊ะ (พื้นเหลืองแบบ "ค้นหา" ของ Google Sheets — 09/12/2569)
 // การ์ด (.m3d-card) ลอยทับล่างผัง ไม่ทับคอลัมน์ปุ่มขวา สูงไม่เกิน 58% ของผัง ; ปัดขึ้นลงในการ์ด = เลื่อนการ์ด (pan-y)
 export const M3D_PICK_CSS = `
 .m3d-v.pk{border-radius:12px}
 .m3d-world:not(.lod0) .pkl{display:none}
 .m3d-lb.pk{font-size:12px;padding:2px 7px;background:#FFFFFF;color:#27272A;border:1.5px solid #52525B}
+.m3d-lb.pk.hit{background:#FEF08A;color:#422006;border-color:#A16207}
 .m3d-lb.pkf{font-size:12px;padding:1px 6px;min-width:22px;text-align:center;background:#EFF6FF;color:#1D4ED8;border:1.5px solid #1D4ED8}
 .m3d-v.pk .m3d-tl{position:absolute;left:8px;top:8px;display:flex;gap:6px;z-index:5}
 .m3d-v.pk .m3d-tl .m3d-btn{padding:0 10px}

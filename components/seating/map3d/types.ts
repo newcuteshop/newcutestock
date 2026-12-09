@@ -28,7 +28,8 @@ export interface PickTableMark {
   rim: string
   /** 09/12/2569 สีตัวหนังสือรหัสโต๊ะบนพื้นสถานะ (เต็ม/เกิน = ขาว) ; ไม่มี = สีเดิมของป้าย */
   ink?: string
-  seats: readonly { key: string; label: string; name: string; party: string }[]
+  /** hit = ชื่อตรงคำค้น (09/12/2569) — ป้ายเหลือง */
+  seats: readonly { key: string; label: string; name: string; party: string; hit?: boolean }[]
 }
 /**
  * สิ่งที่แตะในผัง: โต๊ะ (chair = null) หรือเก้าอี้ของโต๊ะนั้น
