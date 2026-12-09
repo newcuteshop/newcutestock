@@ -458,6 +458,13 @@ function MapLegend() {
 }
 
 /**
+ * 09/12/2569 ปุ่มท้ายการ์ดติดล่างการ์ดเสมอ — จอ iPhone เตี้ย (390×664) กล่องผังเหลือ ~200px การ์ดสูงได้ ~115px
+ * เนื้อหาเกิน = ปัดเลื่อนในการ์ด แต่ปุ่ม "จัดลงโต๊ะนี้"/"ดูทั้งโต๊ะ" เห็นเต็มปุ่มเสมอ (เดิมโดนตัดครึ่ง — ตรวจในเบราว์เซอร์)
+ * ขอบลบ = ทับ padding ของการ์ด (.m3d-card 10px 12px) ให้พื้นขาวคลุมเนื้อหาที่เลื่อนผ่านใต้ปุ่ม
+ */
+const CARD_ACTION = 'sticky bottom-0 z-[1] -mx-3 -mb-2.5 bg-white px-3 pb-2.5 pt-1.5'
+
+/**
  * การ์ดในผัง: โต๊ะที่แตะ (ใครนั่งที่ไหน + จัดลงโต๊ะ) หรือเก้าอี้ที่แตะ (เลข + ชื่อ) — export ให้ชุดทดสอบเรนเดอร์
  * 09/12/2569 (ตรวจทาน) โต๊ะมีเลขที่นั่ง: กลุ่มที่นั่งโต๊ะนี้แต่ยังไม่ได้เลือกที่นั่ง (ไม่มีเก้าอี้/ไม่ครบ) แสดงใต้ตาราง
  *   "ยังไม่เลือกที่นั่ง: ชื่อ (N ที่)" — เดิมไม่มีชื่อเลย ตารางขึ้น "ว่าง" ทุกตัวทั้งที่หัวการ์ดบอกว่ามีคนแล้ว
@@ -523,7 +530,9 @@ export function PickCard({
           )}
           {who && !locked && <p className="mt-1 text-xs text-gray-600">ที่นั่งนี้มีคนแล้ว — ไม่ย้ายใคร แตะเก้าอี้ว่างเพื่อจัด</p>}
         </div>
-        <button type="button" className="btn-secondary w-full" onClick={() => onTable(t.id)}>ดูทั้งโต๊ะ</button>
+        <div className={CARD_ACTION}>
+          <button type="button" className="btn-secondary w-full" onClick={() => onTable(t.id)}>ดูทั้งโต๊ะ</button>
+        </div>
       </div>
     )
   }
@@ -574,9 +583,11 @@ export function PickCard({
         </p>
       )}
       {!locked && (
-        <button type="button" className="btn-primary w-full" disabled={current} onClick={() => onAssign(t.id)}>
-          {current ? 'อยู่โต๊ะนี้แล้ว' : t.numbered ? 'จัดลงโต๊ะนี้ (เลือกที่นั่งให้อัตโนมัติ)' : 'จัดลงโต๊ะนี้'}
-        </button>
+        <div className={CARD_ACTION}>
+          <button type="button" className="btn-primary w-full" disabled={current} onClick={() => onAssign(t.id)}>
+            {current ? 'อยู่โต๊ะนี้แล้ว' : t.numbered ? 'จัดลงโต๊ะนี้ (เลือกที่นั่งให้อัตโนมัติ)' : 'จัดลงโต๊ะนี้'}
+          </button>
+        </div>
       )}
     </div>
   )
