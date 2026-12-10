@@ -269,6 +269,18 @@ export default async function (t) {
     t.ok(!M.pickOverlayHtml(scene, chairs, { tables: [], taken: [], focus: 99 }).includes('data-pkf'), 'โต๊ะที่เลือกไม่มี = ไม่มีวง')
   })
 
+  t.test('10/12/2569 กรอบส้มรอบโต๊ะ (การ์ดจำนวนคน แท็บผังภาพรวมงาน): เฉพาะโต๊ะ · ใหญ่กว่าวงน้ำเงิน · กล้องให้เห็นครบ', () => {
+    const html = M.pickOverlayHtml(scene, chairs, { tables: [], taken: [], focus: 0, boxes: [0, 1, 2, 99] })
+    t.ok(html.includes('data-pkb="0"') && html.includes('data-pkb="1"') && !html.includes('data-pkb="2"') && !html.includes('data-pkb="99"'), 'กรอบเฉพาะโต๊ะที่มีจริง')
+    t.ok(html.includes(M.PICK_BOX_COLOR) && html.includes('data-pkf="0"'), 'สีส้ม + วงน้ำเงินของโต๊ะที่เลือกยังอยู่')
+    t.ok(html.indexOf('data-pkb="0"') < html.indexOf('data-pkf="0"'), 'วงน้ำเงินวาดทับกรอบ')
+    t.ok(html.includes('inB i' + scene.bldOf[1]), 'กรอบโต๊ะในอาคารซ่อนพร้อมหลังคา')
+    t.ok(!/NaN|undefined|Infinity/.test(html), 'ไม่มี NaN/undefined')
+    t.eq(M.pickOverlayHtml(scene, chairs, { tables: [], taken: [], focus: -1, boxes: [] }), '', 'ไม่มีกรอบ = ว่าง')
+    const cam = M.landmarkCam(scene, [0, 1], { ...frame, pad: M.safePad(390, false), viewRot: 0 }, { tx: 0, ty: 0, Z: 8, yaw: 0, tilt: 50 })
+    t.ok(cam && Number.isFinite(cam.Z) && cam.Z > 0, 'กล้องให้เห็นโต๊ะที่มีกรอบครบ (กติกาเดียวกับ "อยู่ตรงไหน")')
+  })
+
   t.test('ป้าย "เลข ชื่อ": รวมเก้าอี้ติดกันของกลุ่มเดียวกัน · โต๊ะที่เลือกเห็นเสมอ + เลขที่ว่าง · โต๊ะอื่นเมื่อซูมใกล้', () => {
     t.eq(M.seatRange(['5', '6', '7']), '5–7')
     t.eq(M.seatRange(['7', '5', '6', '6']), '5–7', 'เรียง + ไม่ซ้ำ')

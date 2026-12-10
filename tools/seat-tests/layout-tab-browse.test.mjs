@@ -102,4 +102,21 @@ export default async function (t) {
     t.ok(!/เลิกผูก|seat_update_event/.test(bar.replace(/^\/\/.*$/gm, '')), 'ไม่มีปุ่มเลิกผูก')
     t.ok(/\{canLink && \(/.test(bar) && /ใช้ผังสถานที่ล่าสุด \+ ผูกไว้/.test(bar) && /ให้ผู้จัดการกดผูกผังสถานที่/.test(bar), 'ไม่ผูก: ผู้จัดการผูกได้ / คนอื่นเห็นคำบอก')
   })
+
+  t.test('10/12/2569 การ์ดจำนวนคน: นับตามที่นั่งที่ใช้ · เรียงน้อย → มาก · โต๊ะว่าง = 0 · ต่อสายกรอบ + กล้อง', async () => {
+    const { tableSizeGroups } = await t.load('components/seating/guests/TablePicker.tsx')
+    const T = (id, code) => ({ id, code })
+    const list = [T('a', 'A1'), T('b', 'A2'), T('c', 'A3'), T('d', 'B1'), T('e', 'B2')]
+    const fills = new Map([['a', { fill: 4 }], ['b', { fill: 3 }], ['c', { fill: 4 }], ['e', { fill: 11 }]])
+    const g = tableSizeGroups(list, fills)
+    t.eq(g.map(x => [x.n, x.tables.map(y => y.code)]), [[0, ['B1']], [3, ['A2']], [4, ['A1', 'A3']], [11, ['B2']]], 'กลุ่มตามจำนวนคน (โต๊ะเกินก็นับจริง)')
+    t.eq(tableSizeGroups([], fills), [], 'ไม่มีโต๊ะ = ไม่มีการ์ด')
+    const tp = t.readText('components/seating/guests/TablePicker.tsx')
+    t.ok(/browse && mode === '3d' && event && sizeGroups\.length > 0 && \(/.test(tp), 'การ์ดเฉพาะแท็บผังภาพรวมงาน แบบผัง 3D')
+    t.ok(/boxIds=\{boxIds\}\r?\n\s+boxFly=\{boxFly\}/.test(tp), 'ส่งกรอบ + กล้องให้ผัง')
+    t.ok(/setBoxN\(n\); setSel\(null\); setFocus\(null\); setBoxFly\(f => f \+ 1\)/.test(tp) && /if \(n === boxN\) \{ setBoxN\(null\); return \}/.test(tp), 'แตะ = กรอบ + กล้อง ; แตะซ้ำ = ซ่อน')
+    t.ok(/BOX_COLOR_UI = '#EA580C'/.test(tp) && /PICK_BOX_COLOR = '#EA580C'/.test(t.readText('lib/seatingMap3d.ts')), 'สีส้มเดียวกันทั้งการ์ดและผัง')
+    const pv = t.readText('components/seating/map3d/PickViewer.tsx')
+    t.ok(/engRef\.current\?\.fitItems\(boxRef\.current\)/.test(pv) && /boxes: boxIdx/.test(pv), 'PickViewer: กรอบ + กล้อง')
+  })
 }

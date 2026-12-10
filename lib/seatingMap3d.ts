@@ -1501,6 +1501,8 @@ export interface PickPaint {
   tables: readonly { i: number; fill: string; rim: string; ink?: string }[]
   taken: readonly { i: number; key: string }[]
   focus: number
+  /** 10/12/2569 แท็บผังภาพรวมงาน: กรอบสี่เหลี่ยมสีส้มรอบโต๊ะเหล่านี้ (แตะการ์ด "3 คน · 4 โต๊ะ") */
+  boxes?: readonly number[]
 }
 export interface PickMarks extends PickPaint { labels: readonly Label3d[] }
 /** ที่นั่งที่มีคนแล้ว 1 ตัว (party = กลุ่มแขก — ป้ายรวมเก้าอี้ติดกันของกลุ่มเดียวกัน) */
@@ -1516,6 +1518,8 @@ export const PICK_RADIUS = 22
 export const PICK_HIT_FORCE = 5
 export const PICK_MIN_CHAIR_PX = 7
 export const PICK_COLOR = '#1D4ED8'
+/** 10/12/2569 กรอบโต๊ะที่ตรงการ์ดจำนวนคน (แท็บผังภาพรวมงาน) — คนละสีกับวงน้ำเงินของโต๊ะที่เลือก */
+export const PICK_BOX_COLOR = '#EA580C'
 export const PICK_TAKEN = '#3F3F46'
 /**
  * ความสูงของ "จุดเก้าอี้" ตอนแตะ/วางเลขเก้าอี้ว่าง/วางเครื่องหมายเก้าอี้มีคน (เมตร) — ระหว่างที่นั่งกับขอบพนัก เหนือหน้าโต๊ะ (0.75)
@@ -1653,6 +1657,21 @@ function pickRingHtml(scene: Pick<Scene3d, 'items' | 'bldOf'>, chairs: readonly 
   return G(it.x, it.y, it.rot, outer + ring, ' data-pkf="' + i + '"', pkIn(scene, i))
 }
 
+/**
+ * 10/12/2569 บอส: "กดไปก็จะบอกตำแหน่งพิกัดโต๊ะเหล่านี้ว่าอยู่ตรงไหนโดยทำเป็นสี่เหลี่ยมรอบโต๊ะใน 3D"
+ * กรอบสี่เหลี่ยม (มุมมนนิดเดียว แม้โต๊ะกลม) รอบโต๊ะ i รวมเก้าอี้ — ขอบขาวด้านนอกให้เห็นบนพื้นทุกสี
+ */
+function pickBoxHtml(scene: Pick<Scene3d, 'items' | 'bldOf'>, chairs: readonly PickChair[], i: number): string {
+  const it = scene.items[i]
+  let ext = 0.45
+  for (const c of chairs) if (c.i === i) ext = Math.max(ext, PK_GAP + 2 * c.r + 0.3)
+  const round = isRound(it)
+  const w = (round ? Math.min(it.w, it.h) : it.w) + 2 * ext, h = (round ? Math.min(it.w, it.h) : it.h) + 2 * ext
+  const outer = F(w + 0.3, h + 0.3, T3(-(w + 0.3) / 2, -(h + 0.3) / 2, 0.05), 'transparent', 'f2 pkr', 'box-sizing:border-box;border:' + M(0.15) + ' solid #FFFFFF;border-radius:' + M(0.3))
+  const box = F(w, h, T3(-w / 2, -h / 2, 0.06), 'rgba(234,88,12,.14)', 'f2 pkr', 'box-sizing:border-box;border:' + M(0.22) + ' solid ' + PICK_BOX_COLOR + ';border-radius:' + M(0.22))
+  return G(it.x, it.y, it.rot, outer + box, ' data-pkb="' + i + '"', pkIn(scene, i))
+}
+
 /** HTML ของชั้นเพิ่มในโลก (ตัวขับใส่ไว้ใน <b class="g pkov"> — เปลี่ยนสถานะ = เขียนชั้นนี้ใหม่ ไม่สร้างฉากใหม่) */
 export function pickOverlayHtml(scene: Pick<Scene3d, 'items' | 'bldOf'>, chairs: readonly PickChair[], m: PickPaint): string {
   let s = ''
@@ -1677,6 +1696,7 @@ export function pickOverlayHtml(scene: Pick<Scene3d, 'items' | 'bldOf'>, chairs:
     const near = disc(PICK_CHAIR_Z, 'f2 rd ch'), low = disc(0.04, 'f2 rd pkl')
     s += c.fx === c.x && c.fy === c.y ? G0(c.x, c.y, near + low, pkIn(scene, c.i)) : G0(c.x, c.y, near, pkIn(scene, c.i)) + G0(c.fx, c.fy, low, pkIn(scene, c.i))
   }
+  for (const i of m.boxes ?? []) if (scene.items[i] && scene.items[i].type === 'table') s += pickBoxHtml(scene, chairs, i)
   if (m.focus >= 0 && scene.items[m.focus]) s += pickRingHtml(scene, chairs, m.focus)
   return s
 }

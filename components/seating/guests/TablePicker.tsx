@@ -35,6 +35,9 @@
 // - browse = แสดงในหน้า (ไม่ใช่หน้าต่าง) ไม่มีใครถูกเลือกไว้ (ids []) · ไม่มีโต๊ะแนะนำ — LayoutTab
 //   แตะโต๊ะ = รายชื่อทุกคน + เลขที่นั่ง + ปุ่มเอาออก/ย้ายโต๊ะ (ย้าย = แตะโต๊ะ/เก้าอี้ว่างปลายทาง เหมือนหน้าต่างเลือกโต๊ะ)
 //   ปุ่ม "เพิ่มแขกเข้าโต๊ะนี้" (การ์ดโต๊ะ / แตะโต๊ะในแบบรายการ) = onAdd → ผู้เรียกเปิดหน้าต่างเลือกแขก (TableGuestsDialog)
+//   บอส: "เพิ่มรายงานเป็นการ์ดไข่ปลาเล็กๆเป็นแนวนอน เช่น โต๊ะ3คนมี4โต๊ะ โต๊ะ4คนมี10โต๊ะ แล้วกดไปก็จะบอกตำแหน่งพิกัดโต๊ะเหล่านี้
+//   ว่าอยู่ตรงไหนโดยทำเป็นสี่เหลี่ยมรอบโต๊ะใน 3D" → การ์ดเรียงตามจำนวนคน (ที่นั่งที่ใช้ — เลขเดียวกับสี/การ์ดโต๊ะ) ;
+//   แตะ = กรอบส้มรอบโต๊ะเหล่านั้น + กล้องให้เห็นครบ + รายการรหัสโต๊ะ (แตะรหัส = ไปที่โต๊ะ) ; แตะซ้ำ = ซ่อนกรอบ
 import { useEffect, useMemo, useRef, useState } from 'react'
 import clsx from 'clsx'
 import { Armchair, Box, List, Lock, MousePointerClick, MoveRight, Search, Sparkles, Undo2, UserMinus, UserPlus, X } from 'lucide-react'
@@ -63,6 +66,8 @@ export const PICK_COLOR_UI = '#1D4ED8'
 export const PICK_TAKEN_UI = '#3F3F46'
 /** 09/12/2569 ชื่อแขกที่ตรงคำค้น: พื้นเหลือง / ขอบ / ตัวอักษร — สีเดียวกับป้าย pk.hit ในผัง */
 export const HIT_BG_UI = '#FEF08A'
+/** 10/12/2569 กรอบโต๊ะตามการ์ดจำนวนคน — สีเดียวกับ PICK_BOX_COLOR (lib/seatingMap3d) */
+export const BOX_COLOR_UI = '#EA580C'
 export const HIT_RIM_UI = '#A16207'
 export const HIT_INK_UI = '#422006'
 const HIT_STYLE = { backgroundColor: HIT_BG_UI, borderColor: HIT_RIM_UI, color: HIT_INK_UI } as const
@@ -116,6 +121,12 @@ export default function TablePicker({
   const [focus, setFocus] = useState<string | null>(null)
   const [fly, setFly] = useState(0)
   const wide = useWide()
+  // 10/12/2569 แท็บผังภาพรวมงาน: การ์ดจำนวนคน → กรอบส้มรอบโต๊ะ (boxN = จำนวนคนที่เลือก ; boxFly เพิ่ม = กล้องให้เห็นครบ)
+  const sizeGroups = useMemo(() => (browse ? tableSizeGroups(info.list, fills) : []), [browse, info.list, fills])
+  const [boxN, setBoxN] = useState<number | null>(null)
+  const [boxFly, setBoxFly] = useState(0)
+  const boxGroup = boxN === null ? null : sizeGroups.find(g => g.n === boxN) ?? null
+  const boxIds = boxGroup ? boxGroup.tables.map(t => t.id) : undefined
   // ผลล่าสุดที่ทำตอนหน้าต่างเปิด — ค้างไว้จนทำอย่างอื่น/ปิดหน้าต่าง (โทสต์ของแท็บหายเองใน 8 วินาที แต่ในหน้าต่างนี้ยังย้อนกลับได้)
   const [openKey] = useState(() => notice?.key ?? 0)
   const [shownNotice, setShownNotice] = useState<ActionToastValue | null>(null)
@@ -491,6 +502,13 @@ export default function TablePicker({
         )}
       </div>
 
+      {browse && mode === '3d' && event && sizeGroups.length > 0 && (
+        <SizeChips groups={sizeGroups} picked={boxGroup}
+          onPick={n => { if (n === boxN) { setBoxN(null); return } setBoxN(n); setSel(null); setFocus(null); setBoxFly(f => f + 1) }}
+          onTable={id => { setFocusGuest(null); focusTable(id) }}
+          onClear={() => setBoxN(null)} />
+      )}
+
       {mode === '3d' && event ? (
         <>
           <TableChips
@@ -526,6 +544,8 @@ export default function TablePicker({
                 marks={marks}
                 focusId={focus}
                 fly={fly}
+                boxIds={boxIds}
+                boxFly={boxFly}
                 onPick={onPick3d}
                 card={wide ? null : card}
                 cardKey={!wide && sel ? `${sel.tableId}:${sel.chair ?? ''}` : ''}
@@ -725,6 +745,58 @@ function SidePlaceholder({ mover, locked, browse = false }: { mover: string; loc
             : <li>แตะเก้าอี้ว่าง = {mover ? `ให้ ${mover} ` : ''}นั่งที่นั่นทันที</li>}
           <li>ในโต๊ะ: เอาคนออก หรือกด &quot;ย้ายโต๊ะ&quot; แล้วแตะโต๊ะที่ต้องการ</li>
         </ul>
+      )}
+    </div>
+  )
+}
+
+/** 10/12/2569 โต๊ะตามจำนวนคน (ที่นั่งที่ใช้ — เลขเดียวกับสี/การ์ดโต๊ะ) เรียงน้อย → มาก ; 0 = โต๊ะว่าง ; export ให้ชุดทดสอบ */
+export function tableSizeGroups(list: readonly TableInfo[], fills: ReadonlyMap<string, { fill: number }>): { n: number; tables: TableInfo[] }[] {
+  const m = new Map<number, TableInfo[]>()
+  for (const t of list) {
+    const n = Math.max(0, fills.get(t.id)?.fill ?? 0)
+    const at = m.get(n)
+    if (at) at.push(t)
+    else m.set(n, [t])
+  }
+  return Array.from(m.entries()).sort((a, b) => a[0] - b[0]).map(([n, tables]) => ({ n, tables }))
+}
+
+const sizeText = (n: number): string => (n === 0 ? 'โต๊ะว่าง' : `โต๊ะ ${n} คน`)
+
+/** แถบการ์ดจำนวนคน (เลื่อนแนวนอน) + รหัสโต๊ะของการ์ดที่เลือก */
+function SizeChips({ groups, picked, onPick, onTable, onClear }: {
+  groups: readonly { n: number; tables: readonly TableInfo[] }[]
+  picked: { n: number; tables: readonly TableInfo[] } | null
+  onPick: (n: number) => void
+  onTable: (id: string) => void
+  onClear: () => void
+}) {
+  return (
+    <div className="space-y-2">
+      <div role="group" aria-label="จำนวนโต๊ะตามจำนวนคนที่นั่ง — แตะเพื่อดูว่าอยู่ตรงไหนในผัง"
+        className="-mx-1 flex gap-1.5 overflow-x-auto overscroll-x-contain px-1 pb-1">
+        {groups.map(g => (
+          <button key={g.n} type="button" className="chip-toggle shrink-0 !px-3 tabular-nums" aria-pressed={picked?.n === g.n} onClick={() => onPick(g.n)}>
+            {sizeText(g.n)} · {g.tables.length} โต๊ะ
+          </button>
+        ))}
+      </div>
+      {picked && (
+        <div className="flex flex-wrap items-center gap-1.5 rounded-xl border px-2.5 py-2 text-sm text-gray-800" style={{ borderColor: BOX_COLOR_UI, backgroundColor: 'rgba(234,88,12,.06)' }} role="status">
+          <span aria-hidden="true" className="inline-block h-3.5 w-3.5 shrink-0 rounded-sm border-2" style={{ borderColor: BOX_COLOR_UI, backgroundColor: 'rgba(234,88,12,.14)' }} />
+          <span className="font-semibold">กรอบสีส้ม = {sizeText(picked.n)} ({picked.tables.length} โต๊ะ):</span>
+          {picked.tables.map(t => (
+            <button key={t.id} type="button" className="min-h-[36px] rounded-lg border border-gray-300 bg-white px-2.5 font-semibold tabular-nums text-gray-900"
+              aria-label={`ไปที่โต๊ะ ${t.code}`} onClick={() => onTable(t.id)}>
+              {t.code}
+            </button>
+          ))}
+          <button type="button" className="ml-auto inline-flex min-h-[36px] items-center gap-1 rounded-lg px-2 text-gray-700 hover:bg-white" onClick={onClear}>
+            <X {...ICON_SM} />
+            ซ่อนกรอบ
+          </button>
+        </div>
       )}
     </div>
   )

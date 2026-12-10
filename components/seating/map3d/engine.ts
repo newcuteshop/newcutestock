@@ -77,6 +77,8 @@ export interface Engine {
   setPick(m: PickMarks): void
   /** หน้าต่างเลือกโต๊ะ: กล้องไปที่โต๊ะ i (bottom = ความสูงการ์ดที่ทับล่างผัง px) */
   focus(i: number, bottom?: number): void
+  /** 10/12/2569 แท็บผังภาพรวมงาน: ขยับกล้องให้เห็นโต๊ะเหล่านี้ครบ (กรอบตามการ์ดจำนวนคน) — กติกาเดียวกับปุ่ม "อยู่ตรงไหน" */
+  fitItems(idx: readonly number[]): void
   /** มุมกล้องตอนนี้ */
   cam(): Cam
   destroy(): void
@@ -772,6 +774,10 @@ export function createEngine(o: EngineOpts): Engine {
     setPick: guard((m: PickMarks) => applyPick(m)),
     focus: guard((i: number, bottom?: number) => {
       const c = pickFocusCam(scene, o.pick ? o.pick.chairs : [], i, ctx(), S, Z_MAX, bottom)
+      if (c) { interact(); animateTo(c, 520) }
+    }),
+    fitItems: guard((idx: readonly number[]) => {
+      const c = landmarkCam(scene, idx, ctx(), S)
       if (c) { interact(); animateTo(c, 520) }
     }),
     cam: () => ({ tx: S.tx, ty: S.ty, Z: S.Z, yaw: S.yaw, tilt: S.tilt }),

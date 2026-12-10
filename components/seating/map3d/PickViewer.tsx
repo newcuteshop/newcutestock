@@ -68,6 +68,10 @@ export interface PickViewerProps {
   focusId: string | null
   /** เพิ่มขึ้น = ขยับกล้องไปที่ focusId */
   fly: number
+  /** 10/12/2569 แท็บผังภาพรวมงาน: กรอบสี่เหลี่ยมสีส้มรอบโต๊ะเหล่านี้ */
+  boxIds?: readonly string[]
+  /** เพิ่มขึ้น = ขยับกล้องให้เห็นโต๊ะใน boxIds ครบ */
+  boxFly?: number
   onPick: (hit: PickTarget | null) => void
   onError: (e: unknown) => void
   onBuild?: () => void
@@ -114,7 +118,7 @@ export default function PickViewer(props: PickViewerProps) {
 
 const SVG = { viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeLinecap: 'round', 'aria-hidden': true, focusable: false } as const
 
-function PickScene({ built, doc, marks, focusId, fly, onPick, onError, onFirstFrame, card, cardKey }: PickViewerProps & { built: Built }) {
+function PickScene({ built, doc, marks, focusId, fly, boxIds, boxFly = 0, onPick, onError, onFirstFrame, card, cardKey }: PickViewerProps & { built: Built }) {
   const rootRef = useRef<HTMLDivElement>(null)
   const stageRef = useRef<HTMLDivElement>(null)
   const worldRef = useRef<HTMLDivElement>(null)
@@ -134,6 +138,11 @@ function PickScene({ built, doc, marks, focusId, fly, onPick, onError, onFirstFr
   const focusI = focusId ? built.byId.get(focusId) ?? -1 : -1
   const focusRef = useRef(focusI)
   focusRef.current = focusI
+  // กรอบโต๊ะตามการ์ดจำนวนคน (ดัชนีในฉาก) — รายการเดิม = อาร์เรย์เดิม (ไม่เขียนชั้นใหม่ทุกครั้งที่เรนเดอร์)
+  const boxKey = (boxIds ?? []).join('|')
+  const boxIdx = useMemo(() => (boxKey ? boxKey.split('|').map(id => built.byId.get(id)).filter((i): i is number => i !== undefined) : []), [boxKey, built])
+  const boxRef = useRef(boxIdx)
+  boxRef.current = boxIdx
   const flyRef = useRef(fly)
   flyRef.current = fly
 
@@ -194,8 +203,8 @@ function PickScene({ built, doc, marks, focusId, fly, onPick, onError, onFirstFr
     })
     const item = focusId ? doc.items.find(x => x.id === focusId && x.type === 'table') : undefined
     const nums = item?.seatno?.labels ?? null
-    return { tables, taken, focus: focusI, labels: pickSeatLabels(built.scene, built.chairs, seats, focusI, nums, extras) }
-  }, [built, marks, focusI, focusId, doc])
+    return { tables, taken, focus: focusI, boxes: boxIdx, labels: pickSeatLabels(built.scene, built.chairs, seats, focusI, nums, extras) }
+  }, [built, marks, focusI, focusId, doc, boxIdx])
   useLayoutEffect(() => { engRef.current?.setPick(pickMarks) }, [pickMarks])
 
   // แตะโต๊ะ / โต๊ะแนะนำ / พิมพ์รหัส → กล้องไปที่โต๊ะ (เผื่อที่ให้การ์ดด้านล่าง)
@@ -203,6 +212,12 @@ function PickScene({ built, doc, marks, focusId, fly, onPick, onError, onFirstFr
     if (!fly || focusRef.current < 0) return
     engRef.current?.focus(focusRef.current, cardRef.current ? cardRef.current.offsetHeight + 8 : 0)
   }, [fly])
+
+  // แตะการ์ดจำนวนคน → กล้องให้เห็นโต๊ะที่มีกรอบครบ
+  useLayoutEffect(() => {
+    if (!boxFly || boxRef.current.length === 0) return
+    engRef.current?.fitItems(boxRef.current)
+  }, [boxFly])
 
   // ปุ่ม/การ์ด/คำแนะนำเปลี่ยน → ป้ายหลบที่ใหม่
   useLayoutEffect(() => { engRef.current?.hudChanged() }, [cardKey, !!card, hint, view.rotated])
