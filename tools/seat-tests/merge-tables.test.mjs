@@ -384,4 +384,69 @@ export default async function (t) {
     const fin2 = S.syncMerges(O.restoreFrom('tables', s3, del).next.items)
     t.eq(fin2.map(i => i.merge && i.merge.code), ['C22,C23,C24', 'C22,C23,C24', 'C22,C23,C24'], 'กลับเป็นกลุ่มเดิมครบ 3 ตัว')
   })
+
+  // ===== รอบแก้ที่ 4 (ตรวจหลังขึ้นระบบ 10/12/2569) =====
+  t.test('กลุ่มตัว L / 2×2: แตะลำดับไหนก็ต่อครบได้ (ไม่ใช้แนวทแยง) ; 2×2 + ตัวที่ 5 ; เลือก 3×2 รวมทีเดียว', () => {
+    const at = (d, n) => [by(d, n).x, by(d, n).y]
+    for (const order of [[8, 13, 12], [8, 12, 13], [12, 13, 8], [12, 8, 13]]) {
+      let d = grid()
+      for (const n of order) d = ok(M.mergeTables(d, id(7), id(n)))
+      t.eq([at(d, 8), at(d, 12), at(d, 13)], [[8.68, 6], [6, 8.68], [8.68, 8.68]], `ลำดับ ${order}`)
+    }
+    let q = grid()
+    for (const n of [8, 12, 13]) q = ok(M.mergeTables(q, id(7), id(n)))
+    t.eq(at(ok(M.mergeTables(q, id(7), id(9))), 9), [11.36, 6], '2×2 + C9 = ต่อขวาแถวบน')
+    const six = M.mergeSelected(grid(), [id(7), id(8), id(9), id(12), id(13), id(14)])
+    t.ok(!('error' in six), `3×2 รวมได้ (${'error' in six ? six.error : ''})`)
+    // ที่โล่ง: 2×2 + โต๊ะไกล = ไม่ต่อแนวทแยง
+    const open = doc([tb(7, 7, 6, 6), tb(8, 8, 9, 6), tb(12, 12, 6, 9), tb(13, 13, 9, 9), tb(9, 9, 25, 15)])
+    let o2 = open
+    for (const n of [8, 12, 13]) o2 = ok(M.mergeTables(o2, id(7), id(n)))
+    const p9 = at(ok(M.mergeTables(o2, id(7), id(9))), 9)
+    t.ok([6, 8.68, 11.36, 3.32].includes(p9[0]) && [6, 8.68, 11.36, 3.32].includes(p9[1]), `ต่อตามแนวตาราง (${p9})`)
+  })
+
+  t.test('รวมที่เลือก: โต๊ะไม่สลับที่กัน (แถวบนยังแถวบน แถวล่างยังแถวล่าง)', () => {
+    const r = M.mergeSelected(grid(), [id(7), id(8), id(9), id(12), id(13)])
+    t.ok(!('error' in r), JSON.stringify(r))
+    const at = n => [by(r.doc, n).x, by(r.doc, n).y]
+    t.eq([at(8), at(9), at(12), at(13)], [[8.68, 6], [11.36, 6], [6, 8.68], [8.68, 8.68]])
+  })
+
+  t.test('โต๊ะ VIP บนเวที (ใกล้ปลายเวที) = โต๊ะที่ต่ออยู่บนเวทีด้วย ไม่ลงไปพื้น ; มุมห้อง = ไม่ปฏิเสธผิด', () => {
+    const stage = (x, y) => ({ id: id(70), type: 'stage', x, y, w: 6, h: 3, rot: 0 })
+    for (const from of [[20, 8], [25, 1.5], [16.6, 1.5]]) {
+      const r = ok(M.mergeTables(doc([tb(1, 1, 13.4, 1.5), tb(2, 2, from[0], from[1]), stage(15, 1.5)]), id(1), id(2)))
+      t.eq([by(r, 2).x, by(r, 2).y], [16.08, 1.5], `V2 จาก ${from} อยู่บนเวที`)
+    }
+    const corner = { ...doc([tb(1, 1, 1.4, 1.5), tb(2, 2, 15, 10), tb(3, 3, 1.5, 4.9), tb(4, 4, 4.6, 4.9), tb(5, 5, 7.7, 4.9), tb(6, 6, 7.7, 1.5), stage(3, 1.5)]), room: { w: 20, d: 15 } }
+    const c = ok(M.mergeTables(corner, id(1), id(2)))
+    t.eq([by(c, 2).x, by(c, 2).y], [4.08, 1.5], 'มุมห้อง: ต่อบนเวที')
+    // โต๊ะเดิมไม่ได้อยู่บนเวที = เวทีเป็นของที่ห้ามทับเหมือนเดิม
+    const off = ok(M.mergeTables(doc([tb(1, 1, 15, 6), tb(2, 2, 15, 12), stage(15, 1.5)]), id(1), id(2)))
+    t.ok(by(off, 2).y > 6, 'โต๊ะบนพื้นไม่ขึ้นไปบนเวที')
+  })
+
+  t.test('ผังสถานที่: "ไม่ลบ" แล้วกลุ่มเดิมมีโต๊ะใหม่มาต่อแทน = โต๊ะที่คืนกลับที่ก่อนรวม (ไม่ซ้อนกัน) ; "คืนเก้าอี้" โต๊ะที่แยกออกหลังบันทึก = คงที่ปัจจุบัน', async () => {
+    const O = await t.load('components/seating/editor/ops.ts')
+    const C = await t.load('lib/seatingChairs.ts')
+    const saved = S.normalizeLayout(ok(M.mergeTables(doc([tb(1, 22, 5, 5), tb(2, 23, 15, 5), tb(30, 30, 20, 9)]), id(1), id(2)))).doc
+    const gone = { ...saved, items: S.syncMerges(saved.items.filter(i => i.id !== id(2))) }
+    const re = ok(M.mergeTables(gone, id(1), id(30)))
+    t.eq([by(re, 30).x, by(re, 30).y], [by(saved, 2).x, by(saved, 2).y], 'C30 ไปอยู่ที่เดิมของ C23')
+    const fin = S.syncMerges(O.restoreFrom('tables', saved, re).next.items)
+    const c23 = fin.find(i => i.id === id(2))
+    t.eq([c23.x, c23.y, 'merge' in c23], [15, 5, false], 'C23 กลับที่ก่อนรวม เป็นโต๊ะเดี่ยว')
+    // คืนเก้าอี้: แยก C23 ออก (กลับที่เดิม) + เปลี่ยนเก้าอี้ C23 + รวม C22 กับ C24
+    const sn = (n, code, x, y, seats = 10) => { const b = tb(n, code, x, y, { seats }); return { ...b, seatno: C.defaultSeatNo(b, 1) } }
+    const sv = S.normalizeLayout(ok(M.mergeTables(doc([sn(1, 22, 5, 5), sn(2, 23, 15, 5), sn(3, 24, 20, 15)]), id(1), id(2)))).doc
+    let ed = M.splitGroup(sv, id(1))
+    ed = ok(M.mergeTables(ed, id(1), id(3)))
+    ed = { ...ed, items: S.syncMerges(ed.items.map(i => (i.id === id(2) ? { ...i, seats: 8, seatno: C.defaultSeatNo({ ...i, seats: 8 }, 1) } : i))) }
+    const back = O.restoreFrom('chairs', sv, ed)
+    const f2 = S.syncMerges(back.next.items)
+    const b23 = f2.find(i => i.id === id(2))
+    t.eq([b23.seats, b23.x, b23.y, 'merge' in b23], [10, 15, 5, false], 'คืน 10 ที่ คงที่ปัจจุบัน ไม่รวมกลับ')
+    t.eq(f2.find(i => i.id === id(3)).merge.code, 'C22,C24', 'กลุ่มใหม่ไม่เปลี่ยน')
+  })
 }

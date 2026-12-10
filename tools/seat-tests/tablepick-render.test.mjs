@@ -141,6 +141,10 @@ export default async function (t) {
     t.eq((html.match(/aria-label="ให้ [^"]+ นั่งที่นั่ง/g) ?? []).length, 1, 'ตอบไม่มา = ไม่มีปุ่ม "นั่งที่นี่" (เหลือ 1 กลุ่ม)')
     const free = text(await view({ table: nTable, chair: { key: keys[5], label: CH.seatLabel(nItem, keys[5]) }, onChairPick() {} }))
     t.ok(!free.includes('นั่งแล้ว — ปิดหน้าต่างนี้'), 'เก้าอี้ว่าง = ไม่เตือน')
+    // กลุ่มที่ตอบไม่มาแต่ยังถือเก้าอี้ (ผังแสดงว่าว่าง) = ไม่บล็อก
+    const declHold = { ...decl, chairs: [keys[6]] }
+    const dv = text(await view({ table: { ...nTable, parties: [sitA, declHold] }, chair: { key: keys[6], label: CH.seatLabel(nItem, keys[6]) }, onChairPick() {} }))
+    t.ok(!dv.includes('นั่งแล้ว — ปิดหน้าต่างนี้'), 'เก้าอี้ของกลุ่มที่ไม่ใช้ที่นั่ง = ว่าง ไม่เตือน')
   })
 
   t.test('งานล็อก = ดูอย่างเดียว (ไม่มีเพิ่ม/เอาออก)', async () => {

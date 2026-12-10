@@ -264,17 +264,29 @@ export function restoreFrom(kind: 'tables' | 'chairs', from: LayoutDoc, doc: Lay
   if (ids.length === 0) return { ids, next: doc }
   if (kind === 'tables') return { ids, next: restoreMergePartners(restoreItems(doc, from, ids), from, ids) }
   // คืนเก้าอี้ = คืนเก้าอี้/เลขที่นั่ง ; โต๊ะที่ตอนนี้รวมอยู่ในกลุ่ม (อาจรวมเพิ่มหลังบันทึก) คงตำแหน่งและกลุ่มปัจจุบัน
+  //   โต๊ะที่แยกออกจากกลุ่มหลังบันทึก (ไม่ได้รวมแล้ว + ย้ายไปจากที่บันทึกไว้) = คงตำแหน่งปัจจุบัน ไม่รวมกลับ
   const cur = new Map(doc.items.map(i => [i.id, i]))
-  const inGroup = new Set(ids.filter(id => !!cur.get(id)?.merge))
+  const saved = new Map(from.items.map(i => [i.id, i]))
+  const keep = new Set(ids.filter(id => {
+    const c = cur.get(id)
+    const f = saved.get(id)
+    if (!c) return false
+    if (c.merge) return true
+    return !!f?.merge && (c.x !== f.x || c.y !== f.y || c.rot !== f.rot)
+  }))
   const reverted = revertItems(doc, from, ids)
-  const next = inGroup.size === 0 ? reverted : {
+  const next = keep.size === 0 ? reverted : {
     ...reverted,
     items: reverted.items.map(i => {
-      const c = inGroup.has(i.id) ? cur.get(i.id) : undefined
-      return c ? { ...i, x: c.x, y: c.y, rot: c.rot, merge: c.merge } : i
+      const c = keep.has(i.id) ? cur.get(i.id) : undefined
+      if (!c) return i
+      const out: LayoutItem = { ...i, x: c.x, y: c.y, rot: c.rot }
+      if (c.merge) out.merge = c.merge
+      else delete out.merge
+      return out
     }),
   }
-  return { ids, next: restoreMergePartners(next, from, ids.filter(id => !inGroup.has(id))) }
+  return { ids, next: restoreMergePartners(next, from, ids.filter(id => !keep.has(id))) }
 }
 
 /**
@@ -315,7 +327,14 @@ function restoreMergePartners(next: LayoutDoc, from: LayoutDoc, ids: readonly st
     if (taken.has(g)) {
       if (!restored.has(it.id) || !it.merge) return it
       changed = true
-      const solo: LayoutItem = { ...it }
+      // ไม่เข้ากลุ่มใหม่ + กลับไปที่ก่อนรวม (ที่เดิมในกลุ่มอาจมีโต๊ะใหม่มาต่อแทนแล้ว — ไม่วางทับกัน)
+      const room = next.room
+      const solo: LayoutItem = {
+        ...it,
+        x: Math.min(room.w, Math.max(0, it.merge.ox)),
+        y: Math.min(room.d, Math.max(0, it.merge.oy)),
+        rot: it.merge.orot,
+      }
       delete solo.merge
       return solo
     }

@@ -71,7 +71,7 @@ export default function TableGuestsDialog({
   const role = table.role && table.role !== 'guest' ? TABLE_ROLE_LABEL[table.role] : null
   // 10/12/2569 เก้าอี้ที่แตะมีคนนั่งแล้วระหว่างเปิดหน้าต่างนี้ (เครื่องอื่น / เลือกเลขที่นั่ง) = ไม่จัด (กันแขกไปนั่งตัวอื่นโดยไม่รู้ตัว)
   const chairTakenBy = chairMode && numbered && chair
-    ? table.parties.find(p => heldChairs(table.item, p.chairs, partyNeed(p, kts)).includes(chair.key)) ?? null
+    ? table.parties.find(p => partyNeed(p, kts) > 0 && heldChairs(table.item, p.chairs, partyNeed(p, kts)).includes(chair.key)) ?? null
     : null
 
   // แขกที่เพิ่มลงโต๊ะนี้ได้: ไม่รอตรวจ ไม่ตอบไม่มา ไม่ได้นั่งโต๊ะนี้อยู่แล้ว
