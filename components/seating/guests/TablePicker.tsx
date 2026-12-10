@@ -38,12 +38,18 @@
 //   บอส: "เพิ่มรายงานเป็นการ์ดไข่ปลาเล็กๆเป็นแนวนอน เช่น โต๊ะ3คนมี4โต๊ะ โต๊ะ4คนมี10โต๊ะ แล้วกดไปก็จะบอกตำแหน่งพิกัดโต๊ะเหล่านี้
 //   ว่าอยู่ตรงไหนโดยทำเป็นสี่เหลี่ยมรอบโต๊ะใน 3D" → การ์ดเรียงตามจำนวนคน (ที่นั่งที่ใช้ — เลขเดียวกับสี/การ์ดโต๊ะ) ;
 //   แตะ = กรอบส้มรอบโต๊ะเหล่านั้น + กล้องให้เห็นครบ + รายการรหัสโต๊ะ (แตะรหัส = ไปที่โต๊ะ) ; แตะซ้ำ = ซ่อนกรอบ
+// 10/12/2569 บอส: "เพิ่มปุ่มรวมโต๊ะด้วย โดยคลิกที่โต๊ะที่จะรวม การรวมโต๊ะได้ต้องเป็นโต๊ะรูปทรงเดียวกัน ส่วนหมายเลขโต๊ะก็จะขึ้นว่า c22,c23
+//   แล้วสามารถกดแยกโต๊ะได้อีกครั้ง" (supabase-fix-20) — browse เท่านั้น:
+//   การ์ดโต๊ะ "รวมโต๊ะ" = โหมดรวม (แถบบอก + กรอบส้มรอบกลุ่ม) → แตะโต๊ะทรงเดียวกัน = รวม (แตะต่อได้หลายโต๊ะ) → "เสร็จ"
+//   โต๊ะที่รวมแล้ว: หัวการ์ด "โต๊ะ C22,C23" + ปุ่มเลือกดูแต่ละโต๊ะในกลุ่ม (แขก/เลขที่นั่งยังแยกตามโต๊ะจริง) + "แยกโต๊ะ"
+//   การ์ดจำนวนคน: กลุ่มที่รวม = 1 โต๊ะ (คนรวมทั้งกลุ่ม) ; ป้ายในผัง 3D = "C22,C23" ป้ายเดียวกลางกลุ่ม
 import { useEffect, useMemo, useRef, useState } from 'react'
 import clsx from 'clsx'
-import { Armchair, Box, List, Lock, MousePointerClick, MoveRight, Search, Sparkles, Undo2, UserMinus, UserPlus, X } from 'lucide-react'
+import { Armchair, Box, Check, Combine, List, Lock, MousePointerClick, MoveRight, Search, Sparkles, Split, Undo2, UserMinus, UserPlus, X } from 'lucide-react'
 import DialogShell from '@/components/rental/booking/DialogShell'
 import { ICON, ICON_SM } from '@/components/theme/icons'
-import { partyNeed, type SeatParty } from '@/lib/seating'
+import { compareTableCodes, mergeGroups, partyNeed, type SeatParty } from '@/lib/seating'
+import { mergeTables, SHAPE_TH } from '@/lib/seatingMerge'
 import { chairsInLabelOrder, chairsText, seatLabel, spareChairs } from '@/lib/seatingChairs'
 import { fileTableCodes } from '@/lib/seatingFileCode'
 import { searchSeated, seatQueryKey } from '@/lib/seatingSearch'
@@ -73,6 +79,10 @@ export const HIT_INK_UI = '#422006'
 const HIT_STYLE = { backgroundColor: HIT_BG_UI, borderColor: HIT_RIM_UI, color: HIT_INK_UI } as const
 
 type SeatsAt = { list: SeatParty[]; chairs: Map<string, SeatParty> }
+/** 10/12/2569 กลุ่มโต๊ะที่รวมกัน (fix-20): รหัสรวม + id โต๊ะในกลุ่ม */
+export type MergeInfo = { code: string; ids: readonly string[] }
+/** การ์ดโต๊ะของกลุ่มที่รวม: รหัสรวม + แต่ละโต๊ะ (คนที่นั่ง/ที่นั่ง) + รวมทั้งกลุ่ม */
+export type CardGroup = { code: string; members: readonly { id: string; code: string; seated: number; seats: number }[]; seated: number; seats: number }
 
 /** จอกว้างพอวางแผงโต๊ะข้างผัง (≥1024px) — ค่าแรกอ่านทันที ผังไม่ต้องสร้างใหม่ตอนเปิด */
 const WIDE_MQ = '(min-width: 1024px)'
@@ -90,7 +100,7 @@ function useWide(): boolean {
 }
 
 export default function TablePicker({
-  ids, prio, info, onPick, onRemove, notice, onClose, locked, browse = false, onAdd,
+  ids, prio, info, onPick, onRemove, notice, onClose, locked, browse = false, onAdd, onAddChair, onMerge, onSplit,
 }: {
   /** รายชื่อที่กำลังจัด (1 = จากแถว · หลายรายการ = เลือกไว้) */
   ids: readonly string[]
@@ -108,6 +118,16 @@ export default function TablePicker({
   browse?: boolean
   /** browse: "เพิ่มแขกเข้าโต๊ะนี้" */
   onAdd?: (tableId: string) => void
+  /**
+   * 10/12/2569 browse — บอส: "โต๊ะต้องทำให้จัดแขกนั่งตามตำแหน่งได้ โดยการกดตามเก้าอี้ได้เลย"
+   *   แตะเก้าอี้ว่าง (ผัง 3 มิติ หรือช่อง "ว่าง" ในการ์ดโต๊ะ) = เลือกแขกนั่งเก้าอี้ตัวนั้น ; เก้าอี้มีคน = ดูว่าใครนั่ง (เหมือนเดิม)
+   */
+  onAddChair?: (tableId: string, chair: string) => void
+  /** 10/12/2569 browse: รวมโต๊ะ addId เข้ากลุ่มของ baseId (บันทึกผัง)
+   *  ok = รวมแล้ว · fail = ไม่ได้รวม · stop = ฐานข้อมูลยังไม่รองรับ/ตรวจไม่ได้ (ออกจากโหมดรวม) · busy = ครั้งก่อนยังไม่เสร็จ */
+  onMerge?: (baseId: string, addId: string) => Promise<'ok' | 'fail' | 'stop' | 'busy'>
+  /** 10/12/2569 browse: แยกทั้งกลุ่มของโต๊ะนี้ */
+  onSplit?: (tableId: string) => void
 }) {
   const { event, parties, partiesById, fills, groups } = useSeatEvent()
   const kts = event?.kids_take_seat ?? true
@@ -121,12 +141,31 @@ export default function TablePicker({
   const [focus, setFocus] = useState<string | null>(null)
   const [fly, setFly] = useState(0)
   const wide = useWide()
+  // 10/12/2569 รวมโต๊ะ (fix-20): id โต๊ะ → กลุ่มที่รวม (รหัสรวม + โต๊ะในกลุ่ม)
+  const layoutItems = event?.layout.items
+  const mergeOf = useMemo(() => {
+    const m = new Map<string, MergeInfo>()
+    if (!layoutItems) return m
+    for (const list of Array.from(mergeGroups(layoutItems).values())) {
+      const g: MergeInfo = { code: list[0].merge?.code ?? '', ids: list.map(t => t.id) }
+      for (const t of list) m.set(t.id, g)
+    }
+    return m
+  }, [layoutItems])
+  // โหมดรวมโต๊ะ: โต๊ะหลักที่กด "รวมโต๊ะ" (null = ไม่ได้รวม) + ข้อความเมื่อแตะโต๊ะที่รวมไม่ได้
+  const [mergeBase, setMergeBase] = useState<string | null>(null)
+  const [mergeMsg, setMergeMsg] = useState<string | null>(null)
+  const mergeBusy = useRef(false)
   // 10/12/2569 แท็บผังภาพรวมงาน: การ์ดจำนวนคน → กรอบส้มรอบโต๊ะ (boxN = จำนวนคนที่เลือก ; boxFly เพิ่ม = กล้องให้เห็นครบ)
-  const sizeGroups = useMemo(() => (browse ? tableSizeGroups(info.list, fills) : []), [browse, info.list, fills])
+  const sizeGroups = useMemo(() => (browse ? tableSizeGroups(info.list, fills, mergeOf) : []), [browse, info.list, fills, mergeOf])
   const [boxN, setBoxN] = useState<number | null>(null)
   const [boxFly, setBoxFly] = useState(0)
   const boxGroup = boxN === null ? null : sizeGroups.find(g => g.n === boxN) ?? null
-  const boxIds = boxGroup ? boxGroup.tables.map(t => t.id) : undefined
+  // โหมดรวมโต๊ะ = กรอบส้มรอบกลุ่มที่กำลังรวม (แทนกรอบของการ์ดจำนวนคน)
+  const boxIds = mergeBase ? mergeOf.get(mergeBase)?.ids ?? [mergeBase] : boxGroup ? boxGroup.tables.flatMap(t => t.ids ?? [t.id]) : undefined
+  useEffect(() => {
+    if (mergeBase && !info.byId.has(mergeBase)) setMergeBase(null)
+  }, [mergeBase, info.byId])
   // ผลล่าสุดที่ทำตอนหน้าต่างเปิด — ค้างไว้จนทำอย่างอื่น/ปิดหน้าต่าง (โทสต์ของแท็บหายเองใน 8 วินาที แต่ในหน้าต่างนี้ยังย้อนกลับได้)
   const [openKey] = useState(() => notice?.key ?? 0)
   const [shownNotice, setShownNotice] = useState<ActionToastValue | null>(null)
@@ -277,6 +316,8 @@ export default function TablePicker({
   }, [mode, layout, info.list, fills, seatsAt, kts, hitIds])
 
   function pick(tableId: string | null) {
+    // โหมดรวมโต๊ะ: แตะโต๊ะ (ผัง/รายการ) = รวมเข้ากลุ่ม
+    if (mergeBase) { if (tableId) void mergeWith(tableId); return }
     // แท็บผังของงาน: ไม่ได้กำลังย้ายใคร = แตะโต๊ะ/ปุ่มในการ์ด → เพิ่มแขกเข้าโต๊ะนี้
     if (browse && !moveP) { if (tableId && !locked) onAdd?.(tableId); return }
     if (locked || moving.length === 0) return
@@ -286,9 +327,51 @@ export default function TablePicker({
   }
   /** ผัง: จัดลงโต๊ะเริ่มที่เก้าอี้ว่างตัวนี้ (แขกที่นั่งโต๊ะนี้อยู่แล้ว = ย้ายไปเก้าอี้ใหม่) */
   function pickChair(tableId: string, chair: string) {
+    // แท็บผังภาพรวมงาน (ไม่ได้กำลังย้ายใคร): เก้าอี้ว่าง = เลือกแขกนั่งเก้าอี้ตัวนี้
+    if (browse && !moveP) { if (!locked && onAddChair) { setFocus(tableId); onAddChair(tableId, chair) } return }
     if (locked || moving.length === 0) return
     if (moveP) { onPick([moveP.id], tableId, chair, true); setMoveOne(null); return }
     onPick(moving.map(p => p.id), tableId, chair)
+  }
+  /** การ์ดโต๊ะ "รวมโต๊ะ" → โหมดรวม (แตะโต๊ะทรงเดียวกันต่อได้หลายโต๊ะ จนกด "เสร็จ") */
+  function startMerge(id: string) {
+    if (locked || !onMerge) return
+    setMoveOne(null)
+    setSel(null)
+    setBoxN(null)
+    setMergeMsg(null)
+    setMergeBase(id)
+  }
+  function endMerge() {
+    setMergeBase(null)
+    setMergeMsg(null)
+  }
+  /** โหมดรวม: แตะโต๊ะ addId — รวมไม่ได้ (ต่างทรง/อยู่กลุ่มแล้ว/ไม่มีที่ว่างข้างโต๊ะ/ล็อกไว้) = บอกในแถบ ไม่บันทึก */
+  async function mergeWith(addId: string) {
+    if (!mergeBase || !layout || !onMerge || locked) return
+    if (mergeBusy.current) { setMergeMsg('กำลังบันทึกโต๊ะที่แตะก่อนหน้า — รอสักครู่แล้วแตะอีกครั้ง'); return }
+    const dry = mergeTables(layout, mergeBase, addId)
+    if ('error' in dry) { setMergeMsg(dry.error); return }
+    mergeBusy.current = true
+    setMergeMsg(null)
+    try {
+      const r = await onMerge(mergeBase, addId)
+      if (r === 'stop') endMerge()
+      else if (r === 'busy') setMergeMsg('กำลังบันทึกโต๊ะที่แตะก่อนหน้า — รอสักครู่แล้วแตะอีกครั้ง')
+    } finally {
+      mergeBusy.current = false
+    }
+  }
+  /** การ์ดของโต๊ะที่รวมอยู่: รหัสรวม + แต่ละโต๊ะในกลุ่ม (เรียงรหัส) */
+  function cardGroup(id: string): CardGroup | null {
+    const g = mergeOf.get(id)
+    if (!g) return null
+    const members = g.ids
+      .map(mid => { const ti = info.byId.get(mid); return ti ? { id: mid, code: ti.code, seats: ti.seats, seated: fills.get(mid)?.fill ?? 0 } : null })
+      .filter((x): x is CardGroup['members'][number] => !!x)
+      .sort((a, b) => compareTableCodes(a.code, b.code))
+    if (members.length < 2) return null
+    return { code: g.code, members, seated: members.reduce((s, m) => s + m.seated, 0), seats: members.reduce((s, m) => s + m.seats, 0) }
   }
   /** การ์ดโต๊ะ: ปุ่ม "ย้ายโต๊ะ" ของคนนี้ → แตะโต๊ะ/เก้าอี้ว่างปลายทาง */
   function startMove(id: string) {
@@ -309,8 +392,12 @@ export default function TablePicker({
     setFocus(id)
     setFly(n => n + 1)
   }
+  /** แตะเก้าอี้ว่างแล้วจัดได้: มีคนกำลังจัด/ย้าย หรือแท็บผังภาพรวมงาน (เลือกแขกนั่งเก้าอี้นั้น) */
+  const canSeat = moving.length > 0 || (browse && !!onAddChair)
   function onPick3d(hit: PickTarget | null) {
     if (!hit) { setSel(null); return }
+    // โหมดรวมโต๊ะ: แตะโต๊ะ/เก้าอี้ของโต๊ะไหนก็ได้ = รวมโต๊ะนั้น
+    if (mergeBase) { void mergeWith(hit.tableId); return }
     const t = info.byId.get(hit.tableId)
     if (!t) { setSel(null); return }
     if (hit.chair === null) {
@@ -330,13 +417,13 @@ export default function TablePicker({
       // 09/12/2569 บอส: "ต้องเลือกนั่งได้ตามจุดของเก้าอี้ด้วย" — โต๊ะไม่มีเลขที่นั่ง: แตะเก้าอี้ว่าง = จัดลงเก้าอี้นั้น
       //   (GuestsTab เปิดเลขที่นั่งให้โต๊ะนี้ก่อน — แขกเดิมได้เก้าอี้ตัวที่เห็นอยู่) ; เก้าอี้ที่ระบายว่ามีคน / งานล็อก = ดูข้อมูลโต๊ะ
       const shown = marks.get(hit.tableId)?.seats ?? []
-      if (locked || moving.length === 0 || shown.some(m => m.key === hit.chair)) focusTable(hit.tableId)
+      if (locked || !canSeat || shown.some(m => m.key === hit.chair)) focusTable(hit.tableId)
       else pickChair(hit.tableId, hit.chair)
       return
     }
     setFocus(hit.tableId)
     // เก้าอี้มีคนแล้ว (รวมเก้าอี้ของรายชื่อที่กำลังจัดเอง) / งานล็อก = แสดงการ์ดอย่างเดียว ไม่ย้ายใคร
-    if (seatsAt.get(hit.tableId)?.chairs.has(hit.chair) || locked || moving.length === 0) { setSel(hit); return }
+    if (seatsAt.get(hit.tableId)?.chairs.has(hit.chair) || locked || !canSeat) { setSel(hit); return }
     pickChair(hit.tableId, hit.chair)
   }
 
@@ -353,7 +440,7 @@ export default function TablePicker({
   )
 
   const selTable = sel ? info.byId.get(sel.tableId) : undefined
-  const card = mode === '3d' && sel && selTable ? (
+  const card = mode === '3d' && sel && selTable && !mergeBase ? (
     <PickCard
       sel={sel}
       t={selTable}
@@ -368,16 +455,21 @@ export default function TablePicker({
       locked={locked}
       kts={kts}
       mover={mover}
-      onTable={id => setSel({ tableId: id, chair: null })}
+      onTable={id => { setSel({ tableId: id, chair: null }); setFocus(id) }}
       onAssign={pick}
       onChair={pickChair}
       onRemove={removeParty}
       onMove={startMove}
       listAll={browse}
       addMode={browse && !moveP}
+      chairPick={browse && !moveP && !!onAddChair}
+      group={cardGroup(sel.tableId)}
+      onMergeStart={browse && onMerge && !locked && !moveP ? () => startMerge(sel.tableId) : undefined}
+      onSplit={browse && onSplit && !locked && !moveP && mergeOf.has(sel.tableId) ? () => onSplit(sel.tableId) : undefined}
       onClose={() => setSel(null)}
     />
   ) : null
+  const mergeHead = mergeBase ? layout?.items.find(t => t.id === mergeBase) : undefined
 
   const wrap = (children: JSX.Element): JSX.Element => (browse ? (
     <section aria-label="ผังแขกตามโต๊ะ" className="space-y-3">{children}</section>
@@ -448,6 +540,23 @@ export default function TablePicker({
         </div>
       )}
 
+      {mergeBase && (
+        <div className="alert-info flex flex-wrap items-center gap-2" role="status">
+          <Combine {...ICON_SM} />
+          <div className="min-w-0 flex-1 text-sm">
+            <p>
+              รวมโต๊ะ <span className="font-semibold">{mergeOf.get(mergeBase)?.code ?? info.byId.get(mergeBase)?.code ?? ''}</span>
+              {' '}— แตะ{SHAPE_TH[mergeHead?.shape ?? 'round']}ที่จะรวมได้เลย (ต้องเป็นทรงเดียวกัน · แตะต่อได้หลายโต๊ะ)
+            </p>
+            {mergeMsg && <p className="mt-0.5 font-semibold text-red-700">{mergeMsg}</p>}
+          </div>
+          <button type="button" className="btn-primary min-h-[44px] !px-3" onClick={endMerge}>
+            <Check {...ICON_SM} />
+            เสร็จ
+          </button>
+        </div>
+      )}
+
       {canGroup && single && !moveP && (
         <div role="group" aria-label="จัดใครบ้าง" className="grid grid-cols-1 gap-2 sm:grid-cols-2">
           <button type="button" className="choice !items-start text-left" aria-pressed={scope === 'one'} onClick={() => setScope('one')}>
@@ -502,7 +611,7 @@ export default function TablePicker({
         )}
       </div>
 
-      {browse && mode === '3d' && event && sizeGroups.length > 0 && (
+      {browse && mode === '3d' && event && sizeGroups.length > 0 && !mergeBase && (
         <SizeChips groups={sizeGroups} picked={boxGroup}
           onPick={n => { if (n === boxN) { setBoxN(null); return } setBoxN(n); setSel(null); setFocus(null); setBoxFly(f => f + 1) }}
           onTable={id => { setFocusGuest(null); focusTable(id) }}
@@ -557,7 +666,7 @@ export default function TablePicker({
               {wide && (
                 <aside aria-label="โต๊ะที่เลือก" className="relative min-h-0">
                   <div className="absolute inset-0 flex flex-col overflow-y-auto overscroll-contain rounded-xl border border-gray-200 bg-white px-3 py-2.5">
-                    {card ?? <SidePlaceholder mover={mover} locked={locked} browse={browse} />}
+                    {card ?? <SidePlaceholder mover={mover} locked={locked} browse={browse} merge={!!onMerge} />}
                     <div className="mt-auto border-t border-gray-200 pt-2.5">
                       <MapLegend searching={guestHits.length > 0} />
                     </div>
@@ -733,7 +842,7 @@ function sameCode(a: string, b: string): boolean {
 }
 
 /** แผงขวา (จอกว้าง) ตอนยังไม่ได้แตะโต๊ะ */
-function SidePlaceholder({ mover, locked, browse = false }: { mover: string; locked: boolean; browse?: boolean }) {
+function SidePlaceholder({ mover, locked, browse = false, merge = false }: { mover: string; locked: boolean; browse?: boolean; merge?: boolean }) {
   return (
     <div className="flex flex-col items-center gap-2 px-2 py-6 text-center text-sm text-gray-700">
       <MousePointerClick size={28} aria-hidden="true" className="text-gray-400" />
@@ -744,20 +853,39 @@ function SidePlaceholder({ mover, locked, browse = false }: { mover: string; loc
             ? <li>ในโต๊ะ: กด &quot;เพิ่มแขกเข้าโต๊ะนี้&quot; เพื่อเลือกแขกลงโต๊ะ</li>
             : <li>แตะเก้าอี้ว่าง = {mover ? `ให้ ${mover} ` : ''}นั่งที่นั่นทันที</li>}
           <li>ในโต๊ะ: เอาคนออก หรือกด &quot;ย้ายโต๊ะ&quot; แล้วแตะโต๊ะที่ต้องการ</li>
+          {browse && merge && <li>ในโต๊ะ: กด &quot;รวมโต๊ะ&quot; แล้วแตะโต๊ะทรงเดียวกันที่จะรวม (แยกกลับได้)</li>}
         </ul>
       )}
     </div>
   )
 }
 
-/** 10/12/2569 โต๊ะตามจำนวนคน (ที่นั่งที่ใช้ — เลขเดียวกับสี/การ์ดโต๊ะ) เรียงน้อย → มาก ; 0 = โต๊ะว่าง ; export ให้ชุดทดสอบ */
-export function tableSizeGroups(list: readonly TableInfo[], fills: ReadonlyMap<string, { fill: number }>): { n: number; tables: TableInfo[] }[] {
-  const m = new Map<number, TableInfo[]>()
+/** การ์ดจำนวนคน: 1 หน่วย = โต๊ะเดี่ยว หรือกลุ่มที่รวม (code = รหัสรวม, ids = ทุกโต๊ะในกลุ่ม) */
+export type SizeUnit = TableInfo & { ids?: readonly string[] }
+
+/**
+ * 10/12/2569 โต๊ะตามจำนวนคน (ที่นั่งที่ใช้ — เลขเดียวกับสี/การ์ดโต๊ะ) เรียงน้อย → มาก ; 0 = โต๊ะว่าง ; export ให้ชุดทดสอบ
+ * กลุ่มที่รวมกัน (fix-20) = 1 หน่วย นับคนรวมทั้งกลุ่ม (อยู่ตำแหน่งของโต๊ะแรกในรายการ)
+ */
+export function tableSizeGroups(
+  list: readonly TableInfo[], fills: ReadonlyMap<string, { fill: number }>, merged?: ReadonlyMap<string, MergeInfo>,
+): { n: number; tables: SizeUnit[] }[] {
+  const m = new Map<number, SizeUnit[]>()
+  const done = new Set<string>()
+  const used = (id: string): number => Math.max(0, fills.get(id)?.fill ?? 0)
   for (const t of list) {
-    const n = Math.max(0, fills.get(t.id)?.fill ?? 0)
+    if (done.has(t.id)) continue
+    const g = merged?.get(t.id)
+    let unit: SizeUnit = t
+    let n = used(t.id)
+    if (g && g.ids.length >= 2) {
+      g.ids.forEach(id => done.add(id))
+      n = g.ids.reduce((s, id) => s + used(id), 0)
+      unit = { ...t, code: g.code, ids: g.ids }
+    }
     const at = m.get(n)
-    if (at) at.push(t)
-    else m.set(n, [t])
+    if (at) at.push(unit)
+    else m.set(n, [unit])
   }
   return Array.from(m.entries()).sort((a, b) => a[0] - b[0]).map(([n, tables]) => ({ n, tables }))
 }
@@ -766,8 +894,8 @@ const sizeText = (n: number): string => (n === 0 ? 'โต๊ะว่าง' : 
 
 /** แถบการ์ดจำนวนคน (เลื่อนแนวนอน) + รหัสโต๊ะของการ์ดที่เลือก */
 function SizeChips({ groups, picked, onPick, onTable, onClear }: {
-  groups: readonly { n: number; tables: readonly TableInfo[] }[]
-  picked: { n: number; tables: readonly TableInfo[] } | null
+  groups: readonly { n: number; tables: readonly SizeUnit[] }[]
+  picked: { n: number; tables: readonly SizeUnit[] } | null
   onPick: (n: number) => void
   onTable: (id: string) => void
   onClear: () => void
@@ -847,7 +975,8 @@ const CARD_ACTION = 'sticky bottom-0 z-[1] -mx-3 -mb-2.5 bg-white px-3 pb-2.5 pt
  *   "ยังไม่เลือกที่นั่ง: ชื่อ (N ที่)" — เดิมไม่มีชื่อเลย ตารางขึ้น "ว่าง" ทุกตัวทั้งที่หัวการ์ดบอกว่ามีคนแล้ว
  */
 export function PickCard({
-  sel, t, fill, seated = fill, need, seats, item, movingIds, hits, current, locked, kts, mover = '', onTable, onAssign, onChair, onRemove, onMove, listAll = false, addMode = false, onClose,
+  sel, t, fill, seated = fill, need, seats, item, movingIds, hits, current, locked, kts, mover = '', onTable, onAssign, onChair, onRemove, onMove, listAll = false, addMode = false,
+  chairPick = false, group = null, onMergeStart, onSplit, onClose,
 }: {
   sel: PickTarget
   t: TableInfo
@@ -877,6 +1006,14 @@ export function PickCard({
   listAll?: boolean
   /** 10/12/2569 แท็บผังของงาน ไม่ได้กำลังย้ายใคร: ปุ่มล่าง = "เพิ่มแขกเข้าโต๊ะนี้" (onAssign → onAdd) ; เก้าอี้ว่างในตาราง = ดูอย่างเดียว */
   addMode?: boolean
+  /** 10/12/2569 addMode + แตะเก้าอี้ว่าง = เลือกแขกนั่งเก้าอี้ตัวนั้น (onChair) — ไม่ส่ง = ช่อง "ว่าง" ดูอย่างเดียว */
+  chairPick?: boolean
+  /** 10/12/2569 โต๊ะนี้รวมอยู่กับโต๊ะอื่น (fix-20): หัวการ์ด = รหัสรวม + ปุ่มเลือกดูแต่ละโต๊ะในกลุ่ม */
+  group?: CardGroup | null
+  /** 10/12/2569 ปุ่ม "รวมโต๊ะ" (ไม่ส่ง = ไม่มีปุ่ม) */
+  onMergeStart?: () => void
+  /** 10/12/2569 ปุ่ม "แยกโต๊ะ" (เฉพาะโต๊ะที่รวมอยู่) */
+  onSplit?: () => void
   onClose: () => void
 }) {
   const st = STATE_STYLE[fillKey(seated, t.seats)]
@@ -891,10 +1028,11 @@ export function PickCard({
     <div className="flex items-start gap-2">
       <div className="min-w-0 flex-1">
         <p className="text-base font-bold leading-snug text-gray-900">
-          โต๊ะ {t.code}
+          โต๊ะ {group ? group.code : t.code}
           {t.title ? <span className="ml-1.5 text-sm font-normal text-gray-600">{t.title}</span> : null}
         </p>
         <p className="text-xs">
+          {group && <span className="mr-1.5 font-semibold text-gray-800">โต๊ะ {t.code}</span>}
           <span className="font-semibold tabular-nums" style={{ color: st.text }}>{seated}/{t.seats}</span>
           <span className={clsx('ml-1.5', s.short > 0 && !current ? 'font-semibold text-red-700' : 'text-gray-600')}>{s.text}</span>
         </p>
@@ -904,6 +1042,39 @@ export function PickCard({
       </button>
     </div>
   )
+
+  // 10/12/2569 กลุ่มที่รวม: เลือกดูทีละโต๊ะ (แขก/เลขที่นั่งแยกตามโต๊ะจริง) ; ปุ่มรวม/แยกโต๊ะ
+  const groupBar = group ? (
+    <div className="space-y-1.5">
+      <p className="text-xs text-gray-700">
+        รวม {group.members.length} โต๊ะ · ใช้ <span className="font-semibold tabular-nums">{group.seated}/{group.seats}</span> ที่นั่ง — แตะเพื่อดูแต่ละโต๊ะ
+      </p>
+      <div role="group" aria-label={`โต๊ะในกลุ่ม ${group.code}`} className="flex flex-wrap gap-1.5">
+        {group.members.map(m => (
+          <button key={m.id} type="button" className="chip-toggle !gap-1.5 !px-3 tabular-nums" aria-pressed={m.id === t.id} onClick={() => onTable(m.id)}>
+            <span className="font-bold">{m.code}</span>
+            <span className="text-xs opacity-80">{m.seated}/{m.seats}</span>
+          </button>
+        ))}
+      </div>
+    </div>
+  ) : null
+  const tools = !locked && (onMergeStart || onSplit) ? (
+    <div className="flex flex-wrap gap-1.5">
+      {onMergeStart && (
+        <button type="button" className="btn-secondary min-h-[44px] !px-3" onClick={onMergeStart}>
+          <Combine {...ICON_SM} />
+          {group ? 'รวมโต๊ะเพิ่ม' : 'รวมโต๊ะ'}
+        </button>
+      )}
+      {onSplit && (
+        <button type="button" className="btn-secondary min-h-[44px] !px-3" onClick={onSplit}>
+          <Split {...ICON_SM} />
+          แยกโต๊ะ
+        </button>
+      )}
+    </div>
+  ) : null
 
   // เก้าอี้ที่แตะ (มีคนแล้ว / งานล็อก)
   if (sel.chair !== null && item) {
@@ -934,6 +1105,11 @@ export function PickCard({
               ให้ {mover} นั่งที่นั่ง {label}
             </button>
           )}
+          {!who && !locked && !mover && chairPick && (
+            <button type="button" className="btn-primary w-full" onClick={() => onChair(t.id, sel.chair as string)}>
+              เลือกแขกนั่งที่นั่ง {label}
+            </button>
+          )}
           <button type="button" className="btn-secondary w-full" onClick={() => onTable(t.id)}>ดูทั้งโต๊ะ</button>
         </div>
       </div>
@@ -950,6 +1126,8 @@ export function PickCard({
   return (
     <div className="space-y-2">
       {head}
+      {groupBar}
+      {tools}
       {order.length > 0 ? (
         <ul aria-label={`ที่นั่งโต๊ะ ${t.code}`} className="grid grid-cols-3 gap-1.5 sm:grid-cols-5">
           {order.map(k => {
@@ -967,8 +1145,8 @@ export function PickCard({
             }
             return (
               <li key={k}>
-                <button type="button" disabled={locked || addMode} onClick={() => onChair(t.id, k)}
-                  aria-label={addMode ? `ที่นั่ง ${label} ว่าง` : `ที่นั่ง ${label} ว่าง · จัดลงที่นั่งนี้`}
+                <button type="button" disabled={locked || (addMode && !chairPick)} onClick={() => onChair(t.id, k)}
+                  aria-label={addMode ? (chairPick ? `ที่นั่ง ${label} ว่าง · เลือกแขกนั่งที่นี่` : `ที่นั่ง ${label} ว่าง`) : `ที่นั่ง ${label} ว่าง · จัดลงที่นั่งนี้`}
                   className="flex min-h-[44px] w-full min-w-0 items-center gap-1 rounded-lg border border-dashed bg-white px-2 py-1 text-left text-xs disabled:cursor-not-allowed disabled:opacity-60"
                   style={{ borderColor: PICK_COLOR_UI, color: PICK_COLOR_UI }}>
                   <span className="shrink-0 font-bold tabular-nums">{label}</span>

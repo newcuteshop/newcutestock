@@ -6,12 +6,14 @@
 //   ฐานข้อมูลถามก่อนเหมือนหน้าผังของงาน (unassign_required / seat_clear_required) → กล่องยืนยันเดียวกัน → ส่ง unassign_removed: true
 //   การผูกย้ายไปงานอื่นได้โดยเวอร์ชันผังนี้ไม่ขยับ (ใช้ผังสถานที่/สร้างงานจากเครื่องอื่น) → ก่อนเปิดกล่องยืนยัน อ่านงานที่ผูกอยู่ใหม่
 //   (กล่องต้องบอกชื่องานที่ถูกต้อง ; อ่านไม่ได้ = ใช้ข้อความจากฐานข้อมูลซึ่งบอกชื่องานไว้แล้ว) และอ่านใหม่ทุกครั้งที่กลับมาที่แท็บนี้
+// 10/12/2569 รวมโต๊ะ (fix-20): บันทึกผังที่มีโต๊ะรวมกัน แต่ผังที่ฐานข้อมูลส่งกลับไม่มีการรวม = ยังไม่ได้รัน fix-20 → แถบเตือน
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
 import { AlertTriangle, ArrowLeft, ExternalLink, Link2, MapPin, Pencil } from 'lucide-react'
 import { ICON_SM } from '@/components/theme/icons'
 import { createClient } from '@/lib/supabase/client'
-import { parseSeatVenue, type LayoutDoc, type SeatVenue } from '@/lib/seating'
+import { mergeGroups, parseSeatVenue, type LayoutDoc, type SeatVenue } from '@/lib/seating'
+import { FIX20_TEXT } from '@/lib/seatingMerge'
 import { isVersionConflictText, seatClearRequired, seatErrorText, seatRpc, unassignChairs, unassignRequired } from '@/components/seating/rpc'
 import { briefText } from '@/components/seating/editor/ApplyVenueDialog'
 import Editor, { type LayoutRev, type LayoutSaveFn, type LayoutSaveResult } from '@/components/seating/editor/Editor'
@@ -27,6 +29,8 @@ export default function VenueEditorClient({ venue: initial }: { venue: SeatVenue
   const [editInfo, setEditInfo] = useState(false)
   // ข้อความจากฐานข้อมูลตอนถามยืนยัน (บอกชื่องานที่ผูกอยู่จริง) — ใช้เมื่ออ่านงานที่ผูกใหม่ไม่ได้
   const [hintNote, setHintNote] = useState<string | null>(null)
+  // ฐานข้อมูลทิ้งการรวมโต๊ะตอนบันทึก (ยังไม่ได้รัน fix-20)
+  const [mergeWarn, setMergeWarn] = useState(false)
   const id = venue.id
 
   const fetchFresh = useCallback(async (): Promise<SeatVenue | { error: string }> => {
@@ -57,6 +61,13 @@ export default function VenueEditorClient({ venue: initial }: { venue: SeatVenue
         setVenue(fresh)
         return { status: 'ok', rev: fresh.updated_at, savedAt: fresh.updated_at }
       }
+      // บันทึกแล้วแต่ฐานข้อมูลทิ้งการรวมโต๊ะ (ยังไม่ได้รัน fix-20) = บันทึกสำเร็จ + แถบเตือน (ไม่ใช่ "ผังถูกแก้จากเครื่องอื่น")
+      const noMerge = (d: LayoutDoc): LayoutDoc => ({ ...d, items: d.items.map(i => { if (!i.merge) return i; const c = { ...i }; delete c.merge; return c }) })
+      if (mergeGroups(doc.items).size > 0 && mergeGroups(fresh.layout.items).size === 0 && layoutHash(noMerge(fresh.layout)) === layoutHash(noMerge(doc))) {
+        setVenue(fresh)
+        setMergeWarn(true)
+        return { status: 'ok', rev: fresh.updated_at, savedAt: fresh.updated_at }
+      }
       if (fresh.updated_at === rev) return { status: 'error', message: 'บันทึกผังไม่สำเร็จ (อินเทอร์เน็ตขัดข้อง) — แตะเพื่อลองใหม่' }
       return { status: 'conflict' }
     }
@@ -65,6 +76,7 @@ export default function VenueEditorClient({ venue: initial }: { venue: SeatVenue
       const v = parseSeatVenue(res.data)
       if (!v) return verify()
       setHintNote(null)
+      setMergeWarn(mergeGroups(doc.items).size > 0 && mergeGroups(v.layout.items).size === 0)
       setVenue(v)
       return { status: 'ok', rev: v.updated_at, savedAt: v.updated_at }
     }
@@ -132,6 +144,16 @@ export default function VenueEditorClient({ venue: initial }: { venue: SeatVenue
             <p className="font-semibold">{SEED_BANNER}</p>
             {venue.note && <p className="mt-1 whitespace-pre-line break-words">{venue.note}</p>}
           </div>
+        </div>
+      )}
+
+      {mergeWarn && (
+        <div className="alert-warn" role="alert">
+          <AlertTriangle {...ICON_SM} />
+          <p className="min-w-0 text-sm">
+            <span className="font-semibold">{FIX20_TEXT}</span>
+            {' '}— ตำแหน่งโต๊ะบันทึกแล้ว แต่การรวมยังไม่ถูกเก็บ (โหลดหน้าใหม่แล้วจะไม่เห็นการรวม) · กดย้อนกลับเพื่อคืนตำแหน่งเดิม แล้วรวมใหม่หลังรันไฟล์
+          </p>
         </div>
       )}
 

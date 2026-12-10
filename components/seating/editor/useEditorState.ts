@@ -4,7 +4,7 @@
 // ลากของ = commit ครั้งเดียวตอนปล่อย (ระหว่างลากแสดงผลชั่วคราวในผืนผ้าใบ ไม่ผ่านที่นี่)
 // reset = โหลดผังใหม่ทั้งชุด (ผังล่าสุดจากเครื่องอื่น) — ล้างประวัติ
 import { useCallback, useMemo, useReducer } from 'react'
-import type { LayoutDoc } from '@/lib/seating'
+import { syncMerges, type LayoutDoc } from '@/lib/seating'
 import { syncDocSeatNo } from '@/lib/seatingChairs'
 
 export const HISTORY_CAP = 200
@@ -34,7 +34,10 @@ function reducer(s: EdState, a: Action): EdState {
   switch (a.type) {
     case 'commit': {
       // fix-14: เลขที่นั่งตามรูปทรง/จำนวนที่นั่ง/รูปแบบล่าสุด (ไม่มีอะไรเปลี่ยน = ผังเดิม)
-      const doc = syncDocSeatNo(a.doc)
+      // fix-20: กลุ่มรวมโต๊ะถูกต้องเสมอ (ลบ/เปลี่ยนทรง/เปลี่ยนเลขโต๊ะ → เลิกรวม/รหัสรวมใหม่ ; ไม่ขยับโต๊ะ)
+      const d1 = syncDocSeatNo(a.doc)
+      const mItems = syncMerges(d1.items)
+      const doc = mItems === d1.items ? d1 : { ...d1, items: mItems }
       if (doc === s.doc) return a.sel ? { ...s, sel: keepSel(a.sel, s.doc) } : s
       const past = s.past.length >= HISTORY_CAP ? [...s.past.slice(1), s.doc] : [...s.past, s.doc]
       return { doc, sel: keepSel(a.sel ?? s.sel, doc), past, future: [] }

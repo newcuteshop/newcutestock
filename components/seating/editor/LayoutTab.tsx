@@ -6,17 +6,21 @@
 //   + "ผังที่อยู่เมนูงานทั้งหมด จะไว้ใช้ดูภาพรวมงานทั้งหมดที่มีรายชื่อแขก แล้วกดเข้าไปตามโต๊ะก็สามารถย้าย หรือเพิ่มแขกเข้าโต๊ะได้เลย"
 // - ผัง 3 มิติตัวเดียวกับหน้าต่างเลือกโต๊ะ (TablePicker browse): ค้นชื่อแขก · สีโต๊ะตามความเต็ม · ป้าย "เลข ชื่อ" / "เสริม ชื่อ"
 //   แตะโต๊ะ = รายชื่อทุกคน + เลขที่นั่ง + เอาออก/ย้ายโต๊ะ ; "เพิ่มแขกเข้าโต๊ะนี้" = TableGuestsDialog (ตัวเดียวกับหน้าจัดที่นั่ง)
+//   10/12/2569 บอส: "โต๊ะต้องทำให้จัดแขกนั่งตามตำแหน่งได้ โดยการกดตามเก้าอี้ได้เลย" — แตะเก้าอี้ว่าง = TableGuestsDialog แบบเลือกแขกนั่งเก้าอี้นั้น
+//   → ปิดหน้าต่าง แล้ว runAssign(ids, โต๊ะ, เก้าอี้) (ตัวเดียวกับแตะเก้าอี้ตอนย้ายแขก ; โต๊ะยังไม่มีเลข = เปิดเลขที่นั่งให้ก่อน ; แถบแจ้งมีย้อนกลับ)
 //   จัด/ย้าย/เอาออก = useRunAssign (ทางเดียวกับแท็บแขก: ถามก่อนจัดเกิน · แถบแจ้ง "ย้อนกลับ" · เลือกที่นั่ง)
 // - แก้ผัง (เพิ่ม/ลบ/ย้ายโต๊ะ วัตถุ) = เมนู "ผังสถานที่" เท่านั้น — แถบ LayoutLinkBar มีปุ่มไปหน้านั้น
 //   งานไม่ได้ผูก: ผู้จัดการ "ใช้ผังสถานที่ + ผูกไว้" (ApplyVenueDialog เดิม — โต๊ะที่หายไปแต่มีแขก ถามก่อน)
 //   (แตะเก้าอี้ว่างของโต๊ะที่ยังไม่มีเลขที่นั่งตอนย้าย = เปิดเลขที่นั่งให้โต๊ะนั้นก่อน — เหมือนแท็บแขก ไม่ใช่การแก้ผัง)
 // - แท็บนี้แสดงอยู่ → อัปเดตข้อมูลทุก 60 วินาที ; งานเก็บถาวร/ลบข้อมูลส่วนตัวแล้ว → ผังแบบเดิม (ดูอย่างเดียว)
+// - 10/12/2569 บอส: "เพิ่มปุ่มรวมโต๊ะด้วย ... หมายเลขโต๊ะก็จะขึ้นว่า c22,c23 แล้วสามารถกดแยกโต๊ะได้อีกครั้ง"
+//   การ์ดโต๊ะ: "รวมโต๊ะ" แล้วแตะโต๊ะทรงเดียวกัน (หลายโต๊ะได้) / "แยกโต๊ะ" = useMergeTables (บันทึกผังของงาน → ผังสถานที่ที่ผูกเปลี่ยนตาม)
 // - สร้างงานใหม่แล้วมีงานอื่นถูกเลิกผูก → ฟอร์มสร้างงานฝากข้อความไว้ (sessionStorage, ไม่ใส่ใน URL) แสดงครั้งเดียวที่นี่
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Info, Lock, X } from 'lucide-react'
 import { ICON_SM } from '@/components/theme/icons'
 import { coupleTitle, seatLinkFlashKey, tablesOf, type SeatParty } from '@/lib/seating'
-import { formatSeatLabels } from '@/lib/seatingChairs'
+import { formatSeatLabels, hasSeatNumbers, seatLabel } from '@/lib/seatingChairs'
 import { byFileOrder } from '@/lib/seatingSearch'
 import { useSeatEvent } from '@/components/seating/store/EventStore'
 import LayoutSvg from '@/components/seating/map/LayoutSvg'
@@ -36,6 +40,7 @@ import { useSeatAssign, type Notify } from '@/components/seating/guests/useAssig
 import { useRunAssign } from '@/components/seating/guests/useRunAssign'
 import ApplyVenueDialog, { briefText } from './ApplyVenueDialog'
 import LayoutLinkBar from './LayoutLinkBar'
+import { useMergeTables } from './useMergeTables'
 
 const NO_IDS: readonly string[] = []
 const noop = (): void => {}
@@ -97,11 +102,13 @@ export default function LayoutTab(props: { active: boolean }): JSX.Element {
     assign, info, codes, setToast,
     onSeat: (tableId, partyId) => setChairFor({ tableId, partyId }),
   })
+  const { onMerge, onSplit } = useMergeTables(setToast)
 
   // หน้าต่าง "เพิ่มแขกเข้าโต๊ะนี้" — ข้อมูลโต๊ะคิดใหม่ทุกครั้งที่ข้อมูลเปลี่ยน
-  const [addFor, setAddFor] = useState<string | null>(null)
+  // chair = แตะเก้าอี้ว่าง (เลือกแขกนั่งเก้าอี้ตัวนี้)
+  const [addFor, setAddFor] = useState<{ tableId: string; chair?: string } | null>(null)
   const addTable: TableCardData | null = useMemo(() => {
-    const o = addFor ? options.find(x => x.id === addFor) : undefined
+    const o = addFor ? options.find(x => x.id === addFor.tableId) : undefined
     if (!o) return null
     return { ...o, role: roles.get(o.id), parties: byTable.get(o.id) ?? [], item: tableItemOf(event?.layout, o.id), zone: info.byId.get(o.id) }
   }, [addFor, options, roles, byTable, event?.layout, info])
@@ -160,7 +167,10 @@ export default function LayoutTab(props: { active: boolean }): JSX.Element {
         info={info}
         onPick={(ids, tableId, startChair) => void runAssign(ids, tableId, startChair)}
         onRemove={id => void runAssign([id], null)}
-        onAdd={setAddFor}
+        onAdd={tableId => setAddFor({ tableId })}
+        onAddChair={(tableId, chair) => setAddFor({ tableId, chair })}
+        onMerge={onMerge}
+        onSplit={id => void onSplit(id)}
         notice={action}
         onClose={noop}
       />
@@ -174,6 +184,12 @@ export default function LayoutTab(props: { active: boolean }): JSX.Element {
           onMove={move}
           onSeatChart={(tableId, n) => setChairFor({ tableId, notify: n })}
           onClose={() => setAddFor(null)}
+          chair={addFor?.chair ? { key: addFor.chair, label: hasSeatNumbers(addTable.item) ? seatLabel(addTable.item, addFor.chair) ?? '' : '' } : undefined}
+          onChairPick={ids => {
+            const f = addFor
+            setAddFor(null)
+            if (f?.chair) void runAssign(ids, f.tableId, f.chair)
+          }}
         />
       )}
       {chairFor && (

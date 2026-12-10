@@ -652,7 +652,7 @@ export function createEngine(o: EngineOpts): Engine {
     const tint = new Map(m.tables.map(t => [t.i, t]))
     for (const l of LB) {
       if (l.spec.kind !== 'code') continue
-      const t = tint.get(l.spec.i)
+      const t = l.spec.merged ? undefined : tint.get(l.spec.i) // โต๊ะที่รวมกัน = สีกลาง (ดูความเต็มในการ์ดโต๊ะ)
       l.el.style.background = t ? t.fill : ''
       l.el.style.borderColor = t ? t.rim : ''
       l.el.style.color = t?.ink ?? '' // 09/12/2569 โต๊ะเต็ม/เกิน = พื้นแดง ตัวขาว

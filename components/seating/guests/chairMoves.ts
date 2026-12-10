@@ -100,8 +100,11 @@ export function withChairsFrom(
   let pick = suggestChairsFrom(item, taken, startKey, sum(list))
   if (pick.length < sum(list)) {
     // ว่างไม่พอ: คนที่นั่งโต๊ะนี้อยู่แล้วคงเก้าอี้เดิม (กันเก้าอี้ของเขาไว้) → แบ่งที่เหลือให้คนที่ย้ายเข้าใหม่
+    //   10/12/2569 จัดกลุ่มเดียวที่นั่งโต๊ะนี้อยู่แล้ว ("นั่งที่นี่") = ไม่มีใครต้องกันให้ → ได้เก้าอี้ที่แตะ + เก้าอี้เดิมของเขา
+    //   (ว่างไม่พอ suggestChairsFrom คืนเก้าอี้ว่างทุกตัวรวมของเขาเอง — ได้ไม่น้อยกว่าที่มีอยู่)
     const stay = incoming.filter(m => here(m) && needOf(m) > 0)
-    if (stay.length > 0) {
+    const alone = stay.length === 1 && incoming.every(m => here(m))
+    if (stay.length > 0 && !alone) {
       for (const m of stay) {
         const p = byId.get(m.party_id)
         if (p) for (const k of partyChairs(item, p, kidsTakeSeat)) taken.add(k)

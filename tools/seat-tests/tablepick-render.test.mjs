@@ -109,6 +109,40 @@ export default async function (t) {
     t.ok(!/[A-Za-z]{3,}/.test(v.replace(/LINE|A210|A21|B3/g, '')), 'ข้อความภาษาไทยเท่านั้น')
   })
 
+  t.test('10/12/2569 แตะเก้าอี้ว่าง (ผังภาพรวมงาน): หน้าต่าง "เลือกแขกนั่งที่นั่ง N" + ปุ่ม "นั่งที่นี่" ของคนที่นั่งโต๊ะนี้ ; ไม่ส่งเก้าอี้ = แบบเดิม', async () => {
+    const html = await view({ chair: { key: 'r3', label: '3' }, onChairPick() {} })
+    const v = text(html)
+    t.ok(v.includes('โต๊ะ A21 · ที่นั่ง 3'), 'หัว = โต๊ะ + ที่นั่งที่แตะ')
+    t.ok(v.includes('เลือกแขกนั่งที่นั่ง 3'), 'หัวข้อเลือกแขก')
+    t.eq((html.match(/aria-label="ให้ [^"]+ นั่งที่นั่ง 3"/g) ?? []).length, 2, 'คนที่นั่งโต๊ะนี้อยู่แล้ว = ปุ่ม "นั่งที่นี่" ทุกกลุ่ม')
+    t.ok(v.includes('ให้นั่งที่นั่ง 3') && !v.includes('จัดลงโต๊ะนี้'), 'ปุ่มล่าง = "ให้นั่งที่นั่ง 3"')
+    const plain = text(await view({ chair: { key: 'r3', label: '' }, onChairPick() {} }))
+    t.ok(plain.includes('โต๊ะ A21 · เก้าอี้ที่แตะ') && plain.includes('ให้นั่งเก้าอี้ที่แตะ'), 'โต๊ะยังไม่มีเลข = "เก้าอี้ที่แตะ"')
+    const old = text(await view())
+    t.ok(!old.includes('นั่งที่นี่') && old.includes('จัดลงโต๊ะนี้') && !old.includes('· ที่นั่ง'), 'ไม่ส่งเก้าอี้ = เหมือนเดิม')
+    const lock = text(await view({ locked: true, chair: { key: 'r3', label: '3' }, onChairPick() {} }))
+    t.ok(!lock.includes('นั่งที่นี่') && !lock.includes('ให้นั่ง'), 'งานล็อก = ไม่มีปุ่มจัด')
+    const src = t.readText('components/seating/guests/TableGuestsDialog.tsx')
+    t.ok(/if \(chairMode\) \{\s+if \(ids\.length > 0 && !busyRef\.current && !locked && !chairTakenBy\) onChairPick\?\.\(ids\)\s+return/.test(src), 'กดปุ่ม = ส่งรายชื่อให้ผู้เรียกจัดลงเก้าอี้นั้น')
+  })
+
+  t.test('10/12/2569 แตะเก้าอี้: มีคนนั่งตัวนั้นแล้วระหว่างเปิดหน้าต่าง = เตือน + กดจัดไม่ได้ ; กลุ่มที่ไม่ใช้ที่นั่ง = ไม่มีปุ่ม "นั่งที่นี่"', async () => {
+    const CH = await t.load('lib/seatingChairs.ts')
+    const nItem = { ...item, seatno: CH.defaultSeatNo(item) }
+    const keys = CH.perimeterKeys(nItem)
+    const sitA = { ...seated[0], chairs: [keys[0], keys[1]] }
+    const decl = { ...seated[1], rsvp: 'no' }
+    const nTable = { ...table, item: nItem, parties: [sitA, decl] }
+    const lab = CH.seatLabel(nItem, keys[0])
+    const html = await view({ table: nTable, chair: { key: keys[0], label: lab }, onChairPick() {} })
+    const v = text(html)
+    t.ok(v.includes(`ที่นั่ง ${lab}เพิ่งมี ${sitA.name} นั่งแล้ว`), 'เตือนว่าเก้าอี้มีคนนั่งแล้ว')
+    t.ok(/<button[^>]*disabled=""[^>]*>[^<]*ให้นั่งที่นั่ง/.test(html) || /disabled=""[^>]*>(<[^>]+>)*ให้นั่งที่นั่ง/.test(html), 'ปุ่ม "ให้นั่ง…" กดไม่ได้')
+    t.eq((html.match(/aria-label="ให้ [^"]+ นั่งที่นั่ง/g) ?? []).length, 1, 'ตอบไม่มา = ไม่มีปุ่ม "นั่งที่นี่" (เหลือ 1 กลุ่ม)')
+    const free = text(await view({ table: nTable, chair: { key: keys[5], label: CH.seatLabel(nItem, keys[5]) }, onChairPick() {} }))
+    t.ok(!free.includes('นั่งแล้ว — ปิดหน้าต่างนี้'), 'เก้าอี้ว่าง = ไม่เตือน')
+  })
+
   t.test('งานล็อก = ดูอย่างเดียว (ไม่มีเพิ่ม/เอาออก)', async () => {
     const v = text(await view({ locked: true }))
     t.ok(v.includes('ดูรายชื่อได้อย่างเดียว'), 'แจ้งว่าล็อก')

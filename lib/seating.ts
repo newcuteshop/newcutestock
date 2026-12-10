@@ -49,7 +49,16 @@ export interface LayoutItem {
   shape?: SeatTableShape; role?: SeatTableRole; prefix?: string; num?: number
   name?: string; name_en?: string; seats?: number; stoves?: number; hint?: string; hint_en?: string
   seatno?: SeatNo
+  /** รวมโต๊ะ (supabase-fix-20) — ไม่มี = โต๊ะเดี่ยว */
+  merge?: TableMerge
 }
+/**
+ * รวมโต๊ะ (supabase-fix-20, บอส 10/12/2569): โต๊ะแต่ละตัวยังเป็นชิ้นของตัวเอง (แขก/เก้าอี้/เลขที่นั่งไม่เปลี่ยน)
+ *   g = กลุ่ม (id โต๊ะหลัก) ; ox/oy/orot = ตำแหน่งก่อนรวม (แยกโต๊ะ = กลับที่เดิม) ; code = รหัสที่แสดง เช่น "C22,C23"
+ */
+export interface TableMerge { g: string; ox: number; oy: number; orot: number; code: string }
+/** รหัสโต๊ะที่รวมยาวสุด (ตรงกับฐานข้อมูล fix-20) */
+export const MERGE_CODE_MAX = 60
 export interface LayoutBg { path: string; x: number; y: number; w: number; h: number; opacity: number; locked: boolean }
 export interface LayoutDoc { v: 1; room: { w: number; d: number }; grid: number; view_rot: 0 | 90 | 180 | 270; bg: LayoutBg | null; items: LayoutItem[] }
 
@@ -365,6 +374,21 @@ function optText(o: Record<string, unknown>, key: string, max: number): string |
   return s.trim() === '' ? undefined : s.slice(0, max)
 }
 
+/** อ่านข้อมูลรวมโต๊ะ (fix-20) — ผิดรูปแบบ = null (ถือเป็นโต๊ะเดี่ยว) */
+function parseMerge(v: unknown): TableMerge | null {
+  const o = asObj(v)
+  if (!o) return null
+  const g = str(o.g).trim().toLowerCase()
+  if (!SEAT_ITEM_ID_RE.test(g)) return null
+  const ox = numOr(o.ox, NaN)
+  const oy = numOr(o.oy, NaN)
+  const orot = o.orot === undefined || o.orot === null ? 0 : numOr(o.orot, NaN)
+  if (![ox, oy, orot].every(Number.isFinite) || Math.abs(ox) > 1000 || Math.abs(oy) > 1000) return null
+  const code = typeof o.code === 'string' ? o.code.trim() : ''
+  if (!code || textLen(code) > MERGE_CODE_MAX) return null
+  return { g, ox: round3(ox), oy: round3(oy), orot: normRot(orot), code }
+}
+
 /** อ่านของ 1 ชิ้น (ตัวอ่านแบบยอมให้ผ่าน — เติมค่าเริ่มต้น/ตัดให้อยู่ในช่วง) ; id/ชนิดผิด หรือพิกัดไม่ใช่ตัวเลข → null */
 function parseItem(raw: unknown): LayoutItem | null {
   const o = asObj(raw)
@@ -416,6 +440,8 @@ function parseItem(raw: unknown): LayoutItem | null {
     if (hintEn !== undefined) it.hint_en = hintEn
     const seatno = parseSeatNo(o.seatno)
     if (seatno) it.seatno = seatno
+    const merge = parseMerge(o.merge)
+    if (merge) it.merge = merge
   }
   return it
 }
@@ -448,6 +474,7 @@ export function parseLayoutDoc(raw: unknown): LayoutDoc {
     doc.items.push(it)
     if (doc.items.length >= LAYOUT_LIMITS.maxItems) break
   }
+  doc.items = syncMerges(doc.items)
   return doc
 }
 
@@ -644,6 +671,11 @@ export function normalizeLayout(input: unknown): { doc: LayoutDoc; errors: strin
         if (prev !== undefined) errors.push(`เลขโต๊ะ ${code} ซ้ำกัน`)
         else codes.set(code.toLowerCase(), i)
       }
+      if (io.merge !== undefined && io.merge !== null) {
+        const merge = parseMerge(io.merge)
+        if (merge) it.merge = merge
+        else errors.push(`${tag}: ข้อมูลการรวมโต๊ะไม่ถูกต้อง`)
+      }
     }
     items.push(it)
   })
@@ -653,7 +685,7 @@ export function normalizeLayout(input: unknown): { doc: LayoutDoc; errors: strin
     grid: Number.isFinite(gridRaw) ? round3(clamp(gridRaw, 0.1, 5)) : 0.5,
     view_rot: (VIEW_ROTS as readonly number[]).includes(vr) ? (vr as 0 | 90 | 180 | 270) : 0,
     bg,
-    items,
+    items: syncMerges(items),
   }
   if (utf8Bytes(JSON.stringify(doc)) > LAYOUT_MAX_BYTES) errors.push('ผังใหญ่เกินไป — ลดจำนวนของหรือข้อความในผัง')
   // ข้อผิดพลาดซ้ำ (เช่นเลขโต๊ะซ้ำหลายคู่) แสดงครั้งเดียว
@@ -679,6 +711,103 @@ export function tableCode(item: TableLike): string {
   if (typeof item.code === 'string' && item.code) return item.code
   if (typeof item.num === 'number' && Number.isFinite(item.num)) return `${item.prefix ?? ''}${item.num}`
   return (item.name ?? '').trim()
+}
+
+// ---------------------------------------------------------------------------
+// รวมโต๊ะ (supabase-fix-20) — ตัวช่วยที่ไม่ต้องใช้รูปทรงเก้าอี้ (ย้ายโต๊ะมาต่อกัน/แยก อยู่ที่ lib/seatingMerge.ts)
+// ---------------------------------------------------------------------------
+/** เรียงรหัสโต๊ะแบบคน (C2 ก่อน C10) */
+export function compareTableCodes(a: string, b: string): number {
+  return a.localeCompare(b, 'th', { numeric: true, sensitivity: 'base' }) || (a < b ? -1 : a > b ? 1 : 0)
+}
+
+/** ความยาวข้อความแบบนับตัวอักษรจริง (อีโมจิ = 1 ตัว เหมือน char_length ของฐานข้อมูล) */
+export function textLen(s: string): number {
+  return Array.from(s).length
+}
+
+/** รหัสรวมของกลุ่ม เช่น "C22,C23" (เรียงแบบคน) — ยาวเกิน MERGE_CODE_MAX ตัดท้ายเป็น "…" (ตัดทีละตัวอักษรจริง ไม่ผ่าอีโมจิ) */
+export function mergeCodeOf(list: readonly TableLike[]): string {
+  const joined = list.map(t => tableCode(t) || '?').sort(compareTableCodes).join(',')
+  const cps = Array.from(joined)
+  return cps.length <= MERGE_CODE_MAX ? joined : `${cps.slice(0, MERGE_CODE_MAX - 1).join('')}…`
+}
+
+/** รหัสโต๊ะที่แสดงบนผังภาพรวม/ผังสถานที่: โต๊ะที่รวมกัน = "C22,C23" ; โต๊ะเดี่ยว = รหัสของตัวเอง */
+export function displayCode(item: TableLike & { merge?: TableMerge }): string {
+  return item.merge?.code || tableCode(item)
+}
+
+/** กลุ่มโต๊ะที่รวมกัน: id กลุ่ม → โต๊ะในกลุ่ม (ตามลำดับในผัง) — เฉพาะกลุ่มที่มี ≥ 2 ตัว */
+export function mergeGroups(items: readonly LayoutItem[]): Map<string, LayoutItem[]> {
+  const m = new Map<string, LayoutItem[]>()
+  for (const it of items) {
+    if (it.type !== 'table' || !it.merge) continue
+    const a = m.get(it.merge.g)
+    if (a) a.push(it)
+    else m.set(it.merge.g, [it])
+  }
+  for (const [g, a] of Array.from(m.entries())) if (a.length < 2) m.delete(g)
+  return m
+}
+
+/** โต๊ะทั้งกลุ่มของโต๊ะนี้ (ไม่ได้รวม = [ตัวเอง]) */
+export function mergeGroupOf(items: readonly LayoutItem[], id: string): LayoutItem[] {
+  const it = items.find(x => x.id === id)
+  if (!it) return []
+  if (it.type !== 'table' || !it.merge) return [it]
+  const g = it.merge.g
+  const list = items.filter(x => x.type === 'table' && x.merge?.g === g)
+  return list.length >= 2 ? list : [it]
+}
+
+/**
+ * ทำกลุ่มรวมโต๊ะให้ถูกต้องเสมอ (เรียกทุกครั้งที่อ่าน/ตรวจผัง) — ไม่ขยับตำแหน่งโต๊ะ
+ *   รูปทรงปนกัน (เปลี่ยนทรงโต๊ะหนึ่งตัว) = เฉพาะตัวที่ต่างทรงหลุดจากกลุ่ม (ทรงที่มีมากสุดอยู่ต่อ ; เท่ากัน = ทรงของโต๊ะหลัก)
+ *   เหลือตัวเดียว = เลิกรวม ; โต๊ะหลักหายไป/หลุด = ใช้ตัวแรกในผังเป็นโต๊ะหลัก ; รหัสรวมคำนวณใหม่จากเลขโต๊ะปัจจุบัน
+ *   ไม่มีอะไรเปลี่ยน = คืน array เดิม
+ */
+export function syncMerges(items: LayoutItem[]): LayoutItem[] {
+  const groups = new Map<string, LayoutItem[]>()
+  let stray = false
+  for (const it of items) {
+    if (!it.merge) continue
+    if (it.type !== 'table') { stray = true; continue }
+    const a = groups.get(it.merge.g)
+    if (a) a.push(it)
+    else groups.set(it.merge.g, [it])
+  }
+  if (groups.size === 0 && !stray) return items
+  const fix = new Map<string, TableMerge | null>()
+  for (const it of items) if (it.merge && it.type !== 'table') fix.set(it.id, null)
+  for (const [g, all] of Array.from(groups.entries())) {
+    const shapeOf = (t: LayoutItem) => t.shape ?? 'round'
+    const count = new Map<SeatTableShape, number>()
+    for (const t of all) count.set(shapeOf(t), (count.get(shapeOf(t)) ?? 0) + 1)
+    let keep = shapeOf(all.find(t => t.id === g) ?? all[0])
+    for (const [s, n] of Array.from(count.entries())) if (n > (count.get(keep) ?? 0)) keep = s
+    const list = all.filter(t => shapeOf(t) === keep)
+    for (const t of all) if (shapeOf(t) !== keep) fix.set(t.id, null)
+    if (list.length < 2) {
+      for (const t of list) fix.set(t.id, null)
+      continue
+    }
+    const g2 = list.some(t => t.id === g) ? g : list[0].id
+    const code = mergeCodeOf(list)
+    for (const t of list) {
+      const m = t.merge as TableMerge
+      if (m.g !== g2 || m.code !== code) fix.set(t.id, { ...m, g: g2, code })
+    }
+  }
+  if (fix.size === 0) return items
+  return items.map(it => {
+    if (!fix.has(it.id)) return it
+    const m = fix.get(it.id)
+    const next: LayoutItem = { ...it }
+    delete next.merge
+    if (m) next.merge = m
+    return next
+  })
 }
 
 /** ชื่อโต๊ะที่แสดง: มีชื่อ = ชื่อ (อังกฤษใช้ name_en ถ้ามี) ; ไม่มี = "โต๊ะ A1" / "Table A1" */

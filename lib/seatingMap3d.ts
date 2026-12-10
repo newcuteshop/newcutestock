@@ -51,6 +51,8 @@ export interface Item3d {
   x: number; y: number; w: number; h: number; rot: number
   label: string; name: string; code: string
   shape: string; role: string; seats: number; stoves: number; color: string | null; main: boolean
+  /** 10/12/2569 รวมโต๊ะ (fix-20): ป้ายรหัสรวม "C22,C23" ที่กลางกลุ่ม (mx,my) บนโต๊ะหลัก ; โต๊ะอื่นในกลุ่ม = '' (ไม่มีป้าย) ; ไม่ได้รวม = ไม่มีช่องนี้ */
+  mcode?: string; mx?: number; my?: number
 }
 
 const fin = (v: unknown, d = 0): number => (typeof v === 'number' && Number.isFinite(v) ? v : d)
@@ -60,7 +62,10 @@ const HEX_RE = /^#[0-9a-fA-F]{6}$/
 /** อ่านของในผังเป็นของในฉาก — ข้อมูลเสีย (ไม่มีชนิด/ขนาด ≤ 0) ข้ามไป ; หน้าแขกซ่อน pub:false และไม่มีเตา */
 export function normalizeItems(input: Pick<Map3dInput, 'items' | 'mode'>): Item3d[] {
   const out: Item3d[] = []
-  for (const src of input.items) {
+  /** out[k] มาจาก input.items[srcIdx[k]] */
+  const srcIdx: number[] = []
+  for (let si = 0; si < input.items.length; si++) {
+    const src = input.items[si]
     const o = src as unknown as Record<string, unknown>
     if (!o || typeof o !== 'object') continue
     const type = str(o.type)
@@ -74,6 +79,7 @@ export function normalizeItems(input: Pick<Map3dInput, 'items' | 'mode'>): Item3
       : str(o.code) || (typeof num === 'number' && Number.isFinite(num) ? `${str(o.prefix)}${num}` : '') || str(o.name).trim()
     const seats = Math.max(0, Math.min(60, Math.floor(fin(o.seats))))
     const color = str(o.color)
+    srcIdx.push(si)
     out.push({
       i: out.length, id: str(o.id), type,
       x: fin(o.x), y: fin(o.y), w, h, rot: fin(o.rot),
@@ -82,6 +88,35 @@ export function normalizeItems(input: Pick<Map3dInput, 'items' | 'mode'>): Item3
       stoves: input.mode === 'guest' ? 0 : Math.max(0, Math.min(12, Math.floor(fin(o.stoves)))),
       color: HEX_RE.test(color) ? color : null, main: o.main === true,
     })
+  }
+  // 10/12/2569 รวมโต๊ะ (fix-20): กลุ่มที่มี ≥ 2 โต๊ะ = ป้ายเดียว "C22,C23" กลางกลุ่ม (หน้าแขกไม่มี merge — ไม่เปลี่ยน)
+  const groups = new Map<string, Item3d[]>()
+  out.forEach((it, k) => {
+    if (it.type !== 'table') return
+    const m = (input.items[srcIdx[k]] as unknown as { merge?: { g?: unknown; code?: unknown } }).merge
+    const g = m && typeof m === 'object' ? str(m.g) : ''
+    if (!g || !str(m?.code)) return
+    const list = groups.get(g)
+    if (list) list.push(it)
+    else groups.set(g, [it])
+  })
+  for (const [g, list] of Array.from(groups.entries())) {
+    if (list.length < 2) continue
+    // โต๊ะในกลุ่มถูกลากแยกไปไกล (ผังสถานที่) = ไม่ใช้ป้ายเดียว (ป้ายกลางกลุ่มจะลอยไปอยู่ข้างโต๊ะอื่น) — ต่างคนต่างป้ายเดิม
+    const reach = (t: Item3d) => Math.max(t.w, t.h) / 2 + 0.9
+    const apart = list.some(t => list.every(o => o === t || Math.hypot(o.x - t.x, o.y - t.y) > reach(o) + reach(t) + 0.3))
+    if (apart) continue
+    // ป้ายรวมอยู่บนโต๊ะที่มีป้ายรหัสจริง (โต๊ะบ่าวสาว/โต๊ะไม่มีเลข ไม่มีป้ายรหัส) — โต๊ะหลักก่อน ; ไม่มีสักตัว = ต่างคนต่างป้ายเดิม
+    const can = (t: Item3d) => t.role !== 'head' && t.code !== ''
+    const head = list.find(t => t.id === g && can(t)) ?? list.find(can)
+    if (!head) continue
+    const src = input.items[srcIdx[head.i]] as unknown as { merge: { code: string } }
+    const mx = list.reduce((a, t) => a + t.x, 0) / list.length
+    const my = list.reduce((a, t) => a + t.y, 0) / list.length
+    for (const t of list) {
+      if (t === head) { t.mcode = src.merge.code; t.mx = mx; t.my = my }
+      else if (can(t)) t.mcode = ''
+    }
   }
   return out
 }
@@ -284,6 +319,8 @@ export interface Label3d {
   minScale?: number
   /** 09/12/2569 ป้ายของหน้าต่างเลือกโต๊ะ: รหัสเก้าอี้ที่ป้ายนี้หมายถึง (pk = เก้าอี้ตัวแรกของกลุ่ม · pkf = เก้าอี้ตัวนั้น) — แตะป้าย = pickLabelAt */
   key?: string
+  /** 10/12/2569 ป้ายรหัสของโต๊ะที่รวมกัน ("C22,C23") — สีกลาง (สีความเต็มของโต๊ะเดียวจะทำให้เข้าใจผิดทั้งกลุ่ม) */
+  merged?: boolean
   /** 09/12/2569 ป้าย pk ของแขกที่ชื่อตรงคำค้น (คลาส "hit" = พื้นเหลือง) */
   hit?: boolean
 }
@@ -653,7 +690,7 @@ export function buildScene3d(input: Map3dInput, deps: Map3dDeps): Scene3d {
     }
     const bi = BLDOF[it.i]
     if (head) LABELS.push({ i: it.i, text: it.name || 'โต๊ะบ่าวสาว', kind: 'obj', x: it.x, y: it.y, z: H + 0.05, pri: 800, anchor: 'b', mk: CC.ceremony.mk, mc: CC.ceremony.mc, bi })
-    else if (code && !isHl) LABELS.push({ i: it.i, text: code, kind: 'code', x: it.x, y: it.y, z: H + 0.05, pri: 700, anchor: 'c', bi })
+    else if (code && !isHl && it.mcode !== '') LABELS.push({ i: it.i, text: it.mcode || code, kind: 'code', x: it.mx ?? it.x, y: it.my ?? it.y, z: H + 0.05, pri: 700, anchor: 'c', bi, ...(it.mcode ? { merged: true } : {}) })
     return G(it.x, it.y, rot, s, dataI(it), inCls(bi))
   }
 

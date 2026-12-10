@@ -7,6 +7,9 @@
 // - จัดผ่านทางเดียวกับการแตะ/ลากในหน้าจัดที่นั่ง (seat_assign + ถามก่อนจัดเกิน + เสนอเก้าอี้ให้โต๊ะที่มีเลขที่นั่ง)
 // - ผล/ข้อผิดพลาดแสดงในหน้าต่างนี้ (โทสต์ของหน้าถูกฉากหลังบัง) ; ระหว่างบันทึกกดซ้ำ/ปิดไม่ได้
 // - งานล็อก = ดูได้อย่างเดียว ; แสดงทีละ 100 แถว + "แสดงเพิ่ม" (แขก 800+ คน)
+// - 10/12/2569 บอส: "โต๊ะต้องทำให้จัดแขกนั่งตามตำแหน่งได้ โดยการกดตามเก้าอี้ได้เลย" — แตะเก้าอี้ว่างในผังภาพรวมงาน = หน้าต่างนี้แบบ "เลือกแขกนั่งที่นั่ง N"
+//   (chair + onChairPick): ติ๊กแล้วกด "ให้นั่งที่นั่ง N" (หลายรายชื่อ = นั่งติดกันเริ่มที่ตัวนี้) ; คนที่นั่งโต๊ะนี้อยู่แล้ว = ปุ่ม "นั่งที่นี่"
+//   ผู้เรียกปิดหน้าต่างแล้วจัดผ่าน runAssign(ids, โต๊ะ, เก้าอี้) ตัวเดียวกับแตะเก้าอี้ตอนย้ายแขก (โต๊ะยังไม่มีเลข = เปิดเลขที่นั่งให้ก่อน)
 import { useCallback, useMemo, useRef, useState } from 'react'
 import clsx from 'clsx'
 import { Armchair, FileText, Loader2, Lock, Search, X } from 'lucide-react'
@@ -30,7 +33,7 @@ type Msg = { tone: 'ok' | 'err' | 'info'; text: string }
 const PAGE = 100
 
 export default function TableGuestsDialog({
-  table, locked, pending, covered, codes, onMove, onSeatChart, onClose,
+  table, locked, pending, covered, codes, onMove, onSeatChart, onClose, chair, onChairPick,
 }: {
   /** ข้อมูลโต๊ะล่าสุด (คนที่นั่งอยู่ ความเต็ม) — ผู้เรียกส่งใหม่ทุกครั้งที่ข้อมูลเปลี่ยน */
   table: TableCardData
@@ -43,6 +46,10 @@ export default function TableGuestsDialog({
   /** เปิดผังที่นั่ง — notify = ส่งผล/ข้อผิดพลาดของผังที่นั่งกลับมาแสดงในหน้าต่างนี้ (โทสต์ของหน้าถูกบัง) */
   onSeatChart: (tableId: string, notify: Notify) => void
   onClose: () => void
+  /** แตะเก้าอี้ว่าง: เก้าอี้ที่แตะ (label = เลขที่นั่ง ; '' = โต๊ะยังไม่มีเลขที่นั่ง) — ไม่ส่ง = เพิ่มแขกลงโต๊ะแบบเดิม */
+  chair?: { key: string; label: string }
+  /** เลือกแขกนั่งเก้าอี้ที่แตะ (ผู้เรียกปิดหน้าต่างแล้วจัด) */
+  onChairPick?: (ids: string[]) => void
 }) {
   const { event, parties, partiesById } = useSeatEvent()
   const kts = event?.kids_take_seat ?? true
@@ -57,9 +64,15 @@ export default function TableGuestsDialog({
   const [msg, setMsg] = useState<Msg | null>(null)
 
   const code = table.code
+  const chairMode = !!chair && !!onChairPick
+  const seatName = chair ? (chair.label ? `ที่นั่ง ${chair.label}` : 'เก้าอี้ที่แตะ') : ''
   const fileKey = code && code !== '?' ? fileCodeKey(code) : ''
   const numbered = !!table.item && hasSeatNumbers(table.item)
   const role = table.role && table.role !== 'guest' ? TABLE_ROLE_LABEL[table.role] : null
+  // 10/12/2569 เก้าอี้ที่แตะมีคนนั่งแล้วระหว่างเปิดหน้าต่างนี้ (เครื่องอื่น / เลือกเลขที่นั่ง) = ไม่จัด (กันแขกไปนั่งตัวอื่นโดยไม่รู้ตัว)
+  const chairTakenBy = chairMode && numbered && chair
+    ? table.parties.find(p => heldChairs(table.item, p.chairs, partyNeed(p, kts)).includes(chair.key)) ?? null
+    : null
 
   // แขกที่เพิ่มลงโต๊ะนี้ได้: ไม่รอตรวจ ไม่ตอบไม่มา ไม่ได้นั่งโต๊ะนี้อยู่แล้ว
   const candidates = useMemo(
@@ -165,6 +178,10 @@ export default function TableGuestsDialog({
 
   const submit = () => {
     const ids = tickedList.map(p => p.id)
+    if (chairMode) {
+      if (ids.length > 0 && !busyRef.current && !locked && !chairTakenBy) onChairPick?.(ids)
+      return
+    }
     const moved = tickedList.filter(p => p.table_id).length
     void run(
       ids,
@@ -188,7 +205,7 @@ export default function TableGuestsDialog({
 
   return (
     <DialogShell
-      title={`โต๊ะ ${code}`}
+      title={chairMode ? `โต๊ะ ${code} · ${seatName}` : `โต๊ะ ${code}`}
       subtitle={subtitle}
       wide
       busy={busy || covered}
@@ -201,6 +218,9 @@ export default function TableGuestsDialog({
         ) : (
           <>
             {msg && <DialogMessage tone={msg.tone} text={msg.text} />}
+            {chairTakenBy && (
+              <DialogMessage tone="warn" text={`${seatName}เพิ่งมี ${chairTakenBy.name} นั่งแล้ว — ปิดหน้าต่างนี้แล้วแตะเก้าอี้ตัวอื่น`} />
+            )}
             <p className="text-sm font-semibold text-gray-900" aria-live="polite">
               เลือก {tickedList.length} รายชื่อ ({tickedSeats} คน) · ว่าง {free} ที่
               {movingCount > 0 && <span className="text-amber-800"> · ย้ายจากโต๊ะอื่น {movingCount} รายชื่อ</span>}
@@ -220,9 +240,9 @@ export default function TableGuestsDialog({
               <button type="button" className="btn-secondary flex-1 sm:flex-none" onClick={() => setTicked(new Map())} disabled={busy || (tickedList.length === 0 && stale === 0)}>
                 ล้างที่ติ๊ก
               </button>
-              <button type="button" className="btn-primary flex-[2] sm:flex-none" onClick={submit} disabled={busy || tickedList.length === 0}>
+              <button type="button" className="btn-primary flex-[2] sm:flex-none" onClick={submit} disabled={busy || tickedList.length === 0 || !!chairTakenBy}>
                 {busy ? <Loader2 {...ICON_SM} className="animate-spin" /> : null}
-                {busy ? 'กำลังบันทึก...' : 'จัดลงโต๊ะนี้'}
+                {busy ? 'กำลังบันทึก...' : chairMode ? (tickedSeats > 1 ? `นั่งติดกันเริ่ม${seatName}` : `ให้นั่ง${seatName}`) : 'จัดลงโต๊ะนี้'}
               </button>
             </div>
           </>
@@ -265,6 +285,17 @@ export default function TableGuestsDialog({
                     </p>
                   </div>
                   {isPending && <Loader2 {...ICON_XS} className="shrink-0 animate-spin text-gray-500" />}
+                  {!locked && chairMode && partyNeed(p, kts) > 0 && (
+                    <button
+                      type="button"
+                      className="btn-secondary min-h-[44px] shrink-0 px-3 text-sm"
+                      aria-label={`ให้ ${p.name} นั่ง${seatName}`}
+                      onClick={() => onChairPick?.([p.id])}
+                      disabled={busy || isPending || !!chairTakenBy}
+                    >
+                      นั่งที่นี่
+                    </button>
+                  )}
                   {!locked && (
                     <button
                       type="button"
@@ -286,7 +317,13 @@ export default function TableGuestsDialog({
       {/* เพิ่มแขกลงโต๊ะนี้ */}
       {!locked && (
         <section aria-label="เพิ่มแขกลงโต๊ะนี้" className="space-y-2 border-t border-gray-200 pt-4">
-          <h4 className="text-base font-semibold text-gray-900">เพิ่มแขกลงโต๊ะนี้</h4>
+          <h4 className="text-base font-semibold text-gray-900">{chairMode ? `เลือกแขกนั่ง${seatName}` : 'เพิ่มแขกลงโต๊ะนี้'}</h4>
+          {chairMode && (
+            <p className="text-sm text-gray-700">
+              ติ๊กแขกแล้วกด &quot;ให้นั่ง{seatName}&quot; — ติ๊กหลายรายชื่อ (หรือกลุ่มหลายคน) = นั่งเก้าอี้ติดกันเริ่มที่ตัวนี้
+              {table.parties.length > 0 ? ' · คนที่นั่งโต๊ะนี้อยู่แล้ว กด "นั่งที่นี่" ด้านบน' : ''}
+            </p>
+          )}
 
           {fileHits.length > 0 && (
             <button type="button" className="btn-secondary min-h-[44px] w-full justify-start text-left" onClick={tickFileHits} disabled={busy}>

@@ -14,7 +14,7 @@
 // ซูมใกล้ = วาดชื่อ/เก้าอี้เฉพาะรอบจอ (pz.cullBox) — ระดับรายละเอียด/ช่วงที่วาดคงที่ระหว่างนิ้วแตะ
 // เคอร์เซอร์เมาส์บอกว่ากดค้างแล้วลากจะทำอะไร (08/12/2569 — ดู RESIZE_CURSORS) ; ไม่มี <title> ทั้งผัง (ป้ายลอยทับผังทุกครั้งที่ชี้เมาส์) — ชื่อผังอยู่ที่ aria-label
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type MutableRefObject, type PointerEvent as ReactPointerEvent } from 'react'
-import type { LayoutDoc, LayoutItem, SeatTableFill } from '@/lib/seating'
+import { mergeGroups, type LayoutDoc, type LayoutItem, type SeatTableFill } from '@/lib/seating'
 import { docBBox, focusViewBox, hitTest, itemBBox, rotatePoint, snap, type BBox, type Pt } from '@/lib/seatingGeo'
 import LayoutSvg from '@/components/seating/map/LayoutSvg'
 import { mapPlan } from '@/components/seating/map/mapPlan'
@@ -541,10 +541,13 @@ export default function EditorCanvas({
   const selItems = sel.map(id => byId.get(id)).filter((x): x is LayoutItem => !!x)
   const single = selItems.length === 1 ? selItems[0] : null
   const unit = 1 / Math.max(px, 0.01)
+  // 10/12/2569 รวมโต๊ะ (fix-20): กรอบเส้นประส้ม + ป้าย "รวม C22,C23" รอบแต่ละกลุ่ม
+  const merged = useMemo(() => Array.from(mergeGroups(items).values()), [items])
 
   const overlay = (
     <g aria-hidden="true">
       <RulerMarks w={doc.room.w} d={doc.room.d} unit={unit} />
+      {merged.map(list => <MergeFrame key={`m-${list[0].merge?.g ?? list[0].id}`} list={list} unit={unit} />)}
       {items.map(it => (it.locked || it.fixed) && <LockBadge key={`l-${it.id}`} item={it} unit={unit} />)}
       {selItems.map(it => (
         <g key={`s-${it.id}`} transform={`translate(${it.x} ${it.y})${it.rot ? ` rotate(${it.rot})` : ''}`} style={{ pointerEvents: 'none' }}>
@@ -666,6 +669,32 @@ function Handles({ item, unit }: { item: LayoutItem; unit: number }) {
         <circle cx={0} cy={rotY} r={vis * 1.2} style={{ fill: 'rgb(var(--c-brand-400))', stroke: 'rgb(var(--c-brand-600))' }}
           strokeWidth={1.5} vectorEffect="non-scaling-stroke" />
       </g>
+    </g>
+  )
+}
+
+/** กรอบกลุ่มโต๊ะที่รวมกัน (เผื่อเก้าอี้รอบโต๊ะ) + ป้ายรหัสรวมมุมซ้ายบน */
+function MergeFrame({ list, unit }: { list: readonly LayoutItem[]; unit: number }) {
+  let x0 = Infinity
+  let y0 = Infinity
+  let x1 = -Infinity
+  let y1 = -Infinity
+  for (const t of list) {
+    const b = itemBBox(t)
+    x0 = Math.min(x0, b.x)
+    y0 = Math.min(y0, b.y)
+    x1 = Math.max(x1, b.x + b.w)
+    y1 = Math.max(y1, b.y + b.h)
+  }
+  const pad = 0.5
+  return (
+    <g style={{ pointerEvents: 'none' }}>
+      <rect x={x0 - pad} y={y0 - pad} width={x1 - x0 + 2 * pad} height={y1 - y0 + 2 * pad} rx={0.3}
+        style={{ fill: 'rgba(234,88,12,0.06)', stroke: '#EA580C' }} strokeWidth={1.5} strokeDasharray="6 4" vectorEffect="non-scaling-stroke" />
+      <text x={x0 - pad} y={y0 - pad - 4 * unit} fontSize={13 * unit} fontWeight={700}
+        style={{ fill: '#9A3412', stroke: '#FFFFFF', paintOrder: 'stroke' }} strokeWidth={3 * unit}>
+        {`รวม ${list[0].merge?.code ?? ''}`}
+      </text>
     </g>
   )
 }

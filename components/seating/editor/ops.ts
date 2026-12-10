@@ -78,6 +78,7 @@ export function duplicateItems(doc: LayoutDoc, ids: readonly string[], grid: num
     delete copy.locked
     delete copy.fixed
     delete copy.main
+    delete copy.merge // สำเนาเป็นโต๊ะเดี่ยว (fix-20)
     if (copy.type === 'table' && typeof copy.num === 'number') copy.num = nextTableNum(all, copy.prefix ?? '')
     all.push(copy)
     newIds.push(copy.id)
@@ -261,7 +262,72 @@ export function revertItems(doc: LayoutDoc, saved: LayoutDoc, ids: readonly stri
 export function restoreFrom(kind: 'tables' | 'chairs', from: LayoutDoc, doc: LayoutDoc): { ids: string[]; next: LayoutDoc } {
   const ids = kind === 'chairs' ? changedChairTables(from, doc) : removedTableIds(from, doc)
   if (ids.length === 0) return { ids, next: doc }
-  return { ids, next: kind === 'chairs' ? revertItems(doc, from, ids) : restoreItems(doc, from, ids) }
+  if (kind === 'tables') return { ids, next: restoreMergePartners(restoreItems(doc, from, ids), from, ids) }
+  // คืนเก้าอี้ = คืนเก้าอี้/เลขที่นั่ง ; โต๊ะที่ตอนนี้รวมอยู่ในกลุ่ม (อาจรวมเพิ่มหลังบันทึก) คงตำแหน่งและกลุ่มปัจจุบัน
+  const cur = new Map(doc.items.map(i => [i.id, i]))
+  const inGroup = new Set(ids.filter(id => !!cur.get(id)?.merge))
+  const reverted = revertItems(doc, from, ids)
+  const next = inGroup.size === 0 ? reverted : {
+    ...reverted,
+    items: reverted.items.map(i => {
+      const c = inGroup.has(i.id) ? cur.get(i.id) : undefined
+      return c ? { ...i, x: c.x, y: c.y, rot: c.rot, merge: c.merge } : i
+    }),
+  }
+  return { ids, next: restoreMergePartners(next, from, ids.filter(id => !inGroup.has(id))) }
+}
+
+/**
+ * รวมโต๊ะ (fix-20): คืนโต๊ะที่ลบ/เปลี่ยนเก้าอี้ = คืนการรวมของโต๊ะคู่กันด้วย
+ *   (ลบ C23 ทำให้ C22 เหลือตัวเดียวและหลุดกลุ่มไปแล้ว — กด "ไม่ลบ" ต้องได้ C22,C23 กลับมาเหมือนที่บันทึกไว้ ;
+ *    ลบโต๊ะหลักของกลุ่ม 3 ตัว = อีก 2 ตัวกลายเป็นกลุ่มใหม่ไปแล้ว — คืนเป็นกลุ่มเดิม 3 ตัว)
+ *   โต๊ะคู่ = ยังอยู่ที่เดิม (ไม่ได้ถูกย้าย/แยกเองหลังบันทึก) และยังไม่รวม หรือรวมอยู่กับสมาชิกกลุ่มเดิมเท่านั้น
+ *   กลุ่มเดิมกลายเป็นกลุ่มอื่นไปแล้ว (รวมกับโต๊ะใหม่หลังบันทึก) = โต๊ะที่คืนเป็นโต๊ะเดี่ยว ไม่แทรกเข้าไปทับโต๊ะใหม่
+ */
+function restoreMergePartners(next: LayoutDoc, from: LayoutDoc, ids: readonly string[]): LayoutDoc {
+  const saved = new Map(from.items.map(i => [i.id, i]))
+  const members = new Map<string, Set<string>>()
+  for (const it of from.items) {
+    if (it.type !== 'table' || !it.merge) continue
+    const s = members.get(it.merge.g)
+    if (s) s.add(it.id)
+    else members.set(it.merge.g, new Set([it.id]))
+  }
+  const gs = new Set<string>()
+  for (const id of ids) { const m = saved.get(id)?.merge; if (m) gs.add(m.g) }
+  if (gs.size === 0) return next
+  const restored = new Set(ids)
+  // กลุ่มที่ใช้ id เดิมแต่มีโต๊ะที่ไม่ได้อยู่ในกลุ่มที่บันทึกไว้ = กลุ่มใหม่ไปแล้ว
+  const taken = new Set<string>()
+  for (const it of next.items) {
+    if (it.type !== 'table' || !it.merge || restored.has(it.id)) continue
+    for (const g of Array.from(gs)) {
+      const set = members.get(g) as Set<string>
+      if ((set.has(it.merge.g) || it.merge.g === g) && !set.has(it.id)) taken.add(g)
+    }
+  }
+  let changed = false
+  const items = next.items.map(it => {
+    const f = saved.get(it.id)
+    if (it.type !== 'table' || !f || !f.merge || !gs.has(f.merge.g)) return it
+    const g = f.merge.g
+    const set = members.get(g) as Set<string>
+    if (taken.has(g)) {
+      if (!restored.has(it.id) || !it.merge) return it
+      changed = true
+      const solo: LayoutItem = { ...it }
+      delete solo.merge
+      return solo
+    }
+    if (restored.has(it.id)) return it
+    if (it.merge && !set.has(it.merge.g)) return it
+    // ถูกย้ายหลังบันทึก: ยังรวมอยู่กับสมาชิกกลุ่มเดิม (เช่น กลุ่มที่เหลือหลังลบโต๊ะหลัก) = คืนเข้ากลุ่ม ; ไม่ได้รวมแล้ว = ปล่อยไว้
+    if (!it.merge && (it.x !== f.x || it.y !== f.y || it.rot !== f.rot)) return it
+    if (it.merge && it.merge.g === f.merge.g && it.merge.code === f.merge.code) return it
+    changed = true
+    return { ...it, merge: f.merge }
+  })
+  return changed ? { ...next, items } : next
 }
 
 /** ใส่โต๊ะที่ถูกลบกลับคืน (ยกเลิกการลบโต๊ะที่มีแขก) — ตำแหน่งเดิมในรายการ (ต่อจากชิ้นที่อยู่ก่อนหน้าใน from) จึงเท่ากับผังเดิมได้ทุกตัวอักษร */

@@ -5,14 +5,15 @@
 import clsx from 'clsx'
 import {
   AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignHorizontalDistributeCenter,
-  AlignStartHorizontal, AlignStartVertical, AlignVerticalDistributeCenter, Copy, Crosshair, Lock, Trash2, Unlock,
+  AlignStartHorizontal, AlignStartVertical, AlignVerticalDistributeCenter, Combine, Copy, Crosshair, Lock, Split, Trash2, Unlock,
 } from 'lucide-react'
 import { ICON_SM } from '@/components/theme/icons'
 import {
-  FILL_STATE_LABEL, fillText, LAYOUT_LIMITS, partySize, tableCode,
+  displayCode, FILL_STATE_LABEL, fillText, LAYOUT_LIMITS, mergeGroupOf, partySize, tableCode,
   type LayoutDoc, type LayoutItem, type SeatParty, type SeatTableFill, type SeatTableRole, type SeatTableShape,
 } from '@/lib/seating'
 import { ITEM_CATALOG, TABLE_ROLE_LABEL, TABLE_SHAPE_LABEL, tableFormOf, tableShapeOf } from '@/lib/seatingItems'
+import { mergeSelected, SHAPE_TH, splitBlock, splitGroup, splitTables } from '@/lib/seatingMerge'
 import { alignItems, distributeItems, patchItems, patchTables, type AlignMode } from './ops'
 import { NumField, SwitchRow, TextField } from './fields'
 import { GlyphIcon } from './Palette'
@@ -102,6 +103,8 @@ function SingleItem({ ctx, item }: { ctx: PanelCtx; item: LayoutItem }) {
           <p className="text-xs text-gray-600">{isT ? `${TABLE_ROLE_LABEL[item.role ?? 'guest']} · ${TABLE_SHAPE_LABEL[item.shape ?? 'round']}` : def.th}</p>
         </div>
       </div>
+
+      {isT && <MergePanel ctx={ctx} item={item} />}
 
       {item.locked && (
         <p className="alert-info text-sm"><Lock {...ICON_SM} /><span>ล็อกอยู่ — ลากย้ายไม่ได้ ปิด &quot;ล็อกตำแหน่ง&quot; ด้านล่างเพื่อแก้</span></p>
@@ -338,6 +341,8 @@ function MultiItems({ ctx, items }: { ctx: PanelCtx; items: LayoutItem[] }) {
         </fieldset>
       )}
 
+      {tables.length >= 2 && <MergeSelected ctx={ctx} tables={tables} />}
+
       <div className="grid grid-cols-3 gap-2">
         <button type="button" className="btn-secondary px-2"
           onClick={() => commit(patchItems(doc, new Set(ids), it => {
@@ -353,6 +358,86 @@ function MultiItems({ ctx, items }: { ctx: PanelCtx; items: LayoutItem[] }) {
         <button type="button" className="btn-secondary px-2" onClick={ctx.onDuplicate}><Copy {...ICON_SM} />ทำซ้ำ</button>
         <button type="button" className="btn-danger-soft px-2" onClick={ctx.onDelete}><Trash2 {...ICON_SM} />ลบ</button>
       </div>
+    </div>
+  )
+}
+
+/**
+ * 10/12/2569 รวมโต๊ะ (supabase-fix-20) — บอส: "เมนูผังสถานที่ก็ต้องเปลี่ยนไปตามนี้ด้วย"
+ * โต๊ะเดียวที่รวมอยู่: บอกรหัสรวม + แยกโต๊ะนี้ออก / แยกทั้งกลุ่ม (กลับที่เดิม) ; ไม่ได้รวม = บอกวิธีรวม
+ */
+function MergePanel({ ctx, item }: { ctx: PanelCtx; item: LayoutItem }) {
+  const { doc, commit } = ctx
+  const group = mergeGroupOf(doc.items, item.id)
+  if (group.length < 2) {
+    return (
+      <p className="text-xs text-gray-600">
+        <Combine {...ICON_SM} className="mr-1 inline align-[-2px]" />
+        รวมโต๊ะ: เลือกหลายโต๊ะทรงเดียวกัน (ลากคลุม หรือกด Shift ค้างแล้วแตะ) แล้วกด &quot;รวมโต๊ะที่เลือก&quot;
+      </p>
+    )
+  }
+  const others = group.filter(t => t.id !== item.id).map(t => tableCode(t) || '?').join(', ')
+  const blockOne = splitBlock(doc, [item.id])
+  const blockAll = splitBlock(doc, group.map(t => t.id))
+  return (
+    <section className="panel space-y-2 p-3" aria-label="รวมโต๊ะ">
+      <p className="text-sm text-gray-900">
+        <Combine {...ICON_SM} className="mr-1 inline align-[-2px]" />
+        รวมกับโต๊ะ {others} เป็นโต๊ะ <span className="font-semibold">{item.merge?.code}</span>
+      </p>
+      <p className="text-xs text-gray-600">แขกและเลขที่นั่งของแต่ละโต๊ะยังเหมือนเดิม — แยกแล้วโต๊ะกลับที่เดิม</p>
+      <div className="flex flex-wrap gap-2">
+        {group.length > 2 && (
+          <button type="button" className="btn-secondary px-3" disabled={!!blockOne} onClick={() => commit(splitTables(doc, [item.id]), [item.id])}>
+            <Split {...ICON_SM} />แยกโต๊ะนี้ออก
+          </button>
+        )}
+        <button type="button" className="btn-secondary px-3" disabled={!!blockAll} onClick={() => commit(splitGroup(doc, item.id), group.map(t => t.id))}>
+          <Split {...ICON_SM} />{group.length > 2 ? 'แยกทั้งกลุ่ม' : 'แยกโต๊ะ'}
+        </button>
+      </div>
+      {(blockAll || blockOne) && <p className="text-xs font-semibold text-red-700">{blockAll || blockOne}</p>}
+    </section>
+  )
+}
+
+/** เลือกหลายโต๊ะ: "รวมโต๊ะที่เลือก" (ทรงเดียวกันเท่านั้น — ต่อท้ายโต๊ะแรกในผัง) / ทั้งหมดอยู่กลุ่มเดียวกัน = "แยกโต๊ะ" */
+function MergeSelected({ ctx, tables }: { ctx: PanelCtx; tables: LayoutItem[] }) {
+  const { doc, sel, commit } = ctx
+  const shapes = Array.from(new Set(tables.map(t => t.shape ?? 'round')))
+  const groupOf = (t: LayoutItem) => (t.merge ? t.merge.g : t.id)
+  const oneGroup = tables.every(t => t.merge) && new Set(tables.map(groupOf)).size === 1
+  if (oneGroup) {
+    // ปุ่มนี้แยกทั้งกลุ่ม (รวมโต๊ะในกลุ่มที่ไม่ได้เลือก) — ตรวจล็อกทั้งกลุ่ม
+    const block = splitBlock(doc, mergeGroupOf(doc.items, tables[0].id).map(t => t.id))
+    return (
+      <div className="space-y-1.5">
+        <p className="text-sm text-gray-900">โต๊ะที่เลือกรวมกันอยู่เป็นโต๊ะ <span className="font-semibold">{tables[0].merge?.code}</span></p>
+        <button type="button" className="btn-secondary w-full" disabled={!!block} onClick={() => commit(splitGroup(doc, tables[0].id), sel)}>
+          <Split {...ICON_SM} />แยกโต๊ะ (กลับที่เดิม)
+        </button>
+        {block && <p className="text-xs font-semibold text-red-700">{block}</p>}
+      </div>
+    )
+  }
+  const mixed = shapes.length > 1
+  // โต๊ะหลักเลือกตามลำดับที่แตะ (ไม่ใช่ลำดับในผัง) — ตัวที่ล็อก/รวมกลุ่มอยู่แล้วเป็นโต๊ะหลักก่อน (กลุ่มเดิมไม่ถูกย้าย)
+  const r = mixed ? null : mergeSelected(doc, sel)
+  const err = r && 'error' in r ? r.error : null
+  const baseT = r && !('error' in r) ? tables.find(t => t.id === r.baseId) : undefined
+  return (
+    <div className="space-y-1.5">
+      <button type="button" className="btn-secondary w-full" disabled={mixed || !!err} onClick={() => { if (r && !('error' in r)) commit(r.doc, sel) }}>
+        <Combine {...ICON_SM} />รวมโต๊ะที่เลือก ({tables.length} โต๊ะ)
+      </button>
+      <p className={err || mixed ? 'text-xs font-semibold text-red-700' : 'text-xs text-gray-600'}>
+        {mixed
+          ? `รวมได้เฉพาะโต๊ะทรงเดียวกัน — ที่เลือกมี${shapes.map(s => SHAPE_TH[s]).join(' และ ')}`
+          : err
+            ? err
+            : `โต๊ะ ${baseT ? displayCode(baseT) : ''} อยู่ที่เดิม โต๊ะอื่นย้ายมาต่อ · รหัสโต๊ะขึ้นเป็นรหัสรวม เช่น C22,C23 · แขกและเลขที่นั่งไม่เปลี่ยน`}
+      </p>
     </div>
   )
 }

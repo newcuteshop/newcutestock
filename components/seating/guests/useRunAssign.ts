@@ -83,7 +83,9 @@ export function useRunAssign({ assign, info, codes, setToast, onApplied, onSeat 
     const snaps: SeatSnap[] = moving.map(snapOf)
     const base = moving.map(p => ({ party_id: p.id, table_id: tableId }))
     // 09/12/2569 แตะเก้าอี้ว่างของโต๊ะที่ยังไม่มีเลขที่นั่ง = เปิดเลขที่นั่งโต๊ะนี้ก่อน (บันทึกผัง) แล้วจัดลงเก้าอี้นั้น
-    const plan = tableId && startChair ? numberTableAndSeat(ev.layout, parties, base, ev.kids_take_seat, tableId, startChair) : null
+    // ไม่มีใครในชุดนี้ใช้ที่นั่ง (ตอบไม่มา/เด็กไม่นับ) = ไม่เปิดเลขที่นั่งให้โต๊ะ (ไม่มีใครได้นั่งเก้าอี้ที่แตะอยู่ดี)
+    const seats = moving.some(p => partyNeed(p, ev.kids_take_seat) > 0)
+    const plan = tableId && startChair && seats ? numberTableAndSeat(ev.layout, parties, base, ev.kids_take_seat, tableId, startChair) : null
     let layout = ev.layout
     let opened = ''
     let moves: AssignMove[]
@@ -121,13 +123,16 @@ export function useRunAssign({ assign, info, codes, setToast, onApplied, onSeat 
     }
     const fromIds = Array.from(new Set(snaps.map(s => s.table_id).filter((x): x is string => !!x)))
     const from = fromIds.length === 1 ? info.byId.get(fromIds[0])?.code ?? codes.get(fromIds[0]) ?? '' : ''
-    const text = tableId
-      ? `จัด ${who} ลงโต๊ะ ${t?.code ?? codes.get(tableId) ?? ''}${seat ? ` · ที่นั่ง ${seat}` : ''} แล้ว${note}`
-      : `เอา ${who} ออกจากโต๊ะ${from ? ` ${from} ` : ''}แล้ว`
     const sameList = (a: readonly string[] | null | undefined, b: readonly string[] | null | undefined): boolean =>
       (a ?? []).length === (b ?? []).length && (a ?? []).every((k, i) => k === (b ?? [])[i])
     const changed = snaps.some(s => s.table_id !== tableId)
       || (!!startChair && mineMoves.some(m => m.chairs !== undefined && !sameList(snaps.find(s => s.party_id === m.party_id)?.chairs, m.chairs)))
+    // 10/12/2569 แตะเก้าอี้แล้วกด "นั่งที่นี่" แต่ไม่มีอะไรเปลี่ยน (ไม่ใช้ที่นั่ง / ว่างไม่พอ) = บอกตรงๆ ไม่ขึ้นว่า "จัด … แล้ว"
+    const text = tableId && startChair && !changed
+      ? `ยังไม่ได้เปลี่ยนที่นั่งของ ${who}${seats ? '' : ' (ไม่ใช้ที่นั่ง)'}${note}`
+      : tableId
+        ? `จัด ${who} ลงโต๊ะ ${t?.code ?? codes.get(tableId) ?? ''}${seat ? ` · ที่นั่ง ${seat}` : ''} แล้ว${note}`
+        : `เอา ${who} ออกจากโต๊ะ${from ? ` ${from} ` : ''}แล้ว`
     actionKey.current += 1
     setAction({
       key: actionKey.current,
