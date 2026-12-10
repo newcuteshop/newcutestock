@@ -35,9 +35,10 @@ export function parseSeatEventTab(v: unknown): SeatEventTab {
   return typeof v === 'string' && (SEAT_EVENT_TABS as readonly string[]).includes(v) ? (v as SeatEventTab) : 'layout'
 }
 
+// 10/12/2569 ผัง → ผังภาพรวมงาน (ดูแขกตามโต๊ะ ; แก้ผังที่เมนูผังสถานที่)
 // 09/12/2569 บอสเปลี่ยนชื่อแท็บ: แขก → จัดการแขก · หน้างาน → จุดต้อนรับ · ซอง → จัดการซอง · พิมพ์/QR → QR รายละเอียดของงานต่างๆ
 const TABS: readonly TabDef<SeatEventTab>[] = [
-  { key: 'layout', label: 'ผัง', icon: LayoutGrid },
+  { key: 'layout', label: 'ผังภาพรวมงาน', icon: LayoutGrid },
   { key: 'guests', label: 'จัดการแขก', icon: Users },
   { key: 'onsite', label: 'จุดต้อนรับ', icon: ScanLine },
   { key: 'envelopes', label: 'จัดการซอง', icon: Mail },
