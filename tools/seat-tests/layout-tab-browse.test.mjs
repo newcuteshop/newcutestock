@@ -119,4 +119,18 @@ export default async function (t) {
     const pv = t.readText('components/seating/map3d/PickViewer.tsx')
     t.ok(/engRef\.current\?\.fitItems\(boxRef\.current\)/.test(pv) && /boxes: boxIdx/.test(pv), 'PickViewer: กรอบ + กล้อง')
   })
+
+  t.test('10/12/2569 การ์ดสรุปที่นั่ง: ทั้งหมด = ว่าง + มีแขกแล้ว · คนเกินเก้าอี้ = เก้าอี้เสริม (ไม่นับในที่นั่ง) · เฉพาะแท็บผังภาพรวมงาน', async () => {
+    const { seatTotals } = await t.load('components/seating/guests/TablePicker.tsx')
+    const T = (id, seats) => ({ id, seats })
+    const list = [T('a', 10), T('b', 10), T('c', 8), T('d', 12)]
+    const fills = new Map([['a', { fill: 10 }], ['b', { fill: 4 }], ['d', { fill: 14 }]])
+    t.eq(seatTotals(list, fills), { tables: 4, seats: 40, taken: 26, free: 14, extra: 2 })
+    t.eq(seatTotals([], fills), { tables: 0, seats: 0, taken: 0, free: 0, extra: 0 }, 'ไม่มีโต๊ะ')
+    t.eq(seatTotals([T('x', 0)], new Map([['x', { fill: 3 }]])), { tables: 1, seats: 0, taken: 0, free: 0, extra: 3 }, 'โต๊ะ 0 ที่ = คนเป็นเก้าอี้เสริมทั้งหมด')
+    const tp = t.readText('components/seating/guests/TablePicker.tsx')
+    t.ok(/\{browse && event && totals && <SeatStats s=\{totals\} \/>\}/.test(tp), 'แสดงเฉพาะ browse (แท็บผังภาพรวมงาน)')
+    t.ok(/seatTotals\(info\.list, fills\)/.test(tp), 'ใช้ fills ชุดเดียวกับสีโต๊ะ')
+    for (const w of ['ที่นั่งทั้งหมด', 'ที่นั่งว่าง', 'ที่นั่งมีแขกแล้ว']) t.ok(tp.includes(`label: '${w}'`), `การ์ด "${w}"`)
+  })
 }

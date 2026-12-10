@@ -45,7 +45,7 @@
 //   การ์ดจำนวนคน: กลุ่มที่รวม = 1 โต๊ะ (คนรวมทั้งกลุ่ม) ; ป้ายในผัง 3D = "C22,C23" ป้ายเดียวกลางกลุ่ม
 import { useEffect, useMemo, useRef, useState } from 'react'
 import clsx from 'clsx'
-import { Armchair, Box, Check, Combine, List, Lock, MousePointerClick, MoveRight, Search, Sparkles, Split, Undo2, UserMinus, UserPlus, X } from 'lucide-react'
+import { Armchair, Box, Check, CircleDashed, Combine, List, Lock, MousePointerClick, MoveRight, Search, Sparkles, Split, Undo2, UserCheck, UserMinus, UserPlus, X } from 'lucide-react'
 import DialogShell from '@/components/rental/booking/DialogShell'
 import { ICON, ICON_SM } from '@/components/theme/icons'
 import { compareTableCodes, mergeGroups, partyNeed, type SeatParty } from '@/lib/seating'
@@ -161,6 +161,8 @@ export default function TablePicker({
   const [boxN, setBoxN] = useState<number | null>(null)
   const [boxFly, setBoxFly] = useState(0)
   const boxGroup = boxN === null ? null : sizeGroups.find(g => g.n === boxN) ?? null
+  // 10/12/2569 การ์ดสรุปที่นั่ง (ทั้งหมด / ว่าง / มีแขกแล้ว) — ตัวเลขชุดเดียวกับสีโต๊ะในผัง
+  const totals = useMemo(() => (browse ? seatTotals(info.list, fills) : null), [browse, info.list, fills])
   // โหมดรวมโต๊ะ = กรอบส้มรอบกลุ่มที่กำลังรวม (แทนกรอบของการ์ดจำนวนคน)
   const boxIds = mergeBase ? mergeOf.get(mergeBase)?.ids ?? [mergeBase] : boxGroup ? boxGroup.tables.flatMap(t => t.ids ?? [t.id]) : undefined
   useEffect(() => {
@@ -519,6 +521,8 @@ export default function TablePicker({
 
   return wrap(
     <>
+      {browse && event && totals && <SeatStats s={totals} />}
+
       {locked && !browse && (
         <div className="alert-warn" role="status">
           <Lock {...ICON_SM} />
@@ -891,6 +895,78 @@ export function tableSizeGroups(
 }
 
 const sizeText = (n: number): string => (n === 0 ? 'โต๊ะว่าง' : `โต๊ะ ${n} คน`)
+
+export interface SeatTotals {
+  /** จำนวนโต๊ะในผัง */
+  tables: number
+  /** ที่นั่งทั้งหมด (เก้าอี้ของทุกโต๊ะ) */
+  seats: number
+  /** ที่นั่งที่มีแขกแล้ว (ไม่เกินเก้าอี้ของแต่ละโต๊ะ) */
+  taken: number
+  /** ที่นั่งว่าง = ทั้งหมด − มีแขกแล้ว */
+  free: number
+  /** คนเกินเก้าอี้ของโต๊ะ (เก้าอี้เสริม) — ไม่นับในที่นั่ง */
+  extra: number
+}
+
+/**
+ * 10/12/2569 บอส: "ขอการ์ดที่บอกจำนวนที่นั่งทั้งหมด จำนวนที่นั่งว่าง จำนวนที่นั่งที่มีแขกแล้ว"
+ * คนที่นั่ง = fill ของโต๊ะ (partyNeed — เด็กนับที่นั่งตามตั้งค่างาน ; ไม่มา/รอตรวจ = 0) ชุดเดียวกับสีโต๊ะ ; export ให้ชุดทดสอบ
+ */
+export function seatTotals(list: readonly Pick<TableInfo, 'id' | 'seats'>[], fills: ReadonlyMap<string, { fill: number }>): SeatTotals {
+  let seats = 0
+  let taken = 0
+  let extra = 0
+  for (const t of list) {
+    const cap = Math.max(0, t.seats || 0)
+    const fill = Math.max(0, fills.get(t.id)?.fill ?? 0)
+    seats += cap
+    taken += Math.min(fill, cap)
+    extra += Math.max(0, fill - cap)
+  }
+  return { tables: list.length, seats, taken, free: seats - taken, extra }
+}
+
+const num = (n: number): string => n.toLocaleString('en-US')
+
+/** การ์ดสรุปที่นั่ง 3 ใบ (สีเข้มตัวอักษรขาว — น้ำตาล = ทั้งหมด · เขียว = ว่าง (สีโต๊ะว่าง) · แดง = มีแขกแล้ว (สีโต๊ะเต็ม)) */
+function SeatStats({ s }: { s: SeatTotals }) {
+  const pct = (n: number): number => (s.seats > 0 ? Math.round((n / s.seats) * 100) : 0)
+  // มือถือ (3 ใบในแถวเดียว ~110px): ชื่อการ์ดจองที่ 2 บรรทัดทุกใบ (ตัวเลขตรงกัน) · บรรทัดล่างแบบสั้น
+  const cards = [
+    { key: 'all', label: 'ที่นั่งทั้งหมด', n: s.seats, sub: `${num(s.tables)} โต๊ะ`, short: `${num(s.tables)} โต๊ะ`, extra: null, bar: null, Icon: Armchair, bg: 'linear-gradient(135deg, #452A13 0%, #8B5A2B 100%)' },
+    { key: 'free', label: 'ที่นั่งว่าง', n: s.free, sub: `${pct(s.free)}% ของที่นั่งทั้งหมด`, short: `${pct(s.free)}%`, extra: null, bar: pct(s.free), Icon: CircleDashed, bg: 'linear-gradient(135deg, #14532F 0%, #2A7D50 100%)' },
+    {
+      key: 'taken', label: 'ที่นั่งมีแขกแล้ว', n: s.taken, sub: `${pct(s.taken)}% ของที่นั่งทั้งหมด`, short: `${pct(s.taken)}%`,
+      extra: s.extra > 0 ? `+ เก้าอี้เสริม ${num(s.extra)}` : null, bar: pct(s.taken), Icon: UserCheck, bg: 'linear-gradient(135deg, #7A1515 0%, #C42A2A 100%)',
+    },
+  ]
+  return (
+    <div role="group" aria-label="สรุปที่นั่งของงาน" className="grid grid-cols-3 gap-2 sm:gap-3">
+      {cards.map(c => (
+        <div key={c.key} className="relative flex min-w-0 flex-col overflow-hidden rounded-2xl px-3 py-2.5 text-white sm:px-4 sm:py-3" style={{ backgroundImage: c.bg }}>
+          <div className="flex items-start justify-between gap-1">
+            <p className="min-h-[2.75em] min-w-0 text-xs font-semibold leading-snug text-white sm:min-h-0 sm:text-sm">{c.label}</p>
+            <c.Icon aria-hidden="true" className="hidden h-5 w-5 shrink-0 opacity-90 sm:block" strokeWidth={2.25} />
+          </div>
+          <p className="text-2xl font-bold leading-tight tabular-nums sm:mt-1 sm:text-4xl">{num(c.n)}</p>
+          <p className="mt-0.5 text-[11px] leading-snug text-white sm:text-xs">
+            <span className="sm:hidden">{c.short}</span>
+            <span className="hidden sm:inline">{c.sub}</span>
+          </p>
+          {c.extra && <p className="text-[11px] font-semibold leading-snug text-white sm:text-xs">{c.extra}</p>}
+          {c.bar !== null && (
+            <div aria-hidden="true" className="mt-auto pt-2">
+              <div className="h-1.5 overflow-hidden rounded-full" style={{ backgroundColor: 'rgba(255,255,255,.28)' }}>
+                <div className="h-full rounded-full bg-white" style={{ width: `${c.bar}%` }} />
+              </div>
+            </div>
+          )}
+        </div>
+      ))}
+    </div>
+  )
+}
 
 /** แถบการ์ดจำนวนคน (เลื่อนแนวนอน) + รหัสโต๊ะของการ์ดที่เลือก */
 function SizeChips({ groups, picked, onPick, onTable, onClear }: {
