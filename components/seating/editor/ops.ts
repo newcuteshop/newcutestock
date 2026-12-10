@@ -5,7 +5,7 @@ import { normalizeLayout, seatChairKeys, tableCode } from '@/lib/seating'
 import { itemBBox, renumberOrder, snap, unionBBox, type BBox, type Pt } from '@/lib/seatingGeo'
 import { newItem, nextTableNum, TABLE_PRESETS, type TableKind, type TablePresetKey } from '@/lib/seatingItems'
 import { newUuid } from '@/lib/products'
-import { freeSpot as clearSpot } from '@/lib/seatingMerge'
+import { freeSpot as clearSpot, isFreeAt } from '@/lib/seatingMerge'
 
 export const r3 = (n: number) => Math.round(n * 1000) / 1000
 
@@ -275,6 +275,8 @@ export function restoreFrom(kind: 'tables' | 'chairs', from: LayoutDoc, doc: Lay
     if (c.merge) return true
     if (!f?.merge) return false
     if (c.x !== f.x || c.y !== f.y || c.rot !== f.rot) return true
+    // หลุดกลุ่มเพราะเปลี่ยนทรง (คืนเก้าอี้ = คืนทรงเดิมด้วย) = กลับเข้ากลุ่ม
+    if ((c.shape ?? 'round') !== (f.shape ?? 'round')) return false
     // แยกออกโดยไม่ขยับ (โต๊ะหลักแยกแล้วอยู่ที่เดิม) แต่โต๊ะอื่นในกลุ่มเดิมยังรวมกันอยู่ = แยกจริง ไม่รวมกลับ
     const g = f.merge.g
     return from.items.some(o => o.id !== id && o.merge?.g === g && !!cur.get(o.id)?.merge)
@@ -324,7 +326,9 @@ function restoreMergePartners(next: LayoutDoc, from: LayoutDoc, ids: readonly st
     }
   }
   let changed = false
-  const items = next.items.map(it => {
+  /** โต๊ะที่คืนแบบไม่เข้ากลุ่ม (กลุ่มเดิมกลายเป็นกลุ่มใหม่แล้ว) → [ที่ก่อนรวม, ที่ในกลุ่มเดิม] — หาที่ว่างทีละตัวด้านล่าง */
+  const solos = new Map<string, { x: number; y: number }[]>()
+  let items = next.items.map(it => {
     const f = saved.get(it.id)
     if (it.type !== 'table' || !f || !f.merge || !gs.has(f.merge.g)) return it
     const g = f.merge.g
@@ -336,9 +340,8 @@ function restoreMergePartners(next: LayoutDoc, from: LayoutDoc, ids: readonly st
       const room = next.room
       const solo: LayoutItem = { ...it, rot: it.merge.orot }
       delete solo.merge
-      const back = { x: Math.min(room.w, Math.max(0, it.merge.ox)), y: Math.min(room.d, Math.max(0, it.merge.oy)) }
-      const spot = clearSpot(next, solo, [back, { x: it.x, y: it.y }])
-      return { ...solo, x: spot.x, y: spot.y }
+      solos.set(it.id, [{ x: Math.min(room.w, Math.max(0, it.merge.ox)), y: Math.min(room.d, Math.max(0, it.merge.oy)) }, { x: it.x, y: it.y }])
+      return solo
     }
     if (restored.has(it.id)) return it
     if (it.merge && !set.has(it.merge.g)) return it
@@ -348,6 +351,20 @@ function restoreMergePartners(next: LayoutDoc, from: LayoutDoc, ids: readonly st
     changed = true
     return { ...it, merge: f.merge }
   })
+  // ทีละตัว: ตัวที่วางแล้ว = อยู่ที่ใหม่ ; ตัวที่ยังไม่วาง = ไม่นับ (คืนหลายตัวพร้อมกันไม่ซ้อนกันเอง)
+  //   ตัวที่ที่ก่อนรวมยังว่าง = วางก่อน (ไม่ให้ตัวอื่นไปแย่งที่ของมัน)
+  const placed = new Set<string>()
+  const rest = { ...next, items: items.filter(i => !solos.has(i.id)) }
+  const homeFree = (id: string) => isFreeAt(rest, items.find(i => i.id === id) as LayoutItem, (solos.get(id) as { x: number; y: number }[])[0])
+  const order = Array.from(solos.entries()).map(([id, prefer]) => ({ id, prefer, free: homeFree(id) }))
+  order.sort((p, q) => Number(q.free) - Number(p.free))
+  for (const { id, prefer } of order) {
+    const work = { ...next, items: items.filter(i => i.id === id || !solos.has(i.id) || placed.has(i.id)) }
+    const it = items.find(i => i.id === id) as LayoutItem
+    const spot = clearSpot(work, it, prefer)
+    items = items.map(i => (i.id === id ? { ...i, x: spot.x, y: spot.y } : i))
+    placed.add(id)
+  }
   return changed ? { ...next, items } : next
 }
 

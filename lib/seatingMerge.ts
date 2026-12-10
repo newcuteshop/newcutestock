@@ -110,7 +110,8 @@ function centerIn(t: { x: number; y: number }, o: LayoutItem): boolean {
   return Math.abs(dx * Math.cos(a) + dy * Math.sin(a)) <= o.w / 2 && Math.abs(-dx * Math.sin(a) + dy * Math.cos(a)) <= o.h / 2
 }
 /** ชิ้นที่เป็นพื้นยก (โต๊ะตั้งอยู่บนนั้นได้ — โต๊ะที่ต่อต้องอยู่บนนั้นด้วย) */
-const PLATFORM: ReadonlySet<string> = new Set(['stage'])
+//   = ชิ้นที่ผัง 3D วาดเป็นแท่นยก (เวที ฟลอร์ อาสน์สงฆ์ จุดไหว้ผู้ใหญ่ เวทีวงดนตรี)
+const PLATFORM: ReadonlySet<string> = new Set(['stage', 'dance-floor', 'monk-seats', 'elders-seat', 'band'])
 /** จุดขอบโต๊ะ (รวมที่เก้าอี้) สำหรับตรวจว่ายื่นเลยขอบเวทีไหม */
 function edgePoints(p: Box): { x: number; y: number }[] {
   if (p.r !== null) {
@@ -136,6 +137,66 @@ function outside(pt: { x: number; y: number }, o: LayoutItem): number {
   const ly = Math.abs(-dx * Math.sin(a) + dy * Math.cos(a)) - o.h / 2
   return Math.hypot(Math.max(0, lx), Math.max(0, ly))
 }
+/** โต๊ะ (กล่อง p) ยื่นเลยขอบชิ้น o แต่ละด้าน [+x, -x, +y, -y] ตามแกนของชิ้น */
+function sidesPast(p: Box, o: LayoutItem): number[] {
+  const a = o.rot * DEG
+  const c = Math.cos(a)
+  const s = Math.sin(a)
+  const out = [0, 0, 0, 0]
+  for (const pt of edgePoints(p)) {
+    const dx = pt.x - o.x
+    const dy = pt.y - o.y
+    const lx = dx * c + dy * s
+    const ly = -dx * s + dy * c
+    out[0] = Math.max(out[0], lx - o.w / 2)
+    out[1] = Math.max(out[1], -lx - o.w / 2)
+    out[2] = Math.max(out[2], ly - o.h / 2)
+    out[3] = Math.max(out[3], -ly - o.h / 2)
+  }
+  return out
+}
+type Deck = { ids: Set<string>; first: LayoutItem | null; rot: number; ok: (t: LayoutItem, p: Box) => boolean }
+/**
+ * พื้นยกที่โต๊ะ on ทุกตัวตั้งอยู่ — ชิ้นพื้นยกที่ติดกัน = พื้นเดียวกัน (เวทีหลายชิ้น / บันไดหรือทางเดินหน้าเวทีที่วาดเป็นเวที)
+ * ok = โต๊ะ t (กล่อง p) อยู่บนพื้นนั้น: กึ่งกลางอยู่บนชิ้นใดชิ้นหนึ่ง และยื่นเลยขอบพื้นไม่เกินที่โต๊ะเดิมยื่น
+ *   (หรือยื่นเลยขอบชิ้นที่ตั้งอยู่ทีละด้าน ไม่เกินที่โต๊ะเดิมบนชิ้นนั้นยื่นด้านเดียวกัน)
+ */
+function deckOf(on: readonly LayoutItem[], items: readonly LayoutItem[]): Deck {
+  const plats = items.filter(o => PLATFORM.has(o.type))
+  const onIt = (t: LayoutItem, o: LayoutItem) => centerIn(t, o) && o.w * o.h > t.w * t.h
+  const deck: LayoutItem[] = []
+  if (on.length > 0 && on.every(t => plats.some(o => onIt(t, o)))) {
+    const seen = new Set<string>()
+    for (const o of plats) if (on.some(t => onIt(t, o))) { seen.add(o.id); deck.push(o) }
+    for (let i = 0; i < deck.length; i++) {
+      for (const o of plats) {
+        if (!seen.has(o.id) && depth(boxOf(deck[i]), boxOf(o)) > -0.05) { seen.add(o.id); deck.push(o) }
+      }
+    }
+  }
+  if (deck.length === 0) return { ids: new Set(), first: null, rot: 0, ok: () => true }
+  const offDeck = (p: Box) => Math.max(...edgePoints(p).map(pt => Math.min(...deck.map(o => outside(pt, o)))))
+  const allowAll = Math.max(TOUCH, ...on.map(t => offDeck(boxOf(t)) + 0.01))
+  const sideAllow = new Map<string, number[]>()
+  for (const o of deck) {
+    const mine = on.filter(t => centerIn(t, o))
+    if (mine.length === 0) continue
+    const past = mine.map(t => sidesPast(boxOf(t), o))
+    sideAllow.set(o.id, [0, 1, 2, 3].map(k => Math.max(TOUCH, ...past.map(v => v[k] + 0.01))))
+  }
+  const ok = (t: LayoutItem, p: Box): boolean => {
+    if (!deck.some(o => centerIn(t, o))) return false
+    if (offDeck(p) <= allowAll) return true
+    return deck.some(o => {
+      const lim = sideAllow.get(o.id)
+      if (!lim || !centerIn(t, o)) return false
+      const past = sidesPast(p, o)
+      return past.every((v, k) => v <= lim[k])
+    })
+  }
+  return { ids: new Set(deck.map(o => o.id)), first: deck[0], rot: deck[0].rot, ok }
+}
+
 /** ระยะที่ล้นขอบห้อง (เมตร ; 0 = อยู่ในห้องทั้งตัว) */
 function overflow(t: LayoutItem, room: LayoutDoc['room']): number {
   const ex = halfAlong(t, { x: 1, y: 0 })
@@ -150,29 +211,72 @@ function obstacleName(t: LayoutItem): string {
 const sameAxis = (a: number, b: number) => Math.abs(Math.sin((a - b) * DEG)) < 1e-6
 
 /**
- * ที่ว่างให้โต๊ะ item (ไม่นับตัวมันเอง): ลองตามลำดับใน prefer แล้ววนรอบ prefer[0] ทีละช่วงโต๊ะ (8 ทิศ 3 วง)
- * ว่าง = ไม่ชนโต๊ะ/ของอื่น (ยกเว้นพื้น/โซน) และอยู่ในห้อง ; ไม่มีที่ว่างเลย = prefer[0]
+ * ตัวตรวจที่วางโต๊ะ item (ไม่นับตัวมันเอง) โดยยึดที่ o0: cost = เกยเกินที่ยอม (0 = ว่าง ; Infinity = ล้นห้อง/ลงจากพื้นยก)
+ * ชนโต๊ะ/ของอื่น (ยกเว้นพื้น/โซน) ; ชิดกันอยู่แล้วตามผังที่ o0 (เกยไม่เกิน PRE_OVERLAP_MAX) = ยอมเท่านั้น
+ * o0 อยู่บนเวที/พื้นยก (useDeck) = ต้องอยู่บนพื้นนั้น
  */
-export function freeSpot(doc: LayoutDoc, item: LayoutItem, prefer: readonly { x: number; y: number }[]): { x: number; y: number } {
-  const others = doc.items.filter(o => o.id !== item.id && !FLOOR.has(o.type)).map(boxOf)
-  const free = (x: number, y: number) => {
-    const t = { ...item, x, y }
-    if (overflow(t, doc.room) > 0.01) return false
-    const p = boxOf(t)
-    return others.every(q => depth(p, q) <= TOUCH)
+function spotTester(doc: LayoutDoc, item: LayoutItem, o0: { x: number; y: number }) {
+  const at0 = { ...item, x: o0.x, y: o0.y }
+  const all = doc.items.filter(o => o.id !== item.id && !FLOOR.has(o.type))
+  const p0 = boxOf(at0)
+  let glob = 0
+  for (const o of all) {
+    const d = depth(p0, boxOf(o))
+    if (d <= PRE_OVERLAP_MAX && !centerIn(at0, o)) glob = Math.max(glob, d)
   }
-  for (const s of prefer) if (free(s.x, s.y)) return { x: s.x, y: s.y }
-  const o = prefer[0]
-  const step = 2 * (Math.max(item.w, item.h) / 2 + padOf(item))
-  for (let ring = 1; ring <= 3; ring++) {
-    for (let k = 0; k < 8 * ring; k++) {
-      const a = (k / (8 * ring)) * 2 * Math.PI
-      const x = r3(o.x + ring * step * Math.cos(a))
-      const y = r3(o.y + ring * step * Math.sin(a))
-      if (free(x, y)) return { x, y }
+  const lim = Math.max(TOUCH, glob + 0.01)
+  const deck = deckOf([at0], all)
+  const cost = (useDeck: boolean) => {
+    const blockers = all.filter(o => !(useDeck && deck.ids.has(o.id))).map(boxOf)
+    return (x: number, y: number): number => {
+      const t = { ...item, x, y }
+      if (overflow(t, doc.room) > 0.01) return Infinity
+      const p = boxOf(t)
+      if (useDeck && !deck.ok(t, p)) return Infinity
+      let worst = 0
+      for (const q of blockers) worst = Math.max(worst, depth(p, q) - lim)
+      return worst
     }
   }
-  return { x: o.x, y: o.y }
+  return { deck, cost, step: 2 * (Math.max(item.w, item.h) / 2 + padOf(item)) }
+}
+
+/** โต๊ะ item วางที่ at ได้โดยไม่ชนอะไร (บนพื้นยกเดิมถ้าที่นั้นอยู่บนพื้นยก) */
+export function isFreeAt(doc: LayoutDoc, item: LayoutItem, at: { x: number; y: number }): boolean {
+  const s = spotTester(doc, item, at)
+  return s.cost(!!s.deck.first)(at.x, at.y) <= 0
+}
+
+/**
+ * ที่ว่างให้โต๊ะ item: ลองตามลำดับใน prefer แล้ววนรอบ prefer[0] ทีละช่วงโต๊ะ (วงละ 8×วง ทิศ จนคลุมทั้งห้อง)
+ * prefer[0] อยู่บนเวที/พื้นยก = หาบนพื้นนั้นก่อน (ไม่ลงจากเวที) ; ไม่มีที่ว่างเลย = ที่ที่เกยน้อยที่สุด (ไม่วางซ้อนกัน)
+ */
+export function freeSpot(doc: LayoutDoc, item: LayoutItem, prefer: readonly { x: number; y: number }[]): { x: number; y: number } {
+  const o0 = prefer[0]
+  const s = spotTester(doc, item, o0)
+  const rings = Math.max(3, Math.ceil(Math.hypot(doc.room.w, doc.room.d) / s.step))
+  let best = { x: o0.x, y: o0.y }
+  let bestCost = Infinity
+  const search = (useDeck: boolean): { x: number; y: number } | null => {
+    const cost = s.cost(useDeck)
+    const take = (x: number, y: number) => {
+      const c = cost(x, y)
+      if (c <= 0) return true
+      if (c < bestCost - 1e-9) { bestCost = c; best = { x, y } }
+      return false
+    }
+    for (const p of prefer) if (take(p.x, p.y)) return { x: p.x, y: p.y }
+    for (let ring = 1; ring <= rings; ring++) {
+      for (let k = 0; k < 8 * ring; k++) {
+        const a = (k / (8 * ring)) * 2 * Math.PI
+        const x = r3(o0.x + ring * s.step * Math.cos(a))
+        const y = r3(o0.y + ring * s.step * Math.sin(a))
+        if (take(x, y)) return { x, y }
+      }
+    }
+    return null
+  }
+  return (s.deck.first ? search(true) : null) ?? search(false) ?? best
 }
 
 /** โต๊ะนี้รวมกับโต๊ะนั้นได้ไหม (ไม่ดูที่ว่างรอบโต๊ะ — ดูที่ mergeTables) — ได้ = null ; ไม่ได้ = ข้อความไทย */
@@ -198,10 +302,9 @@ export function mergeBlock(doc: Pick<LayoutDoc, 'items'>, baseId: string, addId:
  * รวมโต๊ะ addId (และกลุ่มของมัน) เข้ากับกลุ่มของ baseId — ย้ายโต๊ะที่เพิ่มมาต่อข้างกลุ่ม (ฝั่งที่มันอยู่ก่อน)
  * คืน doc ใหม่ (รหัสรวมคำนวณแล้ว) หรือ error ภาษาไทย (ไม่ย้ายอะไร)
  * ignore = ชิ้นที่ไม่นับว่าชน (รวมที่เลือกหลายตัว: โต๊ะที่เลือกไว้ซึ่งจะย้ายมาต่อเหมือนกัน)
- * soft = ชิ้นที่นับว่าชนแต่ไม่ใช้คำนวณที่ยอมให้เกย (รวมที่เลือกหลายตัว: โต๊ะที่เลือกไว้ซึ่งยังไม่ได้ต่อ)
  */
 export function mergeTables(
-  doc: LayoutDoc, baseId: string, addId: string, ignore?: ReadonlySet<string>, soft?: ReadonlySet<string>,
+  doc: LayoutDoc, baseId: string, addId: string, ignore?: ReadonlySet<string>,
 ): { doc: LayoutDoc } | { error: string } {
   const block = mergeBlock(doc, baseId, addId)
   if (block) return { error: block }
@@ -223,46 +326,31 @@ export function mergeTables(
   const others = doc.items.filter(t => !moving.has(t.id) && !ignore?.has(t.id) && !FLOOR.has(t.type))
   const slack = Math.max(0.01, ...gA.map(t => overflow(t, doc.room)))
   const boxes = new Map(others.map(o => [o.id, boxOf(o)]))
-  // เวที (พื้นยก) ที่โต๊ะเดิมทุกตัวตั้งอยู่: ชิ้นเวทีที่ติดกันทั้งหมด = พื้นเดียวกัน — โต๊ะที่ต่อต้องอยู่บนนั้นด้วย
-  //   ยื่นเลยขอบเวทีได้ไม่เกินที่โต๊ะเดิมยื่นอยู่ ; ของอื่นที่อยู่ใต้โต๊ะ (ทางเดิน ป้าย ต้นไม้) ไม่ใช่เวที
-  const deck: LayoutItem[] = []
-  const stages = others.filter(o => PLATFORM.has(o.type))
-  const onStage = (t: LayoutItem, o: LayoutItem) => centerIn(t, o) && o.w * o.h > t.w * t.h
-  if (gA.every(t => stages.some(o => onStage(t, o)))) {
-    const seen = new Set<string>()
-    for (const o of stages) if (gA.some(t => onStage(t, o))) { seen.add(o.id); deck.push(o) }
-    for (let i = 0; i < deck.length; i++) {
-      for (const o of stages) {
-        if (!seen.has(o.id) && depth(boxOf(deck[i]), boxOf(o)) > -0.05) { seen.add(o.id); deck.push(o) }
-      }
-    }
-  }
-  const deckIds = new Set(deck.map(o => o.id))
-  const onDeck = (t: { x: number; y: number; w: number; h: number }) => deck.some(o => centerIn(t, o))
-  const offDeck = (p: Box) => Math.max(...edgePoints(p).map(pt => Math.min(...deck.map(o => outside(pt, o)))))
-  const deckAllow = deck.length > 0 ? Math.max(TOUCH, ...gA.map(t => offDeck(boxOf(t)) + 0.01)) : 0
+  // เวที/พื้นยกที่โต๊ะเดิมทุกตัวตั้งอยู่ (ชิ้นที่ติดกัน = พื้นเดียวกัน) — โต๊ะที่ต่อต้องอยู่บนนั้นด้วย
+  //   ของอื่นที่อยู่ใต้โต๊ะ (ทางเดิน ป้าย ต้นไม้) ไม่ใช่พื้นยก
+  const deck = deckOf(gA, others)
+  /** ของที่โต๊ะเดิมตั้งทับอยู่ (ไม่ใช่พื้นยก) — ไม่ใช่ "ชิดกัน" จึงไม่นับเป็นที่ยอมให้เกย */
+  const under = new Set(others.filter(o => !deck.ids.has(o.id) && gA.some(t => centerIn(t, o))).map(o => o.id))
   // เกยที่มีอยู่แล้ว: โต๊ะเดิมในกลุ่ม (หรือโต๊ะที่เพิ่มตอนอยู่ที่เดิม) เกยของชิ้นนั้นอยู่เท่าไหร่ = โต๊ะที่ต่อเกยได้เท่านั้น ;
   //   ผังที่ทุกโต๊ะชิดกันนิดหน่อยอยู่แล้ว (เกยไม่เกิน PRE_OVERLAP_MAX) = ยอมเท่าที่เกยมากสุด
-  //   soft = โต๊ะที่เลือกไว้รวมพร้อมกันแต่ยังไม่ได้ต่อ (นับว่าชน แต่ไม่ให้ที่มันเกยชั่วคราวมาเพิ่มที่ยอม)
   let glob = 0
   for (const t of gA) {
     const p = boxOf(t)
-    for (const o of others) if (!deckIds.has(o.id) && !soft?.has(o.id)) glob = Math.max(glob, depth(p, boxes.get(o.id) as Box))
+    for (const o of others) if (!deck.ids.has(o.id) && !under.has(o.id)) glob = Math.max(glob, depth(p, boxes.get(o.id) as Box))
   }
   glob = Math.min(PRE_OVERLAP_MAX, glob)
   const allow = new Map(others.map(o => {
     const q = boxes.get(o.id) as Box
-    if (soft?.has(o.id)) return [o.id, TOUCH]
     return [o.id, Math.max(
       TOUCH, glob + 0.01,
-      ...gA.map(t => depth(boxOf(t), q) + 0.01),
+      ...(under.has(o.id) ? [] : gA.map(t => depth(boxOf(t), q) + 0.01)),
       ...gB.map(t => Math.min(PRE_OVERLAP_MAX, depth(boxOf(t), q)) + 0.01),
     )]
   }))
   const hitOf = (t: LayoutItem, p: Box): LayoutItem | undefined => {
-    if (deck.length > 0 && (!onDeck(t) || offDeck(p) > deckAllow)) return deck[0]
-    // กึ่งกลางโต๊ะอยู่บนของชิ้นไหน (ทางเดินบ่าวสาว ฟลอร์ ป้าย ฯลฯ) = ชนเสมอ แม้โต๊ะเดิมจะเกยชิ้นนั้นอยู่
-    return others.find(o => !deckIds.has(o.id) && (centerIn(t, o) || depth(p, boxes.get(o.id) as Box) > (allow.get(o.id) as number)))
+    if (deck.first && !deck.ok(t, p)) return deck.first
+    // กึ่งกลางโต๊ะอยู่บนของชิ้นไหน (ทางเดินบ่าวสาว ป้าย ฯลฯ) = ชนเสมอ แม้โต๊ะเดิมจะเกยชิ้นนั้นอยู่
+    return others.find(o => !deck.ids.has(o.id) && (centerIn(t, o) || depth(p, boxes.get(o.id) as Box) > (allow.get(o.id) as number)))
   }
 
   // ----- แนวที่จะต่อ -----
@@ -271,7 +359,7 @@ export function mergeTables(
   const along = (deg: number, v: { x: number; y: number }) => Math.abs(Math.cos(deg * DEG) * v.x + Math.sin(deg * DEG) * v.y)
   const circle = shapeOf(anchor) === 'round' && Math.abs(anchor.w - anchor.h) < 1e-6
   // แกนที่ลองได้: โต๊ะกลม = แกนเวทีที่ตั้งอยู่ + แกนห้อง (0/90) ด้วย (หมุนโต๊ะกลมแค่ย้ายเก้าอี้ ตัวโต๊ะเหมือนเดิม)
-  const deckAxes = deck.length > 0 ? [deck[0].rot, deck[0].rot + 90] : []
+  const deckAxes = deck.first ? [deck.rot, deck.rot + 90] : []
   const base0 = circle ? [anchor.rot, anchor.rot + 90, ...deckAxes, 0, 90] : [anchor.rot, anchor.rot + 90]
   const v = { x: cB.x - anchor.x, y: cB.y - anchor.y }
   const byAlign = (list: number[], dir: { x: number; y: number }) => list.slice().sort((a, b) => along(b, dir) - along(a, dir))
@@ -323,9 +411,21 @@ export function mergeTables(
   }
   primary = dedupe(primary)
   secondary = dedupe(secondary)
-  const near = gA.some(t =>
-    Math.hypot(cB.x - t.x, cB.y - t.y) <= 1.5 * pitch
-    || (!!t.merge && Math.hypot(cB.x - t.merge.ox, cB.y - t.merge.oy) <= 1.5 * pitch))
+  // ติดกลุ่ม = ห่างจากโต๊ะในกลุ่ม (ที่ปัจจุบันหรือที่ก่อนรวม) ไม่เกิน 1.5 ช่วงของผัง
+  //   ช่วงของผัง = ระยะจากที่เดิมของโต๊ะนั้นไปโต๊ะที่ใกล้สุด (ตาราง 4.5 ม. = โต๊ะแถวถัดไป/ทแยงก็นับว่าติด ; สองแถวถัดไป = ไกล)
+  const home = (t: LayoutItem) => (t.merge ? { x: t.merge.ox, y: t.merge.oy } : { x: t.x, y: t.y })
+  const inAB = new Set([...gA, ...gB].map(t => t.id))
+  const outside0 = doc.items.filter(o => o.type === 'table' && !inAB.has(o.id))
+  const near = gA.some(t => {
+    if (Math.hypot(cB.x - t.x, cB.y - t.y) <= 1.5 * pitch) return true
+    const h = home(t)
+    const gaps = [
+      ...outside0.map(o => Math.hypot(o.x - h.x, o.y - h.y)),
+      ...gA.filter(o => o !== t).map(o => { const q = home(o); return Math.hypot(q.x - h.x, q.y - h.y) }),
+    ].filter(d => d > 0.5)
+    const step = gaps.length > 0 ? Math.min(...gaps) : 0
+    return Math.hypot(cB.x - h.x, cB.y - h.y) <= 1.5 * Math.max(pitch, step)
+  })
 
   // โต๊ะที่เพิ่มหมุนตามโต๊ะหลัก (โต๊ะยาว = แกนยาวขนานกัน)
   const turned = gB.map(t => ({ ...t, rot: normRot(rect ? axisDeg(anchor) - (t.h > t.w ? 90 : 0) : anchor.rot) }))
@@ -476,7 +576,7 @@ export function mergeSelected(doc: LayoutDoc, ids: readonly string[]): { doc: La
   let next = doc
   for (const t of rest) {
     if (mergeGroupOf(next.items, base.id).some(x => x.id === t.id)) continue
-    let r = mergeTables(next, base.id, t.id, undefined, ignore)
+    let r = mergeTables(next, base.id, t.id)
     if ('error' in r) r = mergeTables(next, base.id, t.id, ignore)
     if ('error' in r) return { error: r.error }
     next = r.doc
