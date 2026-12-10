@@ -449,4 +449,93 @@ export default async function (t) {
     t.eq([b23.seats, b23.x, b23.y, 'merge' in b23], [10, 15, 5, false], 'คืน 10 ที่ คงที่ปัจจุบัน ไม่รวมกลับ')
     t.eq(f2.find(i => i.id === id(3)).merge.code, 'C22,C24', 'กลุ่มใหม่ไม่เปลี่ยน')
   })
+
+  // ===== รอบแก้ที่ 5 (ตรวจหลังขึ้นระบบรอบ 2 — 10/12/2569) =====
+  t.test('โต๊ะ VIP หัวทางเดินบ่าวสาว = ต่อข้างๆ ไม่วางลงกลางทางเดิน ; ป้าย/ต้นไม้ใต้โต๊ะ ไม่ใช่เวที', () => {
+    const hall = items => ({ ...doc(items), room: { w: 20, d: 30 } })
+    const stage = { id: id(70), type: 'stage', x: 10, y: 1.5, w: 12, h: 3, rot: 0 }
+    const aisle = { id: id(71), type: 'aisle', x: 10, y: 16.5, w: 1.5, h: 27, rot: 0 }
+    for (const from of [[14, 4.8], [5.5, 5], [10, 12]]) {
+      const r = ok(M.mergeTables(hall([tb(1, 1, 10, 4.8), tb(2, 2, from[0], from[1]), stage, aisle]), id(1), id(2)))
+      t.ok(Math.abs(by(r, 2).x - 10) > 2, `V2 จาก ${from} ไม่อยู่บนทางเดิน (${by(r, 2).x},${by(r, 2).y})`)
+    }
+    const head = (n, x, y) => tb(n, n, x, y, { shape: 'rect', w: 2.4, h: 0.9, seats: 4, role: 'head' })
+    ok(M.mergeTables(hall([head(1, 10, 4.8), head(2, 15, 8), stage, aisle]), id(1), id(2)))
+    const full = { ...aisle, y: 15, h: 30 }
+    ok(M.mergeTables(hall([head(1, 10, 1.5), head(2, 15, 8), stage, full]), id(1), id(2)))
+    for (const type of ['sign', 'podium', 'tree']) {
+      const g = grid()
+      g.items.push({ id: id(72), type, x: 6, y: 6, w: 1.2, h: 0.4, rot: 0 })
+      t.eq([by(ok(M.mergeTables(g, id(7), id(8))), 8).x], [8.68], `${type} ใต้ C7 ไม่บล็อก`)
+    }
+  })
+
+  t.test('เวทีสองชิ้นต่อกัน = พื้นเดียวกัน (ต่อโต๊ะข้ามรอยต่อได้)', () => {
+    const A = { id: id(70), type: 'stage', x: 12, y: 1.5, w: 6, h: 3, rot: 0 }
+    const B = { id: id(71), type: 'stage', x: 18, y: 1.5, w: 6, h: 3, rot: 0 }
+    const r = ok(M.mergeTables(doc([tb(1, 1, 15, 1.5), tb(2, 2, 20, 9), A, B]), id(1), id(2)))
+    t.eq([by(r, 2).x, by(r, 2).y], [17.68, 1.5], 'VIP กลางรอยต่อ + ตัวที่สองบนเวที')
+    const head = (n, x) => tb(n, n, x, 1.5, { shape: 'rect', w: 2.4, h: 0.9, seats: 4, role: 'head' })
+    const m = M.mergeSelected(doc([head(1, 12), head(2, 14.4), head(3, 16.8), A, B]), [id(1), id(2), id(3)])
+    t.ok(!('error' in m), `โต๊ะหลัก 3 ตัวบนเวทีสองชิ้น (${'error' in m ? m.error : ''})`)
+  })
+
+  t.test('โต๊ะกลมหมุน 15° ในตาราง 3.5 ม.: ตัว L / 2×2 ตรง ไม่เบี้ยว', () => {
+    const P = 3.5
+    const g = doc(Array.from({ length: 20 }, (_, k) => tb(k + 1, k + 1, 3 + P * (k % 5), 3 + P * Math.floor(k / 5), { rot: 15 })))
+    let d = ok(M.mergeTables(g, id(8), id(7)))
+    d = ok(M.mergeTables(d, id(8), id(12)))
+    t.eq(by(d, 12).x, by(d, 7).x, `C12 ตรงใต้ C7 (${by(d, 12).x} vs ${by(d, 7).x})`)
+    d = ok(M.mergeTables(d, id(8), id(13)))
+    t.eq(by(d, 13).x, by(d, 8).x, 'C13 ตรงใต้ C8')
+  })
+
+  t.test('ผังสลับฟันปลา: รวม 4 ตัวรูปข้าวหลามตัด = ตัวล่างอยู่ใต้กลาง ไม่ปฏิเสธผิด', () => {
+    for (const [dx, dy] of [[5, 2.5], [4.5, 2.25]]) {
+      const items = []
+      let n = 0
+      for (let r = 0; r < 5; r++) for (let c = 0; c < 6; c++) { n++; items.push(tb(n, n, 3 + c * dx + (r % 2) * dx / 2, 3 + r * dy)) }
+      const d0 = { ...doc(items), room: { w: 40, d: 20 } }
+      const top = items[1 * 6 + 2]
+      const L = items[2 * 6 + 2]
+      const R = items[2 * 6 + 3]
+      const bot = items[3 * 6 + 2]
+      const r = M.mergeSelected(d0, [top.id, L.id, R.id, bot.id])
+      t.ok(!('error' in r), `${dx}×${dy}: รวมได้ (${'error' in r ? r.error : ''})`)
+      if (!('error' in r)) {
+        const b = r.doc.items.find(i => i.id === bot.id)
+        t.near(b.x, top.x, 0.01, `${dx}×${dy}: ตัวล่างตรงกลาง (${b.x},${b.y})`)
+      }
+    }
+  })
+
+  t.test('โต๊ะไกลอยู่หลังแถว = ต่อแถวเดิม (ไม่ต่อเป็นตัว T) ; ตาราง 4 ม. ตัวที่อยู่ใต้ = ตัว L', () => {
+    const row = ok(M.mergeTables(ok(M.mergeTables({ ...doc([tb(1, 1, 10, 4), tb(2, 2, 13, 4), tb(3, 3, 16, 4), tb(9, 9, 12, 14)]), room: { w: 30, d: 25 } }, id(1), id(2))), id(1), id(3)))
+    t.eq(by(ok(M.mergeTables(row, id(1), id(9))), 9).y, 4, 'ต่อแถว')
+    const P = 4
+    const g = doc(Array.from({ length: 20 }, (_, k) => tb(k + 1, k + 1, 3 + P * (k % 5), 3 + P * Math.floor(k / 5))))
+    const d = ok(M.mergeTables(ok(M.mergeTables(g, id(7), id(8))), id(7), id(13)))
+    t.eq([by(d, 13).x, by(d, 13).y], [by(d, 8).x, by(d, 8).y + 2.68], 'C13 ใต้ C8 (ตัว L)')
+  })
+
+  t.test('ผังสถานที่: "ไม่ลบ" โต๊ะหลักที่ถูกแทนที่ = ไปที่ว่างใกล้สุด ไม่ซ้อน ; "คืนเก้าอี้" โต๊ะหลักที่แยกออก (ไม่ขยับ) = คงแยก', async () => {
+    const O = await t.load('components/seating/editor/ops.ts')
+    const C = await t.load('lib/seatingChairs.ts')
+    const saved = S.normalizeLayout(ok(M.mergeTables(doc([tb(1, 22, 5, 5), tb(2, 23, 9, 5), tb(30, 30, 2, 5)]), id(1), id(2)))).doc
+    const gone = { ...saved, items: S.syncMerges(saved.items.filter(i => i.id !== id(1))) }
+    const re = ok(M.mergeTables(gone, id(2), id(30)))
+    const fin = S.syncMerges(O.restoreFrom('tables', saved, re).next.items)
+    const a = fin.find(i => i.id === id(1))
+    const others = fin.filter(i => i.id !== id(1))
+    t.ok(others.every(o => Math.hypot(o.x - a.x, o.y - a.y) > 2.6), `C22 ไม่ซ้อนโต๊ะอื่น (${a.x},${a.y})`)
+    const sn = (n, code, x, y) => { const b = tb(n, code, x, y); return { ...b, seatno: C.defaultSeatNo(b, 1) } }
+    let s3 = ok(M.mergeTables(doc([sn(1, 22, 5, 5), sn(2, 23, 12, 9), sn(3, 24, 20, 3)]), id(1), id(2)))
+    s3 = S.normalizeLayout(ok(M.mergeTables(s3, id(1), id(3)))).doc
+    let ed = M.splitTables(s3, [id(1)])
+    ed = { ...ed, items: S.syncMerges(ed.items.map(i => (i.id === id(1) ? { ...i, seats: 8, seatno: C.defaultSeatNo({ ...i, seats: 8 }, 1) } : i))) }
+    t.ok(!('merge' in ed.items.find(i => i.id === id(1))), 'ก่อนคืน: C22 แยกแล้ว')
+    const f2 = S.syncMerges(O.restoreFrom('chairs', s3, ed).next.items)
+    t.eq([f2.find(i => i.id === id(1)).seats, 'merge' in f2.find(i => i.id === id(1))], [10, false], 'คืน 10 ที่ คงแยก')
+    t.eq(f2.find(i => i.id === id(2)).merge.code, 'C23,C24', 'C23,C24 ยังรวมกันเหมือนเดิม')
+  })
 }

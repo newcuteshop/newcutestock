@@ -103,28 +103,38 @@ function depth(p: Box, q: Box): number {
 /** เกยที่ยอมให้ตามที่โต๊ะเดิมเกยอยู่แล้ว ไม่เกินนี้ (เมตร) — มากกว่านี้ต้องจัดผังใหม่ */
 const PRE_OVERLAP_MAX = 0.1
 /** กึ่งกลางโต๊ะ t อยู่บนชิ้น o ไหม */
-function centerIn(t: LayoutItem, o: LayoutItem): boolean {
+function centerIn(t: { x: number; y: number }, o: LayoutItem): boolean {
   const a = o.rot * DEG
   const dx = t.x - o.x
   const dy = t.y - o.y
   return Math.abs(dx * Math.cos(a) + dy * Math.sin(a)) <= o.w / 2 && Math.abs(-dx * Math.sin(a) + dy * Math.cos(a)) <= o.h / 2
 }
-/** โต๊ะ (รวมที่เก้าอี้) ยื่นเลยขอบชิ้น o ไปเท่าไหร่ (เมตร ; 0 = อยู่บนนั้นทั้งตัว) */
-function protrude(p: Box, o: LayoutItem): number {
-  const a = o.rot * DEG
-  const dx = p.x - o.x
-  const dy = p.y - o.y
-  const lx = Math.abs(dx * Math.cos(a) + dy * Math.sin(a))
-  const ly = Math.abs(-dx * Math.sin(a) + dy * Math.cos(a))
-  let ex: number
-  let ey: number
-  if (p.r !== null) { ex = p.r; ey = p.r } else {
-    const c = Math.abs(Math.cos(p.a - a))
-    const s = Math.abs(Math.sin(p.a - a))
-    ex = p.hw * c + p.hh * s
-    ey = p.hw * s + p.hh * c
+/** ชิ้นที่เป็นพื้นยก (โต๊ะตั้งอยู่บนนั้นได้ — โต๊ะที่ต่อต้องอยู่บนนั้นด้วย) */
+const PLATFORM: ReadonlySet<string> = new Set(['stage'])
+/** จุดขอบโต๊ะ (รวมที่เก้าอี้) สำหรับตรวจว่ายื่นเลยขอบเวทีไหม */
+function edgePoints(p: Box): { x: number; y: number }[] {
+  if (p.r !== null) {
+    const r = p.r
+    return Array.from({ length: 16 }, (_, i) => ({ x: p.x + r * Math.cos(i * Math.PI / 8), y: p.y + r * Math.sin(i * Math.PI / 8) }))
   }
-  return Math.max(0, lx + ex - o.w / 2, ly + ey - o.h / 2)
+  const c = Math.cos(p.a)
+  const s = Math.sin(p.a)
+  const out: { x: number; y: number }[] = []
+  for (const [u, w] of [[1, 1], [1, -1], [-1, 1], [-1, -1], [1, 0], [-1, 0], [0, 1], [0, -1]]) {
+    const lx = u * p.hw
+    const ly = w * p.hh
+    out.push({ x: p.x + lx * c - ly * s, y: p.y + lx * s + ly * c })
+  }
+  return out
+}
+/** จุดอยู่นอกชิ้น o ไกลเท่าไหร่ (0 = อยู่บนนั้น) */
+function outside(pt: { x: number; y: number }, o: LayoutItem): number {
+  const a = o.rot * DEG
+  const dx = pt.x - o.x
+  const dy = pt.y - o.y
+  const lx = Math.abs(dx * Math.cos(a) + dy * Math.sin(a)) - o.w / 2
+  const ly = Math.abs(-dx * Math.sin(a) + dy * Math.cos(a)) - o.h / 2
+  return Math.hypot(Math.max(0, lx), Math.max(0, ly))
 }
 /** ระยะที่ล้นขอบห้อง (เมตร ; 0 = อยู่ในห้องทั้งตัว) */
 function overflow(t: LayoutItem, room: LayoutDoc['room']): number {
@@ -138,6 +148,32 @@ function obstacleName(t: LayoutItem): string {
 }
 /** มุมเท่ากันไหม (แกนเดียวกัน ไม่สนทิศ) */
 const sameAxis = (a: number, b: number) => Math.abs(Math.sin((a - b) * DEG)) < 1e-6
+
+/**
+ * ที่ว่างให้โต๊ะ item (ไม่นับตัวมันเอง): ลองตามลำดับใน prefer แล้ววนรอบ prefer[0] ทีละช่วงโต๊ะ (8 ทิศ 3 วง)
+ * ว่าง = ไม่ชนโต๊ะ/ของอื่น (ยกเว้นพื้น/โซน) และอยู่ในห้อง ; ไม่มีที่ว่างเลย = prefer[0]
+ */
+export function freeSpot(doc: LayoutDoc, item: LayoutItem, prefer: readonly { x: number; y: number }[]): { x: number; y: number } {
+  const others = doc.items.filter(o => o.id !== item.id && !FLOOR.has(o.type)).map(boxOf)
+  const free = (x: number, y: number) => {
+    const t = { ...item, x, y }
+    if (overflow(t, doc.room) > 0.01) return false
+    const p = boxOf(t)
+    return others.every(q => depth(p, q) <= TOUCH)
+  }
+  for (const s of prefer) if (free(s.x, s.y)) return { x: s.x, y: s.y }
+  const o = prefer[0]
+  const step = 2 * (Math.max(item.w, item.h) / 2 + padOf(item))
+  for (let ring = 1; ring <= 3; ring++) {
+    for (let k = 0; k < 8 * ring; k++) {
+      const a = (k / (8 * ring)) * 2 * Math.PI
+      const x = r3(o.x + ring * step * Math.cos(a))
+      const y = r3(o.y + ring * step * Math.sin(a))
+      if (free(x, y)) return { x, y }
+    }
+  }
+  return { x: o.x, y: o.y }
+}
 
 /** โต๊ะนี้รวมกับโต๊ะนั้นได้ไหม (ไม่ดูที่ว่างรอบโต๊ะ — ดูที่ mergeTables) — ได้ = null ; ไม่ได้ = ข้อความไทย */
 export function mergeBlock(doc: Pick<LayoutDoc, 'items'>, baseId: string, addId: string): string | null {
@@ -162,9 +198,10 @@ export function mergeBlock(doc: Pick<LayoutDoc, 'items'>, baseId: string, addId:
  * รวมโต๊ะ addId (และกลุ่มของมัน) เข้ากับกลุ่มของ baseId — ย้ายโต๊ะที่เพิ่มมาต่อข้างกลุ่ม (ฝั่งที่มันอยู่ก่อน)
  * คืน doc ใหม่ (รหัสรวมคำนวณแล้ว) หรือ error ภาษาไทย (ไม่ย้ายอะไร)
  * ignore = ชิ้นที่ไม่นับว่าชน (รวมที่เลือกหลายตัว: โต๊ะที่เลือกไว้ซึ่งจะย้ายมาต่อเหมือนกัน)
+ * soft = ชิ้นที่นับว่าชนแต่ไม่ใช้คำนวณที่ยอมให้เกย (รวมที่เลือกหลายตัว: โต๊ะที่เลือกไว้ซึ่งยังไม่ได้ต่อ)
  */
 export function mergeTables(
-  doc: LayoutDoc, baseId: string, addId: string, ignore?: ReadonlySet<string>,
+  doc: LayoutDoc, baseId: string, addId: string, ignore?: ReadonlySet<string>, soft?: ReadonlySet<string>,
 ): { doc: LayoutDoc } | { error: string } {
   const block = mergeBlock(doc, baseId, addId)
   if (block) return { error: block }
@@ -181,80 +218,117 @@ export function mergeTables(
   })
   const cB = center(gB)
 
-  // แนวที่จะต่อ: โต๊ะยาว = แกนยาว ; กลุ่มที่มีแถวแล้ว = แนวแถวเดิม ; กลม/เหลี่ยมตัวเดียว = แกนที่ตรงกับทิศของโต๊ะที่เพิ่ม (อีกแกนสำรอง)
+  // ----- ของรอบตัว -----
+  const moving = new Set([...gA, ...gB].map(t => t.id))
+  const others = doc.items.filter(t => !moving.has(t.id) && !ignore?.has(t.id) && !FLOOR.has(t.type))
+  const slack = Math.max(0.01, ...gA.map(t => overflow(t, doc.room)))
+  const boxes = new Map(others.map(o => [o.id, boxOf(o)]))
+  // เวที (พื้นยก) ที่โต๊ะเดิมทุกตัวตั้งอยู่: ชิ้นเวทีที่ติดกันทั้งหมด = พื้นเดียวกัน — โต๊ะที่ต่อต้องอยู่บนนั้นด้วย
+  //   ยื่นเลยขอบเวทีได้ไม่เกินที่โต๊ะเดิมยื่นอยู่ ; ของอื่นที่อยู่ใต้โต๊ะ (ทางเดิน ป้าย ต้นไม้) ไม่ใช่เวที
+  const deck: LayoutItem[] = []
+  const stages = others.filter(o => PLATFORM.has(o.type))
+  const onStage = (t: LayoutItem, o: LayoutItem) => centerIn(t, o) && o.w * o.h > t.w * t.h
+  if (gA.every(t => stages.some(o => onStage(t, o)))) {
+    const seen = new Set<string>()
+    for (const o of stages) if (gA.some(t => onStage(t, o))) { seen.add(o.id); deck.push(o) }
+    for (let i = 0; i < deck.length; i++) {
+      for (const o of stages) {
+        if (!seen.has(o.id) && depth(boxOf(deck[i]), boxOf(o)) > -0.05) { seen.add(o.id); deck.push(o) }
+      }
+    }
+  }
+  const deckIds = new Set(deck.map(o => o.id))
+  const onDeck = (t: { x: number; y: number; w: number; h: number }) => deck.some(o => centerIn(t, o))
+  const offDeck = (p: Box) => Math.max(...edgePoints(p).map(pt => Math.min(...deck.map(o => outside(pt, o)))))
+  const deckAllow = deck.length > 0 ? Math.max(TOUCH, ...gA.map(t => offDeck(boxOf(t)) + 0.01)) : 0
+  // เกยที่มีอยู่แล้ว: โต๊ะเดิมในกลุ่ม (หรือโต๊ะที่เพิ่มตอนอยู่ที่เดิม) เกยของชิ้นนั้นอยู่เท่าไหร่ = โต๊ะที่ต่อเกยได้เท่านั้น ;
+  //   ผังที่ทุกโต๊ะชิดกันนิดหน่อยอยู่แล้ว (เกยไม่เกิน PRE_OVERLAP_MAX) = ยอมเท่าที่เกยมากสุด
+  //   soft = โต๊ะที่เลือกไว้รวมพร้อมกันแต่ยังไม่ได้ต่อ (นับว่าชน แต่ไม่ให้ที่มันเกยชั่วคราวมาเพิ่มที่ยอม)
+  let glob = 0
+  for (const t of gA) {
+    const p = boxOf(t)
+    for (const o of others) if (!deckIds.has(o.id) && !soft?.has(o.id)) glob = Math.max(glob, depth(p, boxes.get(o.id) as Box))
+  }
+  glob = Math.min(PRE_OVERLAP_MAX, glob)
+  const allow = new Map(others.map(o => {
+    const q = boxes.get(o.id) as Box
+    if (soft?.has(o.id)) return [o.id, TOUCH]
+    return [o.id, Math.max(
+      TOUCH, glob + 0.01,
+      ...gA.map(t => depth(boxOf(t), q) + 0.01),
+      ...gB.map(t => Math.min(PRE_OVERLAP_MAX, depth(boxOf(t), q)) + 0.01),
+    )]
+  }))
+  const hitOf = (t: LayoutItem, p: Box): LayoutItem | undefined => {
+    if (deck.length > 0 && (!onDeck(t) || offDeck(p) > deckAllow)) return deck[0]
+    // กึ่งกลางโต๊ะอยู่บนของชิ้นไหน (ทางเดินบ่าวสาว ฟลอร์ ป้าย ฯลฯ) = ชนเสมอ แม้โต๊ะเดิมจะเกยชิ้นนั้นอยู่
+    return others.find(o => !deckIds.has(o.id) && (centerIn(t, o) || depth(p, boxes.get(o.id) as Box) > (allow.get(o.id) as number)))
+  }
+
+  // ----- แนวที่จะต่อ -----
+  // โต๊ะยาว = แกนยาว ; กลม/เหลี่ยมตัวเดียว = แกนที่ตรงกับทิศของโต๊ะที่เพิ่ม (อีกแกนสำรอง) ;
+  // กลุ่มที่มีแถวแล้ว = แนวแถว + แนวตั้งฉาก (แนวอื่นลองเมื่อสองแนวนี้ไม่มีที่)
   const along = (deg: number, v: { x: number; y: number }) => Math.abs(Math.cos(deg * DEG) * v.x + Math.sin(deg * DEG) * v.y)
   const circle = shapeOf(anchor) === 'round' && Math.abs(anchor.w - anchor.h) < 1e-6
-  // แกนที่ลองได้: โต๊ะกลม = แกนห้อง (0/90) ด้วย (หมุนโต๊ะกลมแค่ย้ายเก้าอี้ ตัวโต๊ะเหมือนเดิม)
-  const base0 = circle ? [anchor.rot, anchor.rot + 90, 0, 90] : [anchor.rot, anchor.rot + 90]
+  // แกนที่ลองได้: โต๊ะกลม = แกนเวทีที่ตั้งอยู่ + แกนห้อง (0/90) ด้วย (หมุนโต๊ะกลมแค่ย้ายเก้าอี้ ตัวโต๊ะเหมือนเดิม)
+  const deckAxes = deck.length > 0 ? [deck[0].rot, deck[0].rot + 90] : []
+  const base0 = circle ? [anchor.rot, anchor.rot + 90, ...deckAxes, 0, 90] : [anchor.rot, anchor.rot + 90]
   const v = { x: cB.x - anchor.x, y: cB.y - anchor.y }
   const byAlign = (list: number[], dir: { x: number; y: number }) => list.slice().sort((a, b) => along(b, dir) - along(a, dir))
-  let axes: number[]
-  /** แนวที่ไม่ใช่แถวหลักของกลุ่ม (ต่อแนวตั้งฉาก) — เลือกเมื่อใกล้กว่าแนวแถวเกินหนึ่งช่วงโต๊ะ */
-  const side = new Set<number>()
-  if (rect) axes = [axisDeg(anchor)]
-  else if (gA.length >= 2) {
-    // กลุ่มที่มีแถวแล้ว = ต่อแนวเดิมก่อน ; ไม่มีที่ = แนวตั้งฉาก (ต่อเป็นตัว L / 2×2)
-    //   แนว = แกนโต๊ะหลัก/แกนห้อง เรียงตามจำนวนโต๊ะที่อยู่แนวเดียวกันมากสุด (ไม่ใช้ทิศไปโต๊ะไกลสุด — กลุ่ม 2×2 จะได้แนวทแยง)
-    const laneSize = (a: number) => {
-      const d = { x: Math.cos(a * DEG), y: Math.sin(a * DEG) }
-      return Math.max(...gA.map(o => gA.filter(t => Math.abs(-(t.x - o.x) * d.y + (t.y - o.y) * d.x) < 0.3).length))
+  const pitch = 2 * (Math.max(anchor.w, anchor.h) / 2 + padOf(anchor))
+  const dedupe = (list: number[]) => list.filter((a, i) => list.findIndex(b => sameAxis(a, b)) === i)
+  /** จำนวนโต๊ะในกลุ่มที่ต่อกันเป็นแถวเดียว (ชิดกันจริง) ตามแนว a */
+  const chainSize = (a: number) => {
+    const d = { x: Math.cos(a * DEG), y: Math.sin(a * DEG) }
+    let most = 1
+    for (const o of gA) {
+      const lane = gA
+        .filter(t => Math.abs(-(t.x - o.x) * d.y + (t.y - o.y) * d.x) < 0.3)
+        .map(t => ({ t, s: (t.x - o.x) * d.x + (t.y - o.y) * d.y }))
+        .sort((p, q) => p.s - q.s)
+      let run = 1
+      for (let i = 1; i < lane.length; i++) {
+        run = lane[i].s - lane[i - 1].s <= pitch + 0.3 ? run + 1 : 1
+        most = Math.max(most, run)
+      }
     }
-    const cand = base0.filter((a, i) => base0.findIndex(b => sameAxis(a, b)) === i).map(a => ({ a, n: laneSize(a) }))
-    axes = cand.slice().sort((p, q) => q.n - p.n).map(c => c.a)
+    return most
+  }
+  let primary: number[]
+  let secondary: number[] = []
+  /** แนวตั้งฉากกับแถว — ใช้เมื่อโต๊ะที่เพิ่มอยู่ติดโต๊ะในกลุ่ม (ตอนนี้หรือก่อนรวม) ; โต๊ะไกล = ต่อแถวเดิมก่อน */
+  const side = new Set<number>()
+  if (rect) primary = [axisDeg(anchor)]
+  else if (gA.length >= 2) {
+    const cand = dedupe(base0).map(a => ({ a, n: chainSize(a) }))
     const top = Math.max(...cand.map(c => c.n))
-    for (const c of cand) if (c.n < top) side.add(c.a)
-    if (cand.every(c => c.n < 2)) {
-      // กลุ่มที่ต่อกันแนวเฉียง (โต๊ะกลมต่อตรงไปหากัน) = แนวไปหาโต๊ะที่ไกลสุดก่อน
+    let row: number
+    if (top >= 2) row = (cand.find(c => c.n === top) as { a: number }).a
+    else {
+      // กลุ่มที่ต่อกันแนวเฉียง (โต๊ะกลมต่อตรงไปหากัน / ผังแบบสลับฟันปลา) = แนวไปหาโต๊ะที่ไกลสุด
       let far = anchor
       let fd = 0
       for (const t of gA) {
         const dd = Math.hypot(t.x - anchor.x, t.y - anchor.y)
         if (dd > fd) { fd = dd; far = t }
       }
-      if (fd > 1e-6) {
-        const r0 = Math.atan2(far.y - anchor.y, far.x - anchor.x) / DEG
-        for (const a of axes) side.add(a)
-        side.add(r0 + 90)
-        axes = [r0, r0 + 90, ...axes]
-      }
+      row = fd > 1e-6 ? Math.atan2(far.y - anchor.y, far.x - anchor.x) / DEG : anchor.rot
     }
+    primary = [row, row + 90]
+    if (chainSize(row + 90) < chainSize(row)) side.add(row + 90)
+    secondary = dedupe(base0).filter(a => !primary.some(b => sameAxis(a, b)))
   } else {
-    // ตัวเดียว: แกนที่ตรงกับทิศของโต๊ะที่เพิ่มที่สุดก่อน ; โต๊ะกลม = ลองตรงไปหาโต๊ะนั้นด้วย
-    axes = byAlign(base0, v)
-    if (circle && Math.hypot(v.x, v.y) > 1e-6) axes.splice(1, 0, Math.atan2(v.y, v.x) / DEG)
+    primary = byAlign(base0, v)
+    if (circle && Math.hypot(v.x, v.y) > 1e-6) primary.splice(1, 0, Math.atan2(v.y, v.x) / DEG)
   }
-  axes = axes.filter((a, i) => axes.findIndex(b => sameAxis(a, b)) === i)
+  primary = dedupe(primary)
+  secondary = dedupe(secondary)
+  const near = gA.some(t =>
+    Math.hypot(cB.x - t.x, cB.y - t.y) <= 1.5 * pitch
+    || (!!t.merge && Math.hypot(cB.x - t.merge.ox, cB.y - t.merge.oy) <= 1.5 * pitch))
 
   // โต๊ะที่เพิ่มหมุนตามโต๊ะหลัก (โต๊ะยาว = แกนยาวขนานกัน)
   const turned = gB.map(t => ({ ...t, rot: normRot(rect ? axisDeg(anchor) - (t.h > t.w ? 90 : 0) : anchor.rot) }))
-  const moving = new Set([...gA, ...gB].map(t => t.id))
-  const others = doc.items.filter(t => !moving.has(t.id) && !ignore?.has(t.id) && !FLOOR.has(t.type))
-  const slack = Math.max(0.01, ...gA.map(t => overflow(t, doc.room)))
-  // เกยที่มีอยู่แล้ว: โต๊ะเดิมในกลุ่มเกยของชิ้นนั้นอยู่เท่าไหร่ = โต๊ะที่ต่อเกยได้เท่านั้น ;
-  //   ผังที่ทุกโต๊ะชิดกันนิดหน่อยอยู่แล้ว (เกยไม่เกิน PRE_OVERLAP_MAX) = ยอมเท่าที่เกยมากสุด
-  const boxes = new Map(others.map(o => [o.id, boxOf(o)]))
-  // ของที่โต๊ะเดิมตั้งอยู่บนนั้น (เช่น โต๊ะหลักบนเวที) = พื้นยกระดับ: โต๊ะที่ต่อต้องอยู่บนนั้นด้วย ยื่นเลยขอบได้ไม่เกินโต๊ะเดิม
-  const platform = new Map<string, number>()
-  for (const o of others) {
-    if (o.type === 'table') continue
-    const on = gA.filter(t => centerIn(t, o))
-    if (on.length > 0) platform.set(o.id, Math.max(TOUCH, ...on.map(t => protrude(boxOf(t), o) + 0.01)))
-  }
-  let glob = 0
-  for (const t of gA) {
-    const p = boxOf(t)
-    for (const o of others) if (!platform.has(o.id)) glob = Math.max(glob, depth(p, boxes.get(o.id) as Box))
-  }
-  glob = Math.min(PRE_OVERLAP_MAX, glob)
-  const allow = new Map(others.map(o => {
-    const q = boxes.get(o.id) as Box
-    return [o.id, Math.max(TOUCH, glob + 0.01, ...gA.map(t => depth(boxOf(t), q) + 0.01))]
-  }))
-  const blocks = (t: LayoutItem, p: Box, o: LayoutItem): boolean => {
-    const pf = platform.get(o.id)
-    if (pf !== undefined) return !centerIn(t, o) || protrude(p, o) > pf
-    return depth(p, boxes.get(o.id) as Box) > (allow.get(o.id) as number)
-  }
 
   type Try = { list: LayoutItem[] } | { why: string }
   /** ต่อตามแนว ang ทาง dir ต่อจากโต๊ะในกลุ่มที่อยู่แนวเดียวกับ origin (โต๊ะตัวเดียว = ต่อจากตัวมันเอง) */
@@ -280,7 +354,7 @@ export function mergeTables(
     if (list.some(t => overflow(t, doc.room) > slack + 1e-9)) return { why: 'ล้นขอบห้อง' }
     for (const t of list) {
       const p = boxOf(t)
-      const hit = others.find(o => blocks(t, p, o))
+      const hit = hitOf(t, p)
       if (hit) return { why: `ชน${obstacleName(hit)}` }
       const mate = gA.find(o => !lane.includes(o) && depth(p, boxOf(o)) > Math.max(TOUCH, glob + 0.01))
       if (mate) return { why: `ชนโต๊ะ ${codeOf(mate)}` }
@@ -291,30 +365,32 @@ export function mergeTables(
   let why = ''
   const cA = center(gA)
   // กลุ่มหลายโต๊ะ: ต่อข้างโต๊ะตัวไหนก็ได้ในกลุ่ม → เลือกที่ที่โต๊ะต้องเลื่อนน้อยที่สุด (เสมอกัน = ตามลำดับที่ลอง)
-  //   แนวแถวหลักได้เปรียบหนึ่งช่วงโต๊ะ (โต๊ะไกล = ต่อแถวเดิม ; โต๊ะที่อยู่ติดด้านข้าง = ต่อด้านข้าง)
+  //   แนวตั้งฉาก = เฉพาะโต๊ะที่อยู่ติดกลุ่ม (near) ; โต๊ะไกล = แนวแถวก่อน ตั้งฉากเมื่อแถวไม่มีที่
   const origins = gA.length >= 2 ? [anchor, ...gA.filter(t => t !== anchor)] : [anchor]
-  const pitch = 2 * (Math.max(anchor.w, anchor.h) / 2 + padOf(anchor))
-  let best = Infinity
-  for (const ang of axes) {
-    const d = { x: Math.cos(ang * DEG), y: Math.sin(ang * DEG) }
-    const extra = side.has(ang) ? pitch : 0
-    // ฝั่งที่โต๊ะที่เพิ่มอยู่ก่อน (เทียบกึ่งกลางกลุ่มเดิม) ลองก่อน
-    const pref: 1 | -1 = (cB.x - cA.x) * d.x + (cB.y - cA.y) * d.y < -1e-9 ? -1 : 1
-    for (const origin of origins) {
-      for (const dir of [pref, -pref as 1 | -1]) {
-        const r = attempt(ang, dir, origin)
-        if (!('list' in r)) {
-          if (!why && origin === anchor) why = r.why
-          continue
+  for (const axes of [primary, secondary]) {
+    let best = Infinity
+    for (const ang of axes) {
+      const d = { x: Math.cos(ang * DEG), y: Math.sin(ang * DEG) }
+      const extra = side.has(ang) && !near ? 1e6 : 0
+      // ฝั่งที่โต๊ะที่เพิ่มอยู่ก่อน (เทียบกึ่งกลางกลุ่มเดิม) ลองก่อน
+      const pref: 1 | -1 = (cB.x - cA.x) * d.x + (cB.y - cA.y) * d.y < -1e-9 ? -1 : 1
+      for (const origin of origins) {
+        for (const dir of [pref, -pref as 1 | -1]) {
+          const r = attempt(ang, dir, origin)
+          if (!('list' in r)) {
+            if (!why && origin === anchor) why = r.why
+            continue
+          }
+          const c = center(r.list)
+          const dist = Math.hypot(c.x - cB.x, c.y - cB.y) + extra
+          if (dist < best - 1e-6) { best = dist; placed = r.list }
+          if (gA.length < 2) break
         }
-        const c = center(r.list)
-        const dist = Math.hypot(c.x - cB.x, c.y - cB.y) + extra
-        if (dist < best - 1e-6) { best = dist; placed = r.list }
-        if (gA.length < 2) break
+        if (placed && gA.length < 2) break
       }
       if (placed && gA.length < 2) break
     }
-    if (placed && gA.length < 2) break
+    if (placed) break
   }
   if (!placed) {
     return { error: `ต่อโต๊ะ ${codeOf(add)} ข้างโต๊ะ ${codeOf(base)} ไม่ได้ — ${why} · ย้ายโต๊ะให้มีที่ว่างที่เมนูผังสถานที่ก่อน แล้วค่อยรวม` }
@@ -400,7 +476,7 @@ export function mergeSelected(doc: LayoutDoc, ids: readonly string[]): { doc: La
   let next = doc
   for (const t of rest) {
     if (mergeGroupOf(next.items, base.id).some(x => x.id === t.id)) continue
-    let r = mergeTables(next, base.id, t.id)
+    let r = mergeTables(next, base.id, t.id, undefined, ignore)
     if ('error' in r) r = mergeTables(next, base.id, t.id, ignore)
     if ('error' in r) return { error: r.error }
     next = r.doc

@@ -5,6 +5,7 @@ import { normalizeLayout, seatChairKeys, tableCode } from '@/lib/seating'
 import { itemBBox, renumberOrder, snap, unionBBox, type BBox, type Pt } from '@/lib/seatingGeo'
 import { newItem, nextTableNum, TABLE_PRESETS, type TableKind, type TablePresetKey } from '@/lib/seatingItems'
 import { newUuid } from '@/lib/products'
+import { freeSpot as clearSpot } from '@/lib/seatingMerge'
 
 export const r3 = (n: number) => Math.round(n * 1000) / 1000
 
@@ -272,7 +273,11 @@ export function restoreFrom(kind: 'tables' | 'chairs', from: LayoutDoc, doc: Lay
     const f = saved.get(id)
     if (!c) return false
     if (c.merge) return true
-    return !!f?.merge && (c.x !== f.x || c.y !== f.y || c.rot !== f.rot)
+    if (!f?.merge) return false
+    if (c.x !== f.x || c.y !== f.y || c.rot !== f.rot) return true
+    // แยกออกโดยไม่ขยับ (โต๊ะหลักแยกแล้วอยู่ที่เดิม) แต่โต๊ะอื่นในกลุ่มเดิมยังรวมกันอยู่ = แยกจริง ไม่รวมกลับ
+    const g = f.merge.g
+    return from.items.some(o => o.id !== id && o.merge?.g === g && !!cur.get(o.id)?.merge)
   }))
   const reverted = revertItems(doc, from, ids)
   const next = keep.size === 0 ? reverted : {
@@ -327,16 +332,13 @@ function restoreMergePartners(next: LayoutDoc, from: LayoutDoc, ids: readonly st
     if (taken.has(g)) {
       if (!restored.has(it.id) || !it.merge) return it
       changed = true
-      // ไม่เข้ากลุ่มใหม่ + กลับไปที่ก่อนรวม (ที่เดิมในกลุ่มอาจมีโต๊ะใหม่มาต่อแทนแล้ว — ไม่วางทับกัน)
+      // ไม่เข้ากลุ่มใหม่ + กลับไปที่ก่อนรวม (ที่เดิมในกลุ่มอาจมีโต๊ะใหม่มาต่อแทนแล้ว) — ที่นั้นมีโต๊ะอื่นแล้ว = ที่ว่างใกล้สุด (ไม่วางทับกัน)
       const room = next.room
-      const solo: LayoutItem = {
-        ...it,
-        x: Math.min(room.w, Math.max(0, it.merge.ox)),
-        y: Math.min(room.d, Math.max(0, it.merge.oy)),
-        rot: it.merge.orot,
-      }
+      const solo: LayoutItem = { ...it, rot: it.merge.orot }
       delete solo.merge
-      return solo
+      const back = { x: Math.min(room.w, Math.max(0, it.merge.ox)), y: Math.min(room.d, Math.max(0, it.merge.oy)) }
+      const spot = clearSpot(next, solo, [back, { x: it.x, y: it.y }])
+      return { ...solo, x: spot.x, y: spot.y }
     }
     if (restored.has(it.id)) return it
     if (it.merge && !set.has(it.merge.g)) return it
