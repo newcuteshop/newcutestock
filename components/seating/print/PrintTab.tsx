@@ -6,7 +6,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import clsx from 'clsx'
 import {
-  AlertTriangle, ClipboardList, FileText, LayoutGrid, Loader2, Printer, QrCode, Sheet, Tag, Utensils,
+  AlertTriangle, ClipboardList, FileText, LayoutGrid, Loader2, Printer, QrCode, Sheet, Tag, Users, Utensils,
   type LucideIcon,
 } from 'lucide-react'
 import { ICON_SM } from '@/components/theme/icons'
@@ -27,12 +27,14 @@ import DeskListDoc from './DeskListDoc'
 import TableSheetDoc from './TableSheetDoc'
 import PlaceCardsDoc, { PLACE_MARGIN } from './PlaceCardsDoc'
 import PlanDoc from './PlanDoc'
+import TableNamesDoc, { nameSignUnits } from './TableNamesDoc'
 
-type DocKey = 'poster' | 'tents' | 'board' | 'desk' | 'tables' | 'place' | 'plan'
+type DocKey = 'poster' | 'tents' | 'names' | 'board' | 'desk' | 'tables' | 'place' | 'plan'
 
 const DOCS: { key: DocKey; label: string; icon: LucideIcon; note: string }[] = [
   { key: 'poster', label: 'โปสเตอร์ QR', icon: QrCode, note: 'ตั้งหน้างาน แขกสแกนแล้วพิมพ์ชื่อหาโต๊ะ (A4/A3 · บันทึกรูปได้)' },
   { key: 'tents', label: 'ป้ายเลขโต๊ะ', icon: Tag, note: 'ป้ายตั้งโต๊ะพับครึ่ง 2 ป้ายต่อ A4 (ใส่ QR ของโต๊ะได้)' },
+  { key: 'names', label: 'ป้ายรายชื่อโต๊ะ', icon: Users, note: 'ตั้งบนโต๊ะ 1 โต๊ะต่อ A4: เลขโต๊ะตัวใหญ่ + รายชื่อแขกที่นั่งโต๊ะนี้ตามผัง (เรียงตามเลขที่นั่ง) + รูปโต๊ะพร้อมเลขที่นั่ง' },
   { key: 'board', label: 'บอร์ดรายชื่อ', icon: FileText, note: 'รายชื่อ ก–ฮ พร้อมโต๊ะ ติดบอร์ดหน้างาน (A3/A4)' },
   { key: 'desk', label: 'รายชื่อโต๊ะลงทะเบียน', icon: ClipboardList, note: 'สำรองเมื่อเน็ต/ไฟดับ ติ๊กคนที่มา (A4)' },
   { key: 'tables', label: 'ใบสรุปต่อโต๊ะ', icon: Utensils, note: 'ให้ทีมงาน/ครัว: จำนวนคน ไม่ทานหมู มังสวิรัติ เก้าอี้เด็ก (A4)' },
@@ -50,6 +52,10 @@ export default function PrintTab({ active }: { active: boolean }): JSX.Element {
   const [wifi, setWifi] = useState(true)
   const [tentQr, setTentQr] = useState(true)
   const [tentSel, setTentSel] = useState<ReadonlySet<string> | null>(null)
+  // ป้ายรายชื่อโต๊ะ (11/12/2569): null = ทุกโต๊ะที่มีแขก
+  const [namesSel, setNamesSel] = useState<ReadonlySet<string> | null>(null)
+  const [namesChart, setNamesChart] = useState(true)
+  const [namesMembers, setNamesMembers] = useState(false)
   const [boardPaper, setBoardPaper] = useState<PaperSize>('A3')
   const [boardSize, setBoardSize] = useState<BoardSize>('M')
   const [boardByTable, setBoardByTable] = useState(false)
@@ -98,6 +104,11 @@ export default function PrintTab({ active }: { active: boolean }): JSX.Element {
     }
     return m
   }, [placeParties, tableItems, kts])
+  const nameUnits = useMemo(() => (event ? nameSignUnits(event, parties, tables) : []), [event, parties, tables])
+  const namesUnits = useMemo(
+    () => (namesSel ? nameUnits.filter(x => namesSel.has(x.id)) : nameUnits.filter(x => x.rows.length > 0)),
+    [nameUnits, namesSel],
+  )
   const dataSig = useMemo(() => {
     let max = ''
     for (const p of parties) if (p.updated_at > max) max = p.updated_at
@@ -131,6 +142,8 @@ export default function PrintTab({ active }: { active: boolean }): JSX.Element {
         return <PosterDoc ref={ref} event={event} shopName={shopName} qr={assets.eventQr} url={assets.eventUrl} paper={posterPaper} showWifi={wifi} />
       case 'tents':
         return <TentCardsDoc event={event} tables={tentTables} qrs={assets.tableQr} withQr={tentQr} />
+      case 'names':
+        return <TableNamesDoc event={event} units={namesUnits} chart={namesChart} members={namesMembers} />
       case 'board':
         return <BoardDoc event={event} parties={sideParties} tables={tables} paper={boardPaper} size={boardSize} side={side} byTable={boardByTable} />
       case 'desk':
@@ -222,6 +235,41 @@ export default function PrintTab({ active }: { active: boolean }): JSX.Element {
               {tables.length > signable.length && (
                 <p className="text-sm text-amber-800">โต๊ะที่ยังไม่มีเลขหรือชื่อ {tables.length - signable.length} โต๊ะ — ไม่พิมพ์ป้าย (ตั้งเลข/ชื่อโต๊ะที่เมนูผังสถานที่ก่อน)</p>
               )}
+            </div>
+          </>
+        )}
+        {doc === 'names' && (
+          <>
+            <Check label="แสดงรูปโต๊ะพร้อมเลขที่นั่ง (โต๊ะที่มีเลขที่นั่ง)" on={namesChart} onChange={setNamesChart} />
+            <Check label="แสดงชื่อคนที่มาด้วย (ใต้ชื่อกลุ่ม ตัวเล็ก)" on={namesMembers} onChange={setNamesMembers} />
+            <div className="space-y-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <p className="field-label !mb-0">โต๊ะที่จะพิมพ์ ({namesUnits.length} แผ่น)</p>
+                <button type="button" className="btn-ghost" onClick={() => setNamesSel(null)}>ทุกโต๊ะที่มีแขก</button>
+                <button type="button" className="btn-ghost" onClick={() => setNamesSel(new Set())}>ไม่เลือกเลย</button>
+              </div>
+              <div className="flex max-h-48 flex-wrap gap-1.5 overflow-y-auto">
+                {nameUnits.map(x => {
+                  const on = namesSel ? namesSel.has(x.id) : x.rows.length > 0
+                  return (
+                    <button
+                      key={x.id}
+                      type="button"
+                      className="chip-toggle"
+                      aria-pressed={on}
+                      onClick={() => {
+                        const next = new Set(namesSel ?? nameUnits.filter(y => y.rows.length > 0).map(y => y.id))
+                        if (on) next.delete(x.id)
+                        else next.add(x.id)
+                        setNamesSel(next)
+                      }}
+                    >
+                      {x.noCode && x.sub ? `${x.code} (${x.sub})` : x.code}{x.rows.length === 0 ? ' · ว่าง' : ''}
+                    </button>
+                  )
+                })}
+              </div>
+              <p className="field-hint">พิมพ์ทีละโต๊ะได้: กด &quot;ไม่เลือกเลย&quot; แล้วแตะโต๊ะที่ต้องการ · แขกที่จัดโต๊ะเพิ่มทีหลัง ให้พิมพ์เฉพาะโต๊ะนั้นใหม่</p>
             </div>
           </>
         )}
