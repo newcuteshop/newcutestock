@@ -1,23 +1,22 @@
 // ===== ร้านผังงานแต่ง: ป้ายรายชื่อโต๊ะ (11/12/2569 — บอสสั่ง "ป้ายติดโต๊ะเป็นรายชื่อว่าโต๊ะนี้มีใครนั่งบ้าง ตามผังงาน ขนาด A4 ต่อโต๊ะ พิมพ์ตั้งไว้ที่โต๊ะ") =====
-// 1 โต๊ะต่อ A4 แนวตั้ง: ชื่อบ่าวสาว · "โต๊ะ" + รหัสโต๊ะตัวใหญ่ · ชื่อโต๊ะ/โซน · รูปโต๊ะพร้อมเลขที่นั่ง (ถ้าโต๊ะมีเลขที่นั่ง) · รายชื่อแขก
+// แก้ 11/12/2569 บ่าย (บอส): "รายชื่อต้องเป็น A4 แนวนอน ไม่ต้องมีรูปโต๊ะ แค่หมายเลขโต๊ะแล้วชื่อแขกตัวใหญ่ๆ"
+// 1 โต๊ะต่อ A4 แนวนอน: "โต๊ะ" + รหัสโต๊ะตัวใหญ่ · รายชื่อแขกตัวใหญ่ (ไม่มีรูปโต๊ะ/เลขที่นั่ง/จำนวนคน/ชื่อบ่าวสาว)
 // - แขกที่อยู่บนป้าย = จัดไว้ที่โต๊ะนี้ และ (เช็คอินแล้ว หรือ ไม่ได้ตอบไม่มา/ไม่รอตรวจ) — ตอบไม่มาแต่มาจริงและเช็คอินแล้ว = อยู่บนป้าย
 // - เรียง: โต๊ะมีเลขที่นั่ง → ตามเลขที่นั่ง (ยังไม่เลือกที่นั่งไว้ท้าย) ; ไม่มีเลขที่นั่ง → ตามไฟล์รายชื่อ
-// - โต๊ะที่รวมกัน (fix-20) = ป้ายเดียว รหัสรวม "C22,C23" ; แถวแขกบอกโต๊ะย่อยของตัวเอง
-// - โต๊ะไม่มีเลขและไม่มีชื่อ (เช่น โต๊ะยาว 18 ที่ของงานจริง) = หัวป้าย "โต๊ะยาว · 18 ที่นั่ง" แทนช่องว่าง
-// - ขนาดตัวอักษรรายชื่อปรับเองให้พอดีหน้า (fitNameList) — คนน้อย = ตัวใหญ่ ; คนเยอะ = ตัวเล็กลง/แบ่ง 2 คอลัมน์
-import { coupleTitle, displayCode, mergeGroupOf, tableCode, type LayoutItem, type SeatEvent, type SeatParty } from '@/lib/seating'
+// - โต๊ะที่รวมกัน (fix-20) = ป้ายเดียว รหัสรวม "C22,C23"
+// - โต๊ะไม่มีเลขและไม่มีชื่อ (เช่น โต๊ะยาว 18 ที่ของงานจริง) = หัวป้าย "โต๊ะยาว" + "18 ที่นั่ง" ตัวเล็ก แทนช่องว่าง
+// - ขนาดตัวอักษรรายชื่อปรับเองให้พอดีหน้า (fitNameList: 1–3 คอลัมน์ เลือกแบบที่ตัวใหญ่สุด) — กล่องรายชื่อซ่อนส่วนล้น จึงประมาณเผื่อไว้เสมอ
+import { displayCode, mergeGroupOf, tableCode, type LayoutItem, type SeatEvent, type SeatParty } from '@/lib/seating'
 import { hasSeatNumbers } from '@/lib/seatingChairs'
 import { expectedCounts } from '@/components/seating/onsite/onsiteModel'
-import TableChart from '@/components/seating/map/TableChart'
-import { mapPlan } from '@/components/seating/map/mapPlan'
 import { SeatDocFrame, u } from './SeatDocKit'
 import { byFile, bySeatThenName, partySeatText, type TableInfo } from './printModel'
 
-const SHEET_H = 275 // 297 − ขอบ 10 มม. ×2 − เผื่อปัดเศษ 2 มม. (ไม่ให้ล้นเป็นหน้าเปล่า)
-const INNER_W = 160 // ความกว้างรายชื่อ (มม.) ≈ 190 − ขอบใน/กรอบ (163) เผื่อไว้
-const HEAD_H = 76 // ชื่อบ่าวสาว + "โต๊ะ" + รหัสใหญ่ + ชื่อโต๊ะ/โซน + เส้นคั่น
-const CHART_H = 64
-const FOOT_H = 14
+// A4 แนวนอน ขอบกระดาษ 10 มม.: พื้นที่พิมพ์ 277 × 190 มม.
+const SHEET_H = 188 // 190 − เผื่อปัดเศษ 2 มม. (ไม่ให้ล้นเป็นหน้าเปล่า)
+const INNER_W = 236 // ความกว้างรายชื่อ (มม.) ≈ 277 − กรอบ/ขอบใน (≈ 246) เผื่อไว้
+const HEAD_H = 50 // "โต๊ะ" + รหัสใหญ่ (+ คำอธิบายตัวเล็กของโต๊ะไม่มีเลข)
+const FRAME_V = 26 // ขอบ/กรอบ/ระยะในแนวตั้งทั้งหมด + เส้นคั่น
 
 export interface NameRow {
   id: string
@@ -108,108 +107,114 @@ export function nameSignUnits(event: SeatEvent, parties: readonly SeatParty[], t
   return units
 }
 
-/** ประมาณจำนวนบรรทัดของข้อความ (ตัวอักษรไทย/อังกฤษกว้างเฉลี่ย ~0.55 ของขนาดตัวอักษร ; สระบน/ล่างไม่กินที่ — นับเกินไว้ก่อนให้ปลอดภัย) */
+/** ประมาณจำนวนบรรทัดของข้อความ (ตัวหนาไทย/อังกฤษกว้างเฉลี่ย ~0.6 ของขนาดตัวอักษร ; สระบน/ล่างไม่กินที่ — นับเกินไว้ก่อนให้ปลอดภัย) */
 function linesOf(text: string, fs: number, widthMm: number): number {
   if (!text) return 0
-  const w = Array.from(text).length * fs * 0.55
+  const w = Array.from(text).length * fs * 0.6
   return Math.max(1, Math.ceil(w / widthMm))
 }
 
+export const NAME_FS_MAX = 20
+export const NAME_FS_MIN = 4
+const COL_GAP = 10
+
 /**
- * ขนาดตัวอักษรรายชื่อ (มม.) + จำนวนคอลัมน์ ให้รายชื่อทั้งหมดพอดีพื้นที่ availMm
- *   ลอง 1 คอลัมน์จากตัวใหญ่สุด (9) ลงมา ; เล็กกว่า 5.2 → ลอง 2 คอลัมน์ (ใหญ่สุด 7) แล้วใช้แบบที่ตัวใหญ่กว่า
+ * ขนาดตัวอักษรรายชื่อ (มม.) + จำนวนคอลัมน์ ให้รายชื่อทั้งหมดพอดีพื้นที่ availMm × widthMm (1–3 คอลัมน์)
+ *   ก) แบบชื่อไม่ขาดบรรทัด: ตัวใหญ่สุดที่ทุกชื่ออยู่บรรทัดเดียวและพอดีความสูง
+ *   ข) แบบยอมให้ชื่อยาวขึ้นบรรทัดใหม่: ตัวใหญ่สุดที่พอดีความสูง
+ *   ใช้ ก) ถ้าตัวไม่เล็กกว่า ข) เกิน 20% (ชื่อขาดกลางชื่ออ่านยากกว่าตัวเล็กลงนิดหน่อย) ; เท่ากัน = คอลัมน์น้อยกว่า
  */
-export function fitNameList(rows: readonly NameRow[], availMm: number, members: boolean, widthMm = INNER_W): { fs: number; cols: 1 | 2 } {
-  const heightAt = (fs: number, colW: number, cols: number): number => {
-    const hs = rows.map(r => {
-      const main = `${r.seat ? r.seat + '   ' : ''}${r.name}${r.nick ? ` (${r.nick})` : ''}${r.size > 1 ? ` · ${r.size} ท่าน` : ''}`
-      const mainH = linesOf(main, fs, colW) * fs * 1.4
-      const memH = members && r.members ? linesOf(r.members, fs * 0.7, colW) * fs * 0.7 * 1.35 : 0
-      return mainH + memH + fs * 0.45
-    })
-    if (cols === 1) return hs.reduce((s, h) => s + h, 0)
-    // 2 คอลัมน์: แบ่งครึ่งตามลำดับ (คอลัมน์ซ้ายก่อน) — ความสูง = คอลัมน์ที่สูงกว่า
-    const half = Math.ceil(hs.length / 2)
-    const a = hs.slice(0, half).reduce((s, h) => s + h, 0)
-    const b = hs.slice(half).reduce((s, h) => s + h, 0)
-    return Math.max(a, b)
-  }
+export function fitNameList(rows: readonly NameRow[], availMm: number, members: boolean, widthMm = INNER_W): { fs: number; cols: 1 | 2 | 3 } {
   const room = availMm * 0.92
-  let one = 3.4
-  for (let fs = 9; fs >= 3.4; fs -= 0.2) {
-    if (heightAt(fs, widthMm, 1) <= room) { one = fs; break }
+  const colWOf = (cols: number) => (widthMm - COL_GAP * (cols - 1)) / cols
+  const heightAt = (fs: number, cols: number): number => {
+    const colW = colWOf(cols)
+    const hs = rows.map(r => {
+      const mainH = linesOf(r.name, fs, colW) * fs * 1.3
+      const memH = members && r.members ? linesOf(r.members, fs * 0.5, colW) * fs * 0.5 * 1.35 : 0
+      return mainH + memH + fs * 0.3
+    })
+    // แบ่งตามลำดับ (คอลัมน์ซ้ายก่อน) เท่าๆ กัน — ความสูง = คอลัมน์ที่สูงที่สุด
+    const per = Math.ceil(hs.length / cols)
+    let max = 0
+    for (let c = 0; c < cols; c++) max = Math.max(max, hs.slice(c * per, (c + 1) * per).reduce((s, h) => s + h, 0))
+    return max
   }
-  if (one >= 5.2 || rows.length < 6) return { fs: Math.round(one * 10) / 10, cols: 1 }
-  let two = 3.2
-  const colW = (widthMm - 8) / 2
-  for (let fs = 7; fs >= 3.2; fs -= 0.2) {
-    if (heightAt(fs, colW, 2) <= room) { two = fs; break }
+  const largest = (cols: number, cap: number): number | null => {
+    for (let fs = Math.min(NAME_FS_MAX, cap); fs >= NAME_FS_MIN; fs -= 0.25) {
+      if (heightAt(fs, cols) <= room) return fs
+    }
+    return null
   }
-  return two > one ? { fs: Math.round(two * 10) / 10, cols: 2 } : { fs: Math.round(one * 10) / 10, cols: 1 }
+  const longest = rows.reduce((m, r) => Math.max(m, Array.from(r.name).length), 1)
+  let noWrap: { fs: number; cols: 1 | 2 | 3 } | null = null
+  let wrap: { fs: number; cols: 1 | 2 | 3 } | null = null
+  for (const cols of [1, 2, 3] as const) {
+    if (cols > 1 && cols > rows.length) break
+    const a = largest(cols, (colWOf(cols) / (longest * 0.6)) * 0.999)
+    if (a !== null && (!noWrap || a > noWrap.fs + 0.01)) noWrap = { fs: a, cols }
+    const b = largest(cols, NAME_FS_MAX)
+    if (b !== null && (!wrap || b > wrap.fs + 0.01)) wrap = { fs: b, cols }
+  }
+  const pick = noWrap && (!wrap || noWrap.fs >= wrap.fs * 0.8) ? noWrap : wrap ?? { fs: NAME_FS_MIN, cols: 1 as const }
+  return { fs: Math.round(pick.fs * 100) / 100, cols: pick.cols }
+}
+
+/** แบ่งแถวเป็นคอลัมน์ตามลำดับ (คอลัมน์ซ้ายก่อน) — ตรงกับที่ fitNameList ใช้คำนวณ */
+export function splitCols<T>(rows: readonly T[], cols: number): T[][] {
+  const per = Math.ceil(rows.length / Math.max(1, cols))
+  const out: T[][] = []
+  for (let c = 0; c < cols; c++) out.push(rows.slice(c * per, (c + 1) * per))
+  return out.filter(x => x.length > 0)
 }
 
 function codeSize(code: string, noCode: boolean): number {
-  if (noCode) return 18
+  if (noCode) return 26
   const n = Array.from(code).length
-  return n <= 3 ? 36 : n <= 5 ? 30 : n <= 8 ? 24 : n <= 14 ? 16 : 12
+  return n <= 4 ? 40 : n <= 7 ? 32 : n <= 12 ? 22 : 16
 }
 
-function Sign({ unit, couple, chart, members, plan }: {
-  unit: NameSignUnit; couple: string; chart: boolean; members: boolean; plan: ReturnType<typeof mapPlan>
-}) {
-  const charts = chart ? unit.tables.filter(hasSeatNumbers) : []
-  const avail = SHEET_H - HEAD_H - (charts.length ? CHART_H : 0) - FOOT_H
+function Sign({ unit, members }: { unit: NameSignUnit; members: boolean }) {
+  const head = unit.noCode && unit.sub ? HEAD_H : HEAD_H - 6
+  const avail = SHEET_H - FRAME_V - head
   const { fs, cols } = fitNameList(unit.rows, avail, members)
-  const half = Math.ceil(unit.rows.length / 2)
-  const columns = cols === 2 ? [unit.rows.slice(0, half), unit.rows.slice(half)] : [unit.rows]
-  // กว้างสุดเกือบเต็มป้าย (โต๊ะยาวจะได้ไม่เล็ก) — โต๊ะกลม/สี่เหลี่ยมถูกจำกัดด้วยความสูงของแถบรูปอยู่แล้ว (maxHeightPx)
-  const chartW = Math.round(560 / Math.max(1, charts.length))
+  const columns = splitCols(unit.rows, cols)
   return (
-    <div className="sdoc-sheet" style={{ height: u(SHEET_H), padding: u(3) }}>
-      <div style={{
-        height: '100%', border: `${u(0.7)} solid rgb(var(--c-brand-600))`, borderRadius: u(3), padding: u(1.4),
-      }}>
+    <div className="sdoc-sheet" style={{ height: u(SHEET_H), padding: u(2) }}>
+      <div style={{ height: '100%', border: `${u(0.7)} solid rgb(var(--c-brand-600))`, borderRadius: u(3), padding: u(1.4) }}>
         <div style={{
-          height: '100%', border: `${u(0.25)} solid rgb(var(--c-brand-400))`, borderRadius: u(2), padding: `${u(5)} ${u(8)} ${u(4)}`,
+          height: '100%', border: `${u(0.25)} solid rgb(var(--c-brand-400))`, borderRadius: u(2), padding: `${u(3)} ${u(10)} ${u(4)}`,
           display: 'flex', flexDirection: 'column', textAlign: 'center',
         }}>
-          <div style={{ flex: 'none', height: u(HEAD_H - 8), display: 'flex', flexDirection: 'column', justifyContent: 'center', overflow: 'hidden' }}>
-            {couple && <p style={{ fontSize: u(5), fontWeight: 700, letterSpacing: '0.04em', color: 'rgb(var(--c-brand-800))' }}>{couple}</p>}
-            {/* ไม่มีเลข/ชื่อโต๊ะ = หัวป้ายเป็น "โต๊ะยาว" อยู่แล้ว ไม่ต้องมี "โต๊ะ" ซ้ำ */}
-            {!unit.noCode && <p style={{ fontSize: u(7), fontWeight: 600, color: 'rgb(var(--c-brand-700))', marginTop: u(1) }}>โต๊ะ</p>}
-            <p style={{ fontSize: u(codeSize(unit.code, unit.noCode)), fontWeight: 800, lineHeight: 1.05, color: '#111111' }}>{unit.code}</p>
-            {unit.sub && <p style={{ fontSize: u(5), fontWeight: 600, color: '#333333', marginTop: u(1) }}>{unit.sub}</p>}
+          <div style={{ flex: 'none', height: u(head), display: 'flex', flexDirection: 'column', justifyContent: 'center', overflow: 'hidden' }}>
+            <p style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'center', gap: u(5), lineHeight: 1.05 }}>
+              {!unit.noCode && <span style={{ fontSize: u(14), fontWeight: 700, color: 'rgb(var(--c-brand-700))' }}>โต๊ะ</span>}
+              <span style={{ fontSize: u(codeSize(unit.code, unit.noCode)), fontWeight: 800, color: '#111111' }}>{unit.code}</span>
+            </p>
+            {/* โต๊ะไม่มีเลข/ชื่อ: บอกจำนวนที่นั่งตัวเล็ก ให้รู้ว่าป้ายนี้ของโต๊ะไหน */}
+            {unit.noCode && unit.sub && <p style={{ fontSize: u(6), fontWeight: 600, color: '#333333' }}>{unit.sub}</p>}
           </div>
-          <div aria-hidden="true" style={{ flex: 'none', height: 0, borderTop: `${u(0.4)} solid rgb(var(--c-brand-500))`, margin: `${u(2)} ${u(30)} ${u(2)}` }} />
-          {charts.length > 0 && (
-            <div style={{ flex: 'none', height: u(CHART_H - 4), display: 'flex', justifyContent: 'center', alignItems: 'center', gap: u(4), overflow: 'hidden' }}>
-              {charts.map(tb => (
-                <TableChart key={tb.id} item={tb} widthPx={chartW} maxHeightPx={Math.round((CHART_H - 6) * 96 / 25.4)} variant="print"
-                  ariaLabel={`ผังที่นั่งโต๊ะ ${tableCode(tb) || unit.code}`} accent={plan.byId.get(tb.id)?.accent} />
-              ))}
-            </div>
-          )}
-          <div style={{ flex: '1 1 auto', minHeight: 0, overflow: 'hidden', display: 'flex', gap: u(8), textAlign: 'left', marginTop: u(2) }}>
+          <div aria-hidden="true" style={{ flex: 'none', height: 0, borderTop: `${u(0.5)} solid rgb(var(--c-brand-500))`, margin: `${u(1)} ${u(50)} ${u(3)}` }} />
+          <div style={{
+            flex: '1 1 auto', minHeight: 0, overflow: 'hidden', display: 'flex', justifyContent: 'center', gap: u(COL_GAP),
+            textAlign: cols === 1 ? 'center' : 'left',
+          }}>
             {unit.rows.length === 0 && (
-              <p style={{ flex: 1, textAlign: 'center', fontSize: u(7), color: '#666666', marginTop: u(10) }}>ยังไม่มีรายชื่อแขกที่โต๊ะนี้</p>
+              <p style={{ flex: 1, textAlign: 'center', fontSize: u(9), color: '#666666', marginTop: u(14) }}>ยังไม่มีรายชื่อแขกที่โต๊ะนี้</p>
             )}
-            {unit.rows.length > 0 && columns.map((col, ci) => (
+            {columns.map((col, ci) => (
               <ul key={ci} style={{ flex: '1 1 0', minWidth: 0 }}>
                 {col.map(r => (
-                  <li key={r.id} style={{ fontSize: u(fs), lineHeight: 1.4, paddingBottom: u(fs * 0.45), breakInside: 'avoid' }}>
-                    {r.seat && <span style={{ fontWeight: 700, color: 'rgb(var(--c-brand-800))', marginRight: u(fs * 0.5) }}>{r.seat}</span>}
-                    <span style={{ fontWeight: 700 }}>{r.name}</span>
-                    {r.nick && <span style={{ color: '#333333' }}> ({r.nick})</span>}
-                    {r.size > 1 && <span style={{ color: '#555555', fontSize: '0.8em' }}> · {r.size} ท่าน</span>}
+                  <li key={r.id} style={{ fontSize: u(fs), fontWeight: 700, lineHeight: 1.3, paddingBottom: u(fs * 0.3), color: '#111111' }}>
+                    {r.name}
                     {members && r.members && (
-                      <span style={{ display: 'block', fontSize: '0.7em', lineHeight: 1.35, color: '#444444' }}>{r.members}</span>
+                      <span style={{ display: 'block', fontSize: '0.5em', fontWeight: 500, lineHeight: 1.35, color: '#444444' }}>{r.members}</span>
                     )}
                   </li>
                 ))}
               </ul>
             ))}
           </div>
-          <p style={{ flex: 'none', fontSize: u(3.6), color: '#555555', marginTop: u(2) }}>ขอบคุณที่มาร่วมงาน</p>
         </div>
       </div>
     </div>
@@ -217,20 +222,17 @@ function Sign({ unit, couple, chart, members, plan }: {
 }
 
 export default function TableNamesDoc({
-  event, units, chart, members,
+  units, members,
 }: {
-  event: SeatEvent
+  event?: SeatEvent
   units: readonly NameSignUnit[]
-  chart: boolean
   members: boolean
 }) {
-  const couple = coupleTitle(event)
-  const plan = mapPlan(event.layout.items)
   return (
-    <SeatDocFrame paper="A4" orientation="portrait" label="ป้ายรายชื่อโต๊ะ">
+    <SeatDocFrame paper="A4" orientation="landscape" label="ป้ายรายชื่อโต๊ะ">
       {units.length === 0 && <p>ยังไม่ได้เลือกโต๊ะ</p>}
       {units.map(un => (
-        <Sign key={un.id} unit={un} couple={couple} chart={chart} members={members} plan={plan} />
+        <Sign key={un.id} unit={un} members={members} />
       ))}
     </SeatDocFrame>
   )

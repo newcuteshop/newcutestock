@@ -1,5 +1,6 @@
 // ===== ป้ายรายชื่อโต๊ะ (1 โต๊ะต่อ A4 ตั้งบนโต๊ะ) — 11/12/2569 =====
 // บอส: "อยากได้ป้ายติดโต๊ะเป็นรายชื่อเลยว่าโต๊ะนี้มีใครนั่งบ้าง ตามผังงานเลย ขนาด A4 ต่อโต๊ะ" + "จะทำการปริ้นออกมาตั้งไว้ที่โต๊ะเลย"
+//       + (บ่าย) "รายชื่อต้องเป็น A4 แนวนอนไม่ต้องมีรูปโต๊ะครับ แค่หมายเลขโต๊ะแล้วชื่อแขกตัวใหญ่ๆได้เลย"
 // ไม่แตะเน็ต/ฐานข้อมูล — ชื่อสมมติทั้งหมด
 import { createRequire } from 'node:module'
 import path from 'node:path'
@@ -79,15 +80,17 @@ export default async function (t) {
     t.eq(rows[1].members, 'ก้อง ทดสอบ, เก่ง ทดสอบ')
   })
 
-  t.test('fitNameList: คนน้อย = ตัวใหญ่ ; คนเยอะ = ตัวเล็กลง/2 คอลัมน์ และสูงไม่เกินพื้นที่', () => {
-    const row = i => ({ id: `r${i}`, seat: `ที่ ${i}`, name: `แขกทดสอบ นามสกุลยาวพอสมควร ${i}`, nick: '', size: 1, members: '' })
-    const few = D.fitNameList([1, 2, 3].map(row), 120, false)
-    const ten = D.fitNameList(Array.from({ length: 10 }, (_, i) => row(i + 1)), 120, false)
-    const many = D.fitNameList(Array.from({ length: 30 }, (_, i) => row(i + 1)), 120, false)
-    t.eq(few.cols, 1)
-    t.ok(few.fs >= ten.fs && ten.fs >= 3.4, `${few.fs} ≥ ${ten.fs}`)
-    t.eq(many.cols, 2, '30 แถว = 2 คอลัมน์')
-    t.ok(many.fs >= 3.2 && many.fs <= 7, String(many.fs))
+  t.test('fitNameList: คนน้อย = ตัวใหญ่ ; คนเยอะ = ตัวเล็กลง/หลายคอลัมน์ ; ความสูงที่ประมาณไม่เกินพื้นที่', () => {
+    const row = i => ({ id: `r${i}`, seat: '', name: `แขกทดสอบ นามสกุลยาวพอสมควร ${i}`, nick: '', size: 1, members: '' })
+    const few = D.fitNameList([1, 2, 3].map(row), 110, false)
+    const ten = D.fitNameList(Array.from({ length: 10 }, (_, i) => row(i + 1)), 110, false)
+    const many = D.fitNameList(Array.from({ length: 30 }, (_, i) => row(i + 1)), 110, false)
+    t.ok(few.fs >= 12, `3 ชื่อ ตัวใหญ่: ${few.fs}`)
+    t.ok(few.fs >= ten.fs && ten.fs >= many.fs, `${few.fs} ≥ ${ten.fs} ≥ ${many.fs}`)
+    t.ok(many.cols >= 2 && many.fs >= D.NAME_FS_MIN, `30 ชื่อ: ${many.cols} คอลัมน์ ${many.fs}`)
+    t.ok(D.fitNameList([], 110, false).fs >= D.NAME_FS_MIN, 'ว่างไม่พัง')
+    t.eq(D.splitCols([1, 2, 3, 4, 5], 2), [[1, 2, 3], [4, 5]])
+    t.eq(D.splitCols([1], 3), [[1]])
   })
 
   const req = createRequire(path.join(t.repo, 'package.json'))
@@ -104,17 +107,18 @@ export default async function (t) {
   })
   const text = html => html.replace(/<!-- -->/g, '').replace(/<[^>]+>/g, ' ').replace(/&amp;/g, '&').replace(/\s+/g, ' ')
 
-  t.test('เรนเดอร์: แต่ละโต๊ะเป็นหน้าแยก (sdoc-sheet) + ชื่อบ่าวสาว + รายชื่อ + รูปโต๊ะเฉพาะโต๊ะมีเลขที่นั่ง', async () => {
-    const html = await render(React.createElement(D.default, { event, units, chart: true, members: true }))
+  t.test('เรนเดอร์: A4 แนวนอน หน้าละโต๊ะ ; มีแค่เลขโต๊ะ + ชื่อแขก (ไม่มีรูปโต๊ะ/เลขที่นั่ง/จำนวนคน)', async () => {
+    const html = await render(React.createElement(D.default, { event, units, members: false }))
     const tx = text(html)
     t.eq((html.match(/class="sdoc-sheet"/g) || []).length, 4)
-    t.ok(tx.includes('แอน & บอย'), 'ชื่อบ่าวสาว')
-    t.ok(tx.includes('สมชาย ทดลอง') && tx.includes('(ชาย)') && tx.includes('2 ท่าน'), 'ชื่อ + ชื่อเล่น + จำนวน')
-    t.ok(tx.includes('ก้อง ทดสอบ, เก่ง ทดสอบ'), 'คนที่มาด้วย')
+    t.ok(/width:\s*277mm/.test(html), 'กว้าง 277 มม. = A4 แนวนอน (ขอบ 10 มม.)')
+    t.ok(tx.includes('สมชาย ทดลอง') && tx.includes('มาลี ตัวอย่าง') && tx.includes('ตอบไม่มา แต่มา'), 'ชื่อแขก')
+    t.ok(!/ผังที่นั่งโต๊ะ|<svg/.test(html), 'ไม่มีรูปโต๊ะ')
+    t.ok(!/ที่ 1|ท่าน|\(ชาย\)|แอน & บอย/.test(tx), 'ไม่มีเลขที่นั่ง/จำนวนคน/ชื่อเล่น/ชื่อบ่าวสาว')
+    t.ok(tx.includes('โต๊ะ A1') && tx.includes('C22,C23') && tx.includes('โต๊ะยาว') && tx.includes('18 ที่นั่ง'), 'หัวป้าย')
     t.ok(tx.includes('ยังไม่มีรายชื่อแขกที่โต๊ะนี้'), 'โต๊ะว่าง')
-    t.eq((html.match(/aria-label="ผังที่นั่งโต๊ะ /g) || []).length, 1, 'รูปโต๊ะเฉพาะ A1 (มีเลขที่นั่ง)')
-    const noChart = await render(React.createElement(D.default, { event, units, chart: false, members: false }))
-    t.ok(!/aria-label="ผังที่นั่งโต๊ะ /.test(noChart) && !text(noChart).includes('ก้อง ทดสอบ, เก่ง'), 'ปิดรูปโต๊ะ/คนที่มาด้วยได้')
+    const withMem = await render(React.createElement(D.default, { event, units, members: true }))
+    t.ok(text(withMem).includes('ก้อง ทดสอบ, เก่ง ทดสอบ') && !tx.includes('ก้อง ทดสอบ, เก่ง'), 'คนที่มาด้วย = เลือกแสดงได้')
   })
 
   t.test('แท็บพิมพ์มีเอกสาร "ป้ายรายชื่อโต๊ะ" + เลือกโต๊ะได้ (ค่าเริ่ม = ทุกโต๊ะที่มีแขก)', () => {
@@ -122,5 +126,7 @@ export default async function (t) {
     t.ok(/key: 'names', label: 'ป้ายรายชื่อโต๊ะ'/.test(pt), 'มีในรายการเอกสาร')
     t.ok(/case 'names':\r?\n\s+return <TableNamesDoc /.test(pt), 'เรนเดอร์ TableNamesDoc')
     t.ok(/nameUnits\.filter\(x => x\.rows\.length > 0\)/.test(pt), 'ค่าเริ่ม = โต๊ะที่มีแขก')
+    t.ok(/doc === 'plan' \|\| doc === 'names' \? 'landscape'/.test(pt), 'พิมพ์แนวนอน')
+    t.ok(!/namesChart/.test(pt), 'ไม่มีตัวเลือกรูปโต๊ะแล้ว')
   })
 }

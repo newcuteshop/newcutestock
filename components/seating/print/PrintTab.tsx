@@ -34,7 +34,7 @@ type DocKey = 'poster' | 'tents' | 'names' | 'board' | 'desk' | 'tables' | 'plac
 const DOCS: { key: DocKey; label: string; icon: LucideIcon; note: string }[] = [
   { key: 'poster', label: 'โปสเตอร์ QR', icon: QrCode, note: 'ตั้งหน้างาน แขกสแกนแล้วพิมพ์ชื่อหาโต๊ะ (A4/A3 · บันทึกรูปได้)' },
   { key: 'tents', label: 'ป้ายเลขโต๊ะ', icon: Tag, note: 'ป้ายตั้งโต๊ะพับครึ่ง 2 ป้ายต่อ A4 (ใส่ QR ของโต๊ะได้)' },
-  { key: 'names', label: 'ป้ายรายชื่อโต๊ะ', icon: Users, note: 'ตั้งบนโต๊ะ 1 โต๊ะต่อ A4: เลขโต๊ะตัวใหญ่ + รายชื่อแขกที่นั่งโต๊ะนี้ตามผัง (เรียงตามเลขที่นั่ง) + รูปโต๊ะพร้อมเลขที่นั่ง' },
+  { key: 'names', label: 'ป้ายรายชื่อโต๊ะ', icon: Users, note: 'ตั้งบนโต๊ะ 1 โต๊ะต่อ A4 แนวนอน: เลขโต๊ะ + ชื่อแขกที่นั่งโต๊ะนี้ตามผัง ตัวใหญ่' },
   { key: 'board', label: 'บอร์ดรายชื่อ', icon: FileText, note: 'รายชื่อ ก–ฮ พร้อมโต๊ะ ติดบอร์ดหน้างาน (A3/A4)' },
   { key: 'desk', label: 'รายชื่อโต๊ะลงทะเบียน', icon: ClipboardList, note: 'สำรองเมื่อเน็ต/ไฟดับ ติ๊กคนที่มา (A4)' },
   { key: 'tables', label: 'ใบสรุปต่อโต๊ะ', icon: Utensils, note: 'ให้ทีมงาน/ครัว: จำนวนคน ไม่ทานหมู มังสวิรัติ เก้าอี้เด็ก (A4)' },
@@ -54,7 +54,6 @@ export default function PrintTab({ active }: { active: boolean }): JSX.Element {
   const [tentSel, setTentSel] = useState<ReadonlySet<string> | null>(null)
   // ป้ายรายชื่อโต๊ะ (11/12/2569): null = ทุกโต๊ะที่มีแขก
   const [namesSel, setNamesSel] = useState<ReadonlySet<string> | null>(null)
-  const [namesChart, setNamesChart] = useState(true)
   const [namesMembers, setNamesMembers] = useState(false)
   const [boardPaper, setBoardPaper] = useState<PaperSize>('A3')
   const [boardSize, setBoardSize] = useState<BoardSize>('M')
@@ -117,7 +116,8 @@ export default function PrintTab({ active }: { active: boolean }): JSX.Element {
 
   const imageDoc = doc === 'poster' || doc === 'plan'
   const paper: PaperSize = doc === 'poster' ? posterPaper : doc === 'board' ? boardPaper : doc === 'plan' ? planPaper : 'A4'
-  const orientation: Orientation = doc === 'plan' ? 'landscape' : 'portrait'
+  // ป้ายรายชื่อโต๊ะ = A4 แนวนอน (บอส 11/12/2569)
+  const orientation: Orientation = doc === 'plan' || doc === 'names' ? 'landscape' : 'portrait'
   const margin = doc === 'tents' ? TENT_MARGIN : doc === 'place' ? PLACE_MARGIN : undefined
   const docReady = doc === 'poster' ? !!assets.eventQr : doc === 'tents' ? assets.ready || !tentQr : true
 
@@ -143,7 +143,7 @@ export default function PrintTab({ active }: { active: boolean }): JSX.Element {
       case 'tents':
         return <TentCardsDoc event={event} tables={tentTables} qrs={assets.tableQr} withQr={tentQr} />
       case 'names':
-        return <TableNamesDoc event={event} units={namesUnits} chart={namesChart} members={namesMembers} />
+        return <TableNamesDoc event={event} units={namesUnits} members={namesMembers} />
       case 'board':
         return <BoardDoc event={event} parties={sideParties} tables={tables} paper={boardPaper} size={boardSize} side={side} byTable={boardByTable} />
       case 'desk':
@@ -240,7 +240,6 @@ export default function PrintTab({ active }: { active: boolean }): JSX.Element {
         )}
         {doc === 'names' && (
           <>
-            <Check label="แสดงรูปโต๊ะพร้อมเลขที่นั่ง (โต๊ะที่มีเลขที่นั่ง)" on={namesChart} onChange={setNamesChart} />
             <Check label="แสดงชื่อคนที่มาด้วย (ใต้ชื่อกลุ่ม ตัวเล็ก)" on={namesMembers} onChange={setNamesMembers} />
             <div className="space-y-2">
               <div className="flex flex-wrap items-center gap-2">
