@@ -1,6 +1,7 @@
 // POST /api/seat/rsvp-open {slug, form} — แขกที่ยังไม่มีชื่อตอบรับผ่าน QR งาน (seat_pub_rsvp_open)
 // รายการใหม่เข้า "รอตรวจ" เสมอ ไม่แก้รายชื่อเดิม และไม่ตอบโต๊ะ/ข้อมูลของใครกลับ · client_id เดิมส่งซ้ำได้ (already_saved)
-// จำกัด 10 ครั้ง / 10 นาที และ 30 ครั้ง / วัน ต่อ IP (+ เพดานต่องานต่อวันในฐานข้อมูล) · ไม่ log ชื่อ/เบอร์
+// จำกัด 60 ครั้ง / 10 นาที และ 300 ครั้ง / วัน ต่อ IP (+ เพดานต่องานต่อวันในฐานข้อมูล) · ไม่ log ชื่อ/เบอร์
+// 11/12/2569 เดิม 10 / 30 — แขกในงานใช้ Wi-Fi ของสถานที่ = IP เดียวกัน
 import type { RateRule } from '@/app/api/book/_lib/rateLimit'
 import { MSG_BAD_LINK, MSG_RATE_SEND, bad, key32, optBool, optInt, optText, readJsonObject, runPub } from '../_lib/http'
 
@@ -8,8 +9,8 @@ export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
 const RULES: readonly RateRule[] = [
-  { tag: 'm', limit: 10, windowSeconds: 600 },
-  { tag: 'd', limit: 30, windowSeconds: 86400 },
+  { tag: 'm', limit: 60, windowSeconds: 600 },
+  { tag: 'd', limit: 300, windowSeconds: 86400 },
 ]
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/

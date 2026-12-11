@@ -74,11 +74,16 @@ export default function OnsiteTab({ active }: { active: boolean }): JSX.Element 
   const byToken = useMemo(() => new Map(parties.map(p => [p.token, p.id])), [parties])
   const byTokenRef = useRef(byToken)
   byTokenRef.current = byToken
+  // 11/12/2569 รอบสแกน: สแกนใหม่/ปิดกล้องแล้ว = การหาซ้ำของรอบก่อนหยุด (ไม่เปิดหน้าต่างทับงานที่ทำอยู่ ไม่ขึ้นข้อความไม่พบค้าง)
+  const scanGen = useRef(0)
+  const scanningRef = useRef(scanning)
+  scanningRef.current = scanning
 
   const handleScan = useCallback((code: string): ScanFeedback => {
     if (!event) return { ok: false, message: 'ยังโหลดข้อมูลงานไม่เสร็จ' }
     const r = parseSeatQrText(code, event.slug)
     if ('error' in r) return { ok: false, message: r.error }
+    const gen = ++scanGen.current
     const id = byTokenRef.current.get(r.token)
     if (id) {
       setScanning(false)
@@ -86,18 +91,22 @@ export default function OnsiteTab({ active }: { active: boolean }): JSX.Element 
       setOpenId(id)
       return { ok: true, message: 'พบแขกแล้ว' }
     }
-    // ไม่พบในข้อมูลที่มี (อาจเพิ่งเพิ่ม/เปลี่ยนลิงก์จากเครื่องอื่น) → อัปเดตครั้งเดียวแล้วหาอีกรอบ
-    void sync().then(() => {
-      window.setTimeout(() => {
-        const again = byTokenRef.current.get(r.token)
-        if (again) {
-          setScanning(false)
-          setOpenId(again)
-        } else {
-          setToast({ ok: false, text: 'ไม่พบแขกจาก QR นี้ — ลิงก์อาจถูกเปลี่ยนแล้ว ค้นหาด้วยชื่อแทน' })
-        }
-      }, 60)
-    })
+    // ไม่พบในข้อมูลที่มี (อาจเพิ่งเพิ่ม/เปลี่ยนลิงก์จากเครื่องอื่น) → อัปเดตแล้วหาอีกรอบ
+    // 11/12/2569 ถ้าเครื่องกำลังอัปเดตอยู่แล้ว sync() จะจบทันที (รอบถัดไปยังไม่มา) → ลองซ้ำอีก 5 ครั้ง ห่างกัน 1 วินาที ก่อนบอกว่าไม่พบ
+    //   ระหว่างนั้นถ้าสแกน QR อื่นหรือปิดกล้องแล้ว = เลิกหา (ไม่เปิดหน้าต่างทับ / ไม่ขึ้นข้อความไม่พบทับข้อความใหม่)
+    const look = (left: number) => {
+      if (gen !== scanGen.current || !scanningRef.current) return
+      const again = byTokenRef.current.get(r.token)
+      if (again) {
+        setScanning(false)
+        setOpenId(again)
+      } else if (left > 0) {
+        window.setTimeout(() => { void sync().then(() => window.setTimeout(() => look(left - 1), 60)) }, 1000)
+      } else {
+        setToast({ ok: false, text: 'ไม่พบแขกจาก QR นี้ — ลิงก์อาจถูกเปลี่ยนแล้ว ค้นหาด้วยชื่อแทน' })
+      }
+    }
+    void sync().then(() => window.setTimeout(() => look(5), 60))
     return { ok: false, message: 'กำลังตรวจกับข้อมูลล่าสุด...' }
   }, [event, sync, setToast])
 

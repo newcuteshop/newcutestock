@@ -1,6 +1,7 @@
 // POST /api/seat/rsvp {slug, token, answer} — แขกตอบรับผ่านลิงก์ส่วนตัว (seat_pub_rsvp เขียนทับคำตอบของตัวเอง ส่งซ้ำได้)
 // answer = {status:'yes'|'no'|'maybe', adults, kids, no_pork, vegetarian, allergy?, message?} — ส่งต่อเฉพาะช่องเหล่านี้
-// จำกัด 20 ครั้ง / 10 นาที และ 60 ครั้ง / วัน ต่อ IP (ฐานข้อมูลจำกัดแก้คำตอบไม่เกิน 30 ครั้งต่อกลุ่มอีกชั้น)
+// จำกัด 200 ครั้ง / 10 นาที และ 2000 ครั้ง / วัน ต่อ IP (ฐานข้อมูลจำกัดแก้คำตอบไม่เกิน 30 ครั้งต่อกลุ่มอีกชั้น)
+// 11/12/2569 เดิม 20 / 60 — แขกในงานใช้ Wi-Fi ของสถานที่ = IP เดียวกัน (ต้องมีลิงก์ส่วนตัวจึงส่งได้)
 import type { RateRule } from '@/app/api/book/_lib/rateLimit'
 import { MSG_BAD_LINK, MSG_RATE_SEND, bad, key32, optBool, optInt, optText, readJsonObject, runPub } from '../_lib/http'
 
@@ -8,8 +9,8 @@ export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
 const RULES: readonly RateRule[] = [
-  { tag: 'm', limit: 20, windowSeconds: 600 },
-  { tag: 'd', limit: 60, windowSeconds: 86400 },
+  { tag: 'm', limit: 200, windowSeconds: 600 },
+  { tag: 'd', limit: 2000, windowSeconds: 86400 },
 ]
 
 export async function POST(req: Request): Promise<Response> {

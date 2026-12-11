@@ -1,12 +1,12 @@
 // POST /api/seat/party {slug, token} — ข้อมูลโต๊ะ/คำตอบรับของแขกจากลิงก์ส่วนตัว (ใช้ตอนกดรีเฟรชในหน้า /seat/<slug>/p/<token>)
-// จำกัด 60 ครั้ง / 10 นาที ต่อ IP · slug/โทเคนผิดรูปแบบ → not_found โดยไม่แตะฐานข้อมูล
+// จำกัด 400 ครั้ง / 10 นาที ต่อ IP (11/12/2569 เดิม 60 — Wi-Fi สถานที่ใช้ IP เดียวกันทั้งงาน) · slug/โทเคนผิดรูปแบบ → not_found โดยไม่แตะฐานข้อมูล
 import type { RateRule } from '@/app/api/book/_lib/rateLimit'
 import { MSG_RATE_SEARCH, key32, readJsonObject, reply, runPub } from '../_lib/http'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
-const RULES: readonly RateRule[] = [{ tag: 'm', limit: 60, windowSeconds: 600 }]
+const RULES: readonly RateRule[] = [{ tag: 'm', limit: 400, windowSeconds: 600 }]
 
 export async function POST(req: Request): Promise<Response> {
   const body = await readJsonObject(req)

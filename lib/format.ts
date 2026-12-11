@@ -42,6 +42,7 @@ const MSG_NO_PERMISSION = 'ไม่มีสิทธิ์ทำรายก�
 const MSG_NETWORK = 'เชื่อมต่อเซิร์ฟเวอร์ไม่ได้ ตรวจสอบอินเทอร์เน็ตแล้วลองใหม่'
 const MSG_LOGIN = 'ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง'
 const MSG_SESSION = 'หมดเวลาเข้าสู่ระบบ กรุณาเข้าสู่ระบบใหม่'
+const MSG_SESSION_LOST = 'หลุดออกจากระบบแล้ว (อาจเปิดแอปจากหน้าต่างอื่น) — กดรีเฟรชหน้านี้แล้วเข้าสู่ระบบใหม่'
 // 23514 = ไม่ผ่าน check constraint (แบบ NOT VALID ถูกตรวจทุกครั้งที่แก้แถว แม้แก้แค่ชื่อหรือเปิด/ปิดใช้งาน)
 const MSG_NEGATIVE_STOCK = 'สต๊อกสินค้านี้ติดลบค้างจากระบบเก่า — ไปที่เมนู รับ-จ่ายสต๊อก กด "ปรับยอด" ให้ตรงกับของจริงก่อน แล้วค่อยแก้ไขหรือปิดใช้งานสินค้า'
 const MSG_NEGATIVE_VALUE = 'บันทึกไม่ได้: ราคาทุน ราคาขาย และสต๊อกขั้นต่ำต้องไม่ติดลบ — ถ้าสินค้านี้มีค่าติดลบค้างจากระบบเก่า ให้แก้ค่านั้นในหน้าแก้ไขสินค้าก่อน'
@@ -90,6 +91,9 @@ export function thaiError(err: unknown): string {
   if (code === '23503') return MSG_FK
   if (code === '40P01' || code === '40001' || code === '55P03') return MSG_LOCK_CONFLICT
   if (code === '57014') return MSG_TIMEOUT
+  // 11/12/2569 หลุดออกจากระบบ (คุกกี้ถูกลบจากหน้าต่างอื่น) → เรียกฟังก์ชันในฐานะผู้ไม่ได้เข้าระบบ = "permission denied for function"
+  //   (ผู้ใช้ที่เข้าระบบอยู่ได้สิทธิ์เรียกฟังก์ชันทุกตัว · ไม่รวม table/schema ซึ่งอาจเป็นสิทธิ์ตารางที่ขาดจริง)
+  if (/permission denied for function/i.test(text) && !THAI_RE.test(message)) return MSG_SESSION_LOST
   if (code === '42501') return MSG_NO_PERMISSION
   if (code === 'P0001') return message.trim() || MSG_GENERIC // ข้อความไทยจาก RPC ใช้ตามเดิม
   if (code === '23514') {

@@ -15,8 +15,8 @@ export const MSG_BAD_LINK = 'ลิงก์ไม่ถูกต้อง ต�
 export const MSG_NOT_READY = 'ระบบหาโต๊ะยังไม่พร้อมใช้งาน กรุณาสอบถามที่โต๊ะลงทะเบียน'
 export const MSG_GENERIC = 'ทำรายการไม่สำเร็จ กรุณาลองใหม่อีกครั้ง'
 export const MSG_UNSURE = 'ไม่แน่ใจว่าบันทึกแล้วหรือยัง กรุณาลองใหม่อีกครั้ง'
-export const MSG_RATE_SEARCH = 'ค้นหาบ่อยเกินไป กรุณารอสักครู่แล้วลองใหม่'
-export const MSG_RATE_SEND = 'ส่งบ่อยเกินไป กรุณารอสักครู่แล้วลองใหม่'
+export const MSG_RATE_SEARCH = 'ระบบค้นหามีผู้ใช้พร้อมกันมาก กรุณารอสักครู่แล้วลองใหม่ หรือสอบถามที่โต๊ะลงทะเบียน'
+export const MSG_RATE_SEND = 'ส่งบ่อยเกินไป กรุณารอสักครู่แล้วลองใหม่ หรือสอบถามที่โต๊ะลงทะเบียน'
 
 type Body =
   | { ok: true; data: unknown }

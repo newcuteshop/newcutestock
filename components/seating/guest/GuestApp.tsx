@@ -21,6 +21,7 @@ import { guestEventPath as seatEventPath, guestPartyPath as seatPartyPath, guest
 import ResultCard from './ResultCard'
 import SchedulePanel from './SchedulePanel'
 import SearchBox, { searchKey } from './SearchBox'
+import { seatQueryKey } from '@/lib/seatingSearch'
 import { BTN_PRIMARY, BTN_SECONDARY, CARD, Icon, MAP3D_BOX } from './ui'
 import { prefetchGuestMap3d } from '@/components/seating/map3d/load'
 import useGuestCache from './useGuestCache'
@@ -47,6 +48,18 @@ interface SearchState {
 function matchKey(m: GuestResult): string {
   return `${m.name}|${m.nickname ?? ''}|${m.side}|${m.group ?? ''}`
 }
+
+/**
+ * 11/12/2569 เปิดการ์ด "โต๊ะของคุณ" ให้เองเฉพาะเมื่อพิมพ์ชื่อจริงเต็มตรงกับคนเดียวที่เจอ
+ * (เดิมเจอ 1 คนก็เปิดเลย — พิมพ์ชื่อเล่นที่ตรงกับชื่อเล่นของคนอื่น = เห็นโต๊ะของคนอื่นเป็น "โต๊ะของคุณ") ; นอกนั้นให้แตะชื่อในรายการเอง
+ */
+export function openOne(d: SeatPublicSearch, q: string): boolean {
+  // เทียบแบบเดียวกับฐานข้อมูล (seat_query_key: ตัดคำนำหน้า คุณ/นาย/นางสาว… และคำท้าย และครอบครัว/+2…)
+  return d.state === 'ok' && !d.too_many && !d.more && d.results.length === 1 && seatQueryKey(d.results[0].name) === seatQueryKey(q)
+}
+
+/** กดค้นหาคำเดิมภายในเวลานี้หลังค้นอัตโนมัติ = ใช้ผลเดิม */
+export const REUSE_MS = 10_000
 
 function timeOf(ms: number | null): string {
   return ms ? bkkTime(ms) : ''
@@ -90,6 +103,8 @@ export default function GuestApp({
   const inflight = useRef(false)
   const lastQuery = useRef<string>('')
   const lastKey = useRef<string>('')
+  /** ผลค้นหาล่าสุดที่สำเร็จ (คีย์ + ผล + เวลา) — กดค้นหาคำเดิมภายใน 10 วินาทีหลังค้นอัตโนมัติ = ใช้ผลนี้ ไม่ส่งซ้ำ */
+  const lastRes = useRef<{ key: string; data: SeatPublicSearch; at: number } | null>(null)
   const searchSeq = useRef(0)
   const resultRef = useRef<HTMLDivElement | null>(null)
   const selectedRef = useRef<GuestResult | null>(null)
@@ -145,8 +160,13 @@ export default function GuestApp({
       } else if (selectedRef.current && lastQuery.current) {
         // ค้นคำเดิมซ้ำเพื่อดูโต๊ะล่าสุดของคนที่เลือกไว้ (ผลค้นหาไม่มีรหัสคน → จับคู่ด้วยชื่อ/ชื่อเล่น/ฝ่าย/กลุ่ม)
         const want = matchKey(selectedRef.current)
-        const s = await searchPub(slug, lastQuery.current)
+        // จำคำค้น/ลำดับก่อนรอผล — ระหว่างรอแขกค้นคำใหม่แล้ว = ทิ้งผลนี้ (ไม่ทับผลของคำใหม่)
+        const q0 = lastQuery.current
+        const seq0 = searchSeq.current
+        const s = await searchPub(slug, q0)
+        if (seq0 !== searchSeq.current) return
         if (s.ok) {
+          lastRes.current = { key: searchKey(q0), data: s.data, at: Date.now() }
           setSearch({ busy: false, res: s.data, err: null })
           const again = s.data.results.find(m => matchKey(m) === want)
           if (again) showResult(again, false)
@@ -174,7 +194,12 @@ export default function GuestApp({
       setEv(c.event)
       setEvAt(c.eventAt)
     }
-    if (c.result && (c.event || initial)) setSelected(c.result)
+    if (c.result && (c.event || initial)) {
+      setSelected(c.result)
+      // 11/12/2569 ผลที่จำไว้ต้องตรวจใหม่ได้: จำชื่อไว้เป็นคำค้น → รีเฟรชครั้งถัดไปค้นชื่อนี้ซ้ำ (เดิมไม่มีคำค้น = การ์ดค้างโต๊ะเก่าตลอด)
+      const nm = c.result.name.trim()
+      if (mode !== 'party' && !lastQuery.current && searchKey(nm).length >= 2 && nm.length <= 60) lastQuery.current = nm
+    }
     void refresh()
     // ครั้งเดียวตอนเปิดหน้า
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -193,6 +218,13 @@ export default function GuestApp({
     const key = searchKey(q)
     if (key.length < 2) return
     if (!explicit && key === lastKey.current) return
+    // 11/12/2569 กดค้นหา/Enter ทันทีหลังค้นอัตโนมัติคำเดิม (ภายใน 10 วินาที) → ใช้ผลเดิม ไม่ส่งซ้ำ (แขกทั้งงานใช้ Wi-Fi เดียวกัน = นับรวมกันต่อ IP)
+    //   เกิน 10 วินาที = ค้นใหม่จริง (เจ้าหน้าที่อาจเพิ่งย้ายโต๊ะ/เพิ่มชื่อ)
+    const prev = lastRes.current
+    if (explicit && key === lastKey.current && prev && prev.key === key && prev.data.state === 'ok' && Date.now() - prev.at < REUSE_MS) {
+      if (openOne(prev.data, q)) showResult(prev.data.results[0], true)
+      return
+    }
     lastKey.current = key
     lastQuery.current = q.trim()
     const seq = ++searchSeq.current
@@ -201,9 +233,11 @@ export default function GuestApp({
     if (seq !== searchSeq.current) return
     if (!r.ok) {
       lastKey.current = ''
+      lastRes.current = null
       setSearch({ busy: false, res: null, err: r.rateLimited ? 'rate_limited' : r.network || r.unsure ? 'offline' : r.message || 'send_failed' })
       return
     }
+    lastRes.current = { key, data: r.data, at: Date.now() }
     setSearch({ busy: false, res: r.data, err: null })
     const st = r.data.state
     if (st === 'draft' || st === 'closed' || st === 'not_found') {
@@ -212,7 +246,7 @@ export default function GuestApp({
     }
     if (st === 'ok' && !r.data.too_many && r.data.results.length === 0 && hasRegistration) setLandmark('registration')
     else if (st === 'ok') setLandmark(null)
-    if (explicit && st === 'ok' && r.data.results.length === 1 && !r.data.more) showResult(r.data.results[0], true)
+    if (explicit && openOne(r.data, q)) showResult(r.data.results[0], true)
   }, [slug, refresh, hasRegistration, showResult])
 
   // ----- ส่วนประกอบ -----
