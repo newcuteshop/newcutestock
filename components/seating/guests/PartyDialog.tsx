@@ -3,6 +3,10 @@
 // - เพิ่มใหม่ส่ง client_id เดิมทุกครั้งที่กดซ้ำ (ไม่สร้างซ้ำ) ; แก้ไขส่ง updated_at ที่โหลดมา + เฉพาะช่องที่เปลี่ยน
 //   (สถานะตอบรับส่งเฉพาะเมื่อเปลี่ยน — ไม่ทับแหล่งที่มาของคำตอบจากแขก)
 // - เครื่องอื่นแก้ก่อน → แจ้ง + ปุ่มโหลดข้อมูลล่าสุด ; ไม่รู้ผล → ตรวจจากเซิร์ฟเวอร์ก่อนบอกว่าบันทึกแล้ว
+// 11/12/2569 แก้ก่อนงานจริง (ผลตรวจบัค):
+// - เปลี่ยนจาก "ไม่มา" (จำนวนที่ตอบ 0/0) เป็นสถานะอื่น → ล้างช่องจำนวนที่ตอบ (ว่าง = ตามที่เชิญ) ; "มา" แต่ 0/0 = เตือน + ปุ่มล้างช่อง
+// - เช็คอินแล้ว → บอกจำนวนที่มาจริง + แก้ผู้ใหญ่/เด็กในหน้านี้ไม่เปลี่ยนที่นั่ง (แก้จำนวนที่มาได้ที่แท็บจุดต้อนรับ)
+// - เพิ่มใหม่ได้ "บันทึกไว้แล้ว" จากการกดครั้งก่อนแต่ไม่ตรงกับฟอร์ม → เปลี่ยนเป็นโหมดแก้ไขแถวที่บันทึกไว้ + แจ้งให้กดบันทึกอีกครั้ง
 import { useMemo, useRef, useState } from 'react'
 import clsx from 'clsx'
 import { Copy, Link2, RefreshCw, UserPlus, UserRound } from 'lucide-react'
@@ -10,7 +14,7 @@ import DialogShell, { DialogMessage } from '@/components/rental/booking/DialogSh
 import { ICON, ICON_SM } from '@/components/theme/icons'
 import { createClient } from '@/lib/supabase/client'
 import { newUuid } from '@/lib/products'
-import { formatThaiDateTime } from '@/lib/format'
+import { formatThaiDateTime, formatThaiTime } from '@/lib/format'
 import {
   RSVP_LABEL, SIDE_LABEL, parseSeatParty, partyNeed, seatAbsUrl, seatBaseUrl, seatBaseUrlWarning, seatPartyPath,
   type SeatParty, type SeatRsvp, type SeatSide,
@@ -62,6 +66,38 @@ function valuesOf(f: Form): Record<string, unknown> {
   }
 }
 
+/** 11/12/2569 จำนวนที่ตอบว่ามาเป็น 0 คน (แขกตอบ "ไม่มา" ทางลิงก์ = ระบบเก็บ 0/0) — ถ้าสถานะเป็น "มา" จะนับเป็น 0 ที่นั่ง ; ช่องผู้ใหญ่ว่าง = ตามที่เชิญ */
+export function zeroRsvpCounts(rsvpAdults: string, rsvpKids: string): boolean {
+  if (rsvpAdults.trim() === '') return false
+  return (optInt(rsvpAdults, 50) ?? 0) + (optInt(rsvpKids, 50) ?? 0) === 0
+}
+
+/** 11/12/2569 กดเปลี่ยนสถานะตอบรับในฟอร์ม: ออกจาก "ไม่มา" ที่จำนวนที่ตอบเป็น 0/0 → ล้างช่องจำนวนที่ตอบ (ว่าง = ส่ง null = ตามที่เชิญ)
+ *  จำนวนที่ตอบไว้จริง (มากกว่า 0) ไม่แตะ */
+export function withRsvp<F extends { rsvp: SeatRsvp; rsvp_adults: string; rsvp_kids: string }>(f: F, r: SeatRsvp): F {
+  if (f.rsvp === 'no' && r !== 'no' && zeroRsvpCounts(f.rsvp_adults, f.rsvp_kids)) return { ...f, rsvp: r, rsvp_adults: '', rsvp_kids: '' }
+  return { ...f, rsvp: r }
+}
+
+/** 11/12/2569 เช็คอินแล้ว → จำนวนที่มาจริง (ใช้นับที่นั่ง/ตัวเลขหน้างานแทนผู้ใหญ่/เด็กในฟอร์มนี้) ; ยังไม่เช็คอิน → null */
+export function arrivedInfo(p: Pick<SeatParty, 'checked_in_at' | 'arrived_adults' | 'arrived_kids'> | null): { at: string | null; adults: number; kids: number } | null {
+  if (!p) return null
+  const has = (p.arrived_adults !== null && p.arrived_adults !== undefined) || (p.arrived_kids !== null && p.arrived_kids !== undefined)
+  if (!p.checked_in_at && !has) return null
+  return { at: p.checked_in_at, adults: Math.max(0, p.arrived_adults ?? 0), kids: Math.max(0, p.arrived_kids ?? 0) }
+}
+
+/** 11/12/2569 ช่องจำนวนคนที่ส่งไปบันทึก (เช็คอินแล้ว = ไม่เปลี่ยนจำนวนที่นั่ง) */
+export const COUNT_KEYS = ['adults', 'kids', 'rsvp_adults', 'rsvp_kids'] as const
+
+/** 11/12/2569 แถวที่เซิร์ฟเวอร์เก็บไว้ตรงกับฟอร์มทุกช่องไหม (เพิ่มใหม่แล้วได้ "บันทึกไว้แล้ว" จากการกดครั้งก่อน) */
+export function savedMatchesForm(saved: SeatParty, f: Form): boolean {
+  const a = valuesOf(f)
+  const b = valuesOf(formOf(saved))
+  for (const k of Object.keys(a)) if (a[k] !== b[k]) return false
+  return f.rsvp === saved.rsvp && (f.table_id ?? null) === (saved.table_id ?? null)
+}
+
 export default function PartyDialog({
   party, onClose, notify, locked,
 }: {
@@ -83,7 +119,10 @@ export default function PartyDialog({
   const busyRef = useRef(false)
   const clientId = useRef(newUuid())
   const wasUnsure = useRef(false)
-  const isNew = party === null
+  // 11/12/2569: ตาม base (ไม่ใช่ prop) — เพิ่มใหม่ที่ได้ "บันทึกไว้แล้ว" แต่ไม่ตรงฟอร์ม = กลายเป็นแก้ไขแถวนั้น (กดต่อ = ส่งเฉพาะที่แก้ + updated_at)
+  const isNew = base === null
+  // เช็คอินดูจากแถวล่าสุดใน store (โต๊ะลงทะเบียนอาจเช็คอินให้ระหว่างเปิดหน้าต่างนี้)
+  const arrived = arrivedInfo(party && base && party.id === base.id ? party : base)
 
   const set = <K extends keyof Form>(k: K, v: Form[K]) => setForm(f => ({ ...f, [k]: v }))
 
@@ -139,7 +178,7 @@ export default function PartyDialog({
     }
     let args: Record<string, unknown>
     let sent: Record<string, unknown>
-    if (isNew || !base) {
+    if (!base) {
       sent = { ...values }
       if (form.rsvp !== 'pending') sent.rsvp = form.rsvp
       if (form.table_id) sent.table_id = form.table_id
@@ -167,7 +206,17 @@ export default function PartyDialog({
       if (out.status === 'ok') {
         wasUnsure.current = false
         store.applyParties([out.value])
-        notify({ ok: true, text: isNew ? `เพิ่ม ${out.value.name} แล้ว` : `บันทึก ${out.value.name} แล้ว` })
+        // 11/12/2569: เพิ่มใหม่ + client_id เดิม = เซิร์ฟเวอร์คืนแถวจากการกดครั้งก่อน (ไม่ใช้ค่าที่แก้หลังจากนั้น)
+        //   ไม่ตรงกับฟอร์ม → ไม่ปิด : เปลี่ยนเป็นแก้ไขแถวนั้น (ฟอร์มคงที่แก้ไว้) แล้วบอกให้กดบันทึกอีกครั้ง
+        if (!baseNow && out.already && !savedMatchesForm(out.value, form)) {
+          setBase(out.value)
+          setMsg({ tone: 'warn', text: `รายการนี้บันทึกไว้แล้วจากการกดครั้งก่อน (${out.value.name} · ${out.value.adults + out.value.kids} คน) — ที่แก้ในฟอร์มหลังจากนั้นยังไม่ถูกบันทึก ตรวจแล้วกด "บันทึก" อีกครั้ง` })
+          return
+        }
+        const countNote = baseNow && arrivedInfo(out.value) && COUNT_KEYS.some(k => k in sent)
+          ? ' — เช็คอินแล้ว: จำนวนที่นั่งยังใช้จำนวนที่มาจริง (แก้จำนวนที่มาได้ที่แท็บ "จุดต้อนรับ")'
+          : ''
+        notify({ ok: true, text: (!baseNow ? `เพิ่ม ${out.value.name} แล้ว` : `บันทึก ${out.value.name} แล้ว`) + countNote })
         onClose()
         return
       }
@@ -187,6 +236,9 @@ export default function PartyDialog({
 
   const groupOptions = groups
   const showRsvpCounts = form.rsvp === 'yes' || form.rsvp === 'maybe' || form.rsvp_adults !== '' || form.rsvp_kids !== ''
+  // 11/12/2569: "มา" แต่จำนวนที่ตอบ 0/0 (ยังไม่เช็คอิน) = นับ 0 ที่นั่ง → เตือน + ปุ่มล้างช่อง
+  const zeroYes = !arrived && form.rsvp === 'yes' && zeroRsvpCounts(form.rsvp_adults, form.rsvp_kids)
+  const arrivedHint = arrived ? 'เช็คอินแล้ว — แก้ตรงนี้ไม่เปลี่ยนจำนวนที่นั่ง' : null
 
   return (
     <DialogShell
@@ -219,6 +271,16 @@ export default function PartyDialog({
         <div className="alert-warn flex-col items-stretch">
           <p>แขกส่งชื่อมาเองจากหน้าตอบรับ — ตรวจก่อนจัดโต๊ะ</p>
           <SwitchRow label="อนุมัติเป็นแขก (เลิกรอตรวจ)" checked={form.approve} onChange={v => set('approve', v)} />
+        </div>
+      )}
+      {arrived && (
+        <div className="alert-info flex-col items-stretch gap-1">
+          <p className="min-w-0 break-words font-semibold">
+            เช็คอินแล้ว{arrived.at ? ` ${formatThaiTime(arrived.at)}` : ''} · มา {arrived.adults + arrived.kids} คน (ผู้ใหญ่ {arrived.adults} เด็ก {arrived.kids})
+          </p>
+          <p className="min-w-0 break-words text-xs">
+            ที่นั่งและตัวเลขหน้างานใช้จำนวนที่มาจริงนี้ — แก้ผู้ใหญ่/เด็กในหน้านี้ไม่เปลี่ยนจำนวนที่นั่ง · แก้จำนวนที่มาได้ที่แท็บ &quot;จุดต้อนรับ&quot; → แตะชื่อแขก → แก้จำนวน
+          </p>
         </div>
       )}
 
@@ -261,6 +323,7 @@ export default function PartyDialog({
             <label className="field-label" htmlFor="pd-kids">เด็ก (คน)</label>
             <input id="pd-kids" className="input" type="number" inputMode="numeric" min={0} max={50} value={form.kids} onChange={e => set('kids', e.target.value)} />
           </div>
+          {arrivedHint && <p className="field-hint col-span-2 -mt-2">{arrivedHint}</p>}
         </div>
         <div>
           <label className="field-label" htmlFor="pd-members">ชื่อคนที่มาด้วย</label>
@@ -293,7 +356,7 @@ export default function PartyDialog({
         <h4 className="section-title">ตอบรับ</h4>
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
           {RSVPS.map(r => (
-            <button key={r} type="button" className="choice" aria-pressed={form.rsvp === r} onClick={() => set('rsvp', r)}>
+            <button key={r} type="button" className="choice" aria-pressed={form.rsvp === r} onClick={() => setForm(f => withRsvp(f, r))}>
               {RSVP_LABEL[r]}
             </button>
           ))}
@@ -315,6 +378,18 @@ export default function PartyDialog({
               <input id="pd-rkids" className="input" type="number" inputMode="numeric" min={0} max={50} value={form.rsvp_kids}
                 placeholder="ว่าง = ตามที่เชิญ" onChange={e => set('rsvp_kids', e.target.value)} />
             </div>
+            {arrivedHint && <p className="field-hint col-span-2 -mt-2">{arrivedHint}</p>}
+          </div>
+        )}
+        {zeroYes && (
+          <div className="alert-warn flex-col items-stretch gap-2">
+            <p className="min-w-0 break-words">
+              ตอบว่า &quot;มา&quot; แต่จำนวนที่ตอบเป็น 0 คน — ระบบจะนับเป็น 0 ที่นั่ง (โต๊ะจะดูว่าง) · ล้างช่อง &quot;ผู้ใหญ่/เด็กที่ตอบว่ามา&quot; ให้ว่าง (= ตามที่เชิญ) หรือใส่จำนวนจริง แล้วกดบันทึก
+            </p>
+            <button type="button" className="btn-secondary min-h-[44px] self-start" disabled={busy || locked}
+              onClick={() => setForm(f => ({ ...f, rsvp_adults: '', rsvp_kids: '' }))}>
+              ใช้จำนวนตามที่เชิญ ({intIn(form.adults, 0, 50, 1) + intIn(form.kids, 0, 50, 0)} คน)
+            </button>
           </div>
         )}
         <div>

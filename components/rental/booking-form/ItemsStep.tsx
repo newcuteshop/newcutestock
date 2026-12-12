@@ -7,7 +7,7 @@ import { baht, thaiError } from '@/lib/format'
 import { isMigrationMissing } from '@/lib/migration'
 import type { BrowserSupabase } from '@/lib/products'
 import {
-  FIX05_MISSING_MSG, parseFindUnits, sizeKey, sizeLabel,
+  FIX05_MISSING_MSG, findUnitsCutNotice, parseFindUnits, sizeKey, sizeLabel,
   type FindUnitsItem, type FindUnitsSize, type RentalCategory,
 } from '@/lib/rental'
 import RentalImage from '@/components/rental/RentalImage'
@@ -56,6 +56,8 @@ export default function ItemsStep({
   const [categoryId, setCategoryId] = useState('')
   const [onlyFree, setOnlyFree] = useState(true)
   const [items, setItems] = useState<FindUnitsItem[]>([])
+  // 11/12/2569 (fix-24): รายการถูกตัด (ร้านมีชุดเกินเพดาน) → บอกให้ค้นหา/เลือกหมวด (เดิมหายเงียบๆ)
+  const [cutNotice, setCutNotice] = useState('')
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [show, setShow] = useState(SHOW_STEP)
@@ -95,11 +97,13 @@ export default function ItemsStep({
         }
         const parsed = parseFindUnits(data)
         setItems(parsed.items)
+        setCutNotice(findUnitsCutNotice(parsed))
         setShow(SHOW_STEP)
         onSeenRef.current(parsed.items)
       } catch (err) {
         if (reqId !== reqRef.current) return
         setItems([])
+        setCutNotice('')
         setError(isMigrationMissing(err) ? FIX05_MISSING_MSG : thaiError(err))
       } finally {
         clearTimeout(timer)
@@ -275,6 +279,9 @@ export default function ItemsStep({
         {full && (
           <p role="status" className="text-sm font-medium text-amber-800">เลือกครบ 30 รายการแล้ว (สูงสุดต่อการจอง)</p>
         )}
+        {cutNotice && !loading && !error && (
+          <p role="status" className="text-sm font-medium text-amber-800 break-words">{cutNotice}</p>
+        )}
       </div>
 
       {loading && items.length === 0 ? (
@@ -327,6 +334,9 @@ export default function ItemsStep({
                 แสดงเพิ่ม ({moreCount} แบบ)
               </button>
             </div>
+          )}
+          {moreCount === 0 && cutNotice && (
+            <p className="border-t border-gray-150 p-3 text-center text-sm text-amber-800 break-words">{cutNotice}</p>
           )}
           {loading && (
             <p className="flex items-center justify-center gap-2 border-t border-gray-150 p-2 text-xs text-gray-500" role="status">

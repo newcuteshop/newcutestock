@@ -5,7 +5,7 @@ import { parseMoneyInput } from '@/lib/money'
 import { addDaysToKey, isDayKey } from '@/lib/format'
 import {
   MAX_BOOKING_LINES, MAX_RENTAL_DAYS, MAX_RENTAL_MONEY, RENTAL_CASH_METHODS, RENTAL_SOURCES, phoneDigits, rentalDays,
-  sizeKey, sizeLabel,
+  rentalPhoneKey, sizeKey, sizeLabel,
   type FindUnitsItem, type FindUnitsSize, type RentalBooking, type RentalCashMethod, type RentalCustomer,
   type RentalDeliveryMethod, type RentalQuote, type RentalSize, type RentalSource,
 } from '@/lib/rental'
@@ -320,7 +320,7 @@ export function customerPayload(c: CustomerDraft): Record<string, string | null>
   const t = (s: string) => (s.trim() === '' ? null : s.trim())
   return {
     name: c.name.trim(),
-    phone: phoneDigits(c.phone),
+    phone: rentalPhoneKey(c.phone), // 11/12/2569 (fix-25): +66... ส่งเป็น 0... (เทียบบัญชีดำ/เบอร์ซ้ำได้ตรงกัน)
     line_id: t(c.line_id),
     email: t(c.email),
     id_card_no: t(c.id_card_no),
@@ -788,7 +788,7 @@ export function bookingMatchesEdit(latest: RentalBooking, payload: Record<string
     if (latest.customer.id !== payload.customer_id) return false
   } else {
     const c = payload.customer && typeof payload.customer === 'object' ? (payload.customer as Record<string, unknown>) : null
-    if (!c || phoneDigits(latest.customer.phone) !== c.phone) return false
+    if (!c || rentalPhoneKey(latest.customer.phone) !== rentalPhoneKey(typeof c.phone === 'string' ? c.phone : '')) return false
     if (typeof c.name === 'string' && latest.customer.name.trim() !== c.name.trim()) return false
   }
   const lines = Array.isArray(payload.lines) ? (payload.lines as Record<string, unknown>[]) : []

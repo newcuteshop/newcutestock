@@ -150,3 +150,19 @@ export function timeLeftText(expiresAt: string | null | undefined, nowMs: number
   if (hours > 0) return `อีก ${hours} ชม. ${mins} นาที`
   return `อีก ${Math.max(1, mins)} นาที`
 }
+
+/**
+ * 11/12/2569 (fix-25 · R1-L9): การจองที่รอยืนยันซึ่งเลยเวลาถือแล้ว แต่ระบบยังไม่ปล่อยคิว
+ * (มีสลิปรอร้านตรวจ หรือชำระแล้วบางส่วน — ฐานข้อมูลไม่เปลี่ยนเป็นหมดเวลา ร้านถือไว้จนกว่าจะตรวจ/ยืนยัน)
+ * → ข้อความแทน "ร้านถือคิวไว้ถึง … (หมดเวลาแล้ว)" ที่ทำให้ลูกค้าเข้าใจผิด ; ยังไม่เลยเวลา/ไม่เข้าเงื่อนไข → null (แสดงแบบเดิม)
+ */
+export function heldPastExpiryText(
+  expiresAt: string | null | undefined, nowMs: number | null, pendingReviewCount: number, paid: number,
+): string | null {
+  if (!expiresAt || nowMs === null) return null
+  const t = new Date(expiresAt).getTime()
+  if (!Number.isFinite(t) || t > nowMs) return null
+  if (pendingReviewCount > 0) return 'ร้านถือคิวชุดไว้ให้ระหว่างตรวจสลิป — ไม่ต้องส่งสลิปซ้ำ'
+  if (paid > 0.005) return 'ร้านถือคิวชุดไว้ให้แล้ว — รอร้านยืนยันการจอง'
+  return null
+}

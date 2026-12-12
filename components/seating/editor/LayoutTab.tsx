@@ -34,7 +34,7 @@ import { useTableInfo } from '@/components/seating/guests/TableButton'
 import { useTableOptions } from '@/components/seating/guests/TableSelect'
 import type { TableCardData } from '@/components/seating/guests/TableCards'
 import { tableItemOf, withSuggestedChairs } from '@/components/seating/guests/chairMoves'
-import { notePriority } from '@/components/seating/guests/guestUx'
+import { hasArrived, notePriority } from '@/components/seating/guests/guestUx'
 import { tableCodeMap } from '@/components/seating/guests/partyBits'
 import { useSeatAssign, type Notify } from '@/components/seating/guests/useAssign'
 import { useRunAssign } from '@/components/seating/guests/useRunAssign'
@@ -72,10 +72,11 @@ export default function LayoutTab(props: { active: boolean }): JSX.Element {
 
   const kts = event?.kids_take_seat ?? true
   // แขกต่อโต๊ะ (ไม่นับรอตรวจ — เหมือนหน้าจัดที่นั่ง) — หน้าต่างเพิ่มแขก + หน้าต่างใช้ผังสถานที่
+  // 11/12/2569 รอตรวจที่เช็คอินแล้ว = นั่งจริง (ความเต็มนับแล้ว) → อยู่ในรายชื่อโต๊ะด้วย
   const byTable = useMemo(() => {
     const m = new Map<string, SeatParty[]>()
     for (const p of parties) {
-      if (!p.table_id || p.needs_review) continue
+      if (!p.table_id || (p.needs_review && !hasArrived(p))) continue
       const list = m.get(p.table_id)
       if (list) list.push(p)
       else m.set(p.table_id, [p])

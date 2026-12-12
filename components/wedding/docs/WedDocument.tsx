@@ -17,7 +17,7 @@ import {
   type DocAssets, type DocMode,
 } from './docKit'
 import { ConfirmationForm } from './ConfirmationForm'
-import { DOC_KIND_LABELS, activeSessions, finalDueDate, pricesShown, type DocKind, type DocOptions } from './docKinds'
+import { DOC_KIND_LABELS, activeSessions, finalDueDate, pricesShown, quoteShowsPlanTable, type DocKind, type DocOptions } from './docKinds'
 
 export interface WedDocProps {
   booking: WedBooking
@@ -91,7 +91,8 @@ function DueReminder({ booking: b }: { booking: WedBooking }) {
           <div className="wdoc-row wdoc-strong">
             <span>
               {nd.label || 'งวดถัดไป'}
-              {nd.due_date ? <span className="wdoc-row-sub">{nd.overdue ? 'เลยกำหนด' : 'ชำระภายใน'} {formatThaiDate(nd.due_date)}</span> : null}
+              {nd.due_date ? <span className="wdoc-row-sub">{nd.overdue ? 'เลยกำหนด' : 'ชำระภายใน'} {formatThaiDate(nd.due_date)}</span>
+                : nd.deferred ? <span className="wdoc-row-sub">งานเลื่อน — กำหนดชำระตามวันงานใหม่</span> : null}
             </span>
             <span>{docMoney(docDueNow(b))}</span>
           </div>
@@ -121,6 +122,8 @@ function QuoteDoc({ booking: b, settings, options, assets, issuedOn }: WedDocPro
   // มัดจำกำหนดเอง / ใช้มัดจำขั้นต่ำ / เต็มยอด = ไม่เขียน "(N% ของยอดบริการ)"
   const depositPct = wedDepositPercentOfAmount(m)
   const balanceDue = finalDueDate(b)
+  // 11/12/2569 แผนงวดที่แก้เอง/ไม่ใช่ [มัดจำ, ยอดคงเหลือ] มาตรฐาน → พิมพ์ตารางงวดจริงแทนแถวมัดจำ/ยอดคงเหลือ (ยอดต้องตรงกับแผน)
+  const planTable = quoteShowsPlanTable(b)
   return (
     <>
       <DocHeader
@@ -145,7 +148,7 @@ function QuoteDoc({ booking: b, settings, options, assets, issuedOn }: WedDocPro
       <div className="wdoc-sec wdoc-keep">
         <SectionTitle>เงื่อนไขการชำระเงิน</SectionTitle>
         <div className="wdoc-rows">
-          {m.deposit_required > 0 && (
+          {!planTable && m.deposit_required > 0 && (
             <div className="wdoc-row">
               <span>
                 มัดจำเพื่อล็อกคิว
@@ -154,13 +157,21 @@ function QuoteDoc({ booking: b, settings, options, assets, issuedOn }: WedDocPro
               <span>{docMoney(m.deposit_required)}</span>
             </div>
           )}
-          <div className="wdoc-row">
-            <span>
-              ยอดคงเหลือ
-              {balanceDue ? <span className="wdoc-row-sub">ชำระภายใน {formatThaiDate(balanceDue)}</span> : null}
-            </span>
-            <span>{docMoney(Math.max(0, m.grand_total - Math.max(m.deposit_required, 0)))}</span>
-          </div>
+          {!planTable && (
+            <div className="wdoc-row">
+              <span>
+                ยอดคงเหลือ
+                {balanceDue ? <span className="wdoc-row-sub">ชำระภายใน {formatThaiDate(balanceDue)}</span> : null}
+              </span>
+              <span>{docMoney(Math.max(0, m.grand_total - Math.max(m.deposit_required, 0)))}</span>
+            </div>
+          )}
+          {planTable && (
+            <div className="wdoc-row">
+              <span>แบ่งชำระ {b.installments.length} งวด (ตามตารางด้านล่าง)</span>
+              <span>{docMoney(m.grand_total)}</span>
+            </div>
+          )}
           {m.paid > 0.005 && (
             <div className="wdoc-row">
               <span>ชำระแล้ว</span>
@@ -168,7 +179,7 @@ function QuoteDoc({ booking: b, settings, options, assets, issuedOn }: WedDocPro
             </div>
           )}
         </div>
-        {b.installments.length > 2 && <PaymentStatusInstallments booking={b} />}
+        {planTable && <PaymentStatusInstallments booking={b} />}
       </div>
 
       <PaymentChannels settings={settings} />
@@ -179,7 +190,7 @@ function QuoteDoc({ booking: b, settings, options, assets, issuedOn }: WedDocPro
   )
 }
 
-// แผนงวด (ใช้ในใบเสนอราคาเมื่อแบ่งจ่ายมากกว่า มัดจำ + ยอดคงเหลือ)
+// แผนงวด (ใช้ในใบเสนอราคาเมื่อแผนไม่ใช่ มัดจำ + ยอดคงเหลือ มาตรฐาน — quoteShowsPlanTable)
 function PaymentStatusInstallments({ booking: b }: { booking: WedBooking }) {
   return (
     <table className="wdoc-table" style={{ marginTop: '0.45em' }}>
@@ -211,7 +222,9 @@ function PaymentRequestDoc({ booking: b, settings, options, assets, issuedOn }: 
   const cancelled = b.status === 'cancelled'
   const nd = b.next_due
   const pp = settings.promptpay_id && isValidPromptPayId(settings.promptpay_id) ? settings.promptpay_id : null
-  const label = amount > 0 ? (nd?.label ? `ยอดที่ต้องชำระ · ${nd.label}` : 'ยอดที่ต้องชำระ') : cancelled ? 'งานยกเลิกแล้ว' : 'ไม่มียอดค้างชำระ'
+  // 11/12/2569 งวดรอวันงานใหม่ (งานเลื่อน — fix-26) ยังไม่ถึงกำหนด → "ชำระล่วงหน้าได้" (ยอดเท่าเดิม — ตรงกับหน้าติดตามงาน/LINE)
+  const head = !nd?.due_date && nd?.deferred ? 'ชำระล่วงหน้าได้' : 'ยอดที่ต้องชำระ'
+  const label = amount > 0 ? (nd?.label ? `${head} · ${nd.label}` : head) : cancelled ? 'งานยกเลิกแล้ว' : 'ไม่มียอดค้างชำระ'
   return (
     <>
       <DocHeader settings={settings} logoSrc={assets.logoSrc} title="ใบแจ้งชำระเงิน" meta={<DocMeta booking={b} issuedOn={issuedOn} />} />
@@ -227,6 +240,10 @@ function PaymentRequestDoc({ booking: b, settings, options, assets, issuedOn }: 
               <p className="wdoc-pay-sub">
                 {nd.overdue ? 'เลยกำหนดชำระตั้งแต่' : 'กรุณาชำระภายใน'} <b>{formatThaiDate(nd.due_date)}</b>
               </p>
+            )}
+            {/* 11/12/2569 งานเลื่อน: งวดที่ผูกกับวันงานเดิมไม่มีวันครบกำหนด (รอวันงานใหม่) */}
+            {amount > 0 && !nd?.due_date && nd?.deferred && (
+              <p className="wdoc-pay-sub">งานเลื่อน — กำหนดชำระตามวันงานใหม่ ร้านจะแจ้งอีกครั้ง</p>
             )}
             {amount > 0 && pp && (
               <p className="wdoc-pay-sub">

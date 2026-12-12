@@ -14,7 +14,7 @@ import { num, round2 } from '@/lib/money'
 import { isMigrationMissing } from '@/lib/migration'
 import {
   CONDITION_LABELS, FIX05_MISSING_MSG, LINE_STATUS_LABELS, RENTAL_BOOKING_STATUSES, RENTAL_CONDITIONS, RENTAL_LINE_STATUSES,
-  STATUS_CHIP, STATUS_LABELS, rentalDays, sizeLabel,
+  STATUS_CHIP, STATUS_LABELS, rentRevenueLabel, rentalDays, sizeLabel,
   type RentalBookingStatus, type RentalCondition, type RentalItemStats, type RentalLineStatus,
 } from '@/lib/rental'
 
@@ -157,8 +157,12 @@ export default function ItemHistory({
           <p className="money text-lg text-gray-900">{stats.bookings_total.toLocaleString('en-US')} ครั้ง</p>
         </div>
         <div className="panel px-3 py-2.5">
-          <p className="text-xs text-gray-500">รายได้ค่าเช่ารวม</p>
+          {/* 11/12/2569 (fix-24): หลังรัน fix-24 = หลังหักส่วนลดของการจอง ; ยังไม่รัน = ยอดตามราคาชุด (ป้ายบอกตามจริง) */}
+          <p className="text-xs text-gray-500">{rentRevenueLabel(stats.revenue_gross !== null)}</p>
           <p className="money text-lg text-gray-900">{baht(stats.revenue_total)}</p>
+          {stats.revenue_gross !== null && stats.revenue_gross - stats.revenue_total >= 0.005 && (
+            <p className="text-[11px] text-gray-500">ก่อนหักส่วนลด {baht(stats.revenue_gross)}</p>
+          )}
         </div>
         <div className="panel px-3 py-2.5">
           <p className="text-xs text-gray-500">วันที่ถูกเช่า (90 วัน)</p>

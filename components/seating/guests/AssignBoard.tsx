@@ -29,7 +29,7 @@ import { useDragParty, type DropTarget } from './useDragParty'
 import type { AssignFn, AssignOutcome, Notify } from './useAssign'
 import { FacetChip, RSVP_CHIPS, SIDE_CHIPS } from './FilterBar'
 import { ZoneCode, useTableInfo } from './TableButton'
-import { ALL_FACETS, countText, facetCounts, facetPeople, matchFacets, peopleOf, type GuestFacets, type RsvpFacet, type SideFacet } from './guestUx'
+import { ALL_FACETS, countText, facetCounts, facetPeople, hasArrived, isUnseated, matchFacets, peopleOf, type GuestFacets, type RsvpFacet, type SideFacet } from './guestUx'
 
 type ListMode = 'unassigned' | 'all'
 
@@ -60,7 +60,8 @@ export default function AssignBoard({
   const info = useTableInfo(event?.layout)
   const kts = event?.kids_take_seat ?? true
 
-  const active = useMemo(() => parties.filter(p => !p.needs_review), [parties])
+  // 11/12/2569 รอตรวจที่เช็คอินแล้ว = นั่งโต๊ะจริง → อยู่ในรายชื่อ/การ์ดโต๊ะ (ชื่อใต้โต๊ะตรงกับตัวเลขความเต็ม)
+  const active = useMemo(() => parties.filter(p => !p.needs_review || hasArrived(p)), [parties])
   const words = useMemo(() => new Map(active.map(p => [p.id, partyWords(p)])), [active])
   // กลุ่มที่ถูกลบ = กลับเป็นทุกกลุ่ม
   const groupKey = group !== 'all' && group !== 'none' && !groupsById.has(group) ? 'all' : group
@@ -69,6 +70,8 @@ export default function AssignBoard({
     [listMode, side, rsvp, groupKey],
   )
   const counts = useMemo(() => facetCounts(active, facets), [active, facets])
+  // 11/12/2569 คิว "ยังไม่มีโต๊ะ" มีคนตอบไม่มาแต่เช็คอินแล้วได้ → ชิป "ไม่มา" ต้องเลือกได้ (ไม่ล้างตัวกรองตอนสลับมาคิว)
+  const noInQueue = useMemo(() => active.some(p => p.rsvp === 'no' && isUnseated(p)), [active])
 
   const listRows = useMemo(() => {
     const base = active.filter(p => matchFacets(p, facets))
@@ -180,7 +183,10 @@ export default function AssignBoard({
   const allShownSelected = allShown.length > 0 && allShown.every(p => selected.has(p.id))
   // ชิป "ทั้งหมด" สองแถวอ่านแยกไม่ออก → ทุกฝ่าย / ทุกสถานะ
   const sideChips = SIDE_CHIPS.map(c => (c.value === 'all' ? { ...c, label: 'ทุกฝ่าย' } : c))
-  const rsvpChips = RSVP_CHIPS.filter(c => listMode === 'all' || c.value !== 'no').map(c => (c.value === 'all' ? { ...c, label: 'ทุกสถานะ' } : c))
+  // คิว "ยังไม่มีโต๊ะ": ซ่อนชิป "ไม่มา" เฉพาะตอนไม่มีใครในคิว (11/12/2569 ตอบไม่มาแต่เช็คอินแล้ว = อยู่ในคิว → ตัวเลขชิปรวมกันครบ)
+  const rsvpChips = RSVP_CHIPS
+    .filter(c => listMode === 'all' || c.value !== 'no' || rsvp === 'no' || facetPeople(counts, 'rsvp', 'no') > 0)
+    .map(c => (c.value === 'all' ? { ...c, label: 'ทุกสถานะ' } : c))
 
   return (
     <div className="space-y-3">
@@ -228,7 +234,7 @@ export default function AssignBoard({
           )}
         >
           <div className="grid grid-cols-2 gap-1 rounded-lg border border-gray-200 p-1" role="group" aria-label="รายชื่อที่แสดง">
-            <button type="button" aria-pressed={listMode === 'unassigned'} onClick={() => { setListMode('unassigned'); if (rsvp === 'no') setRsvp('all') }}
+            <button type="button" aria-pressed={listMode === 'unassigned'} onClick={() => { setListMode('unassigned'); if (rsvp === 'no' && !noInQueue) setRsvp('all') }}
               className={clsx('min-h-[44px] rounded-md px-2 text-sm', listMode === 'unassigned' ? 'bg-brand-100 font-semibold text-brand-700' : 'text-gray-700')}>
               ยังไม่มีโต๊ะ
               <span className="ml-1.5 inline-block min-w-[1.5rem] rounded-full bg-white/80 px-1.5 text-xs font-semibold tabular-nums">{unseatedPeople}</span>

@@ -738,10 +738,16 @@ export default function TablePicker({
 /** สถานะโต๊ะแบบเดียวกับการ์ดในรายการ */
 // 09/12/2569 ตรวจทาน: "ว่าง N ที่" = ที่นั่งว่างตอนนี้ (seats − seated) ให้บวกกับตัวเลข "ใช้/ทั้งหมด" ได้พอดีเสมอ
 //   ส่วน "ขาด N" ยังคิดจาก fill ที่ไม่นับคนที่กำลังย้าย (ย้ายทั้งกลุ่ม: ที่เดิมของเขาในโต๊ะนี้ว่างให้ตัวเองได้) — ค่าเดิม
-function tableStatus(t: TableInfo, fill: number, need: number, current: boolean, seated: number = fill): { text: string; short: number; free: number } {
-  const free = t.seats - seated
+// 11/12/2569 โต๊ะที่คนเกินที่นั่งอยู่แล้ว (จัดเกิน/แขก walk-in) เคยขึ้น "ว่าง -2 ที่" → "เกิน 2 ที่" สีเตือน ; ว่างไม่ต่ำกว่า 0
+//   warn = ข้อความต้องเป็นสีเตือน (ขาด หรือ เกิน ; โต๊ะปัจจุบันไม่เตือน)
+export function tableStatus(
+  t: Pick<TableInfo, 'seats'>, fill: number, need: number, current: boolean, seated: number = fill,
+): { text: string; short: number; free: number; over: number; warn: boolean } {
+  const free = Math.max(0, t.seats - seated)
+  const over = Math.max(0, seated - t.seats)
   const short = Math.max(0, need - Math.max(0, t.seats - fill))
-  return { text: current ? 'อยู่โต๊ะนี้' : short > 0 ? `ไม่พอ ขาด ${short} ที่` : `ว่าง ${free} ที่`, short, free }
+  const text = current ? 'อยู่โต๊ะนี้' : short > 0 ? `ไม่พอ ขาด ${short} ที่` : over > 0 ? `เกิน ${over} ที่` : `ว่าง ${free} ที่`
+  return { text, short, free, over, warn: !current && (short > 0 || over > 0) }
 }
 
 /** ผัง: โต๊ะแนะนำ / โต๊ะที่ตรงคำค้น เป็นแถวปุ่มเลื่อนข้าง — แตะ = กล้องไปที่โต๊ะ (ยังไม่จัด) */
@@ -828,7 +834,7 @@ function TableChips({
           >
             <span aria-hidden="true" className="inline-block h-3 w-3 shrink-0 rounded-sm border-2" style={{ backgroundColor: st.fill, borderColor: st.rim }} />
             <span className="font-bold">{t.code}</span>
-            <span className={clsx('text-xs', s.short > 0 && !here ? 'font-semibold text-red-700' : 'opacity-80')}>{here ? 'อยู่โต๊ะนี้' : s.short > 0 ? `ขาด ${s.short}` : `ว่าง ${s.free}`}</span>
+            <span className={clsx('text-xs', s.warn ? 'font-semibold text-red-700' : 'opacity-80')}>{here ? 'อยู่โต๊ะนี้' : s.short > 0 ? `ขาด ${s.short}` : s.over > 0 ? `เกิน ${s.over}` : `ว่าง ${s.free}`}</span>
           </button>
         )
       })}
@@ -1110,7 +1116,7 @@ export function PickCard({
         <p className="text-xs">
           {group && <span className="mr-1.5 font-semibold text-gray-800">โต๊ะ {t.code}</span>}
           <span className="font-semibold tabular-nums" style={{ color: st.text }}>{seated}/{t.seats}</span>
-          <span className={clsx('ml-1.5', s.short > 0 && !current ? 'font-semibold text-red-700' : 'text-gray-600')}>{s.text}</span>
+          <span className={clsx('ml-1.5', s.warn ? 'font-semibold text-red-700' : 'text-gray-600')}>{s.text}</span>
         </p>
       </div>
       <button type="button" className="btn-icon btn-icon-plain -mr-2 -mt-1 shrink-0" aria-label="ปิดการ์ด" onClick={onClose}>
@@ -1346,7 +1352,7 @@ function Tile({
   onPick: (id: string) => void
 }) {
   const st = STATE_STYLE[fillKey(seated, t.seats)]
-  const { text: status, short } = tableStatus(t, fill, need, current, seated)
+  const { text: status, warn } = tableStatus(t, fill, need, current, seated)
   return (
     <button
       type="button"
@@ -1376,7 +1382,7 @@ function Tile({
       <span aria-hidden="true" className="block h-1.5 w-full overflow-hidden rounded-full bg-gray-150">
         <span className="block h-full rounded-full" style={{ width: `${fillPct(seated, t.seats)}%`, backgroundColor: st.rim }} />
       </span>
-      <span className={clsx('flex w-full items-center gap-1 text-xs', short > 0 && !current ? 'font-semibold text-red-700' : 'text-gray-600')}>
+      <span className={clsx('flex w-full items-center gap-1 text-xs', warn ? 'font-semibold text-red-700' : 'text-gray-600')}>
         <span className="min-w-0 truncate">{status}</span>
         {t.numbered && <Armchair size={13} aria-hidden="true" className="ml-auto shrink-0 text-gray-500" />}
       </span>

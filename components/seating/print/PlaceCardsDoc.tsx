@@ -1,7 +1,9 @@
 // การ์ดชื่อวางบนโต๊ะ: 8 ใบต่อ A4 (2 × 4) พับครึ่งตามเส้นประ — ครึ่งบนกลับหัวให้อ่านได้ทั้งสองด้าน · ชื่อ (ชื่อเล่น) + รหัสโต๊ะ
 // fix-14: เลือกที่นั่งแล้ว → "โต๊ะ L1 · ที่นั่ง 5–8"
+// 11/12/2569 codes มาจาก printCode (โต๊ะไม่มีเลข/ชื่อ = "โต๊ะยาว 18 ที่ (ไม่มีเลข)") — ป้ายขึ้นต้นด้วย "โต๊ะ" แล้วไม่ใส่ซ้ำ (tableWord)
 import type { SeatParty } from '@/lib/seating'
 import { SeatDocFrame, u } from './SeatDocKit'
+import { tableWord } from './printModel'
 
 export const PLACE_MARGIN = 8
 const SHEET_H = 279
@@ -17,7 +19,7 @@ function Half({ name, nick, code, seat, flip }: { name: string; nick: string | n
     >
       <p style={{ fontSize: u(name.length > 22 ? 4.6 : 6), fontWeight: 800, lineHeight: 1.15 }}>{name}</p>
       {nick && <p style={{ fontSize: u(4), color: '#333333' }}>({nick})</p>}
-      <p style={{ fontSize: u(4.2), fontWeight: 700, marginTop: u(1), color: 'rgb(var(--c-brand-800))' }}>โต๊ะ {code}{seat ? ` · ที่นั่ง ${seat}` : ''}</p>
+      <p style={{ fontSize: u(4.2), fontWeight: 700, marginTop: u(1), color: 'rgb(var(--c-brand-800))' }}>{tableWord(code)}{seat ? ` · ที่นั่ง ${seat}` : ''}</p>
     </div>
   )
 }

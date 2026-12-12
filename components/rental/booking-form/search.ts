@@ -1,7 +1,7 @@
 // ===== ตัวช่วยค้นหาลูกค้า/การจอง (ใช้ทั้งฟอร์มการจองและหน้ารายการการจอง) =====
 // ค้นตรงจากตาราง (RLS: พนักงานร้านเช่าอ่านได้) — คำค้นต้องล้างอักขระพิเศษก่อนใส่ในตัวกรอง .or() ของ PostgREST
 // (จุลภาค/วงเล็บ/เครื่องหมายคำพูดทำให้รูปแบบตัวกรองพัง · % _ * เป็นอักขระพิเศษของ ilike)
-import { phoneDigits } from '@/lib/rental'
+import { phoneDigits, rentalPhoneSearchDigits } from '@/lib/rental'
 import type { BrowserSupabase } from '@/lib/products'
 import type { CustomerLite } from './model'
 
@@ -36,7 +36,8 @@ export function phoneTerm(raw: string): string {
 
 /** ตัวกรอง .or() สำหรับค้นลูกค้าด้วยเบอร์โทร/ชื่อ/LINE ID ; คำค้นใช้ไม่ได้ → null */
 export function customerOrFilter(raw: string): string | null {
-  const digits = phoneTerm(raw)
+  // 11/12/2569 (fix-25): เบอร์ไทยเต็มเบอร์ → ตัด 0 / 66 นำหน้า (เจอทั้งลูกค้าที่เก็บแบบ 0... และแบบ 66...) ; phoneTerm ใช้ร่วมกับ b.oncloud จึงไม่แก้ที่นั่น
+  const digits = rentalPhoneSearchDigits(phoneTerm(raw))
   if (digits) return `phone.ilike.%${digits}%,phone2.ilike.%${digits}%`
   const name = cleanNameTerm(raw)
   if (name.length < 1) return null

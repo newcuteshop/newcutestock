@@ -7,20 +7,23 @@
 // - ข้อมูลจากเครื่องอื่นที่เข้ามาระหว่างเปิดอยู่: กลุ่มที่ยังไม่ได้แตะในหน้านี้ = อัปเดตตามทันที (กลุ่มที่แตะแล้ว = คงร่างไว้)
 // - ชื่อซ้ำในโต๊ะเดียวกัน (เช่น "สุดา" สองกลุ่ม) = ต่อท้ายด้วยอักษรแรกของนามสกุล/ชื่อจริง จนไม่ซ้ำ
 // - เก้าอี้ของกลุ่มที่ไม่ต้องใช้ที่นั่งแล้ว (ตอบไม่มา/รอตรวจ/เด็กไม่นับ) = ว่าง : แตะให้กลุ่มอื่น = คืนที่นั่งของกลุ่มนั้นทั้งหมด
+// - 11/12/2569 (ผลตรวจก่อนงานจริง) เลือกกลุ่มนั้นแล้วแตะเก้าอี้ของเขา = คืนทั้งหมดเหมือนกัน (คืนบางตัว = เซิร์ฟเวอร์ปฏิเสธทั้งชุด)
+//   ข้อผิดพลาดแสดงในหน้าต่างนี้เสมอ (โทสต์ของหน้าถูกหน้าต่างบังบนมือถือ) ; กลุ่มที่มีที่นั่งไม่ครบ (เช็คอินมาเพิ่ม) = "ขาด N" + นับว่ายังเลือกไม่ครบ + เรียงอัตโนมัติเติมให้
 import { useEffect, useMemo, useRef, useState } from 'react'
 import clsx from 'clsx'
 import { Armchair, Loader2, RefreshCw, Sparkles } from 'lucide-react'
 import DialogShell, { DialogMessage } from '@/components/rental/booking/DialogShell'
 import { ICON, ICON_SM } from '@/components/theme/icons'
 import { partyNeed, tableCode, type SeatParty } from '@/lib/seating'
-import { chairSlots, chairsText, heldChairs, planChairs } from '@/lib/seatingChairs'
+import { chairSlots, chairsText, heldChairs } from '@/lib/seatingChairs'
 import { byFileOrder } from '@/lib/seatingSearch'
 import { useSeatEvent } from '@/components/seating/store/EventStore'
+import { UNSURE_MSG } from '@/components/seating/rpc'
 import type { ChairMark } from '@/components/seating/map/ItemShape'
 import TableChart from '@/components/seating/map/TableChart'
 import { mapPlan } from '@/components/seating/map/mapPlan'
 import ChairButtonGrid, { useBoxWidth } from '@/components/seating/map/ChairButtonGrid'
-import { needZeroReason, tableItemOf } from './chairMoves'
+import { autoArrangeChairs, needZeroReason, tableItemOf } from './chairMoves'
 import type { AssignMove, AssignOpts, AssignOutcome, Notify } from './useAssign'
 
 function shortName(p: SeatParty): string {
@@ -121,7 +124,8 @@ export default function ChairPickerDialog({
   const [chartBox, chartW] = useBoxWidth<HTMLDivElement>(320)
   const [active, setActive] = useState<string | null>(() => {
     if (focusPartyId && atTable.some(p => p.id === focusPartyId)) return focusPartyId
-    return atTable.find(p => heldOf(p).length === 0 && partyNeed(p, kts) > 0)?.id ?? atTable[0]?.id ?? null
+    // 11/12/2569 เริ่มที่กลุ่มแรกที่ยังเลือกไม่ครบ (รวมกลุ่มที่มีบางตัวแล้วแต่เช็คอินมาเพิ่ม — เดิมเฉพาะกลุ่มที่ยังไม่มีเลย)
+    return atTable.find(p => heldOf(p).length < partyNeed(p, kts))?.id ?? atTable[0]?.id ?? null
   })
   const [hint, setHint] = useState('')
   const [busy, setBusy] = useState(false)
@@ -162,7 +166,8 @@ export default function ChairPickerDialog({
   const seats = slots.length
   let pickedTotal = 0
   owner.forEach(pid => { if (!noSeat.has(pid)) pickedTotal++ })
-  const notPicked = atTable.filter(p => partyNeed(p, kts) > 0 && chairsOf(p.id).length === 0).length
+  // 11/12/2569 นับกลุ่มที่มีเก้าอี้น้อยกว่าที่ต้องใช้ด้วย (ตรงกับรายชื่อแขก "ยังไม่เลือกที่นั่ง N ที่")
+  const notPicked = atTable.filter(p => chairsOf(p.id).length < partyNeed(p, kts)).length
   const changed = atTable.filter(p => !same(chairsOf(p.id), base.get(p.id) ?? [])).map(p => p.id)
 
   function setChairs(id: string, keys: string[]) {
@@ -177,7 +182,8 @@ export default function ChairPickerDialog({
     setHint('')
     const own = owner.get(key)
     if (own && own === active) {
-      setChairs(own, chairsOf(own).filter(k => k !== key))
+      // 11/12/2569 กลุ่มที่ไม่ต้องใช้ที่นั่งแล้ว = คืนทั้งหมดในครั้งเดียว (เซิร์ฟเวอร์ไม่รับการคืนบางตัว → ทั้งชุดบันทึกไม่ได้ รวมกลุ่มอื่นด้วย)
+      setChairs(own, noSeat.has(own) ? [] : chairsOf(own).filter(k => k !== key))
       return
     }
     if (own && !noSeat.has(own)) {
@@ -188,7 +194,7 @@ export default function ChairPickerDialog({
     const p = byId.get(active)
     if (!p) return
     const need = partyNeed(p, kts)
-    if (need <= 0) { setHint(`กลุ่มนี้ไม่ต้องใช้ที่นั่ง (${needZeroReason(p, kts)}) — แตะที่นั่งของกลุ่มนี้เพื่อคืน`); return }
+    if (need <= 0) { setHint(`กลุ่มนี้ไม่ต้องใช้ที่นั่ง (${needZeroReason(p, kts)}) — แตะที่นั่งของกลุ่มนี้เพื่อคืนทั้งหมด`); return }
     const mine = chairsOf(active)
     if (mine.length >= need) { setHint(`ครบ ${need} ที่แล้ว — แตะที่นั่งของกลุ่มนี้เพื่อปล่อยก่อน`); return }
     // เก้าอี้ของกลุ่มที่ไม่ต้องใช้ที่นั่งแล้ว → คืนที่นั่งของกลุ่มนั้นทั้งหมด (เซิร์ฟเวอร์ไม่รับการลดเหลือบางตัว)
@@ -199,14 +205,8 @@ export default function ChairPickerDialog({
   function autoArrange() {
     setHint('')
     if (!item) return
-    const rows = atTable.map(p => {
-      const c = chairsOf(p.id)
-      const need = partyNeed(p, kts)
-      // กลุ่มที่ไม่ต้องใช้ที่นั่ง: คืนเก้าอี้ (need 0 = ได้ [])
-      if (need <= 0) return { id: p.id, need: 0 }
-      return c.length > 0 ? { id: p.id, need: 0, chairs: c, keep: true } : { id: p.id, need }
-    })
-    const plan = planChairs(item, rows)
+    // กลุ่มที่ไม่ต้องใช้ที่นั่ง: คืนเก้าอี้ ([]) ; 11/12/2569 กลุ่มที่มีเก้าอี้แต่ยังไม่ครบ = เติมติดกับเก้าอี้เดิม (autoArrangeChairs)
+    const plan = autoArrangeChairs(item, atTable.map(p => ({ id: p.id, need: partyNeed(p, kts), chairs: chairsOf(p.id) })))
     setDraft(cur => {
       const next = new Map(cur)
       plan.forEach((keys, id) => next.set(id, keys))
@@ -236,9 +236,11 @@ export default function ChairPickerDialog({
     setBusy(true)
     setFailed(false)
     setErrText('')
-    const moves: AssignMove[] = changed.map(id => ({ party_id: id, table_id: tableId, chairs: chairsOf(id), same_table: true }))
+    // 11/12/2569 กลุ่มที่ไม่ต้องใช้ที่นั่ง: ส่งได้แค่ "คืนทั้งหมด" ([]) — ส่งบางตัว = เซิร์ฟเวอร์ปฏิเสธทั้งชุด (กลุ่มอื่นไม่ถูกบันทึกด้วย)
+    const moves: AssignMove[] = changed.map(id => ({ party_id: id, table_id: tableId, chairs: noSeat.has(id) ? [] : chairsOf(id), same_table: true }))
     let err = ''
-    const out = await assign(moves, 'บันทึกที่นั่งแล้ว', notify ? { notify: t => { if (t.ok) notify(t); else err = t.text } } : undefined)
+    // ไม่ได้เปิดจากหน้าต่างโต๊ะ (ไม่มี notify): สำเร็จ → โทสต์ของหน้า (หน้าต่างนี้ปิดแล้ว) ; ผิดพลาด → แสดงในหน้าต่างนี้ (11/12/2569 เดิมไปที่โทสต์ที่ถูกบัง)
+    const out = await assign(moves, 'บันทึกที่นั่งแล้ว', notify ? { notify: t => { if (t.ok) notify(t); else err = t.text } } : { onError: text => { err = text } })
     setBusy(false)
     if (out === 'applied') onClose()
     else {
@@ -252,15 +254,17 @@ export default function ChairPickerDialog({
   return (
     <DialogShell
       title={`ที่นั่งโต๊ะ ${code}`}
-      subtitle={`${seats} ที่ · เลือกแล้ว ${pickedTotal} · ยังไม่เลือก ${notPicked} กลุ่ม`}
+      subtitle={`${seats} ที่ · เลือกแล้ว ${pickedTotal} · ยังเลือกไม่ครบ ${notPicked} กลุ่ม`}
       icon={<Armchair {...ICON} />}
       wide
       busy={busy}
       onClose={onClose}
       footer={
         <>
-          {errText && <DialogMessage tone="warn" text={errText} />}
-          {failed && <DialogMessage tone="warn" text="ยังไม่ได้บันทึก — โหลดข้อมูลล่าสุดแล้วเลือกใหม่อีกครั้ง" />}
+          {/* 11/12/2569 มีข้อความจริงจากเซิร์ฟเวอร์ = แสดงข้อความนั้น (เช่น เลือกเกินจำนวน) ; ไม่มี = ให้โหลดใหม่แบบเดิม
+              ไม่รู้ผล (เน็ตหลุด — อาจบันทึกไปแล้ว) = ข้อความ "ไม่แน่ใจ" อย่างเดียว ไม่ขึ้นต้นว่า "ยังไม่ได้บันทึก" */}
+          {errText && <DialogMessage tone="warn" text={failed && errText !== UNSURE_MSG ? `ยังไม่ได้บันทึก — ${errText}` : errText} />}
+          {failed && !errText && <DialogMessage tone="warn" text="ยังไม่ได้บันทึก — โหลดข้อมูลล่าสุดแล้วเลือกใหม่อีกครั้ง" />}
           <div className="flex flex-wrap justify-end gap-2">
             {failed && (
               <button type="button" className="btn-secondary" onClick={() => void reloadNow()} disabled={busy}>
@@ -310,6 +314,7 @@ export default function ChairPickerDialog({
                     {need <= 0 && <span className="font-semibold text-amber-800">{needZeroReason(p, kts)} · </span>}
                     {text ? `ที่ ${text}` : 'ยังไม่เลือก'}
                     {over > 0 && <span className="font-semibold text-amber-800"> · {need <= 0 ? 'ยังถือไว้' : `เกิน ${over}`}</span>}
+                    {c.length > 0 && over < 0 && <span className="font-semibold text-amber-800"> · ขาด {-over}</span>}
                   </span>
                 </span>
               </button>

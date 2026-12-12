@@ -339,6 +339,28 @@ export function isOpenStatus(status: RentalBookingStatus): boolean {
   return status === 'pending' || status === 'confirmed' || status === 'picked_up' || status === 'returned'
 }
 
+// 11/12/2569 (fix-24): การจองที่จบแบบไม่ได้เช่า (ยกเลิก / หมดเวลา / ไม่มารับ) — ร้านรับชำระเพิ่มไม่ได้แล้ว
+//   ฐานข้อมูลยังเก็บ due = ยอดรวม − ชำระแล้ว ไว้ตามเดิม (ไม่แตะข้อมูล) แต่ห้ามแสดงเป็น "ค้างชำระ" ให้พนักงาน/ลูกค้าเห็น
+/** การจองที่จบแบบไม่ได้เช่า (ยกเลิก / หมดเวลา / ไม่มารับ) */
+export function isEndedBooking(status: string | null | undefined): boolean {
+  return status === 'cancelled' || status === 'expired' || status === 'no_show'
+}
+
+/** ยอดค้างที่แสดงบนหน้าจอ/เอกสาร: จบแบบไม่ได้เช่า = 0 (เก็บเพิ่มไม่ได้) ; รับเกิน (ติดลบ) แสดงตามจริงเสมอ */
+export function shownDue(status: string | null | undefined, due: number): number {
+  return isEndedBooking(status) && due > 0 ? 0 : due
+}
+
+/** มัดจำที่ยังขาด (มัดจำที่ต้องจ่าย − ชำระแล้ว ไม่เกินยอดค้าง) — กฎเดียวกับปุ่ม/ข้อความ LINE ในหน้ารายละเอียด (depositOutstanding) */
+export function depositShortfall(m: { deposit_required: number; paid: number; due: number }): number {
+  return Math.max(0, Math.min(round2(m.deposit_required - m.paid), round2(m.due)))
+}
+
+/** 11/12/2569 (fix-24): ป้ายรายได้ค่าเช่ารายชุด — net = ฐานข้อมูลส่งยอดหลังหักส่วนลดมาแล้ว (มีช่องยอดก่อนหัก) ; ยังไม่รัน fix-24 = ยอดตามราคาชุด */
+export function rentRevenueLabel(net: boolean): string {
+  return net ? 'รายได้ค่าเช่า (หลังหักส่วนลด)' : 'ค่าเช่าตามราคาชุด (ก่อนหักส่วนลด)'
+}
+
 // ---------------------------------------------------------------------------
 // ตัวช่วยคำนวณ/แสดงผล
 // ---------------------------------------------------------------------------
@@ -391,6 +413,28 @@ export function rentalImageUrl(path: string | null | undefined): string {
 /** เบอร์โทรเหลือแต่ตัวเลข (ตัดขีด/ช่องว่าง, เลขไทย → อารบิก) */
 export function phoneDigits(phone: string | null | undefined): string {
   return String(phone ?? '').replace(/[๐-๙]/g, ch => String(ch.charCodeAt(0) - 0x0e50)).replace(/\D/g, '')
+}
+
+// 11/12/2569 (fix-25): เบอร์ไทยแบบสากล (+66 81 234 5678) = เบอร์เดียวกับ 081-234-5678
+//   เดิมพนักงานบันทึกเป็น 66812345678 แต่หน้าจองออนไลน์แปลงเป็น 0812345678 → ตรวจบัญชีดำ/เบอร์ซ้ำไม่เจอ
+//   ใช้เฉพาะร้านเช่าชุด (b.oncloud ใช้ phoneDigits ตามเดิม)
+/** เบอร์ร้านเช่าที่ส่งบันทึก/ใช้เทียบ: ตัวเลขล้วน + 66 นำหน้า (8-9 หลักตามหลัง) → 0 (กติกาเดียวกับหน้าจองออนไลน์และฐานข้อมูล) */
+export function rentalPhoneKey(phone: string | null | undefined): string {
+  const d = phoneDigits(phone)
+  return /^66\d{8,9}$/.test(d) ? `0${d.slice(2)}` : d
+}
+
+/** ทุกแบบที่เบอร์นี้อาจถูกเก็บไว้ (ข้อมูลเก่าเก็บแบบ 66...) — ใช้ค้นเบอร์ซ้ำ/บัญชีดำด้วย in.() ; ตัวเลขล้วนเสมอ ; ว่าง → [] */
+export function rentalPhoneForms(phone: string | null | undefined): string[] {
+  const k = rentalPhoneKey(phone)
+  if (!k) return []
+  return /^0\d{8,9}$/.test(k) ? [k, `66${k.slice(1)}`] : [k]
+}
+
+/** ตัวเลขสำหรับค้นเบอร์แบบ "มีเลขนี้อยู่" (ilike): เบอร์ไทยเต็มเบอร์ → ตัด 0 / 66 นำหน้า (เจอทั้งแบบ 0... และ 66...) ; อื่นๆ คงเดิม */
+export function rentalPhoneSearchDigits(digits: string): string {
+  const m = /^(?:0|66)(\d{8,9})$/.exec(digits)
+  return m ? m[1] : digits
 }
 
 /** แสดงเบอร์โทรอ่านง่าย: มือถือ 10 หลัก 081-234-5678 · บ้าน 9 หลัก 02-123-4567 · อื่นๆ ตามเดิม */
@@ -608,7 +652,10 @@ export interface RentalUnit {
 
 export interface RentalItemStats {
   bookings_total: number
+  /** รายได้ค่าเช่า — หลังรัน fix-24 = หลังหักส่วนลดของการจอง (ดู revenue_gross) */
   revenue_total: number
+  /** 11/12/2569 (fix-24): ค่าเช่าตามราคาชุดก่อนหักส่วนลด — null = ฐานข้อมูลยังไม่รัน fix-24 (revenue_total ยังเป็นยอดก่อนหักส่วนลด) */
+  revenue_gross: number | null
   days_rented_90d: number
 }
 
@@ -709,6 +756,7 @@ export function parseRentalItem(raw: unknown): RentalItem | null {
     stats: {
       bookings_total: int(st.bookings_total),
       revenue_total: money(st.revenue_total),
+      revenue_gross: moneyOrNull(st.revenue_gross),
       days_rented_90d: int(st.days_rented_90d),
     },
   }
@@ -880,7 +928,14 @@ export interface FindUnitsItem {
 export interface FindUnitsResult {
   days: number
   items: FindUnitsItem[]
+  /** 11/12/2569 (fix-24): จำนวนแบบทั้งหมดที่ตรงเงื่อนไข (ก่อนตัด) — null = ฐานข้อมูลยังไม่รัน fix-24 */
+  total: number | null
+  /** รายการถูกตัด (มีแบบที่ไม่ได้ส่งมา) — ยังไม่รัน fix-24: ได้ครบ 300 แบบ (เพดานเดิม) = ถือว่าอาจถูกตัด */
+  truncated: boolean
 }
+
+/** เพดานรายการของ rental_find_units ก่อน fix-24 (รวมชุด + เครื่องประดับ) */
+export const FIND_UNITS_OLD_LIMIT = 300
 
 function parseFreeUnit(raw: unknown): FindUnitsFreeUnit | null {
   const o = asObj(raw)
@@ -921,8 +976,25 @@ function parseFindItem(raw: unknown): FindUnitsItem | null {
 /** ผลค้นหาชุดว่าง — คืนค่าเสมอ */
 export function parseFindUnits(raw: unknown): FindUnitsResult {
   const o = asObjLoose(raw)
-  if (!o) return { days: 0, items: [] }
-  return { days: Math.max(0, int(o.days)), items: list(o.items, parseFindItem) }
+  if (!o) return { days: 0, items: [], total: null, truncated: false }
+  const items = list(o.items, parseFindItem)
+  const total = intOrNull(o.total)
+  return {
+    days: Math.max(0, int(o.days)),
+    items,
+    total: total === null ? null : Math.max(items.length, total),
+    truncated: o.truncated === undefined || o.truncated === null ? items.length >= FIND_UNITS_OLD_LIMIT : bool(o.truncated),
+  }
+}
+
+/** 11/12/2569 (fix-24): ข้อความเตือนเมื่อรายการชุดว่างถูกตัด (ไม่ถูกตัด = '') — ให้ค้นหา/เลือกหมวดเพื่อดูชุดที่เหลือ */
+export function findUnitsCutNotice(r: Pick<FindUnitsResult, 'items' | 'total' | 'truncated'>): string {
+  if (!r.truncated) return ''
+  const shown = r.items.length.toLocaleString('en-US')
+  const head = r.total !== null && r.total > r.items.length
+    ? `แสดง ${shown} จาก ${r.total.toLocaleString('en-US')} แบบ`
+    : `แสดง ${shown} แบบแรก`
+  return `${head} — พิมพ์ค้นหาหรือเลือกหมวดเพื่อดูชุดอื่น`
 }
 
 // ---------------------------------------------------------------------------
@@ -1715,7 +1787,10 @@ export interface RentalReportItem {
   code: string
   name: string
   bookings: number
+  /** รายได้ค่าเช่า — หลังรัน fix-24 = หลังหักส่วนลดของการจอง (ดู rent_revenue_gross) */
   rent_revenue: number
+  /** 11/12/2569 (fix-24): ค่าเช่าตามราคาชุดก่อนหักส่วนลด — null = ฐานข้อมูลยังไม่รัน fix-24 (rent_revenue ยังเป็นยอดก่อนหักส่วนลด) */
+  rent_revenue_gross: number | null
   days_rented: number
   utilization_pct: number
   is_accessory: boolean
@@ -1819,6 +1894,7 @@ export function parseReport(raw: unknown): RentalReport {
         name: text(it.name),
         bookings: Math.max(0, int(it.bookings)),
         rent_revenue: money(it.rent_revenue),
+        rent_revenue_gross: moneyOrNull(it.rent_revenue_gross),
         days_rented: Math.max(0, int(it.days_rented)),
         utilization_pct: Math.max(0, round2(num(it.utilization_pct))),
         is_accessory: bool(it.is_accessory),

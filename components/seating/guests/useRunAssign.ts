@@ -14,9 +14,9 @@ import type { ActionToastValue } from './ActionToast'
 import type { TableInfoSet } from './TableButton'
 import { numberTableAndSeat, seatShortOf, tableItemOf, withChairsFrom, withSuggestedChairs } from './chairMoves'
 import { countText, peopleOf, undoMoves, type SeatSnap } from './guestUx'
-import type { AssignMove, AssignOutcome } from './useAssign'
+import type { AssignMove, AssignOpts, AssignOutcome } from './useAssign'
 
-type AssignFn = (moves: AssignMove[], successText?: string, opts?: { optimistic?: boolean }) => Promise<AssignOutcome>
+type AssignFn = (moves: AssignMove[], successText?: string, opts?: AssignOpts) => Promise<AssignOutcome>
 
 export function useRunAssign({ assign, info, codes, setToast, onApplied, onSeat }: {
   assign: AssignFn
@@ -31,6 +31,12 @@ export function useRunAssign({ assign, info, codes, setToast, onApplied, onSeat 
   const [action, setAction] = useState<ActionToastValue | null>(null)
   const actionKey = useRef(0)
   const closeAction = useCallback(() => setAction(null), [])
+  // 11/12/2569 rev ที่ได้จากการเปิดเลขที่นั่ง (ผังที่ส่ง → rev ใหม่) — ใช้ตอนปิดเลขกลับเมื่อจัดไม่สำเร็จ
+  const savedRevs = useRef(new WeakMap<LayoutDoc, number>())
+  // 11/12/2569 (ตรวจซ้ำรอบ 2) รหัสโต๊ะที่กำลัง เปิดเลขที่นั่ง → จัด → (ไม่สำเร็จ) ปิดเลขกลับ อยู่ ; null = ไม่มี
+  //   ระหว่างนี้ผังในเครื่องเป็น "เปิดเลขชั่วคราว" — ถ้าจัดอีกชุดลงเก้าอี้ของโต๊ะนั้นไปก่อน = ปิดเลขกลับไม่ได้ แขกเดิมของโต๊ะไม่มีเก้าอี้
+  //   → runAssign อื่นรอให้เสร็จก่อน (ปล่อยเสมอใน finally ; RPC หมดเวลา 30 วินาที / คำถามจัดเกินเป็นหน้าต่างบังทั้งจออยู่แล้ว)
+  const numberingRef = useRef<string | null>(null)
 
   /**
    * จัด (หรือเอาออก) แล้วแจ้งพร้อมปุ่มย้อนกลับ — แถวขยับทันที ไม่สำเร็จ = กลับที่เดิม
@@ -51,6 +57,7 @@ export function useRunAssign({ assign, info, codes, setToast, onApplied, onSeat 
       const d = (res.data ?? {}) as { rev?: unknown; saved_at?: unknown }
       const r = Number(d.rev)
       if (Number.isFinite(r)) {
+        savedRevs.current.set(doc, r)
         setLayoutLocal(doc, r, typeof d.saved_at === 'string' ? d.saved_at : new Date().toISOString())
         setToast(null)
         return true
@@ -63,6 +70,35 @@ export function useRunAssign({ assign, info, codes, setToast, onApplied, onSeat 
       setToast({ ok: false, text: 'ผังเพิ่งถูกแก้จากอีกเครื่อง หรือเน็ตหลุด — โหลดผังล่าสุดแล้ว ลองแตะเก้าอี้อีกครั้ง (ยังไม่ได้จัดใคร)' })
     }
     return false
+  }
+
+  /**
+   * 11/12/2569 (ผลตรวจก่อนงานจริง R2-C5) เปิดเลขที่นั่งแล้ว แต่จัดไม่สำเร็จ (กด "ยกเลิก" ตอนถามจัดเกิน / ผิดพลาด / ไม่รู้ผล)
+   * → ปิดเลขที่นั่งโต๊ะนี้กลับ (บันทึกผังก่อนแตะ) — เดิมโต๊ะค้างเลขที่นั่ง แขกเดิมของโต๊ะไม่มีเก้าอี้ ("ยังไม่เลือกที่นั่ง") หายจากผังโดยไม่มีใครรู้
+   * seat_save_layout ตัวเดียวกัน: rev ที่เพิ่งได้ + ไม่ยอมให้แขกหลุดโต๊ะ/ไม่ล้างเก้าอี้ของใคร
+   *   (ถ้าจริงๆ จัดสำเร็จแล้ว เช่น เน็ตหลุดตอนรอผล = มีคนได้เก้าอี้ที่โต๊ะนี้ → เซิร์ฟเวอร์ไม่ยอม = คงเลขไว้ + บอกให้ตรวจ)
+   * ทำไม่ได้ (ผังถูกแก้จากอีกเครื่อง / เน็ตหลุด) = ดึงข้อมูลล่าสุด + บอกตรงๆ ว่าโต๊ะนี้ยังเปิดเลขที่นั่งอยู่
+   */
+  async function undoNumbering(prev: LayoutDoc, rev: number, tableId: string | null, why: string): Promise<void> {
+    const ev = event
+    if (!ev) return
+    const code = tableId ? info.byId.get(tableId)?.code ?? codes.get(tableId) ?? '' : ''
+    setToast({ ok: true, text: `กำลังปิดเลขที่นั่งโต๊ะ ${code} กลับ…` })
+    const res = await seatRpc(sb, 'seat_save_layout', { p_id: ev.id, p_layout: prev, p_rev: rev, p_unassign_removed: false })
+    if (res.ok) {
+      const d = (res.data ?? {}) as { rev?: unknown; saved_at?: unknown }
+      const r = Number(d.rev)
+      if (Number.isFinite(r)) {
+        setLayoutLocal(prev, r, typeof d.saved_at === 'string' ? d.saved_at : new Date().toISOString())
+        setToast({ ok: false, text: why ? `${why} · ปิดเลขที่นั่งโต๊ะ ${code} กลับแล้ว (ยังไม่ได้จัดใคร)` : `ยังไม่ได้จัดใคร — ปิดเลขที่นั่งโต๊ะ ${code} กลับแล้ว` })
+        return
+      }
+    }
+    void sync()
+    setToast({
+      ok: false,
+      text: `${why ? `${why} · ` : ''}โต๊ะ ${code} ยังเปิดเลขที่นั่งอยู่ (ปิดกลับไม่ได้: ผังถูกแก้จากอีกเครื่อง หรือเน็ตหลุด) — ตรวจที่นั่งของแขกโต๊ะนี้อีกครั้ง`,
+    })
   }
 
   /**
@@ -80,6 +116,11 @@ export function useRunAssign({ assign, info, codes, setToast, onApplied, onSeat 
     const locked = ev.archived || !!ev.purged_at
     const moving = ids.map(id => partiesById.get(id)).filter((p): p is SeatParty => !!p)
     if (moving.length === 0 || locked) return
+    const busyCode = numberingRef.current
+    if (busyCode !== null) {
+      setToast({ ok: false, text: `รอเปิด/ปิดเลขที่นั่ง${busyCode ? `โต๊ะ ${busyCode} ` : ''}ให้เสร็จก่อน แล้วลองใหม่ (ยังไม่ได้จัดใคร)` })
+      return
+    }
     const snaps: SeatSnap[] = moving.map(snapOf)
     const base = moving.map(p => ({ party_id: p.id, table_id: tableId }))
     // 09/12/2569 แตะเก้าอี้ว่างของโต๊ะที่ยังไม่มีเลขที่นั่ง = เปิดเลขที่นั่งโต๊ะนี้ก่อน (บันทึกผัง) แล้วจัดลงเก้าอี้นั้น
@@ -89,18 +130,31 @@ export function useRunAssign({ assign, info, codes, setToast, onApplied, onSeat 
     let layout = ev.layout
     let opened = ''
     let moves: AssignMove[]
-    if (plan) {
-      if (!(await saveNumbering(plan.doc, tableId))) return
-      layout = plan.doc
-      moves = plan.moves
-      opened = ` · เปิดเลขที่นั่งโต๊ะนี้แล้ว (${plan.range})`
-    } else {
-      moves = tableId && startChair
-        ? withChairsFrom(ev.layout, parties, base, ev.kids_take_seat, tableId, startChair)
-        : withSuggestedChairs(ev.layout, parties, base, ev.kids_take_seat)
+    // 11/12/2569 กันการจัดอื่นตั้งแต่เริ่มเปิดเลขจนจัดเสร็จ/ปิดเลขกลับเสร็จ (numberingRef) — ตั้งก่อน await แรก ปล่อยใน finally
+    if (plan) numberingRef.current = tableId ? info.byId.get(tableId)?.code ?? codes.get(tableId) ?? '' : ''
+    try {
+      if (plan) {
+        if (!(await saveNumbering(plan.doc, tableId))) return
+        layout = plan.doc
+        moves = plan.moves
+        opened = ` · เปิดเลขที่นั่งโต๊ะนี้แล้ว (${plan.range})`
+      } else {
+        moves = tableId && startChair
+          ? withChairsFrom(ev.layout, parties, base, ev.kids_take_seat, tableId, startChair)
+          : withSuggestedChairs(ev.layout, parties, base, ev.kids_take_seat)
+      }
+      // 11/12/2569 เปิดเลขที่นั่งไปแล้ว: จำข้อความผิดพลาดไว้ (ส่งไปโทสต์ของหน้าเหมือนเดิม) → ไม่สำเร็จ = ปิดเลขกลับ + บอกพร้อมเหตุผล
+      let failText = ''
+      const out = await assign(moves, undefined, plan
+        ? { optimistic: true, notify: t => { if (!t.ok) failText = t.text; setToast(t) } }
+        : { optimistic: true })
+      if (out !== 'applied') {
+        if (plan) await undoNumbering(ev.layout, savedRevs.current.get(plan.doc) ?? ev.layout_rev + 1, tableId, failText)
+        return
+      }
+    } finally {
+      if (plan) numberingRef.current = null
     }
-    const out = await assign(moves, undefined, { optimistic: true })
-    if (out !== 'applied') return
     const movedIds = new Set(moving.map(p => p.id))
     onApplied?.(movedIds)
     const people = moving.reduce((s, p) => s + peopleOf(p), 0)

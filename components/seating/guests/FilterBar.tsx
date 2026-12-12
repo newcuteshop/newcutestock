@@ -21,7 +21,7 @@ import { byFileOrder, matchTier, searchParties, seatQueryKey, thaiCollator } fro
 import { naturalCompare } from './plan'
 import { partyCounts } from './partyBits'
 import {
-  ALL_FACETS, TONE, facetPeople, matchFacets,
+  ALL_FACETS, TONE, facetPeople, isUnseated, matchFacets,
   type FacetCounts, type FacetCtx, type FacetKey, type GuestFacets, type ToneKey,
 } from './guestUx'
 
@@ -34,7 +34,8 @@ export type GuestSort = 'file' | 'name' | 'table' | 'recent' | 'prio'
 export function matchFilter(p: SeatParty, f: GuestFilter, dups?: ReadonlyMap<string, number>): boolean {
   switch (f) {
     case 'all': return true
-    case 'unassigned': return !p.table_id && !p.needs_review && p.rsvp !== 'no'
+    // 11/12/2569 กติกาเดียวกับคิว "ยังไม่มีโต๊ะ" (เช็คอินแล้วแม้เคยตอบไม่มา/รอตรวจ = ต้องจัดโต๊ะ)
+    case 'unassigned': return isUnseated(p)
     case 'assigned': return !!p.table_id
     case 'yes': return p.rsvp === 'yes'
     case 'no': return p.rsvp === 'no'

@@ -20,7 +20,7 @@ import MigrationNotice from '@/components/pos/MigrationNotice'
 import { fmtCount, rpcWithTimeout, wedErrorText } from '@/components/wedding/money/wedRpc'
 import Toast, { type ToastMsg } from '@/components/wedding/money/Toast'
 import {
-  BOARD_SCOPES, canDeliverDirectly, columnsFor, inScope, matchesFilters, scopeToFilter,
+  BOARD_SCOPES, canDeliverDirectly, columnsFor, inScope, isBoardOverdue, matchesFilters, scopeToFilter,
   type BoardScope, type EditorFilter,
 } from './boardModel'
 import { saveDeliverable, type DeliverableWriteResult } from './deliverableWrites'
@@ -279,7 +279,8 @@ export default function DeliverablesBoardClient({
   const visible = items.filter(it => matchesFilters(it, { editor, search }))
   const cols = columnsFor(loadedScope)
   const layout = layoutFor(cols.length)
-  const overdueCount = visible.filter(it => it.overdue && it.status !== 'delivered').length
+  // 11/12/2569 ไม่นับรายการของงานที่ปิดแล้ว — ตัวเลขบนปุ่มตรงกับมุมมอง "เลยกำหนด" ตัวเลขบนเมนู และภาพรวมวันนี้
+  const overdueCount = visible.filter(isBoardOverdue).length
   const filtersOn = editor !== 'any' || search.trim() !== ''
   const stale = loading && loadedKey !== ''
 

@@ -20,6 +20,7 @@ import {
   type WedBankAccount, type WedBooking, type WedDeliverableStatus, type WedInstallmentStatus, type WedSession,
   type WedSettings,
 } from '@/lib/wedding'
+import { balanceDueDeferred, deferredDueText, installmentDeferred } from './docKinds'
 
 export type DocMode = 'image' | 'print'
 
@@ -648,17 +649,25 @@ export function InstallmentsTable({ booking: b }: { booking: WedBooking }) {
         </tr>
       </thead>
       <tbody>
-        {b.installments.map(i => (
-          <tr key={i.id || i.seq}>
-            <td>{i.label || `งวดที่ ${i.seq}`}</td>
-            <td className="nowrap">{i.due_date ? formatThaiDate(i.due_date) : '-'}</td>
-            <td className="num">{docMoney(i.amount)}</td>
-            <td className="num">{docMoney(i.amount_remaining)}</td>
-            <td className="center">
-              <span className={installmentTone(i.status, i.overdue)}>{i.overdue ? 'เลยกำหนด' : INSTALLMENT_STATUS_LABELS[i.status]}</span>
-            </td>
-          </tr>
-        ))}
+        {b.installments.map(i => {
+          // 11/12/2569 งานเลื่อน: งวดที่ผูกกับวันงานเดิม = รอวันงานใหม่ (ไม่พิมพ์วันเดิมเป็นกำหนดชำระ / "ยังไม่ถึงกำหนด" ของวันที่ผ่านไปแล้ว)
+          const waiting = installmentDeferred(b.status, i)
+          return (
+            <tr key={i.id || i.seq}>
+              <td>{i.label || `งวดที่ ${i.seq}`}</td>
+              <td className={waiting ? undefined : 'nowrap'}>
+                {waiting ? deferredDueText(i.due_date) : i.due_date ? formatThaiDate(i.due_date) : '-'}
+              </td>
+              <td className="num">{docMoney(i.amount)}</td>
+              <td className="num">{docMoney(i.amount_remaining)}</td>
+              <td className="center">
+                <span className={installmentTone(i.status, i.overdue)}>
+                  {i.overdue ? 'เลยกำหนด' : waiting && i.status === 'upcoming' ? 'รอวันงานใหม่' : INSTALLMENT_STATUS_LABELS[i.status]}
+                </span>
+              </td>
+            </tr>
+          )
+        })}
       </tbody>
     </table>
   )
@@ -712,7 +721,8 @@ export function PaymentStatusBlock({ booking: b, title = 'สถานะกา�
         {m.due > 0.005 && b.installments.length === 0 && m.balance_due_date && (
           <div className="wdoc-row">
             <span>ชำระยอดคงเหลือภายใน</span>
-            <span>{formatThaiDate(m.balance_due_date)}</span>
+            {/* 11/12/2569 งานเลื่อน: วันชำระยอดคงเหลือผูกกับวันงานเดิม → รอวันงานใหม่ */}
+            <span>{balanceDueDeferred(b) ? deferredDueText(m.balance_due_date) : formatThaiDate(m.balance_due_date)}</span>
           </div>
         )}
       </div>

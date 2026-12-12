@@ -10,12 +10,32 @@ import { ICON_SM } from '@/components/theme/icons'
 import { createClient } from '@/lib/supabase/client'
 import { fetchAllRows, PAGE_SIZE } from '@/lib/fetchAllRows'
 import { formatThaiDateTime } from '@/lib/format'
-import { csvFilename, downloadCsv, type CsvRow } from '@/lib/csvCore'
+import { csvFilename, downloadCsv, excelTextCell, type CsvRow } from '@/lib/csvCore'
 import { exportErrorText } from '@/lib/exportError'
-import { movementTypeLabel, parseExportMovementRow } from '@/lib/pos'
+import { movementTypeLabel, parseExportMovementRow, type ExportMovementRow } from '@/lib/pos'
 import DateRangeDialog from '@/components/pos/DateRangeDialog'
 
 const HEADER: CsvRow = ['วันเวลา', 'ประเภท', 'SKU', 'สินค้า', 'ไซส์', 'สี', 'เปลี่ยน', 'ก่อน', 'หลัง', 'หมายเหตุ', 'ผู้ทำรายการ']
+
+// 1 แถวของไฟล์ (export ไว้ให้ชุดทดสอบ tools/seat-tests/app-audit-fixes.test.mjs เรียกตรง)
+// SKU เขียนเป็น ="รหัส" (excelTextCell แบบเดียวกับไฟล์ส่งออกสินค้า) — 11/12/2569: เดิมเขียนข้อความธรรมดา
+//   Excel แปลง '0012' → 12, '12-36' / 'SEP-01' → วันที่, เลข 13 หลัก → 8.85E+12 แล้วเทียบกับรายการสินค้าไม่ตรง
+export function movementCsvRow(m: ExportMovementRow): CsvRow {
+  return [
+    formatThaiDateTime(m.created_at),
+    movementTypeLabel(m.type),
+    excelTextCell(m.sku),
+    m.product_name,
+    m.size ?? '',
+    m.color ?? '',
+    // ตัวเลขส่งเป็น number → เขียนลงไฟล์ตรงๆ Excel คำนวณต่อได้
+    m.qty_change,
+    m.qty_before,
+    m.qty_after,
+    m.note ?? '',
+    m.created_by_name ?? '',
+  ]
+}
 
 // รอคำตอบต่อ 1 หน้า (1,000 แถว) ไม่เกินนี้ — เน็ตค้างแล้วปุ่มหมุนค้างตลอดไปจะปิดป็อปอัปไม่ได้
 const PAGE_TIMEOUT_MS = 60000
@@ -97,21 +117,7 @@ export default function ExportMovementsButton({ className = '' }: { className?: 
       setProgress(`กำลังสร้างไฟล์ ${fmtInt(raw.length)} รายการ...`)
       const rows: CsvRow[] = [HEADER]
       for (let i = 0; i < raw.length; i++) {
-        const m = parseExportMovementRow(raw[i])
-        rows.push([
-          formatThaiDateTime(m.created_at),
-          movementTypeLabel(m.type),
-          m.sku,
-          m.product_name,
-          m.size ?? '',
-          m.color ?? '',
-          // ตัวเลขส่งเป็น number → เขียนลงไฟล์ตรงๆ Excel คำนวณต่อได้
-          m.qty_change,
-          m.qty_before,
-          m.qty_after,
-          m.note ?? '',
-          m.created_by_name ?? '',
-        ])
+        rows.push(movementCsvRow(parseExportMovementRow(raw[i])))
       }
       downloadCsv(csvFilename('stock-movements', fromKey, toKey), rows)
       setOpen(false)

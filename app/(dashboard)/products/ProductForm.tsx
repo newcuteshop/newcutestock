@@ -230,9 +230,10 @@ export default function ProductForm({ categories: initialCategories, canStock, i
       return
     }
     // รายการเดิมที่ไม่มีไซส์และมีประวัติ (ตอนเปลี่ยนเป็นแบบมีไซส์) ต้องกำหนดไซส์ให้ เอาออกไม่ได้
+    // 11/12/2569: has_history รวม "อยู่ในรอบตรวจนับที่ยังเปิด" ด้วย (fix-22) — ข้อความบอกทั้งสองเหตุผล
     const old = row.id ? loaded?.variants.find(v => v.id === row.id) : undefined
     if (old && old.size === null && old.has_history && form.hasSizes) {
-      setRowHints(h => ({ ...h, [key]: `รายการเดิม (SKU ${old.sku}) เคยขายหรือรับ-จ่ายสต๊อกแล้ว — กำหนดไซส์ให้รายการนี้แทนการเอาออก` }))
+      setRowHints(h => ({ ...h, [key]: `รายการเดิม (SKU ${old.sku}) เคยขาย/รับ-จ่ายสต๊อก หรืออยู่ในรอบตรวจนับที่ยังเปิดอยู่ — กำหนดไซส์ให้รายการนี้แทนการเอาออก` }))
       return
     }
     update(f => ({ ...f, rows: f.rows.filter(r => r.key !== key) }))

@@ -17,6 +17,7 @@ import {
   safeHttpUrl, wedSourceLabel,
   type WedBooking, type WedCapacityWarning, type WedSession,
 } from '@/lib/wedding'
+import { balanceDueDate, balanceDueDeferred, deferredDueText, installmentDeferred } from '../docs/docKinds'
 import { EPS, copyText, facebookUrl, instagramUrl, lineIdUrl } from './rpc'
 
 // ---------------------------------------------------------------------------
@@ -447,7 +448,13 @@ function Row({ label, value, sub, className }: { label: string; value: string; s
 
 export function MoneyCard({ booking, onOpenPayment }: { booking: WedBooking; onOpenPayment?: () => void }) {
   const m = booking.money
+  // 11/12/2569 งานยกเลิก: ไม่มียอดต้องชำระ (กติกาเดียวกับรายการงาน/ลูกค้า/สัญญา/ใบเสร็จ — CancelledMoneyRows)
+  //   ไม่ขึ้น "ค้างชำระ" สีแดง/มัดจำยังขาด/วันชำระยอดคงเหลือ — เหลือยอดตามที่ตกลงไว้ + เงินที่ชำระไว้ (มัดจำที่ริบ)
+  const cancelled = booking.status === 'cancelled'
   const tone = m.due > EPS ? 'due' : m.due < -EPS ? 'over' : 'clear'
+  // 11/12/2569 วันชำระยอดคงเหลือ: แผนงวดที่แก้เอง = งวดสุดท้ายของแผน ; งานเลื่อน = รอวันงานใหม่ (ไม่ใช่วันงานเดิม)
+  const balDue = balanceDueDate(booking)
+  const balDeferred = balanceDueDeferred(booking)
   const noDeposit = wedNoDeposit(m)
   const pct = wedDepositPercent(m)
   const policy = [
@@ -476,6 +483,19 @@ export function MoneyCard({ booking, onOpenPayment }: { booking: WedBooking; onO
         )}
       </div>
       <div className="p-4 sm:p-5 space-y-4">
+        {cancelled ? (
+          <div className="grid grid-cols-2 gap-2">
+            <div className="rounded-lg border border-gray-200 bg-gray-50 px-3 py-2.5">
+              <p className="text-xs font-medium text-gray-700">งานยกเลิกแล้ว</p>
+              <p className="text-lg font-semibold leading-7 text-gray-900">ไม่มียอดต้องชำระ</p>
+            </div>
+            <div className="rounded-lg border border-gray-200 bg-gray-50 px-3 py-2.5">
+              <p className="text-xs font-medium text-gray-700">ชำระไว้สุทธิ</p>
+              <p className="money text-xl text-gray-900">{baht(m.paid)}</p>
+              <p className="text-[11px] text-gray-600">หลังหักเงินคืน</p>
+            </div>
+          </div>
+        ) : (
         <div className="grid grid-cols-2 gap-2">
           <div
             className={clsx(
@@ -510,6 +530,7 @@ export function MoneyCard({ booking, onOpenPayment }: { booking: WedBooking; onO
             </div>
           )}
         </div>
+        )}
 
         <dl className="space-y-1.5 text-sm text-gray-700">
           <Row label="แพ็กเกจ" value={baht(m.package_price)} />
@@ -519,14 +540,22 @@ export function MoneyCard({ booking, onOpenPayment }: { booking: WedBooking; onO
           <Row label="ยอดหลังส่วนลด" value={baht(m.base_total)} className="border-t border-gray-200 pt-1.5" />
           {m.charges_total > 0 && <Row label="ค่าใช้จ่ายเพิ่ม" sub="ล่วงเวลา / เดินทางเพิ่ม / บริการเพิ่ม" value={baht(m.charges_total)} />}
           <Row label="ยอดสุทธิ" value={baht(m.grand_total)} className="border-t border-gray-200 pt-1.5 font-semibold text-gray-900" />
-          <Row label="ชำระแล้ว" sub="รับชำระ − คืนเงิน" value={baht(m.paid)} />
-          <Row
-            label={tone === 'over' ? 'รับเกิน (ต้องคืน)' : 'ค้างชำระ'}
-            value={baht(Math.abs(m.due))}
-            className={clsx('font-semibold', tone === 'due' ? 'text-red-700' : tone === 'over' ? 'text-amber-800' : 'text-gray-900')}
-          />
+          <Row label="ชำระแล้ว" sub={cancelled ? 'รับชำระ − คืนเงิน (มัดจำที่ริบ)' : 'รับชำระ − คืนเงิน'} value={baht(m.paid)} />
+          {cancelled ? (
+            <>
+              <Row label="ยอดที่ต้องชำระ" value="ไม่มี (ยกเลิกแล้ว)" className="font-semibold text-gray-900" />
+              {tone === 'over' && <Row label="รับเกินยอดสุทธิ" value={baht(-m.due)} className="text-amber-800" />}
+            </>
+          ) : (
+            <Row
+              label={tone === 'over' ? 'รับเกิน (ต้องคืน)' : 'ค้างชำระ'}
+              value={baht(Math.abs(m.due))}
+              className={clsx('font-semibold', tone === 'due' ? 'text-red-700' : tone === 'over' ? 'text-amber-800' : 'text-gray-900')}
+            />
+          )}
         </dl>
 
+        {!cancelled && (
         <dl className="space-y-1.5 border-t border-gray-200 pt-3 text-sm text-gray-700">
           <div className="flex items-baseline justify-between gap-3">
             <dt className="min-w-0">
@@ -544,22 +573,26 @@ export function MoneyCard({ booking, onOpenPayment }: { booking: WedBooking; onO
               </dd>
             )}
           </div>
-          {m.balance_due_date && (
+          {balDue && (
             <Row
               label="ชำระยอดคงเหลือภายใน"
-              sub={m.balance_due_date_override ? 'กำหนดเองสำหรับงานนี้'
-                : balanceDueShortNotice(m.balance_due_date, booking.first_date, m.balance_due_days) ? 'งานกระชั้นชิด — ภายในวันที่จอง'
+              sub={balDeferred ? `งานเลื่อน — เดิม ${formatThaiDate(balDue)}`
+                : booking.installments_custom ? 'ตามงวดที่แก้เอง'
+                : m.balance_due_date_override ? 'กำหนดเองสำหรับงานนี้'
+                : balanceDueShortNotice(balDue, booking.first_date, m.balance_due_days) ? 'งานกระชั้นชิด — ภายในวันที่จอง'
                 : m.balance_due_days !== null ? balanceDuePolicyText(m.balance_due_days) : undefined}
-              value={formatThaiDate(m.balance_due_date)}
+              value={balDeferred ? 'รอวันงานใหม่' : formatThaiDate(balDue)}
             />
           )}
         </dl>
+        )}
 
         {(m.crew_cost_total !== null || m.profit !== null) && (
           <dl className="space-y-1.5 border-t border-gray-200 pt-3 text-sm text-gray-700">
             <p className="section-kicker">เฉพาะผู้จัดการ</p>
             {m.crew_cost_total !== null && <Row label="ค่าตัวทีมงาน (ต้นทุน)" value={baht(m.crew_cost_total)} />}
-            {m.profit !== null && (
+            {/* งานยกเลิกไม่มีกำไรขั้นต้น (กฎเดียวกับการ์ดกำไรในหน้ารายงาน — fix-26 ส่ง null มาด้วย) */}
+            {m.profit !== null && !cancelled && (
               <Row
                 label="กำไรขั้นต้น"
                 sub="ยอดสุทธิ − ค่าตัวทีมงาน"
@@ -587,6 +620,8 @@ export function InstallmentsCard({
   onReset?: () => void
 }) {
   const list = booking.installments
+  // 11/12/2569 งานยกเลิก: งวดที่เหลือไม่เรียกเก็บแล้ว — ไม่ขึ้น "ค้าง" / "เลยกำหนด" (ฐานข้อมูลเก็บงวดเดิมไว้ตามเดิม)
+  const cancelled = booking.status === 'cancelled'
   return (
     <section className="card" aria-labelledby="wb-installments">
       <div className="card-header flex-wrap">
@@ -610,25 +645,41 @@ export function InstallmentsCard({
       {list.length === 0 ? (
         <p className="empty-state">{booking.money.grand_total > EPS ? 'ยังไม่มีงวดชำระ' : 'ยอดสุทธิเป็น 0 — ไม่มีงวดชำระ'}</p>
       ) : (
+        <>
+        {cancelled && <p className="px-4 pt-3 text-xs text-gray-600 sm:px-5">งานยกเลิกแล้ว — ไม่เรียกเก็บงวดที่เหลือ</p>}
         <ol className="divide-y divide-gray-100">
-          {list.map(i => (
-            <li key={i.id || i.seq} className={clsx('flex items-start justify-between gap-3 px-4 py-3 sm:px-5', i.overdue && 'bg-red-50')}>
-              <div className="min-w-0 space-y-1">
-                <p className="text-sm font-semibold text-gray-900 break-words">{i.seq}. {i.label || `งวดที่ ${i.seq}`}</p>
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <span className={INSTALLMENT_STATUS_CHIP[i.status]}>{INSTALLMENT_STATUS_LABELS[i.status]}</span>
-                  {i.overdue && <span className="badge-out"><AlertTriangle {...ICON_XS} />เลยกำหนด</span>}
-                  <span className="text-xs text-gray-600">{i.due_date ? `ครบกำหนด ${formatThaiDate(i.due_date)}` : 'ไม่ระบุวันครบกำหนด'}</span>
+          {list.map(i => {
+            const waived = cancelled && (i.status === 'due' || i.status === 'upcoming')
+            const late = i.overdue && !cancelled
+            // 11/12/2569 งานเลื่อน: งวดที่ผูกกับวันงานเดิม = รอวันงานใหม่ (ไม่ขึ้นวันเดิมเป็นวันครบกำหนด / ยอดค้างไม่ใช่สีแดง)
+            const waiting = installmentDeferred(booking.status, i)
+            return (
+              <li key={i.id || i.seq} className={clsx('flex items-start justify-between gap-3 px-4 py-3 sm:px-5', late && 'bg-red-50')}>
+                <div className="min-w-0 space-y-1">
+                  <p className="text-sm font-semibold text-gray-900 break-words">{i.seq}. {i.label || `งวดที่ ${i.seq}`}</p>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className={waived ? 'chip-outline' : INSTALLMENT_STATUS_CHIP[i.status]}>
+                      {waived ? 'ไม่เรียกเก็บ' : waiting && i.status === 'upcoming' ? 'รอวันงานใหม่' : INSTALLMENT_STATUS_LABELS[i.status]}
+                    </span>
+                    {late && <span className="badge-out"><AlertTriangle {...ICON_XS} />เลยกำหนด</span>}
+                    <span className="text-xs text-gray-600">
+                      {waiting ? deferredDueText(i.due_date)
+                        : i.due_date ? `ครบกำหนด ${formatThaiDate(i.due_date)}` : 'ไม่ระบุวันครบกำหนด'}
+                    </span>
+                  </div>
                 </div>
-              </div>
-              <div className="shrink-0 text-right">
-                <p className="money text-gray-900">{baht(i.amount)}</p>
-                {i.status !== 'paid' && i.paid_amount > EPS && <p className="text-xs text-gray-600 tabular-nums">จ่ายแล้ว {baht(i.paid_amount)}</p>}
-                {i.status !== 'paid' && <p className="text-xs font-medium text-red-700 tabular-nums">ค้าง {baht(i.amount_remaining)}</p>}
-              </div>
-            </li>
-          ))}
+                <div className="shrink-0 text-right">
+                  <p className="money text-gray-900">{baht(i.amount)}</p>
+                  {i.status !== 'paid' && i.paid_amount > EPS && <p className="text-xs text-gray-600 tabular-nums">จ่ายแล้ว {baht(i.paid_amount)}</p>}
+                  {i.status !== 'paid' && !cancelled && (
+                    <p className={clsx('text-xs font-medium tabular-nums', waiting ? 'text-gray-600' : 'text-red-700')}>ค้าง {baht(i.amount_remaining)}</p>
+                  )}
+                </div>
+              </li>
+            )
+          })}
         </ol>
+        </>
       )}
     </section>
   )

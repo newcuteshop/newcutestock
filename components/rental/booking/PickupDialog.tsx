@@ -4,6 +4,10 @@
 // ชิ้นที่ยังอยู่กับลูกค้าการจองอื่น (actions.pickup_blockers) = รับไม่ได้เด็ดขาด ไม่มีช่องบังคับ — สลับบรรทัดนั้นไปชิ้นอื่น หรือรับคืนการจองนั้นก่อน
 // ตัวเลือกสลับชิ้น = ชิ้นของชุดเดียวกัน (ไซส์ไหนก็ได้) ที่ว่างช่วงวันนี้ จาก rental_find_units (ไม่นับการจองนี้เอง)
 // รับชุดซ้ำเมื่อรับไปแล้ว = เซิร์ฟเวอร์คืนข้อมูลเดิม (กดซ้ำปลอดภัย) · ไม่รู้ผล → โหลดใหม่ สถานะเป็นกำลังเช่า = สำเร็จ
+// 11/12/2569 (fix-24): รับก่อนวันนัด → เซิร์ฟเวอร์กันชิ้นตั้งแต่วันนี้ และตรวจว่าชิ้นว่างตั้งแต่วันนี้
+//   วันนัดรับ (pickup_date) ไม่เลื่อน → ค่าเช่าคงเดิม และต่อ/ย่นวันคืนภายหลังยังคิดค่าเช่าจากวันนัดรับ (ไม่คิดวันที่รับก่อนนัดเพิ่ม)
+//   วันที่รับจริงอยู่ใน picked_up_at (earliestReturnKey)
+//   ชิ้นติดการจองอื่นก่อนวันนัด = รับไม่ได้ (ไม่มีช่องบังคับ) → ตัวเลือกสลับชิ้นจึงค้นช่วง "วันนี้ → วันคืน"
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import clsx from 'clsx'
 import { AlertTriangle, CheckCircle2, Loader2, PackageCheck, Printer, Wallet } from 'lucide-react'
@@ -16,7 +20,7 @@ import {
 } from '@/lib/rental'
 import RentalImage from '@/components/rental/RentalImage'
 import DialogShell, { DialogMessage } from './DialogShell'
-import { bookingFlags, callRpc, runBookingWrite, securityShort, statusAtLeast, todayKeySafe } from './rpc'
+import { bookingFlags, callRpc, earliestReturnKey, runBookingWrite, securityShort, statusAtLeast, todayKeySafe } from './rpc'
 
 type UnitOption = { unit_id: string; unit_code: string; size: string | null; needs_cleaning: boolean }
 
@@ -87,8 +91,9 @@ export default function PickupDialog({
       return
     }
     void (async () => {
+      const t = todayKeySafe()
       const res = await callRpc(supabase, 'rental_find_units', {
-        p_pickup: booking.pickup_date,
+        p_pickup: t && t < booking.pickup_date ? t : booking.pickup_date, // fix-24: รับก่อนนัด = ต้องว่างตั้งแต่วันนี้
         p_return: booking.return_date,
         p_item_ids: itemIds,
         p_exclude_booking: booking.id,
@@ -252,6 +257,13 @@ export default function PickupDialog({
       >
         <div aria-live="polite" className="space-y-3 text-sm text-gray-700">
           <p>กำหนดคืนชุด <span className="font-semibold text-gray-900">{formatThaiDate(done.return_date)}</span></p>
+          {/* 11/12/2569 (fix-24): รับก่อนวันนัด — วันนัดรับไม่เลื่อน ค่าเช่าคิดจากวันนัดรับถึงวันคืนเหมือนเดิม */}
+          {earliestReturnKey(done) < done.pickup_date && (
+            <p className="text-gray-700">
+              รับก่อนวันนัด (นัดรับ <span className="font-semibold text-gray-900">{formatThaiDate(done.pickup_date)}</span>)
+              {' — ค่าเช่าคงเดิม คิดจากวันนัดรับถึงวันคืน'}
+            </p>
+          )}
           <ul className="panel divide-y divide-gray-200 px-3.5">
             {done.lines.map(l => (
               <li key={l.id} className="flex justify-between gap-3 py-2">
@@ -288,6 +300,12 @@ export default function PickupDialog({
     >
       {booking.status === 'pending' && (
         <DialogMessage tone="info" text="การจองนี้ยังรอยืนยัน — บันทึกรับชุดแล้วระบบยืนยันการจองให้อัตโนมัติ" />
+      )}
+      {today && today < booking.pickup_date && (
+        <DialogMessage
+          tone="info"
+          text={`ลูกค้ารับก่อนวันนัด (${formatThaiDate(booking.pickup_date)}) — ค่าเช่าคงเดิม · ตัวเลือกสลับชิ้นแสดงเฉพาะชิ้นที่ว่างตั้งแต่วันนี้`}
+        />
       )}
 
       <label htmlFor={idCheckId} className="panel flex items-start gap-3 p-3 min-h-[44px] cursor-pointer select-none">

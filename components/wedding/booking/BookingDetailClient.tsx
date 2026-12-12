@@ -24,7 +24,7 @@ import {
 } from '@/lib/wedding'
 import ReasonDialog from '@/components/rental/booking/ReasonDialog'
 import DocumentCenter from '@/components/wedding/docs/DocumentCenter'
-import type { DocKind } from '@/components/wedding/docs/docKinds'
+import { balanceDueDate, type DocKind } from '@/components/wedding/docs/docKinds'
 import ActionDialog from './ActionDialog'
 import { CapacityAlert, CustomerCard, InstallmentsCard, MoneyCard, PackageCard, SessionsCard } from './BookingCards'
 import { ChargesCard, DeliverablesCard, PaymentsCard, TimelineCard } from './BookingLists'
@@ -816,6 +816,8 @@ function NextStep({ booking: b, now, todayKey }: { booking: WedBooking; now: num
     ? `ค้างชำระ ${baht(m.due)}${b.next_due ? ` · งวดถัดไป ${b.next_due.label} ${baht(b.next_due.amount)}${b.next_due.due_date ? ` ภายใน ${formatThaiDate(b.next_due.due_date)}` : ''}${b.next_due.overdue ? ' (เลยกำหนด)' : ''}` : ''}`
     : m.due < -EPS ? `รับเงินเกิน ${baht(-m.due)} — ต้องคืนลูกค้า` : 'ชำระครบแล้ว'
   const until = untilText(todayKey, b.first_date)
+  // 11/12/2569 วันชำระยอดคงเหลือ: แผนงวดที่แก้เอง → งวดสุดท้ายของแผน (balance_due_date ยังเป็นวันตามนโยบาย)
+  const balDue = balanceDueDate(b)
   // มัดจำ ฿0 = ไม่เก็บมัดจำ (ไม่เขียนว่า "ได้รับมัดจำครบแล้ว (฿0)")
   const noDeposit = wedNoDeposit(m)
   let box: { cls: string; icon: ReactNode; title: string; lines: string[] }
@@ -853,7 +855,7 @@ function NextStep({ booking: b, now, todayKey }: { booking: WedBooking; now: num
         title: `ยืนยันแล้ว · วันงาน ${eventDatesText(b)}${until ? ` (${until})` : ''}`,
         lines: [
           dueLine,
-          m.balance_due_date && m.due > EPS ? `ชำระยอดคงเหลือภายใน ${formatThaiDate(m.balance_due_date)}` : '',
+          balDue && m.due > EPS ? `ชำระยอดคงเหลือภายใน ${formatThaiDate(balDue)}` : '',
           r.mark_shot_warning ? '' : 'ถ่ายครบทุกคิวแล้ว → กด "บันทึกถ่ายเสร็จ"',
         ],
       }

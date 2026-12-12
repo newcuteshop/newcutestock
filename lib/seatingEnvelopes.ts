@@ -387,10 +387,17 @@ export const ENV_FILTER_LABEL: Record<EnvFilter, string> = {
 }
 export const ENV_SORT_LABEL: Record<EnvSort, string> = { new: 'ล่าสุดก่อน', no: 'เลขซอง 1→', name: 'ชื่อ ก–ฮ', amount: 'ยอดมาก→น้อย' }
 
+// 11/12/2569 ผลตรวจระบบ: สระที่พิมพ์ได้ 2 แบบแต่หน้าตาเหมือนกันบนจอ — "เเ" (สระเอ 2 ตัว) = "แ" ; "ํา" (นิคหิต + สระอา) = "ำ"
+// กติกาเดียวกับ seatFold ใน lib/seatingSearch.ts (ไฟล์นี้ import ตอนรันไม่ได้ จึงเขียนซ้ำ — ชุดทดสอบเทียบกับ seat-fold-vectors.json ทั้งคู่)
+// เขียนเป็นรหัสอักษร เพราะบนจอหน้าตาเหมือนกันทุกตัว
+const envFold = (s: string): string => s.replace(/\u0e40\u0e40/g, '\u0e41').replace(/\u0e4d\u0e32/g, '\u0e33')
+
 /**
  * กรอง + ค้นหา + เรียง (ไม่แก้ array เดิม)
  * - ซองที่ยกเลิกแสดงเฉพาะตัวกรอง "ยกเลิกแล้ว" ; ค้นหา: เลขซองตรงตัว (#12 หรือ 12) หรือชื่อ/หมายเหตุ/จุดรับซอง
  * - keyOf = ตัวทำคำค้น (หน้าจอส่ง s => seatNorm(seatClean(s)) จาก lib/seatingSearch) ; collator = Intl.Collator('th')
+ * - 11/12/2569 ผลตรวจระบบ: พับ "เเ" → "แ" / "ํา" → "ำ" ทั้งคำค้นและชื่อ/หมายเหตุ/จุดรับซองก่อนเทียบ (envFold)
+ *   ค้นด้วยตัวสะกดไหนก็เจอ เหมือนช่องเลือกผู้ให้ซอง (searchParties) — ข้อมูลที่เก็บไม่ถูกแก้
  */
 export function envFilterRows(
   rows: readonly SeatEnvelope[], filter: EnvFilter, query: string, sort: EnvSort,
@@ -398,7 +405,7 @@ export function envFilterRows(
 ): SeatEnvelope[] {
   const q = query.trim().replace(/^#/, '')
   const noQ = /^\d{1,5}$/.test(q) ? Number(q) : null
-  const key = q && noQ === null ? keyOf(q) : ''
+  const key = q && noQ === null ? envFold(keyOf(q)) : ''
   const out = rows.filter(r => {
     if (filter === 'void' ? !r.voided : r.voided) return false
     if (filter === 'groom' || filter === 'bride' || filter === 'both') { if (r.side !== filter) return false }
@@ -406,7 +413,7 @@ export function envFilterRows(
     else if (filter === 'no_amount') { if (r.amount !== null) return false }
     else if (filter === 'mine') { if (!r.mine) return false }
     if (noQ !== null) return r.no === noQ
-    if (key) return [r.giver_name, r.note ?? '', r.desk ?? ''].some(s => keyOf(s).includes(key))
+    if (key) return [r.giver_name, r.note ?? '', r.desk ?? ''].some(s => envFold(keyOf(s)).includes(key))
     return true
   })
   const cmpNew = (a: SeatEnvelope, b: SeatEnvelope) => b.no - a.no

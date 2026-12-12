@@ -3,7 +3,7 @@
 import { parseMoneyInput } from '@/lib/money'
 import { SIDE_LABEL, type SeatSide } from '@/lib/seating'
 import {
-  ENV_LIMITS, ENV_METHODS, ENV_METHOD_LABEL, envAmountError,
+  ENV_LIMITS, ENV_METHODS, ENV_METHOD_LABEL, envAmountError, envRound2,
   type SeatEnvMethod, type SeatEnvView, type SeatEnvelope,
 } from '@/lib/seatingEnvelopes'
 
@@ -99,4 +99,53 @@ export function saveLastSide(v: SeatSide): void {
 /** ข้อความผิดพลาดจากฐานข้อมูลเป็นการชนเวอร์ชัน (เครื่องอื่นแก้ก่อน) */
 export function isEnvConflict(text: string): boolean {
   return /ถูกแก้ไขจากเครื่องอื่น/.test(text)
+}
+
+function sameMoney(a: number | null, b: number | null): boolean {
+  if (a === null || b === null) return a === b
+  return Math.abs(envRound2(a) - envRound2(b)) < 0.005
+}
+
+/**
+ * 11/12/2569: ส่งแก้ซอง (seat_env_update) แล้วไม่รู้ผล (เน็ตหลุด) → ข้อมูลที่อัปเดตมาตรงกับ "ช่องที่ส่งไป" ทุกช่อง
+ * = ครั้งก่อนบันทึกสำเร็จแล้ว (ไม่ใช่เครื่องอื่นแก้) ; ช่องที่ไม่รู้จัก = ไม่แน่ใจ ถือว่าไม่ตรง
+ */
+export function envMatchesSent(e: SeatEnvelope, sent: Readonly<Record<string, unknown>>): boolean {
+  if (sent.id !== e.id) return false
+  return Object.keys(sent).every(k => {
+    const v = sent[k]
+    switch (k) {
+      case 'id': case 'updated_at': case 'reason': return true
+      case 'amount': return sameMoney(e.amount, typeof v === 'number' ? v : null)
+      case 'note': return (e.note ?? null) === (v ?? null)
+      case 'party_id': return e.party_id === v
+      case 'giver_name': return e.giver_name === v
+      case 'side': return e.side === v
+      case 'method': return e.method === v
+      default: return false
+    }
+  })
+}
+
+/** ซองที่ฐานข้อมูลบันทึกไว้จริงของ client_id ที่ไม่รู้ผล (ผู้ให้ + ยอด) — เทียบกับฟอร์มตอนข้อมูลอัปเดตมา */
+export interface EnvPendingSave { cid: string; partyId: string | null; giverName: string | null; amount: number | null }
+
+// ช่องว่าง/อักขระล่องหนหัว-ท้ายชื่อ — ชุดเดียวกับ product_clean_text ฝั่งฐานข้อมูล (ชื่อที่บันทึกถูกตัดแบบนี้)
+const EDGE_SPACE = /^[\u0009-\u000d\u0020\u0085\u00a0\u1680\u180e\u2000-\u200f\u2028-\u202f\u205f-\u2064\u3000\ufeff]+|[\u0009-\u000d\u0020\u0085\u00a0\u1680\u180e\u2000-\u200f\u2028-\u202f\u205f-\u2064\u3000\ufeff]+$/g
+function cleanEdge(s: string | null): string | null {
+  return s === null ? null : s.replace(EDGE_SPACE, '')
+}
+
+/**
+ * 11/12/2569: ฟอร์มรับซองตอนนี้ยังเป็นซองเดียวกับซองที่บันทึกไว้ไหม (ผู้ให้ + ยอด — กฎเดียวกับ "differs" ตอนกดซ้ำ)
+ * ไม่ใช่ (กด "เปลี่ยน" แล้วพิมพ์ซองถัดไปอยู่) = ห้ามล้างฟอร์ม
+ */
+export function envFormIsPending(
+  p: EnvPendingSave, giver: { party: { id: string } | null; name: string } | null, amountText: string,
+): boolean {
+  if (!giver) return false
+  if (giver.party) { if (giver.party.id !== p.partyId) return false }
+  else if (p.partyId !== null || cleanEdge(giver.name.slice(0, ENV_LIMITS.giverMax)) !== cleanEdge(p.giverName)) return false
+  const a = readAmount(amountText)
+  return !a.error && sameMoney(a.value, p.amount)
 }

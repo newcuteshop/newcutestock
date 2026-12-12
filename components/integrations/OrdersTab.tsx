@@ -13,9 +13,11 @@ import { baht, formatThaiDateTime, thaiError } from '@/lib/format'
 import type {
   ChannelJson, OrderJson, OrderLineJson, OrderListFilter, OrderPage, ResolveOrderAction,
 } from '@/lib/integrations/types'
+import { PLATFORM_META, oversoldRefundPath } from '@/lib/integrations/platforms'
 import { confirmReturn, resolveOrder } from '@/app/(dashboard)/settings/integrations/actions'
 import { AttentionPill, FlashMessage, OrderStatusPill, type Flash } from './bits'
 import ConfirmDialog from './ConfirmDialog'
+import { OversoldBannerHelp, WaiveDialogHelp } from './OversoldHelp'
 import { qty } from './format'
 import { callAction, useRunner } from './useAction'
 import { useQueryNav } from './useQueryNav'
@@ -148,6 +150,9 @@ export default function OrdersTab({
   }
 
   const oversoldCount = channel.counts?.oversold_orders ?? 0
+  // แก้ 11/12/2569: ทางยกเลิก/คืนเงินชิ้นที่ขาด ขึ้นกับช่องทาง — LINE ไม่แจ้งยกเลิกบางชิ้น ต้องกด "ไม่ต้องตัดชิ้นที่ขายเกิน"
+  const refundPath = oversoldRefundPath(channel)
+  const platformName = PLATFORM_META[channel.platform]?.label ?? channel.platform_label
 
   return (
     <div className="space-y-4 sm:space-y-6">
@@ -156,10 +161,8 @@ export default function OrdersTab({
           <PackageX size={18} strokeWidth={1.9} aria-hidden="true" />
           <div className="min-w-0">
             <p className="font-semibold">ขายเกิน {qty(oversoldCount)} ออเดอร์</p>
-            <p>
-              สต๊อกไม่พอตอนออเดอร์เข้า ระบบตัดเท่าที่มีและส่ง 0 ของสินค้านั้นไปทุกช่องทางแล้ว — หาของมาเติมแล้วกด
-              &quot;ประมวลผลใหม่&quot; หรือถ้ายกเลิกกับลูกค้าแล้วกด &quot;ไม่ต้องตัดชิ้นที่ขายเกิน&quot;
-            </p>
+            {/* แก้ 11/12/2569: "ไม่ต้องตัดชิ้นที่ขายเกิน" ไม่ลดยอดบิล — ข้อความบอกทางยกเลิก/คืนเงินที่ถูกของแต่ละช่องทาง (OversoldHelp.tsx) */}
+            <OversoldBannerHelp path={refundPath} platformName={platformName} />
           </div>
         </div>
       )}
@@ -224,8 +227,7 @@ export default function OrdersTab({
         onCancel={() => setConfirm(null)}
         onConfirm={() => { if (confirm) void doResolve(confirm.order, 'waive_owed') }}
       >
-        <p>ใช้เมื่อยกเลิก/คืนเงินชิ้นที่ขาดกับลูกค้าแล้ว — ยอดค้างส่งของออเดอร์นี้จะหายไป และสต๊อกกลับไปส่งตามจำนวนจริงอีกครั้ง</p>
-        <p>ถ้าจะหาของมาส่งลูกค้า ให้รับสินค้าเข้าสต๊อกก่อน แล้วกด &quot;ประมวลผลใหม่&quot; แทน</p>
+        <WaiveDialogHelp path={refundPath} platformName={platformName} />
       </ConfirmDialog>
       <ConfirmDialog
         open={confirm?.action === 'track_stock'}

@@ -8,9 +8,9 @@ import DialogShell, { DialogMessage } from '@/components/rental/booking/DialogSh
 import { ICON_SM } from '@/components/theme/icons'
 import { createClient } from '@/lib/supabase/client'
 import { FILL_STATE_LABEL, fillText, parseSeatList, parseSeatParty, partyNeed, tableCode, tableTitle, type SeatParty } from '@/lib/seating'
-import { UNSURE_MSG, seatErrorText, seatRpc } from '@/components/seating/rpc'
+import { UNSURE_MSG, isChairTaken, seatErrorText, seatRpc } from '@/components/seating/rpc'
 import { useSeatEvent } from '@/components/seating/store/EventStore'
-import { sortedTables, suggestTables } from './onsiteModel'
+import { sortedTables, suggestTables, waitFreshSync } from './onsiteModel'
 import { seatTextOf, tableItemOf, withSuggestedChairs } from '@/components/seating/guests/chairMoves'
 import { chairsText } from '@/lib/seatingChairs'
 
@@ -27,6 +27,9 @@ export default function MoveTableDialog({
   const sb = useMemo(() => createClient(), [])
   const event = store.event
   const busyRef = useRef(false)
+  // 11/12/2569 เวลาอัปเดตล่าสุดของ store (ref = อ่านค่าล่าสุดได้ระหว่างรอใน submit)
+  const syncAtRef = useRef(store.lastSyncAt)
+  syncAtRef.current = store.lastSyncAt
   const [busy, setBusy] = useState(false)
   const [target, setTarget] = useState<string | null | undefined>(undefined)
   const [over, setOver] = useState<Over[] | null>(null)
@@ -64,7 +67,24 @@ export default function MoveTableDialog({
         p_event_id: event.id, p_moves: [move ?? { party_id: party.id, table_id: target }], p_force: force,
       })
       if (!res.ok) {
-        if (res.answered) setMsg({ tone: 'err', text: seatErrorText(res.error) })
+        if (res.answered && isChairTaken(res.error)) {
+          // 11/12/2569 เครื่องอื่นเพิ่งเลือกที่นั่งตัวเดียวกันไป → อัปเดตข้อมูลก่อน (ที่นั่งที่เสนอคิดใหม่จากข้อมูลล่าสุด) แล้วให้กดย้ายอีกครั้ง
+          //   เดิมกดซ้ำได้ที่นั่งชุดเดิม พลาดซ้ำจนกว่าจะถึงรอบอัปเดต 15 วินาที — และหน้าต่างนี้ไม่มีปุ่ม "โหลดใหม่" ตามที่ข้อความบอก
+          //   11/12/2569 รอให้ได้ข้อมูลที่โหลดหลังถูกปฏิเสธจริง (store.sync() คืนทันทีถ้ามีรอบอัปเดตวิ่งอยู่ → ที่นั่งที่เสนออาจยังเป็นชุดเดิม)
+          const fresh = await waitFreshSync({
+            sync: store.sync,
+            syncedAt: () => syncAtRef.current,
+            now: Date.now,
+            sleep: ms => new Promise<void>(r => window.setTimeout(r, ms)),
+          })
+          const why = seatErrorText(res.error).replace(/\s*—\s*โหลดใหม่แล้วเลือกอีกครั้ง\s*$/, '')
+          setMsg({
+            tone: 'warn',
+            text: fresh
+              ? `${why} — อัปเดตข้อมูลแล้ว ตรวจที่นั่งใหม่แล้วกดย้ายอีกครั้ง`
+              : `${why} — ยังอัปเดตข้อมูลไม่ได้ (สัญญาณอาจไม่ดี) รอสักครู่แล้วกดย้ายอีกครั้ง`,
+          })
+        } else if (res.answered) setMsg({ tone: 'err', text: seatErrorText(res.error) })
         else {
           setMsg({ tone: 'warn', text: UNSURE_MSG })
           void store.sync()

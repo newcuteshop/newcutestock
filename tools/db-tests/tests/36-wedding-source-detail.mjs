@@ -11,6 +11,8 @@ const FIX07 = 'supabase-fix-07-wedding.sql';
 const FIX10 = 'supabase-fix-10-wedding-package-detail.sql';
 const FIX11 = 'supabase-fix-11-wedding-source-detail.sql';
 const FNS = ['wed_read_head', 'wed_booking_json', 'wed_create_booking', 'wed_update_booking'];
+// 11/12/2569 ฟังก์ชันที่ไฟล์หลัง fix-11 เขียนต่อ (ฐานข้อมูลที่รันครบใช้เนื้อของไฟล์นั้น)
+const LATER = { wed_booking_json: 'supabase-fix-26-wedding.sql' };
 
 export async function setup(ctx, st) {
   st.u = await makeUsers(ctx);
@@ -160,7 +162,10 @@ export function register(test) {
       eq(stripped, a, `${name} ต่างจาก fix-07 นอกเหนือจากบรรทัด source_detail / fix-11`);
       ok(b.length > a.length, `${name} ไม่มีบรรทัด source_detail`);
       const src = (await ctx.pg.one(`select p.prosrc from pg_proc as p where p.pronamespace = 'public'::regnamespace and p.proname = $1`, [name])).prosrc;
-      ok(b.includes(src.replace(/\r\n/g, '\n')), `${name} ในฐานข้อมูลไม่ใช่เนื้อของ fix-11`);
+      // 11/12/2569 ไฟล์ที่รันทีหลังเขียนฟังก์ชันนี้ต่อจาก fix-11 (ตรวจว่าเป็นเนื้อ fix-11 + บรรทัดของไฟล์นั้นใน 86-wedding-audit-fixes)
+      const owner = LATER[name] ?? FIX11;
+      const ownerBlock = owner === FIX11 ? b : await fnBlock(owner, name);
+      ok(ownerBlock.includes(src.replace(/\r\n/g, '\n')), `${name} ในฐานข้อมูลไม่ใช่เนื้อของ ${owner}`);
     }
   });
 

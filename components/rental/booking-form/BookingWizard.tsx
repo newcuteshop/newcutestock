@@ -27,7 +27,8 @@ import { round2 } from '@/lib/money'
 import { isMigrationMissing } from '@/lib/migration'
 import { newUuid } from '@/lib/products'
 import {
-  FIX05_MISSING_MSG, MAX_BOOKING_LINES, METHOD_LABELS, PAYMENT_KIND_LABELS, formatPhone, parseBookingResult, phoneDigits,
+  FIX05_MISSING_MSG, MAX_BOOKING_LINES, METHOD_LABELS, PAYMENT_KIND_LABELS, formatPhone, parseBookingResult, rentalPhoneForms,
+  rentalPhoneKey,
   parseCreateBookingResult, parseFindUnits, parseQuote, parseRentalBooking, sizeLabel,
   type FindUnitsItem, type FindUnitsSize, type RentalBooking, type RentalCategory, type RentalQuote,
 } from '@/lib/rental'
@@ -538,7 +539,8 @@ export default function BookingWizard({
   const cust = draft.customerMode === 'existing' ? draft.customer : null
   // ลูกค้าใหม่: ค้นลูกค้าในระบบที่ใช้เบอร์เดียวกัน (ทำที่ฟอร์มหลัก ไม่ขึ้นกับว่าขั้นลูกค้าเปิดอยู่)
   // เบอร์ตรงกับลูกค้าบัญชีดำ = ต้องยืนยันเหมือนเลือกลูกค้าคนนั้นเอง (ไม่งั้นแค่กด "ลูกค้าใหม่" ก็จองให้คนในบัญชีดำได้)
-  const ncDigits = draft.customerMode === 'new' ? phoneDigits(draft.newCustomer.phone) : ''
+  // 11/12/2569 (fix-25): +66... = 0... และค้นทั้งแบบ 0... / 66... (ลูกค้าเก่าที่บันทึกเบอร์แบบสากล)
+  const ncDigits = draft.customerMode === 'new' ? rentalPhoneKey(draft.newCustomer.phone) : ''
   const dupWanted = ncDigits.length >= 9 && ncDigits.length <= 15 ? ncDigits : ''
   const [dupState, setDupState] = useState<{ digits: string; list: CustomerLite[]; failed: boolean }>({ digits: '', list: [], failed: false })
   // กดตรวจเบอร์ซ้ำ (ครั้งก่อนตรวจไม่สำเร็จ) → เพิ่มค่านี้ให้ค้นใหม่
@@ -561,7 +563,7 @@ export default function BookingWizard({
         let req = supabase
           .from('rental_customers')
           .select(CUSTOMER_LITE_COLUMNS)
-          .or(`phone.eq.${dupWanted},phone2.eq.${dupWanted}`)
+          .or(`phone.in.(${rentalPhoneForms(dupWanted).join(',')}),phone2.in.(${rentalPhoneForms(dupWanted).join(',')})`)
           .order('is_blacklisted', { ascending: false })
           .order('created_at', { ascending: false })
           .limit(3)

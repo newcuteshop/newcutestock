@@ -8,7 +8,8 @@ import {
   linePrice, rentalDays, sizeKey, sizeLabel, type PublicInfo, type PublicItem, type RentalSize,
 } from '@/lib/rental'
 import ConfirmDialog from '@/components/integrations/ConfirmDialog'
-import { fetchAvailability } from '@/components/book/api'
+import { fetchAvailability, fetchRangeFree } from '@/components/book/api'
+import { rangeSplitText } from '@/components/book/rangeFree'
 import { addCartLine, getCart, useBookCart } from '@/components/book/cart'
 import { itemHref } from '@/components/book/catalogQuery'
 import {
@@ -103,6 +104,25 @@ export default function ItemClient({ item, info, todayKey, initialFrom, initialT
   }, [monthKey, item.id, todayKey, reloadTick])
 
   const selectedKey = size === undefined ? null : sizeKey(size)
+
+  // 11/12/2569 (fix-25 · R1-C16): จำนวนตัวที่ว่าง "ตลอดช่วง" ที่เลือก (ทีละวันว่าง ≠ มีตัวเดียวกันว่างทุกวัน — ส่งคำขอไม่ผ่าน)
+  //   sig = ช่วง/ไซส์ที่ผลนี้เป็นของ (ผลของช่วงเก่าไม่ใช้กับช่วงใหม่) ; ตรวจไม่ได้ = ไม่บล็อก (ฐานข้อมูลตรวจซ้ำตอนส่ง)
+  const [rangeFree, setRangeFree] = useState<{ sig: string; free: number | null } | null>(null)
+  const rangeSeq = useRef(0)
+  const rangeSig = from && to && size !== undefined ? `${from}|${to}|${selectedKey}` : ''
+  useEffect(() => {
+    if (!rangeSig || !from || !to || size === undefined) return
+    if (rangeProblem(from, to, todayKey, lead, maxDays) !== null) return
+    const my = ++rangeSeq.current
+    void fetchRangeFree({ id: item.id, code: item.code }, from, to, [size]).then(r => {
+      if (my !== rangeSeq.current) return
+      setRangeFree({ sig: rangeSig, free: r.ok ? r.data[sizeKey(size)] ?? null : null })
+    })
+    // rangeSig รวม from/to/ไซส์ไว้แล้ว
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rangeSig, item.id, item.code, todayKey, lead, maxDays, reloadTick])
+  const wholeFree = rangeFree && rangeFree.sig === rangeSig ? rangeFree.free : null
+
   const days = from && to ? rentalDays(from, to) : 0
   const price = days > 0 ? linePrice(item.base_price, item.base_days, item.extra_day_price, days) : 0
 
@@ -122,13 +142,12 @@ export default function ItemClient({ item, info, todayKey, initialFrom, initialT
       if (f === null) continue
       shortest = shortest === null ? f : Math.min(shortest, f)
     }
-    if (shortest === null) return null
     if (shortest === 0) return `ไซส์ ${sizeLabel(size)} ไม่ว่างบางวันในช่วงนี้ — ลองเลือกวันอื่นหรือไซส์อื่น`
-    if (shortest < needed) {
+    if (shortest !== null && shortest < needed) {
       return `ไซส์ ${sizeLabel(size)} ว่างแค่ ${shortest} ตัวในช่วงนี้ (มีในรายการจองแล้ว ${needed - 1} ตัว)`
     }
-    return null
-  }, [from, to, todayKey, lead, maxDays, size, avail, selectedKey, needed])
+    return rangeSplitText(sizeLabel(size), wholeFree, shortest, needed) // fix-25: ว่างทีละวันแต่ไม่มีตัวเดียวกันว่างตลอดช่วง
+  }, [from, to, todayKey, lead, maxDays, size, avail, selectedKey, needed, wholeFree])
 
   const pick = useCallback((day: string) => {
     setActionError(null)

@@ -20,6 +20,7 @@ import CheckinSearch from './CheckinSearch'
 import CheckinDialog from './CheckinDialog'
 import MoveTableDialog from './MoveTableDialog'
 import TableBoard from './TableBoard'
+import StaleBar, { onsiteStale } from './StaleBar'
 import UndoCheckinDialog from './UndoCheckinDialog'
 import WalkinDialog from './WalkinDialog'
 import EnvelopeDesk from '@/components/seating/envelopes/EnvelopeDesk'
@@ -60,7 +61,8 @@ export default function OnsiteTab({ active }: { active: boolean }): JSX.Element 
   }, [tableById, kts])
   const words = useMemo(() => partyWordsMap(parties, tableCodes), [parties, tableCodes])
   const counts = useMemo(() => onsiteCounts(parties), [parties])
-  const arrived = useMemo(() => arrivedByTable(parties), [parties])
+  // 11/12/2569 เด็กไม่นับที่นั่ง → กระดานโต๊ะนับที่นั่งเฉพาะผู้ใหญ่ (ตรงกับ "โต๊ะนี้ x/y" ในหน้าเช็คอิน)
+  const arrived = useMemo(() => arrivedByTable(parties, kts), [parties, kts])
 
   const results = useMemo<SeatParty[] | null>(() => {
     if (tableSel) {
@@ -103,6 +105,8 @@ export default function OnsiteTab({ active }: { active: boolean }): JSX.Element 
       } else if (left > 0) {
         window.setTimeout(() => { void sync().then(() => window.setTimeout(() => look(left - 1), 60)) }, 1000)
       } else {
+        // 11/12/2569 ปิดกล้องก่อนบอกผล — ข้อความอยู่ใต้หน้าสแกน (มือถือ) จะไม่เห็น ; ข้อความเองก็บอกให้ค้นหาด้วยชื่อแทน
+        setScanning(false)
         setToast({ ok: false, text: 'ไม่พบแขกจาก QR นี้ — ลิงก์อาจถูกเปลี่ยนแล้ว ค้นหาด้วยชื่อแทน' })
       }
     }
@@ -122,6 +126,11 @@ export default function OnsiteTab({ active }: { active: boolean }): JSX.Element 
 
   const selTable = tableSel ? tables.find(t => t.id === tableSel) ?? null : null
   const openParty = openId ? partiesById.get(openId) ?? null : null
+  const stale = onsiteStale(full, mode, store, book)
+  const retrySync = () => {
+    if (store.syncError) void sync()
+    if (mode === 'envelope' && book.syncError) void book.sync()
+  }
 
   return (
     <div className={full ? 'fixed inset-0 z-40 overflow-y-auto overscroll-contain bg-canvas px-3 pb-safe pt-safe sm:px-6' : ''}>
@@ -135,6 +144,8 @@ export default function OnsiteTab({ active }: { active: boolean }): JSX.Element 
             {full ? 'ออกจากเต็มจอ' : 'เต็มจอ'}
           </button>
         </div>
+
+        {stale && <StaleBar text={stale.text} at={stale.at} onRetry={retrySync} />}
 
         <div role="group" aria-label="โหมดหน้างาน" className="grid grid-cols-2 gap-1 rounded-xl border border-gray-200 bg-white p-1">
           <button type="button" className="chip-toggle lift-hover lift-seg min-h-[44px]" aria-pressed={mode === 'checkin'} onClick={() => setMode('checkin')}>

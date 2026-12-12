@@ -18,7 +18,8 @@ function isCountNotFound(err: unknown): boolean {
   return typeof message === 'string' && message.includes('ไม่พบรอบตรวจนับ')
 }
 
-function toProduct(raw: unknown): CountProduct | null {
+// showCost = false → ไม่ส่งราคาทุนไปเบราว์เซอร์เลย (11/12/2569 — เดิมส่งราคาทุนทุกสินค้าไปกับหน้า แค่ซ่อนตอนแสดง)
+function toProduct(raw: unknown, showCost: boolean): CountProduct | null {
   if (!raw || typeof raw !== 'object') return null
   const r = raw as Record<string, unknown>
   if (typeof r.id !== 'string' || !r.id) return null
@@ -33,7 +34,9 @@ function toProduct(raw: unknown): CountProduct | null {
     color: str(r.color),
     category_id: str(r.category_id),
     stock_qty: Math.trunc(num(r.stock_qty)),
-    cost_price: num(r.cost_price),
+    cost_price: showCost ? num(r.cost_price) : 0,
+    // ปิดขาย (false/null) ก็นับได้ — CountClient ติดป้าย "ปิดขาย"
+    is_active: r.is_active === true,
   }
 }
 
@@ -57,18 +60,24 @@ export default async function StockCountPage({ params }: { params: { id: string 
   const count = parseStockCount(countRes.data)
   if (!count) notFound()
 
+  // มูลค่าส่วนต่าง (ราคาทุน) เฉพาะแอดมิน/ผู้มีสิทธิ์ดูรายงาน — คนอื่นไม่ดึงราคาทุนมาเลย
+  const showCost = session.role === 'admin' || session.permissions.reports
+
   // สินค้าที่นับได้ทั้งหมด (สแกน/ค้นหา + รายการ "ยังไม่นับ") — เกิน 1,000 SKU ต้องดึงทีละหน้า
   // รอบที่ปรับยอด/ยกเลิกแล้วเป็นหน้าอ่านอย่างเดียว ใช้แค่บรรทัดของรอบ → ไม่ต้องดึงสินค้าทั้งร้าน
+  // 11/12/2569: รวมสินค้าที่ "ปิดขาย" ด้วย (เดิมกรอง is_active = true) — สต๊อกที่ค้างบนสินค้าที่ปิดขายนับให้เป็น 0 ได้
+  //   ไซส์ที่เลิกใช้ (is_archived) ยังไม่ดึงเหมือนเดิม (เซิร์ฟเวอร์ไม่ให้นับ)
   const rows = count.status !== 'open' ? [] : await fetchAllRows<unknown>((from, to) => supabase.from('products')
-    .select('id, group_id, name, sku, barcode, size, color, category_id, stock_qty, cost_price')
-    .eq('is_active', true)
+    .select(showCost
+      ? 'id, group_id, name, sku, barcode, size, color, category_id, stock_qty, is_active, cost_price'
+      : 'id, group_id, name, sku, barcode, size, color, category_id, stock_qty, is_active')
     .eq('is_archived', false)
     .order('name')
     .order('id')
     .range(from, to))
   const products: CountProduct[] = []
   for (const r of rows) {
-    const p = toProduct(r)
+    const p = toProduct(r, showCost)
     if (p) products.push(p)
   }
 
@@ -76,7 +85,7 @@ export default async function StockCountPage({ params }: { params: { id: string 
     <CountClient
       initialCount={count}
       products={products}
-      showCost={session.role === 'admin' || session.permissions.reports}
+      showCost={showCost}
       loadedAt={Date.now()}
     />
   )

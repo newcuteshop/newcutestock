@@ -30,8 +30,10 @@ export function seatNorm(s: string | null | undefined): string {
   return String(s ?? '').toLowerCase().replace(TONE_RE, '').replace(NON_WORD_RE, '')
 }
 
-/** คำค้นของแขกหนึ่งกลุ่ม (ชื่อ, ชื่อเล่น, ชื่อคนในกลุ่ม) — ไม่ซ้ำ ยาว ≥ 2 ตัว สูงสุด 40 คำ เรียงตามลำดับที่พบ */
-export function seatSearchWords(name: string | null | undefined, nickname?: string | null, members?: string | null): string[] {
+/** คำค้นของแขกหนึ่งกลุ่ม (ชื่อ, ชื่อเล่น, ชื่อคนในกลุ่ม) — ไม่ซ้ำ ยาว ≥ 2 ตัว สูงสุด 40 คำ เรียงตามลำดับที่พบ
+ *  11/12/2569 limit: ค่าเริ่มต้น 40 = เท่ากับ seat_search_words ในฐานข้อมูล (ชุดทดสอบร่วมไม่เปลี่ยน)
+ *  ค้นฝั่งเครื่อง (โต๊ะลงทะเบียน/รับซอง) ส่ง Infinity → หาคนที่มาด้วยลำดับท้ายๆ ของกลุ่มใหญ่เจอ (ไม่มีดัชนีให้เปลือง) */
+export function seatSearchWords(name: string | null | undefined, nickname?: string | null, members?: string | null, limit = 40): string[] {
   const out: string[] = []
   const seen = new Set<string>()
   const add = (w: string) => {
@@ -48,7 +50,7 @@ export function seatSearchWords(name: string | null | undefined, nickname?: stri
     for (const w of t.split(/\s+/)) add(seatNorm(w))
     add(seatNorm(t.replace(KIN_RE, '')))
   }
-  return out.slice(0, 40)
+  return out.slice(0, limit)
 }
 
 /** คำค้นที่แขกพิมพ์ → คีย์ค้นหา (สั้นกว่า 2 ตัว = สั้นเกินไป) */
@@ -56,12 +58,28 @@ export function seatQueryKey(q: string | null | undefined): string {
   return seatNorm(seatClean(q))
 }
 
-/** ระดับความตรง: 1 = ตรงทั้งคำ · 2 = ขึ้นต้นด้วย · 3 = มีอยู่ในคำ (คีย์ ≥ 3 ตัว) · 0 = ไม่ตรง */
+// 11/12/2569 ผลตรวจระบบ: สระที่พิมพ์ได้ 2 แบบแต่หน้าตาเหมือนกันบนจอ → พับเป็นแบบเดียวก่อนเทียบ
+//   "เเ" (สระเอ 2 ตัว — พบบ่อยในรายชื่อที่พิมพ์มาจาก Excel) = "แ" ; "ํา" (นิคหิต + สระอา) = "ำ"
+// พับตอนเทียบเท่านั้น ทั้งคำค้นและคำของแขก — seatNorm / seatQueryKey / seatSearchWords ไม่เปลี่ยน (ต้องตรงกับ seat-norm-vectors.json)
+// กติกาเดียวกับ seat_fold ในฐานข้อมูล (supabase-fix-21-seating-search.sql) ; ใช้กับผลของ seatNorm (วรรณยุกต์ถูกตัดแล้ว: "ํ้า" → "ํา" → "ำ")
+// เขียนเป็นรหัสอักษร เพราะบนจอหน้าตาเหมือนกันทุกตัว
+const FOLD_EE_RE = /\u0e40\u0e40/g
+const FOLD_AM_RE = /\u0e4d\u0e32/g
+
+/** พับ "เเ" → "แ" และ "ํา" → "ำ" (พับซ้ำได้ผลเดิม) */
+export function seatFold(s: string | null | undefined): string {
+  return String(s ?? '').replace(FOLD_EE_RE, '\u0e41').replace(FOLD_AM_RE, '\u0e33')
+}
+
+/** ระดับความตรง: 1 = ตรงทั้งคำ · 2 = ขึ้นต้นด้วย · 3 = มีอยู่ในคำ (คีย์ ≥ 3 ตัว) · 0 = ไม่ตรง
+ *  11/12/2569 เทียบหลังพับ "เเ"/"ํา" ทั้งคีย์และคำ (seatFold) — ความยาวคีย์นับหลังพับ เหมือน seat_pub_search */
 export function matchTier(words: readonly string[], key: string): 0 | 1 | 2 | 3 {
-  if (!key || key.length < 2) return 0
-  if (words.includes(key)) return 1
-  if (words.some(w => w.startsWith(key))) return 2
-  if (key.length >= 3 && words.some(w => w.includes(key))) return 3
+  const k = seatFold(key)
+  if (k.length < 2) return 0
+  const ws = words.map(seatFold)
+  if (ws.includes(k)) return 1
+  if (ws.some(w => w.startsWith(k))) return 2
+  if (k.length >= 3 && ws.some(w => w.includes(k))) return 3
   return 0
 }
 

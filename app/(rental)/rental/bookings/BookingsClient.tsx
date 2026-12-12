@@ -15,8 +15,8 @@ import {
 import { num } from '@/lib/money'
 import { isMigrationMissing } from '@/lib/migration'
 import {
-  FIX05_MISSING_MSG, RENTAL_BOOKING_STATUSES, RENTAL_SOURCES, SOURCE_LABELS, STATUS_CHIP, formatPhone, rentalDays,
-  sizeLabel, statusLabel, type RentalBookingStatus, type RentalSource,
+  FIX05_MISSING_MSG, RENTAL_BOOKING_STATUSES, RENTAL_SOURCES, SOURCE_LABELS, STATUS_CHIP, depositShortfall, formatPhone,
+  rentalDays, sizeLabel, statusLabel, type RentalBookingStatus, type RentalSource,
 } from '@/lib/rental'
 import MigrationNotice from '@/components/pos/MigrationNotice'
 import { BOOKING_TABS, type BookingTab } from '@/components/rental/booking-form/bookingTabs'
@@ -439,7 +439,12 @@ export default function BookingsClient({
     if (r.due < -0.005) return { text: `รับเกิน ${baht(-r.due)}`, tone: 'amber' }
     if (!open) return null
     if ((r.status === 'pending' || r.status === 'confirmed') && r.deposit_required > 0.005 && !r.deposit_met) {
-      return { text: r.paid > 0.005 ? `มัดจำยังไม่ครบ (ค้าง ${baht(r.due)})` : 'ยังไม่ได้มัดจำ', tone: 'amber' }
+      // 11/12/2569 (fix-24): บอกยอดมัดจำที่ยังขาดจริง (เดิมแสดงยอดค้างทั้งหมดในวงเล็บ → ดูเหมือนมัดจำขาดเท่ายอดค้าง)
+      const short = depositShortfall(r)
+      if (r.paid <= 0.005) return { text: 'ยังไม่ได้มัดจำ', tone: 'amber' }
+      if (short > 0.005) {
+        return { text: `มัดจำยังขาด ${baht(short)}${r.due - short > 0.005 ? ` · ค้างทั้งหมด ${baht(r.due)}` : ''}`, tone: 'amber' }
+      }
     }
     if (r.due > 0.005) return { text: `ค้าง ${baht(r.due)}`, tone: r.status === 'picked_up' || r.status === 'returned' ? 'red' : 'amber' }
     if (r.grand_total > 0) return { text: 'ชำระครบ', tone: 'green' }

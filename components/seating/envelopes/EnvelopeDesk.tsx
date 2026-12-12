@@ -25,7 +25,10 @@ import AmountField from './AmountField'
 import GiverPicker, { useGiverIndex, type GiverValue } from './GiverPicker'
 import EditEnvelopeDialog from './EditEnvelopeDialog'
 import VoidEnvelopeDialog from './VoidEnvelopeDialog'
-import { EnvSeg, METHOD_OPTIONS, SIDE_OPTIONS, canEditEnvelope, readAmount, readLastSide, saveLastSide } from './envUi'
+import {
+  EnvSeg, METHOD_OPTIONS, SIDE_OPTIONS, canEditEnvelope, envFormIsPending, readAmount, readLastSide, saveLastSide,
+  type EnvPendingSave,
+} from './envUi'
 
 interface LastSaved { result: SeatEnvRecordResult; fromRetry: boolean }
 
@@ -40,6 +43,7 @@ export default function EnvelopeDesk({ book, compact = false }: { book: EnvBookS
   const wantFocusRef = useRef(false)
   const [focusTick, setFocusTick] = useState(0)
   const clientId = useRef(newUuid())
+  // client_id ของคำขอที่ไม่รู้ผล (รอดูจากข้อมูลที่อัปเดตมา)
   const pendingRef = useRef<string | null>(null)
   const busyRef = useRef(false)
   const [busy, setBusy] = useState(false)
@@ -65,18 +69,29 @@ export default function EnvelopeDesk({ book, compact = false }: { book: EnvBookS
   }, [])
 
   // ผลไม่แน่ชัดครั้งก่อน: ข้อมูลที่อัปเดตมามีซองของ client_id นั้น = บันทึกสำเร็จแล้ว
+  // 11/12/2569: ล้างฟอร์มเฉพาะเมื่อฟอร์มยังเป็นซองเดิม — กด "เปลี่ยน" แล้วพิมพ์ซองถัดไปอยู่ = เก็บที่พิมพ์ไว้ แค่บอกเลขของซองก่อน
+  //   กำลังส่งอยู่ (กดซ้ำด้วย client_id เดิม) = ให้ผลตอบกลับจัดการเอง
+  //   11/12/2569: เทียบฟอร์มกับ "ซองที่ฐานข้อมูลบันทึกไว้จริง" (hit) ไม่ใช่ซองที่กดส่งล่าสุด — client_id เดิมถูกใช้ซ้ำได้
+  //   (ไม่รู้ผล → ไปซองถัดไป → กดบันทึก → ไม่รู้ผลอีก) ฐานข้อมูลคืนแต่ซองแรกของ client_id นั้น → ซองที่พิมพ์อยู่ยังไม่ถูกบันทึก ห้ามล้าง
   useEffect(() => {
     const pending = pendingRef.current
-    if (!pending) return
+    if (!pending || busyRef.current) return
     const hit = book.envelopes.find(e => e.client_id === pending)
     if (!hit) return
     pendingRef.current = null
     clientId.current = newUuid()
-    setMsg(null)
     setLast({ result: { envelope: hit, already_saved: true, same_giver_nos: [], totals: null }, fromRetry: true })
-    resetForm(hit.side)
+    const saved: EnvPendingSave = {
+      cid: pending, partyId: hit.party_id, giverName: hit.party_id ? null : hit.giver_name, amount: hit.amount,
+    }
+    if (envFormIsPending(saved, giver, amountText)) {
+      setMsg(null)
+      resetForm(hit.side)
+    } else {
+      setMsg({ tone: 'warn', text: `ซองที่กดก่อนหน้านี้ (${hit.giver_name}) บันทึกแล้ว เลขที่ ${hit.no} — ข้อมูลในฟอร์มตอนนี้ยังไม่ถูกบันทึก ตรวจแล้วกดบันทึกซอง` })
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [book.envelopes])
+  }, [book.envelopes, busy])
 
   function resetForm(nextSide: SeatSide) {
     setGiver(null)
@@ -134,12 +149,14 @@ export default function EnvelopeDesk({ book, compact = false }: { book: EnvBookS
     }
     if (giver.party) p.party_id = giver.party.id
     else p.giver_name = giver.name.slice(0, ENV_LIMITS.giverMax)
+    // จำ client_id ที่ส่งไป (ผลไม่แน่ชัด → ข้อมูลอัปเดตมาแล้วเทียบซองที่บันทึกจริงกับฟอร์มตอนนั้น)
+    const sentCid = clientId.current
     try {
       const res = await seatRpc(sb, 'seat_env_record', { p_event_id: event.id, p })
       if (!res.ok) {
         if (res.answered) setMsg({ tone: 'err', text: seatErrorText(res.error) })
         else {
-          pendingRef.current = clientId.current
+          pendingRef.current = sentCid
           setMsg({ tone: 'warn', text: UNSURE_MSG })
           void book.sync()
         }
@@ -147,7 +164,7 @@ export default function EnvelopeDesk({ book, compact = false }: { book: EnvBookS
       }
       const r = parseEnvRecordResult(res.data)
       if (!r) {
-        pendingRef.current = clientId.current
+        pendingRef.current = sentCid
         setMsg({ tone: 'warn', text: UNSURE_MSG })
         void book.sync()
         return
@@ -226,6 +243,7 @@ export default function EnvelopeDesk({ book, compact = false }: { book: EnvBookS
             fromRetry={last.fromRetry}
             sameNos={last.result.same_giver_nos}
             canEdit={canEditEnvelope(book.view, lastEnv, lastCountAt) && !readOnly}
+            countLocked={!!lastCountAt && book.view !== 'manager'}
             onEdit={() => setEditId(lastEnv.id)}
             onVoid={() => setVoidId(lastEnv.id)}
           />
@@ -360,12 +378,14 @@ export default function EnvelopeDesk({ book, compact = false }: { book: EnvBookS
 }
 
 function LastPanel({
-  env, fromRetry, sameNos, canEdit, onEdit, onVoid,
+  env, fromRetry, sameNos, canEdit, countLocked, onEdit, onVoid,
 }: {
   env: SeatEnvelope
   fromRetry: boolean
   sameNos: readonly number[]
   canEdit: boolean
+  /** นับเงินปิดยอดแล้ว + ไม่ใช่ผู้จัดการ = พนักงานแก้/ยกเลิกซองเองไม่ได้ */
+  countLocked: boolean
   onEdit(): void
   onVoid(): void
 }) {
@@ -378,10 +398,16 @@ function LastPanel({
         {[env.giver_name, SIDE_LABEL[env.side], envBaht(env.amount), ENV_METHOD_LABEL[env.method]].join(' · ')}
       </p>
       {fromRetry && <p className="text-sm text-gray-700">บันทึกไว้แล้วจากการกดครั้งก่อน — ค่าที่เห็นคือค่าที่บันทึกจริง</p>}
-      {sameNos.length > 0 && (
+      {/* 11/12/2569: ไม่มีปุ่มยกเลิก (นับเงินปิดยอดแล้ว/ไม่มีสิทธิ์) = บอกให้แจ้งผู้จัดการ ไม่ชี้ไปที่ปุ่มที่ไม่มี */}
+      {sameNos.length > 0 && !env.voided && (
         <p className="alert-warn text-left">
           <AlertTriangle {...ICON_SM} />
-          <span>ชื่อนี้มีซองเลขที่ {sameNos.join(', ')} อยู่แล้ว — ถ้าบันทึกซ้ำโดยไม่ตั้งใจ กด “ยกเลิกซองนี้”</span>
+          <span>
+            ชื่อนี้มีซองเลขที่ {sameNos.join(', ')} อยู่แล้ว — ถ้าบันทึกซ้ำโดยไม่ตั้งใจ{' '}
+            {canEdit
+              ? 'กด “ยกเลิกซองนี้”'
+              : `แจ้งผู้จัดการให้ยกเลิกซองเลขที่ ${env.no}${countLocked ? ' (นับเงินปิดยอดแล้ว พนักงานยกเลิกเองไม่ได้)' : ''}`}
+          </span>
         </p>
       )}
       {canEdit && (

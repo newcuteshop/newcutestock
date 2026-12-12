@@ -13,6 +13,7 @@ import { SwitchRow, namesPreview } from './partyBits'
 import { intIn } from './guestRpc'
 import type { AssignMove, AssignOutcome } from './useAssign'
 import { withSuggestedChairs } from './chairMoves'
+import { seatEligible } from './guestUx'
 import { hasSeatNumbers } from '@/lib/seatingChairs'
 
 /** ตัวอย่างผลการจัด: โต๊ะ → ชื่อแขก + ที่นั่งหลังจัด ; จัดไม่ลง = รายชื่อ */
@@ -77,7 +78,8 @@ export default function AutoSeatDialog({
     const tablesAll = plannableTables(doc, special)
     const headIds = new Set(doc.items.filter(i => i.type === 'table' && isSpecialTable(i)).map(i => i.id))
     const todo = parties.filter(p => {
-      if (p.needs_review || p.rsvp === 'no') return false
+      // 11/12/2569 รอตรวจ/ตอบไม่มา ไม่จัด — ยกเว้นเช็คอินแล้ว (มาแล้วนั่งจริง)
+      if (!seatEligible(p)) return false
       if (scope === 'unassigned') return !p.table_id
       // ทั้งหมด: ไม่ย้ายคนที่นั่งโต๊ะบ่าวสาว/โต๊ะพิเศษอยู่แล้ว (ยกเว้นเลือกให้ใช้โต๊ะพิเศษ)
       return special || !p.table_id || !headIds.has(p.table_id)

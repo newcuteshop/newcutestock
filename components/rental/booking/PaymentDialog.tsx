@@ -14,7 +14,7 @@ import { parseMoneyInput, round2 } from '@/lib/money'
 import { newUuid } from '@/lib/products'
 import { promptPayPayload } from '@/lib/promptpay'
 import {
-  MAX_RENTAL_MONEY, METHOD_LABELS, PAYMENT_KIND_LABELS, RENTAL_CASH_METHODS, parseAddPaymentResult,
+  MAX_RENTAL_MONEY, METHOD_LABELS, PAYMENT_KIND_LABELS, RENTAL_CASH_METHODS, isEndedBooking, parseAddPaymentResult, shownDue,
   type RentalBooking, type RentalCashMethod, type RentalPayment, type RentalPaymentKind, type RentalSettings,
 } from '@/lib/rental'
 import QrImage from '@/components/rental/QrImage'
@@ -438,17 +438,21 @@ function Line({ label, value, mono = false }: { label: string; value: string; mo
 /** สรุปยอดเงินย่อของการจอง (บนสุดของป็อปอัปเงิน) */
 export function MoneyMini({ booking }: { booking: RentalBooking }) {
   const m = booking.money
+  // 11/12/2569 (fix-24): ยกเลิก / หมดเวลา / ไม่มารับ = รับชำระเพิ่มไม่ได้ → ไม่ขึ้น "ค้างชำระ" (รับเกินยังแสดงตามจริง)
+  const ended = isEndedBooking(booking.status)
+  const due = shownDue(booking.status, m.due)
+  const tone = due > 0.005 ? 'text-red-700' : due < -0.005 ? 'text-amber-800' : ended ? 'text-gray-700' : 'text-green-800'
   return (
     <dl className="panel grid grid-cols-2 gap-x-4 gap-y-1.5 px-3.5 py-3 text-sm">
       <dt className="text-gray-600">ยอดรวม</dt>
       <dd className="text-right money text-gray-900">{baht(m.grand_total)}</dd>
       <dt className="text-gray-600">ชำระแล้ว</dt>
       <dd className="text-right money text-gray-900">{baht(m.paid)}</dd>
-      <dt className={clsx('font-medium', m.due > 0.005 ? 'text-red-700' : m.due < -0.005 ? 'text-amber-800' : 'text-green-800')}>
-        {m.due > 0.005 ? 'ค้างชำระ' : m.due < -0.005 ? 'รับเกิน (ต้องคืน)' : 'ชำระครบ'}
+      <dt className={clsx('font-medium', tone)}>
+        {due > 0.005 ? 'ค้างชำระ' : due < -0.005 ? 'รับเกิน (ต้องคืน)' : ended ? 'ไม่มียอดค้างชำระ (การจองจบแล้ว)' : 'ชำระครบ'}
       </dt>
-      <dd className={clsx('text-right money', m.due > 0.005 ? 'text-red-700' : m.due < -0.005 ? 'text-amber-800' : 'text-green-800')}>
-        {baht(Math.abs(m.due))}
+      <dd className={clsx('text-right money', tone)}>
+        {baht(Math.abs(due))}
       </dd>
       {(m.security_required > 0 || m.security_held > 0) && (
         <>

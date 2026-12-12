@@ -15,7 +15,7 @@ import { round2, sumBy } from '@/lib/money'
 import { isMigrationMissing } from '@/lib/migration'
 import {
   CHARGE_KIND_LABELS, FIX06_MISSING_MSG, METHOD_LABELS, parseReport, RENTAL_CASH_METHODS, RENTAL_CHARGE_KINDS,
-  RENTAL_SOURCES, SOURCE_LABELS, type RentalReport,
+  RENTAL_SOURCES, SOURCE_LABELS, rentRevenueLabel, type RentalReport,
 } from '@/lib/rental'
 import MigrationNotice from '@/components/pos/MigrationNotice'
 import IncomeChart, { type IncomeBucket } from '@/components/rental/money/IncomeChart'
@@ -271,6 +271,9 @@ export default function ReportsClient({
   )
   const dayCount = daysBetweenKeys(viewRange.from, viewRange.to) + 1
   const monthly = dayCount > DAILY_MAX
+  // 11/12/2569 (fix-24): รายได้ค่าเช่ารายชุดหลังหักส่วนลด (มีช่องยอดก่อนหัก) ; ฐานข้อมูลยังไม่รัน fix-24 = ยอดตามราคาชุด → ป้ายบอกตามจริง
+  const revNet = !!view && view.items.some(it => it.rent_revenue_gross !== null)
+  const revLabel = rentRevenueLabel(revNet)
 
   const totals = useMemo(() => {
     if (!view) return null
@@ -576,6 +579,12 @@ export default function ReportsClient({
               </h2>
               {view.items.length > 0 && <span className="chip tabular-nums">{fmtCount(view.items.length)} แบบ</span>}
             </div>
+            {view.items.length > 0 && (
+              <p className="border-b border-gray-150 px-4 py-2 text-xs text-gray-500">
+                {revLabel} ของการจองที่รับชุดในช่วงนี้
+                {revNet ? ' — ส่วนลดของการจองเฉลี่ยตามค่าเช่าแต่ละชุด' : ' — ยอดรับจริงดูที่ส่วนรายรับด้านบน'}
+              </p>
+            )}
             {view.items.length === 0 ? (
               <div className="empty-state">
                 <span className="icon-bubble icon-bubble-lg"><Shirt size={28} strokeWidth={1.75} aria-hidden="true" /></span>
@@ -611,7 +620,7 @@ export default function ReportsClient({
                         <th>ชุด</th>
                         <th className="text-right">ครั้งที่เช่า</th>
                         <th className="text-right">วันที่ถูกเช่า</th>
-                        <th className="text-right">รายได้ค่าเช่า</th>
+                        <th className="text-right">{revLabel}</th>
                         <th className="w-48">อัตราการใช้งาน</th>
                       </tr>
                     </thead>
@@ -625,7 +634,12 @@ export default function ReportsClient({
                           </td>
                           <td className="text-right tabular-nums">{fmtCount(it.bookings)}</td>
                           <td className="text-right tabular-nums">{fmtCount(it.days_rented)}</td>
-                          <td className="text-right font-semibold tabular-nums whitespace-nowrap">{baht(it.rent_revenue)}</td>
+                          <td className="text-right font-semibold tabular-nums whitespace-nowrap">
+                            {baht(it.rent_revenue)}
+                            {it.rent_revenue_gross !== null && it.rent_revenue_gross - it.rent_revenue >= 0.005 && (
+                              <span className="block text-xs font-normal text-gray-500">ก่อนหักส่วนลด {baht(it.rent_revenue_gross)}</span>
+                            )}
+                          </td>
                           <td>
                             <div className="flex items-center gap-2">
                               <span className="w-12 shrink-0 text-right text-xs tabular-nums text-gray-700">{it.utilization_pct.toFixed(0)}%</span>

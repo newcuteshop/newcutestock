@@ -17,7 +17,7 @@ import {
 } from '@/lib/rental'
 import RentalImage from '@/components/rental/RentalImage'
 import DialogShell, { DialogMessage } from './DialogShell'
-import { runBookingWrite, statusAtLeast, todayKeySafe } from './rpc'
+import { earliestReturnKey, runBookingWrite, statusAtLeast, todayKeySafe } from './rpc'
 
 type LineState = { condition: RentalCondition; note: string; ready: boolean; fee: string }
 
@@ -55,7 +55,9 @@ export default function ReturnItemsDialog({
   const today = todayKeySafe()
   const lines = useMemo(() => booking.lines.filter(l => l.status === 'picked_up'), [booking.lines])
 
-  const [returnedOn, setReturnedOn] = useState(() => (today && today >= booking.pickup_date ? today : booking.pickup_date))
+  // 11/12/2569 (fix-24): วันคืนเร็วสุด = วันที่รับชุดจริง (รับก่อนวันนัด) — เดิมใช้วันนัดรับ ทำให้คืนก่อนวันนัดเดิมไม่ได้
+  const minReturn = earliestReturnKey(booking)
+  const [returnedOn, setReturnedOn] = useState(() => (today && today >= minReturn ? today : minReturn))
   const [state, setState] = useState<Record<string, LineState>>(() => {
     const init: Record<string, LineState> = {}
     for (const l of lines) init[l.id] = { condition: 'ok', note: '', ready: false, fee: '' }
@@ -70,7 +72,7 @@ export default function ReturnItemsDialog({
   const busyRef = useRef(false)
   const [error, setError] = useState<{ text: string; tone: 'err' | 'warn' } | null>(null)
 
-  const dateValid = isDayKey(returnedOn) && returnedOn >= booking.pickup_date && (!today || returnedOn <= today)
+  const dateValid = isDayKey(returnedOn) && returnedOn >= minReturn && (!today || returnedOn <= today)
   const lateDays = dateValid ? Math.max(0, daysBetweenKeys(booking.return_date, returnedOn)) : 0
 
   // อัตราค่าปรับต่อวัน: ใช้อัตราจากเซิร์ฟเวอร์ถ้ามี (คำนวณแบบเดียวกับ rental_late_info) ไม่งั้นคิดจากตั้งค่าร้าน
@@ -208,7 +210,7 @@ export default function ReturnItemsDialog({
             type="date"
             className="input"
             value={returnedOn}
-            min={booking.pickup_date}
+            min={minReturn}
             max={today || undefined}
             disabled={busy}
             aria-invalid={!dateValid}
@@ -217,7 +219,7 @@ export default function ReturnItemsDialog({
           <p className={clsx('field-hint', !dateValid && 'text-red-700 font-medium')}>
             {dateValid
               ? `คืน ${formatThaiDate(returnedOn)} · กำหนดคืน ${formatThaiDate(booking.return_date)} · ${lateDays > 0 ? `ช้า ${lateDays} วัน` : 'ไม่ช้า'}`
-              : `เลือกวันระหว่าง ${formatThaiDate(booking.pickup_date)} ถึงวันนี้`}
+              : `เลือกวันระหว่าง ${formatThaiDate(minReturn)} ถึงวันนี้`}
           </p>
         </div>
         <div>

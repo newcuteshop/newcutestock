@@ -13,6 +13,7 @@ import { parseMoneyInput, round2 } from '@/lib/money'
 import { INSTALLMENT_STATUS_CHIP, INSTALLMENT_STATUS_LABELS, MAX_WED_MONEY, type WedBooking } from '@/lib/wedding'
 import DialogShell, { DialogMessage } from '@/components/rental/booking/DialogShell'
 import { EPS, runWedWrite } from './rpc'
+import { installmentDeferred } from '../docs/docKinds'
 
 const MAX_ROWS = 12
 const MAX_LABEL = 60
@@ -197,7 +198,12 @@ export default function InstallmentsDialog({
               <div className="flex items-center justify-between gap-2">
                 <p className="text-sm font-semibold text-gray-900">งวดที่ {i + 1}</p>
                 <div className="flex items-center gap-1.5">
-                  {cur && <span className={INSTALLMENT_STATUS_CHIP[cur.status]}>{INSTALLMENT_STATUS_LABELS[cur.status]}</span>}
+                  {/* 11/12/2569 งานเลื่อน: งวดที่ผูกกับวันงานเดิม = รอวันงานใหม่ (ไม่ใช่ "ยังไม่ถึงกำหนด" ของวันที่ผ่านไปแล้ว) */}
+                  {cur && (
+                    <span className={INSTALLMENT_STATUS_CHIP[cur.status]}>
+                      {installmentDeferred(booking.status, cur) && cur.status === 'upcoming' ? 'รอวันงานใหม่' : INSTALLMENT_STATUS_LABELS[cur.status]}
+                    </span>
+                  )}
                   <button
                     type="button"
                     className="btn-icon btn-icon-plain"

@@ -2,6 +2,8 @@
 // แก้ข้อมูลงาน (seat_update_event) — 4 แท็บ: ข้อมูลงาน / หน้าแขก / ตอบรับ / กำหนดการ
 // - ส่ง updated_at ที่โหลดมา (เครื่องอื่นแก้ก่อน = ถูกปฏิเสธ ไม่เขียนทับ) → ปุ่ม "โหลดข้อมูลล่าสุด"
 // - ไม่รู้ผล → อ่านงานล่าสุดมาเทียบทุกช่องก่อนตัดสิน (saveRecord) ; ห้ามบอก "บันทึกแล้ว" ถ้าเซิร์ฟเวอร์ยังไม่ยืนยัน
+// 11/12/2569 แก้ก่อนงานจริง (ผลตรวจบัค): เดิมส่ง updated_at ล่าสุดของ store (รอบดึงข้อมูลอัปเดตให้ระหว่างเปิดหน้าต่าง) + ค่าทุกช่องจากตอนเปิด
+//   = เขียนทับที่เครื่องอื่นแก้แบบเงียบ → จำ updated_at + ฟอร์มตอนเปิดหน้าต่างไว้ ส่ง updated_at ตอนเปิด + เฉพาะช่องที่แก้
 import { useMemo, useRef, useState } from 'react'
 import { ArrowDown, ArrowUp, CalendarDays, Globe, ListChecks, Loader2, Plus, RefreshCw, Save, Trash2, Users } from 'lucide-react'
 import clsx from 'clsx'
@@ -35,7 +37,7 @@ interface Form {
 
 let rowKey = 1
 
-function formOf(e: SeatEvent): Form {
+export function formOf(e: SeatEvent): Form {
   const s = (v: string | null) => v ?? ''
   return {
     name1: e.name1, name2: e.name2, name1_en: s(e.name1_en), name2_en: s(e.name2_en),
@@ -70,7 +72,7 @@ function validate(f: Form): string | null {
   return null
 }
 
-function payloadOf(e: SeatEvent, f: Form): Record<string, unknown> {
+function payloadOf(e: Pick<SeatEvent, 'id' | 'updated_at'>, f: Form): Record<string, unknown> {
   const schedule: SeatScheduleRow[] = f.schedule.map(r => ({ time: r.time, label: r.label.trim().slice(0, 80), label_en: nz(r.label_en) }))
   return {
     id: e.id, updated_at: e.updated_at,
@@ -84,6 +86,20 @@ function payloadOf(e: SeatEvent, f: Form): Record<string, unknown> {
     rsvp_enabled: f.rsvp_enabled, rsvp_open_enabled: f.rsvp_open_enabled, rsvp_deadline: nz(f.rsvp_deadline),
     rsvp_allow_more: f.rsvp_allow_more, schedule,
   }
+}
+
+/** 11/12/2569 ส่ง updated_at ตอนเปิดหน้าต่าง + เฉพาะช่องที่แก้จากตอนเปิด (เทียบค่าที่จะส่งจริง)
+ *  เครื่องอื่นบันทึกหลังเปิดหน้าต่าง = ถูกปฏิเสธ ("ถูกแก้ไขจากเครื่องอื่น") ไม่เขียนทับเงียบ ; ช่องที่ไม่ได้แก้ไม่ถูกส่ง */
+export function changedPayload(opened: { id: string; updated_at: string; form: Form }, f: Form): Record<string, unknown> {
+  const stamp = { id: opened.id, updated_at: opened.updated_at }
+  const now = payloadOf(stamp, f)
+  const before = payloadOf(stamp, opened.form)
+  const out: Record<string, unknown> = { ...stamp }
+  for (const k of Object.keys(now)) {
+    if (k === 'id' || k === 'updated_at') continue
+    if (JSON.stringify(now[k] ?? null) !== JSON.stringify(before[k] ?? null)) out[k] = now[k]
+  }
+  return out
 }
 
 /** งานล่าสุดตรงกับที่ส่งไปทุกช่องไหม (ใช้ตอนไม่รู้ผล) */
@@ -103,6 +119,8 @@ export default function EventInfoDialog({ onClose, onSaved }: { onClose(): void;
   const sb = useMemo(() => createClient(), [])
   const event = store.event as SeatEvent
   const [form, setForm] = useState<Form>(() => formOf(event))
+  // 11/12/2569: ภาพตอนเปิดหน้าต่าง (store.event เปลี่ยนตามรอบดึงข้อมูลได้ระหว่างเปิด — ห้ามใช้ updated_at ของมันตอนบันทึก)
+  const [opened] = useState(() => ({ id: event.id, updated_at: event.updated_at, form: formOf(event) }))
   const [tab, setTab] = useState<InfoTab>('info')
   const busyRef = useRef(false)
   const unsureRef = useRef(false)
@@ -112,6 +130,13 @@ export default function EventInfoDialog({ onClose, onSaved }: { onClose(): void;
 
   async function save() {
     if (busyRef.current) return
+    // 11/12/2569: updated_at ตอนเปิด + เฉพาะช่องที่แก้ ; ไม่ได้แก้อะไร = ปิดเลย
+    const payload = changedPayload(opened, form)
+    if (Object.keys(payload).length <= 2) {
+      if (unsureRef.current) setMsg({ tone: 'warn', text: 'ไม่แน่ใจว่าการกดบันทึกครั้งก่อนสำเร็จหรือยัง — ปิดแล้วเปิดหน้าต่างนี้ใหม่เพื่อดูข้อมูลล่าสุด' })
+      else onClose()
+      return
+    }
     const err = validate(form)
     if (err) {
       setMsg({ tone: 'err', text: err })
@@ -120,12 +145,11 @@ export default function EventInfoDialog({ onClose, onSaved }: { onClose(): void;
     busyRef.current = true
     setBusy(true)
     setMsg(null)
-    const payload = payloadOf(event, form)
     try {
       const out = await saveRecord<SeatEvent>({
         sb, fn: 'seat_update_event', args: { p: payload }, parse: parseSeatEvent, wasUnsure: unsureRef.current,
         reload: async () => {
-          const r = await seatRpc(sb, 'seat_get_event', { p_id: event.id })
+          const r = await seatRpc(sb, 'seat_get_event', { p_id: opened.id })
           return r.ok ? parseSeatBundle(r.data)?.event ?? null : null
         },
         matches: fresh => matches(fresh, payload),

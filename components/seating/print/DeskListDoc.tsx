@@ -4,7 +4,7 @@ import { SIDE_LABEL, coupleTitle, type SeatEvent, type SeatParty } from '@/lib/s
 import { formatThaiDateTime, formatThaiDayLong } from '@/lib/format'
 import { expectedCounts, partyFlags } from '@/components/seating/onsite/onsiteModel'
 import { DocHead, SeatDocFrame } from './SeatDocKit'
-import { SIDE_FILTER_LABEL, byFile, partySeatText, type SideFilter, type TableInfo } from './printModel'
+import { SIDE_FILTER_LABEL, byFile, partySeatText, printCode, type SideFilter, type TableInfo } from './printModel'
 
 export default function DeskListDoc({
   event, parties, tables, groupNames, side, printedAt,
@@ -16,7 +16,8 @@ export default function DeskListDoc({
   side: SideFilter
   printedAt: Date
 }) {
-  const code = new Map(tables.map(t => [t.table.id, t.code]))
+  // 11/12/2569 โต๊ะไม่มีเลข/ชื่อ = "โต๊ะยาว 18 ที่ (ไม่มีเลข)" (printCode — เดิมช่องโต๊ะขึ้นแค่ "· 1–2")
+  const code = new Map(tables.map(t => [t.table.id, printCode(t)]))
   const tableOf = new Map(tables.map(t => [t.table.id, t.table]))
   const list = parties.slice().sort(byFile)
   return (

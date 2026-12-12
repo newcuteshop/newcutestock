@@ -4,7 +4,7 @@ import { Fragment } from 'react'
 import { coupleTitle, type SeatEvent, type SeatParty } from '@/lib/seating'
 import { formatThaiDayLong } from '@/lib/format'
 import { DocHead, SeatDocFrame, u, type PaperSize } from './SeatDocKit'
-import { SIDE_FILTER_LABEL, bySeatThenName, byThaiName, letterOf, partySeatText, type SideFilter, type TableInfo } from './printModel'
+import { SIDE_FILTER_LABEL, bySeatThenName, byThaiName, letterOf, partySeatText, printCode, tableWord, type SideFilter, type TableInfo } from './printModel'
 
 export type BoardSize = 'S' | 'M' | 'L'
 const FONT: Record<BoardSize, number> = { S: 3.4, M: 4.2, L: 5.4 }
@@ -21,7 +21,8 @@ export default function BoardDoc({
   side: SideFilter
   byTable: boolean
 }) {
-  const code = new Map(tables.map(t => [t.table.id, t.code]))
+  // 11/12/2569 โต๊ะไม่มีเลข/ชื่อ = "โต๊ะยาว 18 ที่ (ไม่มีเลข)" (printCode — เดิมช่องโต๊ะว่าง แขกไม่รู้ว่าโต๊ะไหน)
+  const code = new Map(tables.map(t => [t.table.id, printCode(t)]))
   const tableOf = new Map(tables.map(t => [t.table.id, t.table]))
   const seatOf = (p: SeatParty) => partySeatText(tableOf.get(p.table_id ?? ''), p, event.kids_take_seat)
   const list = parties.filter(p => p.table_id && code.has(p.table_id)).slice().sort(byThaiName)
@@ -32,7 +33,7 @@ export default function BoardDoc({
   const row = (p: SeatParty, showCode: boolean) => (
     <li key={p.id} style={{ display: 'flex', alignItems: 'baseline', gap: u(2), padding: `${u(0.6)} 0`, borderBottom: `${u(0.2)} dotted #999999`, breakInside: 'avoid' }}>
       <span style={{ flex: '1 1 auto', minWidth: 0 }}>{nameOf(p)}</span>
-      {showCode && <b style={{ flex: 'none', fontWeight: 800 }}>{code.get(p.table_id ?? '') ?? ''}{seatOf(p) ? ` · ${seatOf(p)}` : ''}</b>}
+      {showCode && <b style={{ flex: 'none', maxWidth: '60%', textAlign: 'right', fontWeight: 800 }}>{code.get(p.table_id ?? '') ?? ''}{seatOf(p) ? ` · ${seatOf(p)}` : ''}</b>}
       {!showCode && seatOf(p) && <b style={{ flex: 'none', fontWeight: 800 }}>ที่ {seatOf(p)}</b>}
     </li>
   )
@@ -47,7 +48,7 @@ export default function BoardDoc({
         {groups.map(g => (
           <section key={g.t.table.id} style={{ breakInside: 'avoid', marginBottom: u(3) }}>
             <h2 style={{ fontSize: u(fs * 1.35), fontWeight: 800, color: 'rgb(var(--c-brand-800))', borderBottom: `${u(0.5)} solid rgb(var(--c-brand-500))` }}>
-              โต๊ะ {g.t.code}{g.t.table.name ? ` · ${g.t.title}` : ''}
+              {tableWord(printCode(g.t))}{g.t.table.name ? ` · ${g.t.title}` : ''}
             </h2>
             <ul>{g.ps.map(p => row(p, false))}</ul>
           </section>

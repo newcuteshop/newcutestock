@@ -6,8 +6,8 @@ import { createClient } from '@/lib/supabase/client'
 import BarcodeScanner, { type ScanFeedback } from '@/components/BarcodeScanner'
 import ConfirmDialog from '@/components/integrations/ConfirmDialog'
 import { baht, formatThaiDateTime, productLabel, thaiError, variantText } from '@/lib/format'
-import { codeCandidates, findByCode, normalizeScannedCode } from '@/lib/barcode'
-import { newUuid, sizeRank } from '@/lib/products'
+import { codeCandidates, normalizeScannedCode } from '@/lib/barcode'
+import { findByCodeOpenFirst, isClosedForSale, newUuid, openFirst, showInNotCounted, sizeRank } from '@/lib/products'
 import { FIX04_MISSING_MSG, isMigrationMissing } from '@/lib/migration'
 import {
   computeCountTotals, countLineBlocksApply, countLineProblem, parseSetCountItemResult, parseStockCount, recalcCountItem,
@@ -20,7 +20,7 @@ import {
 } from 'lucide-react'
 import { ICON, ICON_SM } from '@/components/theme/icons'
 
-/** สินค้าที่นับได้ (page.tsx ดึงจากตาราง products: เปิดขาย + ไม่ใช่ไซส์ที่เลิกใช้) */
+/** สินค้าที่นับได้ (page.tsx ดึงจากตาราง products: ไม่ใช่ไซส์ที่เลิกใช้ — รวมที่ปิดขายตั้งแต่ 11/12/2569) */
 export interface CountProduct {
   id: string
   group_id: string | null
@@ -31,7 +31,8 @@ export interface CountProduct {
   color: string | null
   category_id: string | null
   stock_qty: number
-  cost_price: number
+  cost_price: number   // 0 เมื่อผู้ใช้ไม่มีสิทธิ์ดูราคาทุน (page.tsx ไม่ดึงมา)
+  is_active: boolean   // false = ปิดขาย (ยังนับได้ — สต๊อกที่ค้างนับให้เป็น 0 ได้)
 }
 
 type CountMeta = Omit<StockCount, 'items' | 'totals' | 'already_applied'>
@@ -188,6 +189,7 @@ function infoFromItem(it: StockCountItem): CountProduct {
     category_id: it.category_id,
     stock_qty: it.current_qty,
     cost_price: it.cost_price,
+    is_active: it.is_active,
   }
 }
 
@@ -201,7 +203,7 @@ function itemFromInfo(p: CountProduct): StockCountItem {
     size: p.size,
     color: p.color,
     category_id: p.category_id,
-    is_active: true,
+    is_active: p.is_active, // 11/12/2569: เดิมใส่ true ตายตัว — สินค้าที่ปิดขายก็นับได้แล้ว
     is_archived: false,
     recount_needed: false,
     cost_price: p.cost_price,
@@ -310,6 +312,7 @@ interface RowEntry {
   barcode: string | null
   item: StockCountItem | null
   stock: number // สต๊อกในระบบที่แสดง (รอบเปิด: ตอนนี้ / ปรับแล้ว: ก่อนปรับ)
+  closed: boolean // ปิดขาย (ไม่ใช่ไซส์ที่เลิกใช้ — อันนั้นมีข้อความของมันเอง) → ป้าย "ปิดขาย"
 }
 
 export default function CountClient({ initialCount, products, showCost, loadedAt }: {
@@ -751,14 +754,16 @@ export default function CountClient({ initialCount, products, showCost, loadedAt
     if (enqueue(pid, 'set', null)) setAnnounce(`เอา ${labelOf(pid)} ออกจากรายการนับแล้ว`)
   }
 
-  // ===== สินค้าที่สแกน/ค้นหาได้ = สินค้าที่เปิดขาย + สินค้าที่อยู่ในรอบนับแล้ว (อาจถูกปิดขายไปทีหลัง) =====
+  // ===== สินค้าที่สแกน/ค้นหาได้ = สินค้าทั้งหมดที่ไม่ใช่ไซส์ที่เลิกใช้ (รวมที่ปิดขาย) + สินค้าที่อยู่ในรอบนับแล้ว =====
+  // 11/12/2569: ที่เปิดขายขึ้นก่อน (openFirst) — รหัสซ้ำกันจากระบบเดิม สแกนแล้วได้ตัวที่เปิดขาย
+  //   (สแกน/Enter ใช้ findByCodeOpenFirst: บาร์โค้ดของตัวที่ปิดขายจะไม่ชนะ SKU ของตัวที่เปิดขาย)
   const scanPool = useMemo<CountProduct[]>(() => {
     const ids = new Set(products.map(p => p.id))
     const extra: CountProduct[] = []
     for (let i = 0; i < view.items.length; i++) {
       if (!ids.has(view.items[i].product_id)) extra.push(infoFromItem(view.items[i]))
     }
-    return extra.length > 0 ? products.concat(extra) : products
+    return openFirst(extra.length > 0 ? products.concat(extra) : products)
   }, [products, view.items])
 
   const sortedProducts = useMemo(() => products.slice().sort(compareByProduct), [products])
@@ -777,7 +782,7 @@ export default function CountClient({ initialCount, products, showCost, loadedAt
     const raw = search.trim()
     if (!raw || !isOpen) return
     // เครื่องสแกน USB พิมพ์รหัสแล้วกด Enter → รหัสตรงเป๊ะ (หรือเจอรายการเดียว) = นับเพิ่ม 1
-    const target = findByCode(scanPool, raw) ?? (searchMatches.length === 1 ? searchMatches[0] : null)
+    const target = findByCodeOpenFirst(scanPool, raw) ?? (searchMatches.length === 1 ? searchMatches[0] : null)
     const archived = target ? archivedLabel(target.id) : null
     if (archived) {
       setSearchMsg(`"${archived}" ${ARCHIVED_MSG}`)
@@ -806,7 +811,7 @@ export default function CountClient({ initialCount, products, showCost, loadedAt
 
   function handleScan(code: string): ScanFeedback {
     if (store().closed) return { ok: false, message: 'รอบนับนี้ปิดไปแล้ว' }
-    const p = findByCode(scanPool, code)
+    const p = findByCodeOpenFirst(scanPool, code)
     if (!p) return { ok: false, message: `ไม่พบสินค้า: ${code}` }
     const archived = archivedLabel(p.id)
     if (archived) return { ok: false, message: `"${archived}" ${ARCHIVED_MSG}` }
@@ -822,8 +827,10 @@ export default function CountClient({ initialCount, products, showCost, loadedAt
   // ===== รายการตามแท็บ =====
   const countedIds = useMemo(() => new Set(view.items.map(it => it.product_id)), [view.items])
   const scopeId = meta.category_id
+  // 11/12/2569: สินค้าที่ปิดขายขึ้นในรายการ "ยังไม่นับ" เฉพาะตัวที่ยังมีสต๊อกในระบบ (ต้องนับให้ตรง/เป็น 0)
+  //   ตัวที่ปิดขายและสต๊อก 0 ไม่ขึ้น (ไม่รกรายการ) แต่ยังสแกน/ค้นหานับได้
   const notCounted = useMemo(
-    () => sortedProducts.filter(p => (!scopeId || p.category_id === scopeId) && !countedIds.has(p.id)),
+    () => sortedProducts.filter(p => (!scopeId || p.category_id === scopeId) && !countedIds.has(p.id) && showInNotCounted(p)),
     [sortedProducts, scopeId, countedIds],
   )
   const diffItems = useMemo(() => view.items.filter(it => it.diff !== 0), [view.items])
@@ -864,6 +871,7 @@ export default function CountClient({ initialCount, products, showCost, loadedAt
     if (activeTab === 'pending') {
       return tabLists.pending.map(p => ({
         pid: p.id, name: p.name, variant: variantText(p), sku: p.sku, barcode: p.barcode, item: null, stock: p.stock_qty,
+        closed: isClosedForSale(p),
       }))
     }
     const list = activeTab === 'diff' ? tabLists.diff : activeTab === 'fix' ? tabLists.fix : tabLists.counted
@@ -875,8 +883,10 @@ export default function CountClient({ initialCount, products, showCost, loadedAt
       barcode: it.barcode,
       item: it,
       stock: meta.status === 'applied' ? it.applied_before ?? it.current_qty : it.current_qty,
+      // ป้ายเฉพาะรอบที่ยังเปิด (รอบที่ปรับ/ยกเลิกแล้วเป็นประวัติ ไม่บอกสถานะขายของวันนี้)
+      closed: isOpen && !it.is_archived && isClosedForSale(it),
     }))
-  }, [activeTab, tabLists, meta.status])
+  }, [activeTab, tabLists, meta.status, isOpen])
 
   const listKey = `${activeTab}|${q}`
   const limit = limitState.key === listKey ? limitState.n : PAGE_ROWS
@@ -1197,6 +1207,9 @@ export default function CountClient({ initialCount, products, showCost, loadedAt
                     <p className="font-semibold text-gray-900 break-words">{productLabel(lastInfo)}</p>
                     <p className="text-xs text-gray-500 break-all">SKU {lastInfo.sku}{lastInfo.barcode ? ` · ${lastInfo.barcode}` : ''}</p>
                     {lastOutOfScope && <span className="chip-outline mt-1">นอกหมวดของรอบนี้</span>}
+                    {isClosedForSale(lastInfo) && !(lastItem && lastItem.is_archived) && (
+                      <span className={`chip-outline mt-1 text-amber-800${lastOutOfScope ? ' ml-1.5' : ''}`}>ปิดขาย</span>
+                    )}
                   </div>
                   <div className="text-right shrink-0">
                     <p className="text-xs text-gray-500">นับได้</p>
@@ -1369,6 +1382,7 @@ export default function CountClient({ initialCount, products, showCost, loadedAt
                         <p className="text-sm font-medium text-gray-900 break-words">
                           {r.name}
                           {r.variant && <span className="font-normal text-gray-600"> · {r.variant}</span>}
+                          {r.closed && <span className="chip-outline ml-1.5 align-middle text-amber-800">ปิดขาย</span>}
                         </p>
                         <p className="text-xs text-gray-500 break-all">SKU {r.sku}{r.barcode ? ` · ${r.barcode}` : ''}</p>
                         <p className="md:hidden mt-0.5 text-xs text-gray-600 tabular-nums">

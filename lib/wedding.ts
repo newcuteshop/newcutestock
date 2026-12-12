@@ -1330,6 +1330,11 @@ export interface WedNextDue {
   due_date: string | null
   amount: number       // ยอดที่ยังค้างของงวดนั้น (ไม่เกินยอดค้างทั้งงาน)
   overdue: boolean
+  /**
+   * งานที่เลื่อน: งวดนี้ผูกกับวันงานเดิม → รอวันงานใหม่ (ไม่ถึงกำหนด/ไม่เลยกำหนด, due_date = null)
+   * มาจาก supabase-fix-26 (11/12/2569) — ฐานข้อมูลที่ยังไม่รันไฟล์นี้ = false เสมอ
+   */
+  deferred: boolean
 }
 
 export interface WedDeliverablesSummary {
@@ -1385,7 +1390,11 @@ export function parseNextDue(raw: unknown): WedNextDue | null {
   const amount = money(pick(o, 'amount_remaining', 'amount'))
   const label = text(o.label).trim()
   if (!label && amount <= 0) return null
-  return { seq: has(o, 'seq') ? count(o.seq) : null, label, due_date: dayKeyOrNull(o.due_date), amount, overdue: bool(o.overdue) }
+  return {
+    seq: has(o, 'seq') ? count(o.seq) : null, label, due_date: dayKeyOrNull(o.due_date), amount, overdue: bool(o.overdue),
+    // 11/12/2569 fix-26: งวดของงานที่เลื่อนซึ่งรอวันงานใหม่ (ฐานข้อมูลก่อน fix-26 ไม่ส่งคีย์นี้ = false แบบเดิม)
+    deferred: bool(o.deferred),
+  }
 }
 
 // รับได้ทั้งรายการชิ้นงานตรงๆ และ {total, delivered, overdue, items}

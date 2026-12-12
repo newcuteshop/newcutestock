@@ -357,6 +357,8 @@ export async function knownOrders(channelId: string, externalIds: string[]): Pro
 /** ราคา + path รูป ของสินค้า (ส่งให้ Meta พร้อมสต๊อก) */
 // รหัสใน .in() ไปอยู่ใน URL ของ GET — แบ่งทีละ 100 (Meta ส่งได้ถึง 500 รายการต่อรอบ = URL ยาวเกินที่ gateway รับ)
 const IN_CHUNK = 100
+// PostgREST ส่งกลับได้สูงสุด 1,000 แถวต่อคำขอ แล้วตัดที่เหลือทิ้งเงียบๆ (ไม่แจ้ง error) — ต้องดึงทีละหน้า (ดู lib/fetchAllRows.ts)
+const ROW_PAGE = 1000
 function chunks<T>(list: T[], size: number): T[][] {
   const out: T[][] = []
   for (let i = 0; i < list.length; i += size) out.push(list.slice(i, i + size))
@@ -376,12 +378,21 @@ export async function productPushInfo(productIds: string[]): Promise<Map<string,
   const groupIds = Array.from(new Set(products.map(x => x.group_id).filter((x): x is string => !!x)))
   const images = new Map<string, { path: string; sort_order: number; created_at: string }[]>()
   for (const part of chunks(groupIds, IN_CHUNK)) {
-    const im = await client().from('product_images').select('group_id, path, sort_order, created_at').in('group_id', part) as unknown as { data: unknown; error: { message?: unknown; code?: unknown } | null; status?: number }
-    if (im.error) throw toDbError(im.error, im.status)
-    for (const r of (Array.isArray(im.data) ? im.data : []) as { group_id: string; path: string; sort_order: number; created_at: string }[]) {
-      const list = images.get(r.group_id) ?? []
-      list.push(r)
-      images.set(r.group_id, list)
+    // แก้ 11/12/2569: รูปไม่จำกัดต่อแบบ — 100 แบบมีรูปรวมเกิน 1,000 แถวได้ ; เดิมดึงครั้งเดียว แถวที่เกินหายเงียบๆ
+    //   → Meta ได้รูปไม่ครบ/ไม่มีรูป/รูปปกผิด แล้วไปแทนรูปเดิมในแคตตาล็อก
+    //   ตอนนี้ดึงทีละหน้า เรียงแบบไม่ซ้ำ (path ไม่ซ้ำทั้งตาราง) จนได้หน้าที่ไม่เต็ม ; หน้าไหนพัง = ทั้งชุดพัง (ไม่ส่งรูปครึ่งๆ)
+    for (let from = 0; ; from += ROW_PAGE) {
+      const im = await client().from('product_images').select('group_id, path, sort_order, created_at').in('group_id', part)
+        .order('group_id').order('sort_order').order('created_at').order('path')
+        .range(from, from + ROW_PAGE - 1) as unknown as { data: unknown; error: { message?: unknown; code?: unknown } | null; status?: number }
+      if (im.error) throw toDbError(im.error, im.status)
+      const rows = (Array.isArray(im.data) ? im.data : []) as { group_id: string; path: string; sort_order: number; created_at: string }[]
+      for (const r of rows) {
+        const list = images.get(r.group_id) ?? []
+        list.push(r)
+        images.set(r.group_id, list)
+      }
+      if (rows.length < ROW_PAGE) break
     }
   }
   for (const prod of products) {

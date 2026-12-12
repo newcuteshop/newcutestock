@@ -19,7 +19,7 @@ import {
   type WedBookingStatus, type WedPublicBooking, type WedPublicSession,
 } from '@/lib/wedding'
 import CopyButton from '@/components/book/CopyButton'
-import { finalDueDate } from '@/components/wedding/docs/docKinds'
+import { balanceDueDeferred, deferredDueText, finalDueDate, installmentDeferred } from '@/components/wedding/docs/docKinds'
 import ContactButtons from '@/components/book/ContactButtons'
 import { fetchWeddingPortal } from './api'
 import PortalShell from './PortalShell'
@@ -248,7 +248,12 @@ export default function PortalClient({ token, initial }: { token: string; initia
             {m.due > 0.005 && balanceDue && (
               <p className="flex items-start gap-2 text-sm text-gray-700">
                 <Clock {...ICON_XS} className="mt-0.5" />
-                <span>ชำระยอดคงเหลือภายใน {formatThaiDate(balanceDue)}</span>
+                {/* 11/12/2569 งานเลื่อน: วันชำระยอดคงเหลือเดิมผูกกับวันงานเดิม → รอวันงานใหม่ */}
+                <span>
+                  {balanceDueDeferred(b)
+                    ? 'ชำระยอดคงเหลือตามวันงานใหม่ (ร้านจะแจ้งอีกครั้ง)'
+                    : `ชำระยอดคงเหลือภายใน ${formatThaiDate(balanceDue)}`}
+                </span>
               </p>
             )}
             {/* งวดชำระเป็นรายการ (ไม่ใช่ตาราง): จอ 375px ตาราง 4 ช่องล้นจนป้ายสถานะถูกตัด */}
@@ -256,21 +261,29 @@ export default function PortalClient({ token, initial }: { token: string; initia
               <div className="space-y-2">
                 <p className="text-sm font-semibold text-gray-900">งวดชำระ</p>
                 <ul className="divide-y divide-gray-150 rounded-lg border border-gray-200">
-                  {b.installments.map((it, i) => (
-                    <li key={`${it.label}-${i}`} className="flex items-start justify-between gap-3 px-3 py-2.5">
-                      <div className="min-w-0">
-                        <p className="break-words text-sm font-medium text-gray-900">{it.label || `งวดที่ ${i + 1}`}</p>
-                        <p className="text-xs text-gray-600">{it.due_date ? `กำหนดชำระ ${formatThaiDate(it.due_date)}` : 'ยังไม่กำหนดวัน'}</p>
-                      </div>
-                      <div className="flex shrink-0 flex-col items-end gap-1">
-                        <span className="money whitespace-nowrap text-sm text-gray-900">{baht(it.amount)}</span>
-                        <span className={it.overdue ? 'badge-out' : INSTALLMENT_STATUS_CHIP[it.status]}>
-                          {it.overdue ? 'เลยกำหนด' : INSTALLMENT_STATUS_LABELS[it.status]}
-                        </span>
-                        {it.status === 'partial' && <span className="whitespace-nowrap text-xs text-gray-500">ค้าง {baht(it.amount_remaining)}</span>}
-                      </div>
-                    </li>
-                  ))}
+                  {b.installments.map((it, i) => {
+                    // 11/12/2569 งานเลื่อน: งวดที่ผูกกับวันงานเดิม = รอวันงานใหม่ (ไม่ขึ้นวันเดิมเป็นกำหนดชำระ / "ยังไม่ถึงกำหนด" ของวันที่ผ่านไปแล้ว)
+                    const waiting = installmentDeferred(b.status, it)
+                    return (
+                      <li key={`${it.label}-${i}`} className="flex items-start justify-between gap-3 px-3 py-2.5">
+                        <div className="min-w-0">
+                          <p className="break-words text-sm font-medium text-gray-900">{it.label || `งวดที่ ${i + 1}`}</p>
+                          <p className="text-xs text-gray-600">
+                            {waiting ? deferredDueText(it.due_date)
+                              : it.due_date ? `กำหนดชำระ ${formatThaiDate(it.due_date)}` : 'ยังไม่กำหนดวัน'}
+                          </p>
+                        </div>
+                        <div className="flex shrink-0 flex-col items-end gap-1">
+                          <span className="money whitespace-nowrap text-sm text-gray-900">{baht(it.amount)}</span>
+                          <span className={it.overdue ? 'badge-out' : INSTALLMENT_STATUS_CHIP[it.status]}>
+                            {it.overdue ? 'เลยกำหนด'
+                              : waiting && it.status === 'upcoming' ? 'รอวันงานใหม่' : INSTALLMENT_STATUS_LABELS[it.status]}
+                          </span>
+                          {it.status === 'partial' && <span className="whitespace-nowrap text-xs text-gray-500">ค้าง {baht(it.amount_remaining)}</span>}
+                        </div>
+                      </li>
+                    )
+                  })}
                 </ul>
               </div>
             )}

@@ -4,7 +4,8 @@
 // ยอดสรุปท้ายใบ (ยอดรวม/ชำระแล้ว/คงเหลือ/เงินประกันที่ถือ) = ยอด ณ เวลาที่พิมพ์ (พิมพ์ซ้ำภายหลังจะเห็นยอดล่าสุด)
 import { formatThaiDate, formatThaiDateTime } from '@/lib/format'
 import {
-  METHOD_LABELS, PAYMENT_KIND_LABELS, PAYMENT_STATUS_LABELS, RECEIPT_TITLES, formatPhone, sizeLabel,
+  METHOD_LABELS, PAYMENT_KIND_LABELS, PAYMENT_STATUS_LABELS, RECEIPT_TITLES, STATUS_LABELS, formatPhone, isEndedBooking,
+  shownDue, sizeLabel,
   type RentalBooking, type RentalPayment, type RentalSettings,
 } from '@/lib/rental'
 import { A4Style, DocHeader, KV, PrintedAt, SignatureBlock, amount } from './docKit'
@@ -12,6 +13,13 @@ import { A4Style, DocHeader, KV, PrintedAt, SignatureBlock, amount } from './doc
 // เงินออกจากร้าน → ลูกค้าเป็นผู้รับเงิน
 function isOut(p: RentalPayment): boolean {
   return p.kind === 'refund' || p.kind === 'security_out'
+}
+
+// 11/12/2569 (fix-24): การจองยกเลิก / หมดเวลา / ไม่มารับ → ห้ามพิมพ์ "คงเหลือต้องชำระ" (ลูกค้าไม่ต้องจ่ายเพิ่ม)
+//   แสดงสถานะ + "เงินที่ร้านเก็บไว้ (มัดจำ)" แทน ; ชำระเกิน (ติดลบ) ยังพิมพ์ "ร้านต้องคืน" ตามจริง
+function endedSummary(b: RentalBooking): { note: string; kept: number } | null {
+  if (!isEndedBooking(b.status) || shownDue(b.status, b.money.due) < 0) return null
+  return { note: `สถานะการจอง: ${STATUS_LABELS[b.status]} — ไม่มียอดค้างชำระ`, kept: b.money.paid > 0.005 ? b.money.paid : 0 }
 }
 
 export default function ReceiptDoc({
@@ -42,6 +50,7 @@ function Row({ label, value, className }: { label: string; value: string; classN
 function Receipt80({ booking: b, payment: p, settings }: { booking: RentalBooking; payment: RentalPayment; settings: RentalSettings }) {
   const m = b.money
   const notConfirmed = p.status !== 'confirmed'
+  const ended = endedSummary(b)
   return (
     <div className="receipt">
       <p className="receipt-shop">{settings.shop_name}</p>
@@ -78,7 +87,14 @@ function Receipt80({ booking: b, payment: p, settings }: { booking: RentalBookin
       <p className="receipt-small receipt-bold">ยอด ณ เวลาที่พิมพ์</p>
       <Row label="ยอดรวมการเช่า" value={amount(m.grand_total)} />
       <Row label="ชำระแล้ว" value={amount(m.paid)} />
-      <Row label={m.due < 0 ? 'ชำระเกิน (ร้านต้องคืน)' : 'คงเหลือ'} value={amount(Math.abs(m.due))} className="receipt-bold" />
+      {ended ? (
+        <>
+          <p className="receipt-small receipt-bold">{ended.note}</p>
+          {ended.kept > 0 && <Row label="เงินที่ร้านเก็บไว้ (มัดจำ)" value={amount(ended.kept)} className="receipt-bold" />}
+        </>
+      ) : (
+        <Row label={m.due < 0 ? 'ชำระเกิน (ร้านต้องคืน)' : 'คงเหลือ'} value={amount(Math.abs(m.due))} className="receipt-bold" />
+      )}
       {(m.security_required > 0 || m.security_held > 0) && (
         <Row label="เงินประกันที่ร้านถือ" value={amount(m.security_held)} />
       )}
@@ -98,6 +114,7 @@ function Receipt80({ booking: b, payment: p, settings }: { booking: RentalBookin
 function ReceiptA4({ booking: b, payment: p, settings }: { booking: RentalBooking; payment: RentalPayment; settings: RentalSettings }) {
   const m = b.money
   const out = isOut(p)
+  const ended = endedSummary(b)
   return (
     <div className="receipt rdoc">
       <A4Style />
@@ -156,7 +173,14 @@ function ReceiptA4({ booking: b, payment: p, settings }: { booking: RentalBookin
               <tr><td colSpan={2} className="rdoc-sum-head">ยอดของการจอง ณ เวลาที่พิมพ์</td></tr>
               <tr><td>ยอดรวมการเช่า</td><td>{amount(m.grand_total)}</td></tr>
               <tr><td>ชำระแล้ว</td><td>{amount(m.paid)}</td></tr>
-              <tr className="strong"><td>{m.due < 0 ? 'ชำระเกิน (ร้านต้องคืน)' : 'คงเหลือต้องชำระ'}</td><td>{amount(Math.abs(m.due))}</td></tr>
+              {ended ? (
+                <>
+                  <tr className="strong"><td colSpan={2}>{ended.note}</td></tr>
+                  {ended.kept > 0 && <tr className="strong"><td>เงินที่ร้านเก็บไว้ (มัดจำ)</td><td>{amount(ended.kept)}</td></tr>}
+                </>
+              ) : (
+                <tr className="strong"><td>{m.due < 0 ? 'ชำระเกิน (ร้านต้องคืน)' : 'คงเหลือต้องชำระ'}</td><td>{amount(Math.abs(m.due))}</td></tr>
+              )}
               {(m.security_required > 0 || m.security_held > 0) && (
                 <tr><td>เงินประกันที่ร้านถือ</td><td>{amount(m.security_held)}</td></tr>
               )}

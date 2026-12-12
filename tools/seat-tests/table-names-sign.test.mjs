@@ -107,6 +107,28 @@ export default async function (t) {
   })
   const text = html => html.replace(/<!-- -->/g, '').replace(/<[^>]+>/g, ' ').replace(/&amp;/g, '&').replace(/\s+/g, ' ')
 
+  t.test('ผลตรวจ: โต๊ะรวมที่ไม่มีเลข ไม่ขึ้น "?,?" ; ชื่อโต๊ะขึ้นต้น "โต๊ะ" ไม่ซ้ำคำ ; คนเยอะมาก = 3 คอลัมน์ + เตือนล้น', async () => {
+    const mg = { g: 'tL1', ox: 0, oy: 0, orot: 0, code: '?,?' }
+    const L1 = { ...base, id: 'tL1', x: 2, y: 2, shape: 'rect', w: 9, h: 1, seats: 18, merge: mg }
+    const L2 = { ...base, id: 'tL2', x: 2, y: 3, shape: 'rect', w: 9, h: 1, seats: 18, merge: mg }
+    const P1 = { ...base, id: 'tP1', x: 8, y: 8, shape: 'round', seats: 10, name: 'โต๊ะประธาน' }
+    const ev2 = { ...event, layout: { ...event.layout, items: [L1, L2, P1] } }
+    const ps2 = [party('แขก หนึ่ง', { table_id: 'tL1' }), party('แขก สอง', { table_id: 'tL2' }), party('ประธาน ทดสอบ', { table_id: 'tP1' })]
+    const us = D.nameSignUnits(ev2, ps2, M.tableInfos(ev2))
+    const lu = us.find(x => x.tables.length === 2)
+    t.ok(lu && lu.noCode && lu.code === 'โต๊ะยาว' && /รวม 2 โต๊ะ · 36 ที่นั่ง/.test(lu.sub), `โต๊ะยาวรวม: ${lu && lu.code} | ${lu && lu.sub}`)
+    t.eq(lu.rows.map(r => r.name), ['แขก หนึ่ง', 'แขก สอง'])
+    const html = await render(React.createElement(D.default, { units: us, members: false }))
+    const tx = text(html)
+    t.ok(!tx.includes('?'), 'ไม่มี "?" บนป้าย')
+    t.ok(tx.includes('โต๊ะประธาน') && !/โต๊ะ\s*\|\s*โต๊ะประธาน/.test(tx), `ไม่ขึ้น "โต๊ะ โต๊ะประธาน": ${tx.slice(0, 200)}`)
+    const row = i => ({ id: `r${i}`, seat: '', name: `แขกทดสอบ นามสกุลยาว ${i}`, nick: '', size: 1, members: '' })
+    const huge = D.fitNameList(Array.from({ length: 120 }, (_, i) => row(i)), 110, false)
+    t.ok(huge.cols === 3, `120 ชื่อ = 3 คอลัมน์: ${huge.cols}`)
+    t.ok(D.signOverflows({ id: 'x', tables: [], code: 'A1', noCode: false, sub: '', rows: Array.from({ length: 400 }, (_, i) => row(i)) }, false), '400 ชื่อ = ล้น (แท็บพิมพ์เตือน)')
+    t.ok(!D.signOverflows(byCode.get('A1'), false), 'โต๊ะปกติไม่ล้น')
+  })
+
   t.test('เรนเดอร์: A4 แนวนอน หน้าละโต๊ะ ; มีแค่เลขโต๊ะ + ชื่อแขก (ไม่มีรูปโต๊ะ/เลขที่นั่ง/จำนวนคน)', async () => {
     const html = await render(React.createElement(D.default, { event, units, members: false }))
     const tx = text(html)

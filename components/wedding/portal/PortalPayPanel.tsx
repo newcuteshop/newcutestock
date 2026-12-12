@@ -99,6 +99,8 @@ export default function PortalPayPanel({ booking: b }: { booking: WedPublicBooki
 
   if (amount <= 0) return null
   const label = nd?.label ? nd.label : 'ยอดคงเหลือ'
+  // 11/12/2569 งานเลื่อน (งวดรอวันงานใหม่ — fix-26): ยังไม่ถึงกำหนด → หัวข้อ "ชำระล่วงหน้าได้" แทน "ยอดที่ต้องชำระตอนนี้" (ยอด/QR เท่าเดิม)
+  const waiting = !nd?.due_date && !!nd?.deferred
 
   async function saveQr() {
     if (!qrUrl || saving) return
@@ -133,12 +135,16 @@ export default function PortalPayPanel({ booking: b }: { booking: WedPublicBooki
       </h2>
 
       <div className="panel space-y-1 p-4">
-        <p className="text-sm font-semibold text-brand-800">ยอดที่ต้องชำระตอนนี้ · {label}</p>
+        <p className="text-sm font-semibold text-brand-800">{waiting ? 'ชำระล่วงหน้าได้' : 'ยอดที่ต้องชำระตอนนี้'} · {label}</p>
         <p className="money text-3xl text-gray-900">{baht(amount)}</p>
         {nd?.due_date && (
           <p className={nd.overdue ? 'text-sm font-semibold text-red-700' : 'text-sm text-gray-700'}>
             {nd.overdue ? 'เลยกำหนดชำระตั้งแต่' : 'กรุณาชำระภายใน'} {formatThaiDate(nd.due_date)}
           </p>
+        )}
+        {/* 11/12/2569 งานเลื่อน: งวดที่ผูกกับวันงานเดิม = รอวันงานใหม่ (ไม่บอกวันเดิม ไม่ขึ้นเลยกำหนด) */}
+        {waiting && (
+          <p className="text-sm text-gray-700">งานเลื่อน — กำหนดชำระตามวันงานใหม่ ร้านจะแจ้งอีกครั้ง</p>
         )}
         {b.money.due > amount + 0.005 && (
           <p className="text-xs text-gray-600">ยอดคงเหลือทั้งงาน {baht(b.money.due)} — แบ่งชำระตามงวดด้านล่าง</p>

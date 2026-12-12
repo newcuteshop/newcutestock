@@ -4,6 +4,7 @@
 //
 // ไฟล์นี้ import ได้ทั้งฝั่ง server และ client: ฟังก์ชันที่ใช้ canvas/document (ย่อรูป) ทำงานเฉพาะตอนถูกเรียกในเบราว์เซอร์เท่านั้น
 
+import { findByCode } from '@/lib/barcode'
 import { thaiError } from '@/lib/format'
 import type { createClient as createBrowserSupabase } from '@/lib/supabase/client'
 
@@ -52,7 +53,7 @@ export interface VariantJson {
   min_stock: number
   stock_qty: number
   is_active: boolean
-  has_history: boolean // เคยขาย / เคยรับ-จ่ายสต๊อก / สต๊อกไม่เป็น 0 → เอาออกแล้วจะถูกเก็บเป็น "ไซส์ที่เลิกใช้"
+  has_history: boolean // เคยขาย / เคยรับ-จ่ายสต๊อก / สต๊อกไม่เป็น 0 (+ อยู่ในรอบตรวจนับที่ยังเปิด ตั้งแต่ fix-22) → เอาออกแล้วจะถูกเก็บเป็น "ไซส์ที่เลิกใช้"
 }
 
 export interface ProductImageJson {
@@ -216,6 +217,44 @@ export function compareSizes(a: string | null | undefined, b: string | null | un
   const la = String(a ?? '').toLowerCase()
   const lb = String(b ?? '').toLowerCase()
   return la < lb ? -1 : la > lb ? 1 : 0
+}
+
+/**
+ * 11/12/2569: สินค้า/ไซส์ "ปิดขาย" (ไม่ขึ้นหน้าขาย แต่ยังไม่ใช่ไซส์ที่เลิกใช้) — หน้ารับ-จ่ายสต๊อกและหน้าตรวจนับแสดงด้วย
+ * ให้ปรับยอด/รับคืน/นับสต๊อกที่ค้างได้ ; ค่าว่างจากระบบเดิม (is_active = null) นับเป็นปิดขาย เหมือนตัวกรอง is_active = true เดิม
+ */
+export function isClosedForSale(p: { is_active?: boolean | null }): boolean {
+  return p.is_active !== true
+}
+
+/** ที่เปิดขายขึ้นก่อน ที่ปิดขายไว้ท้าย (คงลำดับเดิมในแต่ละกลุ่ม) — รหัสซ้ำกันจากระบบเดิม สแกนแล้วได้ตัวที่เปิดขายก่อน */
+export function openFirst<T extends { is_active?: boolean | null }>(list: T[]): T[] {
+  const open: T[] = []
+  const closed: T[] = []
+  for (let i = 0; i < list.length; i++) (isClosedForSale(list[i]) ? closed : open).push(list[i])
+  return closed.length === 0 ? list : open.concat(closed)
+}
+
+/**
+ * 11/12/2569: หาสินค้าจากรหัสที่สแกน/พิมพ์ — หาในตัวที่เปิดขายให้ครบก่อน (บาร์โค้ดแล้ว SKU) แล้วค่อยหาในตัวที่ปิดขาย
+ * findByCode เทียบบาร์โค้ด "ทั้งรายการ" ก่อนเทียบ SKU — ถ้าส่งรายการรวมไปตรงๆ ตัวที่ปิดขายซึ่งบาร์โค้ดบังเอิญตรงกับ
+ * SKU ของตัวที่เปิดขาย (ข้อมูลเก่าก่อน fix-02) จะชนะ ทั้งที่ก่อนหน้านี้ตัวที่ปิดขายไม่อยู่ในรายการเลย → นับ/รับเข้าผิด SKU
+ */
+export function findByCodeOpenFirst<T extends { sku: string; barcode?: string | null; is_active?: boolean | null }>(
+  items: T[],
+  raw: string,
+): T | undefined {
+  const open: T[] = []
+  const closed: T[] = []
+  for (let i = 0; i < items.length; i++) (isClosedForSale(items[i]) ? closed : open).push(items[i])
+  const hit = findByCode(open, raw)
+  if (hit !== undefined || closed.length === 0) return hit
+  return findByCode(closed, raw)
+}
+
+/** รายการ "ยังไม่นับ" ในหน้าตรวจนับ: ที่เปิดขายขึ้นทุกตัว ; ที่ปิดขายขึ้นเฉพาะตัวที่ยังมีสต๊อกในระบบ (ต้องนับให้ตรง/เป็น 0) */
+export function showInNotCounted(p: { is_active?: boolean | null; stock_qty: number }): boolean {
+  return !isClosedForSale(p) || p.stock_qty !== 0
 }
 
 /** เรียงไซส์ตามลำดับของระบบ (คืน array ใหม่ ไม่แก้ของเดิม; ไซส์ที่เท่ากันคงลำดับเดิม) */

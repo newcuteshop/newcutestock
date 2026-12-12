@@ -11,7 +11,7 @@ import {
 } from '@/lib/wedding'
 // เงื่อนไขแยกข้อด้วย termsLines (lib/wedding) ตัวเดียวกับตัวอย่างในหน้าตั้งค่าร้าน/รูปเอกสาร/ลิงก์ลูกค้า — สัญญาที่พิมพ์ตรงกับที่บอสเห็นตอนตั้งค่า
 import { A4Style, KV, PrintedAt, SignatureBlock, amount } from '@/components/rental/docs/docKit'
-import { activeSessions, finalDueDate } from './docKinds'
+import { activeSessions, finalDueDate, installmentDeferred } from './docKinds'
 
 export default function ContractDoc({
   booking,
@@ -272,7 +272,11 @@ function ContractCopy({
                   <td>{i.due_date ? formatThaiDate(i.due_date) : '-'}</td>
                   <td className="num">{amount(i.amount)}</td>
                   <td className="num">{amount(i.amount_remaining)}</td>
-                  <td className="center">{i.overdue ? 'เลยกำหนด' : INSTALLMENT_STATUS_LABELS[i.status]}</td>
+                  {/* 11/12/2569 งานเลื่อน: งวดที่ผูกกับวันงานเดิม = รอวันงานใหม่ (วันกำหนดชำระตามสัญญาคงไว้ ; ไม่เขียน "ยังไม่ถึงกำหนด" ของวันที่ผ่านไปแล้ว) */}
+                  <td className="center">
+                    {i.overdue ? 'เลยกำหนด'
+                      : installmentDeferred(b.status, i) && i.status === 'upcoming' ? 'รอวันงานใหม่' : INSTALLMENT_STATUS_LABELS[i.status]}
+                  </td>
                 </tr>
               ))}
             </tbody>

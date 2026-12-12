@@ -76,21 +76,31 @@ export function onsiteCounts(parties: readonly SeatParty[]): OnsiteCounts {
   return out
 }
 
-/** คนที่มาแล้วต่อโต๊ะ (tableId → คน) */
-export function arrivedByTable(parties: readonly SeatParty[]): Map<string, number> {
-  const m = new Map<string, number>()
+/** คนที่มาแล้วต่อโต๊ะ: people = คนที่มาจริงทั้งหมด · used = ที่นั่งที่ใช้ (งานตั้ง "เด็กไม่นับที่นั่ง" = ผู้ใหญ่อย่างเดียว) */
+export interface ArrivedAtTable { people: number; used: number }
+
+/**
+ * คนที่มาแล้วต่อโต๊ะ (tableId → { people, used })
+ * 11/12/2569 เด็กไม่นับที่นั่ง (kids_take_seat ปิด) → ที่นั่งที่ใช้ = ผู้ใหญ่เท่านั้น ตรงกับ tableFills / "โต๊ะนี้ x/y" ในหน้าเช็คอิน
+ *   (เดิมนับเด็กด้วย → กระดานขึ้น "เกิน" สีแดงทั้งที่โต๊ะพอดี)
+ */
+export function arrivedByTable(parties: readonly SeatParty[], kidsTakeSeat = true): Map<string, ArrivedAtTable> {
+  const m = new Map<string, ArrivedAtTable>()
   for (const p of parties) {
     if (!p.table_id || !p.checked_in_at) continue
-    m.set(p.table_id, (m.get(p.table_id) ?? 0) + arrivedPeople(p))
+    const cur = m.get(p.table_id) ?? { people: 0, used: 0 }
+    const used = Math.max(0, p.arrived_adults ?? 0) + (kidsTakeSeat ? Math.max(0, p.arrived_kids ?? 0) : 0)
+    m.set(p.table_id, { people: cur.people + arrivedPeople(p), used: cur.used + used })
   }
   return m
 }
 
-/** คำค้นของแขก: ชื่อ/ชื่อเล่น/คนที่มาด้วย + ตัวเลขเบอร์โทร + รหัสโต๊ะ (พิมพ์ "A1" = ทุกกลุ่มที่โต๊ะ A1) */
+/** คำค้นของแขก: ชื่อ/ชื่อเล่น/คนที่มาด้วย + ตัวเลขเบอร์โทร + รหัสโต๊ะ (พิมพ์ "A1" = ทุกกลุ่มที่โต๊ะ A1)
+ *  11/12/2569 ไม่ตัดที่ 40 คำ (ค้นในเครื่อง) — กลุ่มใหญ่ที่ใส่ชื่อคนที่มาด้วยเกิน ~13 คน ยังหาคนท้ายๆ เจอ ไม่ต้องเพิ่ม walk-in ซ้ำ */
 export function partyWordsMap(parties: readonly SeatParty[], tableCodes: ReadonlyMap<string, string>): Map<string, string[]> {
   const m = new Map<string, string[]>()
   for (const p of parties) {
-    const words = seatSearchWords(p.name, p.nickname, p.members)
+    const words = seatSearchWords(p.name, p.nickname, p.members, Infinity)
     const digits = (p.phone ?? '').replace(/\D+/g, '')
     if (digits.length >= 4) words.push(digits)
     const code = p.table_id ? tableCodes.get(p.table_id) : undefined
@@ -137,6 +147,41 @@ export function suggestTables(
   }
   rows.sort((a, b) => a.rank - b.rank || b.free - a.free || codeCollator.compare(a.code, b.code))
   return rows.slice(0, limit).map(r => ({ table: r.table, code: r.code, free: r.free, reason: r.reason }))
+}
+
+/**
+ * 11/12/2569 รอให้ได้ข้อมูลที่โหลด "หลัง" เวลาที่เรียก (ใช้หลังถูกปฏิเสธว่าที่นั่งมีแขกเลือกไว้แล้ว)
+ * - store.sync() คืนทันทีถ้ามีรอบอัปเดตวิ่งอยู่ (แค่จองรอบต่อไว้) — รอบที่วิ่งอยู่เริ่มก่อนถูกปฏิเสธ อาจยังไม่มีที่นั่งที่เครื่องอื่นเพิ่งเลือก
+ * - เวลาอัปเดตที่เห็นอยู่หลังจาก sync() คืนแล้ว = เป็นรอบที่วิ่งค้างอยู่ก่อน → สั่ง sync อีกครั้งแล้วรอรอบถัดไปเสร็จ (เริ่มหลังถูกปฏิเสธแน่นอน)
+ * - syncedAt = store.lastSyncAt ล่าสุด (อ่านผ่าน ref เพราะค่าใน closure ไม่เปลี่ยน)
+ * คืน true = ได้ข้อมูลใหม่แล้ว ; false = หมดเวลา/อัปเดตไม่สำเร็จ (ไม่รอเกิน timeoutMs นอกจากรอบที่กำลังส่งอยู่)
+ */
+export async function waitFreshSync(o: {
+  sync(): Promise<void>
+  syncedAt(): number | null
+  now(): number
+  sleep(ms: number): Promise<void>
+  timeoutMs?: number
+  stepMs?: number
+}): Promise<boolean> {
+  const t0 = o.now()
+  const until = t0 + (o.timeoutMs ?? 5000)
+  const step = o.stepMs ?? 150
+  const waitPast = async (after: number): Promise<number | null> => {
+    for (;;) {
+      const at = o.syncedAt()
+      if (at !== null && at >= after) return at
+      if (o.now() >= until) return null
+      await o.sleep(step)
+    }
+  }
+  await o.sync()
+  const ret = o.now()
+  const at = await waitPast(t0)
+  if (at === null) return false
+  if (at <= ret) return true
+  await o.sync()
+  return (await waitPast(at + 1)) !== null
 }
 
 /** ป้ายความต้องการพิเศษของกลุ่ม (ข้อความ ไม่ใช้สีอย่างเดียว) */

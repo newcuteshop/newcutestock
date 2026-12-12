@@ -15,7 +15,7 @@ import ConfirmDialog from '@/components/integrations/ConfirmDialog'
 import RentalImage from '@/components/rental/RentalImage'
 import { cancelPublicBooking, fetchPublicBooking } from '@/components/book/api'
 import { forgetBooking, rememberBooking } from '@/components/book/cart'
-import { shortDay, timeLeftText } from '@/components/book/dates'
+import { heldPastExpiryText, shortDay, timeLeftText } from '@/components/book/dates'
 import ContactButtons from '@/components/book/ContactButtons'
 import CopyButton from '@/components/book/CopyButton'
 import PaymentPanel from '@/components/book/PaymentPanel'
@@ -380,7 +380,9 @@ export default function StatusClient({ token, initial, justCreated }: Props) {
           </ul>
           {b.payments.some(p => p.status === 'rejected') && (
             <p className="border-t border-gray-200 px-4 py-3 text-xs text-gray-500 sm:px-5">
-              สลิปที่ไม่อนุมัติ: ร้านตรวจไม่พบยอดโอนหรือยอดไม่ตรง — ติดต่อร้านเพื่อสอบถาม หรือส่งสลิปที่ถูกต้องอีกครั้ง
+              {/* 11/12/2569 (fix-25 · R1-C15): ชวนส่งสลิปใหม่เฉพาะตอนที่ส่งได้จริง */}
+              สลิปที่ไม่อนุมัติ: ร้านตรวจไม่พบยอดโอนหรือยอดไม่ตรง —{' '}
+              {b.can_upload_slip ? 'ส่งสลิปที่ถูกต้องอีกครั้งได้ หรือติดต่อร้านเพื่อสอบถาม' : 'ติดต่อร้านเพื่อสอบถาม'}
             </p>
           )}
         </section>
@@ -455,6 +457,8 @@ function StatusMessage({
   pendingReviewCount: number
 }) {
   const left = b.status === 'pending' && now !== null ? timeLeftText(b.expires_at, now) : ''
+  // 11/12/2569 (fix-25 · R1-L9): เลยเวลาถือแต่ยังมีสลิปรอตรวจ/ชำระแล้ว = ร้านยังถือคิวให้ (ไม่ใช่ "หมดเวลาแล้ว")
+  const heldText = b.status === 'pending' ? heldPastExpiryText(b.expires_at, now, pendingReviewCount, b.money.paid) : null
   switch (b.status) {
     case 'pending':
       return (
@@ -469,7 +473,9 @@ function StatusMessage({
             ) : (
               <p>ร้านกำลังตรวจสอบคิวชุดและจะยืนยันให้เร็วที่สุด</p>
             )}
-            {b.expires_at && (
+            {heldText ? (
+              <p>{heldText}</p>
+            ) : b.expires_at && (
               <p>
                 ร้านถือคิวไว้ถึง {formatThaiDateTime(b.expires_at)}
                 {left ? ` (${left})` : ''}

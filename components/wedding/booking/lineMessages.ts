@@ -7,6 +7,7 @@ import {
   amountDueNow, formatPhone, sessionTimeText, sessionsByDate, normTime,
   type WedBooking, type WedSession, type WedSettings,
 } from '@/lib/wedding'
+import { balanceDueDate, balanceDueDeferred } from '../docs/docKinds'
 import { EPS } from './rpc'
 
 export type LineTemplate = 'confirm' | 'payment' | 'reminder' | 'delivery' | 'thanks'
@@ -125,7 +126,8 @@ export function buildLineMessage(
           m.due > EPS ? `คงเหลือ ${baht(m.due)}` : 'ชำระครบแล้ว',
           m.deposit_met ? '' : `มัดจำเพื่อยืนยันคิว ${baht(m.deposit_required)} (ขาดอีก ${baht(m.deposit_due)})`,
           b.next_due && m.due > EPS
-            ? `งวดถัดไป: ${b.next_due.label} ${baht(b.next_due.amount)}${b.next_due.due_date ? ` ภายใน ${formatThaiDate(b.next_due.due_date)}` : ''}`
+            ? `งวดถัดไป: ${b.next_due.label} ${baht(b.next_due.amount)}${b.next_due.due_date ? ` ภายใน ${formatThaiDate(b.next_due.due_date)}`
+              : b.next_due.deferred ? ' (กำหนดชำระตามวันงานใหม่)' : ''}`
             : '',
         ],
         s.booking_note ?? '',
@@ -141,8 +143,11 @@ export function buildLineMessage(
         `เรียน ${who}`,
         now > EPS
           ? [
-              `ยอดที่ต้องชำระตอนนี้ ${baht(now)}${nd?.label ? ` (${nd.label})` : ''}`,
-              nd?.due_date ? `กรุณาชำระภายใน ${formatThaiDayLong(nd.due_date)}${nd.overdue ? ' (เลยกำหนดแล้ว)' : ''}` : '',
+              // 11/12/2569 งวดรอวันงานใหม่ (งานเลื่อน) ยังไม่ถึงกำหนด → "ชำระล่วงหน้าได้" (ยอดเท่าเดิม — ตรงกับหน้าติดตามงาน)
+              `${!nd?.due_date && nd?.deferred ? 'ชำระล่วงหน้าได้' : 'ยอดที่ต้องชำระตอนนี้'} ${baht(now)}${nd?.label ? ` (${nd.label})` : ''}`,
+              nd?.due_date ? `กรุณาชำระภายใน ${formatThaiDayLong(nd.due_date)}${nd.overdue ? ' (เลยกำหนดแล้ว)' : ''}`
+                // 11/12/2569 งานเลื่อน: งวดที่ผูกกับวันงานเดิม = รอวันงานใหม่ (ไม่บอกวันเดิม ไม่บอกว่าเลยกำหนด)
+                : nd?.deferred ? 'งานเลื่อน — กำหนดชำระตามวันงานใหม่ ทีมงานจะแจ้งอีกครั้ง' : '',
               now < m.due - EPS ? `ยอดคงเหลือทั้งหมด ${baht(m.due)}` : '',
             ]
           : 'ขณะนี้ไม่มียอดค้างชำระ',
@@ -159,6 +164,8 @@ export function buildLineMessage(
         return join([[s.shop_name, `งานเลขที่ ${b.booking_no}`], `เรียน ${who}`, 'ยังไม่มีคิวงานที่ระบุวันที่', contactLine(s)])
       }
       const call = normTime(ss.call_time)
+      // 11/12/2569 วันชำระยอดคงเหลือ = งวดสุดท้ายของแผนที่บอสแก้เอง (ตรงกับสัญญา/หน้าติดตามงาน) ; งานเลื่อน = ไม่บอกวันเดิม
+      const balDue = balanceDueDeferred(b) ? null : balanceDueDate(b)
       return join([
         [s.shop_name, `แจ้งเตือนก่อนวันงาน งานเลขที่ ${b.booking_no}`],
         `เรียน ${who}`,
@@ -177,7 +184,7 @@ export function buildLineMessage(
           ? ['กำหนดการ / ฤกษ์:', ...ss.run_sheet.map(r => `- ${r.time ? `${r.time} น. ` : ''}${r.text}`)]
           : '',
         b.coordinator_name ? `ผู้ประสานงานฝั่งลูกค้า: ${b.coordinator_name}${b.coordinator_phone ? ` โทร ${formatPhone(b.coordinator_phone)}` : ''}` : '',
-        m.due > EPS ? `ยอดคงเหลือที่ต้องชำระ ${baht(m.due)}${m.balance_due_date ? ` (ภายใน ${formatThaiDate(m.balance_due_date)})` : ''}` : '',
+        m.due > EPS ? `ยอดคงเหลือที่ต้องชำระ ${baht(m.due)}${balDue ? ` (ภายใน ${formatThaiDate(balDue)})` : ''}` : '',
         'หากมีการเปลี่ยนแปลงเวลาหรือสถานที่ รบกวนแจ้งทีมงานล่วงหน้า',
         contactLine(s),
       ])

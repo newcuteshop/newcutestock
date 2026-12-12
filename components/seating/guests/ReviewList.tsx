@@ -16,7 +16,7 @@ import { useSeatEvent } from '@/components/seating/store/EventStore'
 import { thaiCollator } from '@/lib/seatingSearch'
 import { fetchPartyChangedSince } from './guestRpc'
 import { FlagChips, partyLabel, sizeText } from './partyBits'
-import { TONE } from './guestUx'
+import { TONE, hasArrived } from './guestUx'
 import type { Notify } from './useAssign'
 
 /** จำการพับ/กางรายการรอตรวจไว้ในเครื่อง: '0' = พับ ; ไม่มีค่า/อื่นๆ = กาง (ค่าเริ่มต้น — รายการใหม่ไม่หลุดสายตา) */
@@ -104,7 +104,8 @@ export default function ReviewList({
         </button>
       </h3>
       {open && <div id={bodyId} className="space-y-3">
-      <p className="text-sm text-gray-600">แขกส่งชื่อมาเองจาก QR หน้างาน/ลิงก์ตอบรับ — ยังไม่นับที่นั่งจนกว่าจะอนุมัติ</p>
+      {/* 11/12/2569 เช็คอินแล้ว = นับที่นั่งทันที (partyNeed) แม้ยังไม่อนุมัติ — ต้องจัดโต๊ะให้ */}
+      <p className="text-sm text-gray-600">แขกส่งชื่อมาเองจาก QR หน้างาน/ลิงก์ตอบรับ — ยังไม่นับที่นั่งจนกว่าจะอนุมัติหรือเช็คอิน (เช็คอินแล้ว = นับที่นั่งแล้ว ต้องจัดโต๊ะให้)</p>
       <ul className="space-y-2">
         {rows.map(p => {
           const dup = p.dup_of ? store.partiesById.get(p.dup_of) : undefined
@@ -121,6 +122,11 @@ export default function ReviewList({
                 </div>
               </div>
               <div className="flex flex-wrap gap-1"><FlagChips p={p} /></div>
+              {hasArrived(p) && (
+                <p className={clsx('text-sm font-semibold', p.table_id ? TONE.checked.text : TONE.unseated.text)}>
+                  เช็คอินแล้ว · นับที่นั่งแล้ว{p.table_id ? '' : ' · ยังไม่มีโต๊ะ'}
+                </p>
+              )}
               {p.rsvp_message && <p className="text-sm text-gray-700 break-words">ข้อความ: {p.rsvp_message}</p>}
               {p.dup_of && (
                 <p className="alert-warn text-sm">

@@ -1,8 +1,9 @@
 'use client'
 // ยกเลิกซอง (ไม่ลบจริง — เลขซองและประวัติยังอยู่ ไม่นับในยอด) / กู้คืนซอง (ผู้จัดการ) — ต้องมีเหตุผล 2–300 ตัวอักษรเสมอ
 // ทำซ้ำ (ยกเลิกไปแล้ว) = ถือว่าสำเร็จ ; เครื่องอื่นแก้ก่อน = บอก + ปุ่มโหลดล่าสุด
+// 11/12/2569: ส่ง updated_at ตอนเปิดหน้าต่าง (เดิมใช้ค่าสด → ไม่เคยชน) — ฐานข้อมูลตอบ "ทำไปแล้ว" ก่อนตรวจเวอร์ชัน กดซ้ำจึงไม่ชนกับตัวเอง
 import { useMemo, useRef, useState } from 'react'
-import { Ban, Loader2, RotateCcw } from 'lucide-react'
+import { AlertTriangle, Ban, Loader2, RotateCcw } from 'lucide-react'
 import DialogShell, { DialogMessage } from '@/components/rental/booking/DialogShell'
 import { ICON_SM } from '@/components/theme/icons'
 import { createClient } from '@/lib/supabase/client'
@@ -26,8 +27,11 @@ export default function VoidEnvelopeDialog({
   const [reason, setReason] = useState('')
   const [msg, setMsg] = useState<{ tone: 'err' | 'warn'; text: string } | null>(null)
   const [conflict, setConflict] = useState(false)
+  const [baseUpdatedAt] = useState(envelope.updated_at)
   const isVoid = mode === 'void'
   const what = isVoid ? 'ยกเลิกซอง' : 'กู้คืนซอง'
+  // ซองถูกแก้จากเครื่องอื่นหลังเปิดหน้าต่าง (และยังไม่ได้ยกเลิก/กู้คืนไปแล้ว) — ต้องโหลดล่าสุดก่อน
+  const stale = envelope.updated_at !== baseUpdatedAt && envelope.voided !== isVoid
 
   async function submit() {
     if (busyRef.current) return
@@ -41,7 +45,7 @@ export default function VoidEnvelopeDialog({
     setMsg(null)
     try {
       const res = await seatRpc(sb, 'seat_env_set_void', {
-        p_id: envelope.id, p_void: isVoid, p_reason: r, p_updated_at: envelope.updated_at,
+        p_id: envelope.id, p_void: isVoid, p_reason: r, p_updated_at: baseUpdatedAt,
       })
       if (!res.ok) {
         if (!res.answered) {
@@ -76,7 +80,7 @@ export default function VoidEnvelopeDialog({
         <>
           <DialogMessage tone={msg?.tone ?? 'err'} text={msg?.text ?? ''} />
           <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-            {conflict ? (
+            {conflict || stale ? (
               <button type="button" className="btn-secondary" disabled={busy} onClick={() => { void book.reload(); onClose() }}>
                 โหลดล่าสุด
               </button>
@@ -91,6 +95,12 @@ export default function VoidEnvelopeDialog({
         </>
       }
     >
+      {stale && (
+        <p role="alert" className="alert-warn">
+          <AlertTriangle {...ICON_SM} />
+          <span>ซองนี้ถูกแก้จากเครื่องอื่นระหว่างที่เปิดหน้าต่างนี้ — กด “โหลดล่าสุด” ตรวจข้อมูลแล้วทำใหม่</span>
+        </p>
+      )}
       <p className="text-sm text-gray-800">
         {isVoid
           ? 'ซองนี้จะไม่ถูกนับในยอดรวม แต่เลขซองและประวัติยังอยู่ (ไม่ลบจริง)'

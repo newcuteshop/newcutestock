@@ -1,6 +1,6 @@
 'use client'
 // พิมพ์ "สรุปซองช่วยงาน" ให้บ่าวสาว: เลือกฝ่าย (แยกแผ่นต่อครอบครัวได้) · แสดงซองที่ยกเลิก · เรียงตามเลข/ชื่อ → ตัวอย่าง → พิมพ์ / PDF
-// ส่งออก CSV ของรายการชุดเดียวกับที่จะพิมพ์ได้ด้วย (ตัวเลขตรงกันกับเอกสาร)
+// ส่งออก CSV ของรายการชุดเดียวกับที่จะพิมพ์ได้ด้วย (ตัวเลขตรงกันกับเอกสาร — ซองที่ยกเลิกไม่มียอดในคอลัมน์ยอดเงิน, 11/12/2569)
 import { useMemo, useState } from 'react'
 import { FileSpreadsheet, Printer } from 'lucide-react'
 import DialogShell from '@/components/rental/booking/DialogShell'
@@ -38,6 +38,7 @@ export default function EnvPrintDialog({ book, onClose }: { book: EnvBookState; 
   const latest = book.counts[0] ?? null
   const stale = !!t && (t.after_count > 0 || t.changed_after_count > 0)
   const shopName = settings?.shop_name || DEFAULT_SEATING_SHOP_NAME
+  const voidN = rows.filter(e => e.voided).length
   const doc = (at: Date) => (
     <EnvelopeSummaryDoc event={event} rows={rows} side={side} latestCount={latest} staleAfterCount={stale} shopName={shopName} printedAt={at} />
   )
@@ -54,7 +55,7 @@ export default function EnvPrintDialog({ book, onClose }: { book: EnvBookState; 
           <button type="button" className="btn-secondary" onClick={onClose}>ปิด</button>
           <button type="button" className="btn-secondary" onClick={() => downloadEnvCsv(event, rows)}>
             <FileSpreadsheet {...ICON_SM} />
-            ส่งออก CSV ({rows.length} ซอง)
+            ส่งออก CSV ({rows.length - voidN} ซอง{voidN > 0 ? ` + ยกเลิก ${voidN}` : ''})
           </button>
           <button type="button" className="btn-primary" disabled={printing} onClick={() => { setPrintedAt(new Date()); setPrinting(true) }}>
             <Printer {...ICON_SM} />

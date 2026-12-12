@@ -3,10 +3,12 @@
 // เลือกเอกสาร → ตั้งค่า → ดูตัวอย่าง (ขนาดจริงย่อพอดีจอ) → "พิมพ์ / บันทึกเป็น PDF" (PrintPortal + @page ของเอกสาร) · โปสเตอร์/แปลนบันทึกเป็นรูปได้
 // - QR ทุกตัวสร้างเป็นรูปไว้ก่อน (useSeatDocAssets) ; ลิงก์ใช้ที่อยู่เว็บหลักของร้าน + คำเตือนเหนือปุ่มพิมพ์ถ้าเป็นที่อยู่ชั่วคราว
 // - ข้อมูลมาจาก EventStore ชุดเดียวกับแท็บอื่น (แท็บนี้แสดงอยู่ = อัปเดตทุก 60 วินาที)
+// - 11/12/2569 เปิดแท็บนี้/กดพิมพ์ = อัปเดตข้อมูลทันที (กดพิมพ์รอข้อมูลใหม่ก่อน "กำลังอัปเดตข้อมูล..." ไม่สำเร็จ = พิมพ์ได้แต่เตือน)
+//   QR สร้างไม่สำเร็จ = ปุ่ม "ลองสร้าง QR อีกครั้ง" + ลองเองเมื่อกลับมาเปิดแท็บนี้ ; โต๊ะไม่มีเลข/ชื่อ = printCode + คำเตือน
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import clsx from 'clsx'
 import {
-  AlertTriangle, ClipboardList, FileText, LayoutGrid, Loader2, Printer, QrCode, Sheet, Tag, Users, Utensils,
+  AlertTriangle, ClipboardList, FileText, LayoutGrid, Loader2, Printer, QrCode, RefreshCw, Sheet, Tag, Users, Utensils,
   type LucideIcon,
 } from 'lucide-react'
 import { ICON_SM } from '@/components/theme/icons'
@@ -19,7 +21,7 @@ import { DEFAULT_SEATING_SHOP_NAME } from '@/lib/seating'
 import { useSeatEvent } from '@/components/seating/store/EventStore'
 import { useSeatDocAssets } from './useSeatDocAssets'
 import { SeatPageStyle, frameWidthPx, type Orientation, type PaperSize } from './SeatDocKit'
-import { SIDE_FILTER_LABEL, byFile, bySeatThenName, codeCollator, partySeatText, comingParties, groupNameMap, sideOk, signTables, tableInfos, type SideFilter } from './printModel'
+import { SIDE_FILTER_LABEL, byFile, bySeatThenName, codeCollator, partySeatText, comingParties, groupNameMap, printCode, sideOk, signTables, tableInfos, type SideFilter } from './printModel'
 import PosterDoc from './PosterDoc'
 import TentCardsDoc, { TENT_MARGIN } from './TentCardsDoc'
 import BoardDoc, { type BoardSize } from './BoardDoc'
@@ -27,7 +29,7 @@ import DeskListDoc from './DeskListDoc'
 import TableSheetDoc from './TableSheetDoc'
 import PlaceCardsDoc, { PLACE_MARGIN } from './PlaceCardsDoc'
 import PlanDoc from './PlanDoc'
-import TableNamesDoc, { nameSignUnits } from './TableNamesDoc'
+import TableNamesDoc, { nameSignUnits, signOverflows } from './TableNamesDoc'
 
 type DocKey = 'poster' | 'tents' | 'names' | 'board' | 'desk' | 'tables' | 'place' | 'plan'
 
@@ -43,10 +45,12 @@ const DOCS: { key: DocKey; label: string; icon: LucideIcon; note: string }[] = [
 ]
 
 const SIDES: SideFilter[] = ['all', 'groom', 'bride', 'both']
+/** 11/12/2569 กดพิมพ์: รออัปเดตข้อมูลได้นานสุดเท่านี้ แล้วพิมพ์เลย (ขึ้นคำเตือนถ้าข้อมูลยังไม่มา) */
+const PRINT_SYNC_WAIT_MS = 8000
 
 export default function PrintTab({ active }: { active: boolean }): JSX.Element {
   const store = useSeatEvent()
-  const { event, parties, groups, fills, settings, setPollMs } = store
+  const { event, parties, groups, fills, settings, setPollMs, sync, lastSyncAt, syncError } = store
   const [doc, setDoc] = useState<DocKey>('poster')
   const [posterPaper, setPosterPaper] = useState<PaperSize>('A4')
   const [wifi, setWifi] = useState(true)
@@ -65,14 +69,31 @@ export default function PrintTab({ active }: { active: boolean }): JSX.Element {
   const [planBg, setPlanBg] = useState(false)
   const [printing, setPrinting] = useState(false)
   const [printedAt, setPrintedAt] = useState(() => new Date())
+  // 11/12/2569 กดพิมพ์ = อัปเดตข้อมูลก่อน (refreshing) ; อัปเดตไม่สำเร็จ = ยังพิมพ์ได้แต่เตือน (stale)
+  const [refreshing, setRefreshing] = useState(false)
+  const [stale, setStale] = useState(false)
+  // 11/12/2569 ระหว่างรออัปเดต ถ้าออกจากแท็บพิมพ์/เปลี่ยนเอกสาร/QR ไม่พร้อม = ไม่เปิดหน้าพิมพ์ (ให้กดพิมพ์ใหม่)
+  const [printSkipped, setPrintSkipped] = useState(false)
+  const activeRef = useRef(active)
+  activeRef.current = active
+  const docRef = useRef(doc)
+  docRef.current = doc
+  const syncAtRef = useRef(lastSyncAt)
+  syncAtRef.current = lastSyncAt
+  const syncErrRef = useRef(syncError)
+  syncErrRef.current = syncError
   const previewRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
-    if (active) setPollMs(60000)
-  }, [active, setPollMs])
+    if (!active) return
+    setPollMs(60000)
+    // 11/12/2569 เปิดแท็บนี้ = อัปเดตข้อมูลทันที (เดิมรอรอบ 60 วินาที ตัวอย่างก่อนพิมพ์ค้างข้อมูลเก่าได้)
+    void sync()
+  }, [active, setPollMs, sync])
 
   const tables = useMemo(() => (event ? tableInfos(event) : []), [event])
-  const codes = useMemo(() => new Map(tables.map(t => [t.table.id, t.code])), [tables])
+  // 11/12/2569 โต๊ะไม่มีเลข/ชื่อ = "โต๊ะยาว 18 ที่ (ไม่มีเลข)" บนการ์ดชื่อ (printCode — เดิมว่าง)
+  const codes = useMemo(() => new Map(tables.map(t => [t.table.id, printCode(t)])), [tables])
   const groupNames = useMemo(() => groupNameMap(groups), [groups])
   // ป้ายเลขโต๊ะ: เฉพาะโต๊ะที่มีเลข/ชื่อ (ไม่มีทั้งคู่ = ป้าย "-" ใช้ไม่ได้ — signTables)
   const signable = useMemo(() => signTables(tables), [tables])
@@ -82,6 +103,13 @@ export default function PrintTab({ active }: { active: boolean }): JSX.Element {
     [doc, tentQr, tentTables],
   )
   const assets = useSeatDocAssets(event?.slug ?? '', settings, qrTableIds)
+  // 11/12/2569 กลับมาเปิดแท็บพิมพ์ขณะที่ QR ยังสร้างไม่สำเร็จ = ลองใหม่เอง (เดิมต้องโหลดทั้งหน้าใหม่)
+  const qrErrRef = useRef(false)
+  qrErrRef.current = !!assets.error
+  const retryQr = assets.retry
+  useEffect(() => {
+    if (active && qrErrRef.current) retryQr()
+  }, [active, retryQr])
 
   const coming = useMemo(() => comingParties(parties), [parties])
   const sideParties = useMemo(() => coming.filter(p => sideOk(p, side)), [coming, side])
@@ -108,6 +136,15 @@ export default function PrintTab({ active }: { active: boolean }): JSX.Element {
     () => (namesSel ? nameUnits.filter(x => namesSel.has(x.id)) : nameUnits.filter(x => x.rows.length > 0)),
     [nameUnits, namesSel],
   )
+  // ป้ายที่รายชื่อยาวเกิน 1 แผ่น (บางชื่อจะไม่ถูกพิมพ์) + โต๊ะไม่มีเลข/ชื่อที่หัวป้ายซ้ำกัน — เตือนก่อนพิมพ์
+  const namesOver = useMemo(
+    () => namesUnits.filter(x => signOverflows(x, namesMembers)).map(x => (x.noCode ? x.code : `โต๊ะ ${x.code}`)),
+    [namesUnits, namesMembers],
+  )
+  const namesSameHead = useMemo(() => {
+    const heads = namesUnits.filter(x => x.noCode).map(x => `${x.code} ${x.sub}`)
+    return new Set(heads).size < heads.length
+  }, [namesUnits])
   const dataSig = useMemo(() => {
     let max = ''
     for (const p of parties) if (p.updated_at > max) max = p.updated_at
@@ -119,7 +156,11 @@ export default function PrintTab({ active }: { active: boolean }): JSX.Element {
   // ป้ายรายชื่อโต๊ะ = A4 แนวนอน (บอส 11/12/2569)
   const orientation: Orientation = doc === 'plan' || doc === 'names' ? 'landscape' : 'portrait'
   const margin = doc === 'tents' ? TENT_MARGIN : doc === 'place' ? PLACE_MARGIN : undefined
-  const docReady = doc === 'poster' ? !!assets.eventQr : doc === 'tents' ? assets.ready || !tentQr : true
+  // 11/12/2569 ป้ายเลขโต๊ะรอเฉพาะ QR ของโต๊ะ (ไม่ใช้ QR ของงาน — เดิมรอทั้งคู่ QR งานพลาด = พิมพ์ป้ายไม่ได้)
+  const docReady = doc === 'poster' ? !!assets.eventQr : doc === 'tents' ? !tentQr || assets.tablesOk : true
+  const qrFailed = !docReady && !!assets.error
+  const docReadyRef = useRef(docReady)
+  docReadyRef.current = docReady
 
   const name = event ? `${event.name1}-${event.name2}-${formatThaiDate(event.event_date).replace(/\//g, '-')}` : 'seating'
   const exp = useImageExport({
@@ -143,7 +184,7 @@ export default function PrintTab({ active }: { active: boolean }): JSX.Element {
       case 'tents':
         return <TentCardsDoc event={event} tables={tentTables} qrs={assets.tableQr} withQr={tentQr} />
       case 'names':
-        return <TableNamesDoc event={event} units={namesUnits} members={namesMembers} />
+        return <TableNamesDoc units={namesUnits} members={namesMembers} />
       case 'board':
         return <BoardDoc event={event} parties={sideParties} tables={tables} paper={boardPaper} size={boardSize} side={side} byTable={boardByTable} />
       case 'desk':
@@ -159,6 +200,52 @@ export default function PrintTab({ active }: { active: boolean }): JSX.Element {
 
   const unassignedComing = sideParties.filter(p => !p.table_id || !codes.has(p.table_id)).length
   const current = DOCS.find(d => d.key === doc) ?? DOCS[0]
+  // 11/12/2569 โต๊ะไม่มีเลข/ชื่อที่มีแขกในเอกสารนี้ (บอร์ด/การ์ดชื่อ/รายชื่อลงทะเบียน) — เตือนเหมือนแท็บป้ายเลขโต๊ะ
+  const noCodeInfo = (() => {
+    if (doc !== 'board' && doc !== 'desk' && doc !== 'place') return null
+    const list = doc === 'desk' ? deskParties : sideParties
+    const used = tables.filter(t => !t.code.trim() && list.some(p => p.table_id === t.table.id))
+    if (used.length === 0) return null
+    const ids = new Set(used.map(t => t.table.id))
+    const labels = used.map(t => printCode(t))
+    return {
+      tables: used.length,
+      guests: list.filter(p => !!p.table_id && ids.has(p.table_id)).length,
+      labels: Array.from(new Set(labels)),
+      same: new Set(labels).size < labels.length,
+    }
+  })()
+
+  // 11/12/2569 กดพิมพ์ = อัปเดตข้อมูลจากเครื่องอื่นก่อน (เดิมพิมพ์ข้อมูลที่ค้างได้ราว 1 นาที ทั้งที่หัวกระดาษบอก "พิมพ์เมื่อ" เวลาปัจจุบัน)
+  // sync() คืนทันทีถ้ามีรอบอื่นกำลังโหลดอยู่ (จองรอบถัดไปไว้ให้) → รอจนข้อมูลรอบใหม่มาถึง หรือรู้ว่าไม่สำเร็จ (ไม่เกิน 8 วินาที)
+  // อัปเดตไม่สำเร็จ/ช้าเกิน = ยังพิมพ์ได้ แต่ขึ้นคำเตือนว่าข้อมูลอาจไม่ล่าสุด
+  // ระหว่างรอ (ไม่เกิน 8 วินาที) ทีมงานยังสลับแท็บ/เปลี่ยนเอกสาร/ตั้งค่าได้ → ตอนจะเปิดหน้าพิมพ์ ตรวจซ้ำว่า
+  // ยังอยู่แท็บพิมพ์ + ยังเป็นเอกสารเดิมที่กด + เอกสารพร้อม (QR ครบ) ; ไม่ครบ = ไม่พิมพ์ บอกให้กดพิมพ์ใหม่
+  // (กันหน้าต่างพิมพ์เด้งทับจุดต้อนรับ และกันพิมพ์โปสเตอร์/ป้ายโต๊ะที่ไม่มี QR)
+  async function refreshThenPrint() {
+    if (refreshing || printing) return
+    const docAtClick = doc
+    setPrintSkipped(false)
+    setRefreshing(true)
+    const t0 = Date.now()
+    const until = t0 + PRINT_SYNC_WAIT_MS
+    try {
+      await Promise.race([sync(), new Promise<void>(r => window.setTimeout(r, PRINT_SYNC_WAIT_MS))])
+      while (Date.now() < until) {
+        await new Promise<void>(r => window.setTimeout(r, 150))
+        if ((syncAtRef.current ?? 0) >= t0 || syncErrRef.current) break
+      }
+    } finally {
+      const go = activeRef.current && docRef.current === docAtClick && docReadyRef.current
+      setStale(go && !((syncAtRef.current ?? 0) >= t0 && !syncErrRef.current))
+      setRefreshing(false)
+      setPrintSkipped(!go)
+      if (go) {
+        setPrintedAt(new Date())
+        setPrinting(true)
+      }
+    }
+  }
 
   return (
     <div className="space-y-4">
@@ -174,7 +261,18 @@ export default function PrintTab({ active }: { active: boolean }): JSX.Element {
           <span className="min-w-0 break-words">หน้าแขกยังไม่เปิด — QR พิมพ์ได้เลย แต่จะใช้ได้เมื่อกด &quot;เปิดให้แขกดู&quot; ในแท็บสรุป</span>
         </p>
       )}
-      {assets.error && <p role="alert" className="alert-err">{assets.error}</p>}
+      {assets.error && (
+        <div className="space-y-2">
+          <p role="alert" className="alert-err">
+            <AlertTriangle {...ICON_SM} />
+            <span className="min-w-0 break-words">{assets.error}</span>
+          </p>
+          <button type="button" className="btn-secondary" onClick={assets.retry}>
+            <RefreshCw {...ICON_SM} />
+            ลองสร้าง QR อีกครั้ง
+          </button>
+        </div>
+      )}
 
       <div className="lift-scroll -mx-1 overflow-x-auto px-1">
         <div className="flex gap-2" role="group" aria-label="เลือกเอกสาร">
@@ -269,6 +367,14 @@ export default function PrintTab({ active }: { active: boolean }): JSX.Element {
                 })}
               </div>
               <p className="field-hint">พิมพ์ทีละโต๊ะได้: กด &quot;ไม่เลือกเลย&quot; แล้วแตะโต๊ะที่ต้องการ · แขกที่จัดโต๊ะเพิ่มทีหลัง ให้พิมพ์เฉพาะโต๊ะนั้นใหม่</p>
+              {namesOver.length > 0 && (
+                <p role="alert" className="text-sm text-amber-800">
+                  รายชื่อยาวเกิน 1 แผ่น: {namesOver.join(', ')} — บางชื่อจะไม่ถูกพิมพ์ · ปิด &quot;แสดงชื่อคนที่มาด้วย&quot; หรือแยกแขกไปโต๊ะอื่นก่อน
+                </p>
+              )}
+              {namesSameHead && (
+                <p className="text-sm text-amber-800">โต๊ะที่ยังไม่มีเลขหรือชื่อหลายโต๊ะได้หัวป้ายเหมือนกัน วางผิดโต๊ะได้ · ตั้งเลข/ชื่อโต๊ะที่เมนูผังสถานที่ก่อน</p>
+              )}
             </div>
           </>
         )}
@@ -284,6 +390,12 @@ export default function PrintTab({ active }: { active: boolean }): JSX.Element {
         {(doc === 'board' || doc === 'place') && unassignedComing > 0 && (
           <p className="text-sm text-amber-800">ยังไม่มีโต๊ะ {unassignedComing} กลุ่ม — ไม่อยู่ในเอกสารนี้</p>
         )}
+        {noCodeInfo && (
+          <p className="text-sm text-amber-800">
+            โต๊ะที่ยังไม่มีเลขหรือชื่อ {noCodeInfo.tables} โต๊ะ (แขก {noCodeInfo.guests} กลุ่ม) — เอกสารนี้พิมพ์เป็น &quot;{noCodeInfo.labels.join('", "')}&quot;
+            {noCodeInfo.same ? ' ซึ่งซ้ำกันหลายโต๊ะ แขกจะแยกไม่ออก' : ''} · ตั้งเลข/ชื่อโต๊ะที่เมนูผังสถานที่ก่อน เพื่อให้แขกหาโต๊ะง่าย
+          </p>
+        )}
         {doc === 'plan' && (
           <>
             <Check label="แสดงจำนวนที่จัดแล้ว/ที่นั่ง ใต้รหัสโต๊ะ" on={planFill} onChange={setPlanFill} />
@@ -296,14 +408,26 @@ export default function PrintTab({ active }: { active: boolean }): JSX.Element {
           <button
             type="button"
             className="btn-primary"
-            disabled={printing || !docReady}
-            onClick={() => { setPrintedAt(new Date()); setPrinting(true) }}
+            disabled={printing || refreshing || !docReady}
+            onClick={() => void refreshThenPrint()}
           >
-            {printing || !docReady ? <Loader2 {...ICON_SM} className="animate-spin" /> : <Printer {...ICON_SM} />}
-            {!docReady ? 'กำลังเตรียม QR...' : 'พิมพ์ / บันทึกเป็น PDF'}
+            {qrFailed ? <AlertTriangle {...ICON_SM} /> : printing || refreshing || !docReady ? <Loader2 {...ICON_SM} className="animate-spin" /> : <Printer {...ICON_SM} />}
+            {refreshing ? 'กำลังอัปเดตข้อมูล...' : qrFailed ? 'QR ยังไม่พร้อม — กด "ลองสร้าง QR อีกครั้ง" ด้านบน' : !docReady ? 'กำลังเตรียม QR...' : 'พิมพ์ / บันทึกเป็น PDF'}
           </button>
           {imageDoc && <ImageExportBar exp={exp} disabled={!docReady} className="sm:flex-1 lg:max-w-xl" />}
         </div>
+        {stale && !refreshing && (
+          <p role="alert" className="alert-warn">
+            <AlertTriangle {...ICON_SM} />
+            <span className="min-w-0 break-words">อัปเดตข้อมูลล่าสุดไม่สำเร็จ — เอกสารที่พิมพ์อาจไม่ตรงกับเครื่องอื่น (ตรวจอินเทอร์เน็ตแล้วกดพิมพ์อีกครั้ง)</span>
+          </p>
+        )}
+        {printSkipped && !refreshing && (
+          <p role="status" className="alert-info">
+            <AlertTriangle {...ICON_SM} />
+            <span className="min-w-0 break-words">ยังไม่ได้พิมพ์ — ระหว่างอัปเดตข้อมูลมีการเปลี่ยนเอกสาร/ออกจากแท็บพิมพ์ หรือ QR ยังไม่พร้อม · ตรวจตัวอย่างแล้วกดพิมพ์อีกครั้ง</span>
+          </p>
+        )}
         {imageDoc && <ExportMessageBox message={exp.message} />}
         {imageDoc && <ExportResultView exp={exp} alt={current.label} />}
         <p className="field-hint">ในหน้าต่างพิมพ์ เลือกเครื่องพิมพ์ หรือ &quot;บันทึกเป็น PDF&quot; · ปิด &quot;หัวกระดาษและท้ายกระดาษ&quot; เพื่อไม่ให้มีลิงก์เว็บติดมุมกระดาษ</p>

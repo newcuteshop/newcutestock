@@ -1,6 +1,7 @@
 'use client'
 // การ์ดแสดงผลของหน้ารายละเอียดการจอง: ลูกค้า · รายการชุด · สรุปเงิน
 // แสดงผลอย่างเดียว (ปุ่มเรียก callback ของหน้าแม่) — ตัวเลขเงินทั้งหมดมาจากเซิร์ฟเวอร์ (rental_recalc) ไม่คำนวณใหม่
+// (11/12/2569: การ์ดลูกค้าอ่านลูกค้าบัญชีดำแถวเดียวเพื่อตรวจธง "เบอร์ตรงบัญชีดำ" กับข้อมูลล่าสุด — useBlacklistPhoneCheck ; ไม่เขียนข้อมูล)
 import { useState } from 'react'
 import Link from 'next/link'
 import clsx from 'clsx'
@@ -10,11 +11,13 @@ import {
 import { ICON, ICON_SM, ICON_XS } from '@/components/theme/icons'
 import { baht } from '@/lib/format'
 import {
-  CONDITION_LABELS, LINE_STATUS_LABELS, UNIT_STATUS_LABELS, formatPhone, maskIdCard, phoneDigits, sizeLabel,
+  CONDITION_LABELS, LINE_STATUS_LABELS, STATUS_LABELS, UNIT_STATUS_LABELS, formatPhone, isEndedBooking, maskIdCard,
+  phoneDigits, shownDue, sizeLabel,
   type RentalBooking, type RentalBookingLine,
 } from '@/lib/rental'
 import RentalImage from '@/components/rental/RentalImage'
-import { lineIdUrl } from './rpc'
+import { blacklistPhoneAlert, lineIdUrl } from './rpc'
+import { useBlacklistPhoneCheck } from './useBlacklistPhoneCheck'
 
 // ---------------------------------------------------------------------------
 // ลูกค้า
@@ -26,6 +29,11 @@ export function CustomerCard({ booking }: { booking: RentalBooking }) {
   const tel = phoneDigits(c.phone)
   const tel2 = phoneDigits(c.phone2)
   const lineUrl = lineIdUrl(c.line_id)
+  // 11/12/2569 (fix-25): เบอร์ตรงกับลูกค้าบัญชีดำคนอื่น (คำขอออนไลน์ด้วยเบอร์สำรอง/เบอร์ +66 ของคนนั้น) — เตือนแบบเดียวกับบัญชีดำ
+  //   เฉพาะก่อนส่งมอบชุด · ไม่นับธงก่อนเปลี่ยนลูกค้า · ตรวจกับข้อมูลล่าสุด (เอาออกจากบัญชีดำ/แก้เบอร์แล้ว = ไม่เตือน)
+  const phoneBlack = useBlacklistPhoneCheck(
+    blacklistPhoneAlert(booking.status, c.is_blacklisted, booking.logs), c.phone, c.phone2,
+  )
   return (
     <section className="card" aria-labelledby="bk-customer">
       <div className="card-header">
@@ -50,6 +58,15 @@ export function CustomerCard({ booking }: { booking: RentalBooking }) {
             <div role="alert" className="alert-err mt-2">
               <Ban {...ICON_SM} />
               <p className="min-w-0">ลูกค้าอยู่ในบัญชีดำ{c.blacklist_reason ? `: ${c.blacklist_reason}` : ''}</p>
+            </div>
+          )}
+          {phoneBlack && (
+            <div role="alert" className="alert-err mt-2">
+              <Ban {...ICON_SM} />
+              <p className="min-w-0">
+                เบอร์โทรของการจองนี้ตรงกับลูกค้าในบัญชีดำ{phoneBlack.name ? ` (${phoneBlack.name})` : ''}
+                {phoneBlack.reason ? `: ${phoneBlack.reason}` : ''} — ตรวจสอบตัวตนลูกค้าก่อนยืนยัน/ส่งมอบชุด
+              </p>
             </div>
           )}
         </div>
@@ -211,7 +228,10 @@ function Row({ label, value, sub, className }: { label: string; value: string; s
 
 export function MoneyCard({ booking, onOpenPayment }: { booking: RentalBooking; onOpenPayment?: () => void }) {
   const m = booking.money
-  const dueTone = m.due > 0.005 ? 'due' : m.due < -0.005 ? 'over' : 'clear'
+  // 11/12/2569 (fix-24): ยกเลิก / หมดเวลา / ไม่มารับ = รับชำระเพิ่มไม่ได้ → ไม่ขึ้น "ค้างชำระ" สีแดง (ฐานข้อมูลยังเก็บ due เดิมไว้)
+  const ended = isEndedBooking(booking.status)
+  const due = shownDue(booking.status, m.due)
+  const dueTone = due > 0.005 ? 'due' : due < -0.005 ? 'over' : ended ? 'ended' : 'clear'
   const depositLeft = Math.max(0, m.deposit_required - m.paid)
   return (
     <section className="card" aria-labelledby="bk-money">
@@ -236,13 +256,15 @@ export function MoneyCard({ booking, onOpenPayment }: { booking: RentalBooking; 
               dueTone === 'due' && 'border-red-200 bg-red-50',
               dueTone === 'over' && 'border-amber-200 bg-amber-50',
               dueTone === 'clear' && 'border-green-200 bg-green-50',
+              dueTone === 'ended' && 'border-gray-200 bg-gray-50',
             )}
           >
-            <p className={clsx('text-xs font-medium', dueTone === 'due' ? 'text-red-800' : dueTone === 'over' ? 'text-amber-800' : 'text-green-800')}>
-              {dueTone === 'due' ? 'ค้างชำระ' : dueTone === 'over' ? 'รับเกิน ต้องคืนลูกค้า' : 'ชำระครบแล้ว'}
+            <p className={clsx('text-xs font-medium', dueTone === 'due' ? 'text-red-800' : dueTone === 'over' ? 'text-amber-800' : dueTone === 'ended' ? 'text-gray-700' : 'text-green-800')}>
+              {dueTone === 'due' ? 'ค้างชำระ' : dueTone === 'over' ? 'รับเกิน ต้องคืนลูกค้า'
+                : dueTone === 'ended' ? `${STATUS_LABELS[booking.status]} · ไม่มียอดค้างชำระ` : 'ชำระครบแล้ว'}
             </p>
-            <p className={clsx('money text-xl', dueTone === 'due' ? 'text-red-700' : dueTone === 'over' ? 'text-amber-800' : 'text-green-800')}>
-              {baht(Math.abs(m.due))}
+            <p className={clsx('money text-xl', dueTone === 'due' ? 'text-red-700' : dueTone === 'over' ? 'text-amber-800' : dueTone === 'ended' ? 'text-gray-900' : 'text-green-800')}>
+              {baht(Math.abs(due))}
             </p>
           </div>
           <div className={clsx('rounded-lg border px-3 py-2.5', m.security_held > 0.005 ? 'border-brand-200 bg-brand-50' : 'border-gray-200 bg-gray-50')}>
@@ -263,9 +285,13 @@ export function MoneyCard({ booking, onOpenPayment }: { booking: RentalBooking; 
           <Row label="ชำระแล้ว" sub="รวมยอดที่หักจากเงินประกัน" value={baht(m.paid)} />
           <Row
             label={dueTone === 'over' ? 'รับเกิน (ต้องคืน)' : 'ค้างชำระ'}
-            value={baht(Math.abs(m.due))}
+            sub={dueTone === 'ended' ? `สถานะ ${STATUS_LABELS[booking.status]} — รับชำระเพิ่มไม่ได้` : undefined}
+            value={baht(Math.abs(due))}
             className={clsx('font-semibold', dueTone === 'due' ? 'text-red-700' : dueTone === 'over' ? 'text-amber-800' : 'text-gray-900')}
           />
+          {dueTone === 'ended' && m.paid > 0.005 && (
+            <Row label="เงินที่ร้านเก็บไว้ (มัดจำ)" sub="คืนลูกค้าได้ที่ปุ่มรายการเงิน" value={baht(m.paid)} className="font-semibold text-gray-900" />
+          )}
         </dl>
 
         <dl className="space-y-1.5 border-t border-gray-200 pt-3 text-sm text-gray-700">
@@ -275,7 +301,7 @@ export function MoneyCard({ booking, onOpenPayment }: { booking: RentalBooking; 
               {baht(m.deposit_required)}
               {m.deposit_met ? (
                 <span className="badge-in"><CheckCircle2 {...ICON_XS} />ครบ</span>
-              ) : (
+              ) : ended ? null : (
                 <span className="badge-return">ขาด {baht(depositLeft)}</span>
               )}
             </dd>

@@ -11,7 +11,7 @@ import { addDaysToKey, baht, formatThaiDate, formatThaiDayLong, isDayKey } from 
 import { round2 } from '@/lib/money'
 import { MAX_RENTAL_DAYS, linePrice, rentalDays, sizeLabel, type RentalBooking } from '@/lib/rental'
 import DialogShell, { DialogMessage } from './DialogShell'
-import { runBookingWrite, todayKeySafe } from './rpc'
+import { earliestReturnKey, runBookingWrite, todayKeySafe } from './rpc'
 
 export default function ExtendDialog({
   booking,
@@ -35,7 +35,9 @@ export default function ExtendDialog({
   const minKey = booking.pickup_date
   const maxKey = addDaysToKey(booking.pickup_date, MAX_RENTAL_DAYS - 1)
   const valid = isDayKey(date) && date >= minKey && date <= maxKey
+  // 11/12/2569 (fix-24): รับก่อนวันนัด วันนัดรับไม่เลื่อน → จำนวนวัน/ค่าเช่าใหม่คิดจากวันนัดรับ (ตรงกับเซิร์ฟเวอร์ ไม่คิดวันที่รับก่อนนัดเพิ่ม)
   const newDays = valid ? rentalDays(booking.pickup_date, date) : 0
+  const pickedOn = earliestReturnKey(booking)
   const today = todayKeySafe()
 
   // ตัวอย่างค่าเช่าใหม่ของชิ้นที่ยังอยู่ในการเช่า (จองไว้/รับออกไปแล้ว)
@@ -101,6 +103,9 @@ export default function ExtendDialog({
       <div className="panel px-3.5 py-3 text-sm space-y-1">
         <div className="flex justify-between gap-3"><span className="text-gray-600">วันรับชุด</span><span className="text-gray-900">{formatThaiDate(booking.pickup_date)}</span></div>
         <div className="flex justify-between gap-3"><span className="text-gray-600">วันคืนเดิม</span><span className="text-gray-900">{formatThaiDate(booking.return_date)} ({booking.days} วัน)</span></div>
+        {pickedOn < booking.pickup_date && (
+          <p className="text-xs text-gray-600">ลูกค้ารับชุดจริง {formatThaiDate(pickedOn)} (ก่อนวันนัด) — ค่าเช่าคิดจากวันนัดรับ ไม่คิดวันที่รับก่อนนัดเพิ่ม</p>
+        )}
         {booking.status === 'picked_up' && today && booking.return_date < today && (
           <p className="text-xs font-medium text-red-700">เลยกำหนดคืนมาแล้ว — ขยายวันคืนแทนการคิดค่าปรับได้</p>
         )}

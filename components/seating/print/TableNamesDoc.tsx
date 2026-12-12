@@ -6,7 +6,7 @@
 // - โต๊ะที่รวมกัน (fix-20) = ป้ายเดียว รหัสรวม "C22,C23"
 // - โต๊ะไม่มีเลขและไม่มีชื่อ (เช่น โต๊ะยาว 18 ที่ของงานจริง) = หัวป้าย "โต๊ะยาว" + "18 ที่นั่ง" ตัวเล็ก แทนช่องว่าง
 // - ขนาดตัวอักษรรายชื่อปรับเองให้พอดีหน้า (fitNameList: 1–3 คอลัมน์ เลือกแบบที่ตัวใหญ่สุด) — กล่องรายชื่อซ่อนส่วนล้น จึงประมาณเผื่อไว้เสมอ
-import { displayCode, mergeGroupOf, tableCode, type LayoutItem, type SeatEvent, type SeatParty } from '@/lib/seating'
+import { mergeGroupOf, tableCode, type LayoutItem, type SeatEvent, type SeatParty } from '@/lib/seating'
 import { hasSeatNumbers } from '@/lib/seatingChairs'
 import { expectedCounts } from '@/components/seating/onsite/onsiteModel'
 import { SeatDocFrame, u } from './SeatDocKit'
@@ -72,7 +72,8 @@ export function nameSignUnits(event: SeatEvent, parties: readonly SeatParty[], t
     const list = (group.length ? group : [t.table]).slice().sort((a, b) => (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0))
     for (const x of list) done.add(x.id)
     const multi = list.length > 1
-    const code = multi ? displayCode(t.table) : t.code
+    // โต๊ะรวม: ต่อรหัสของโต๊ะที่มีรหัสจริง (merge.code ใส่ "?" แทนโต๊ะไม่มีเลข — ไม่เอามาพิมพ์) ; ไม่มีเลยทั้งกลุ่ม = แบบไม่มีเลข
+    const code = multi ? list.map(x => tableCode(x).trim()).filter(Boolean).join(',') : t.code
     const zones = Array.from(new Set(list.map(x => info.get(x.id)?.zone ?? '').filter(Boolean)))
     const names = list.map(x => (x.name ?? '').trim()).filter(Boolean)
     const seats = list.reduce((s, x) => s + (x.seats ?? 0), 0)
@@ -85,7 +86,7 @@ export function nameSignUnits(event: SeatEvent, parties: readonly SeatParty[], t
     const subBits: string[] = []
     // ชื่อโต๊ะ: แสดงใต้รหัสเมื่อรหัสไม่ใช่ชื่อเอง (tableCode ใช้ชื่อแทนเมื่อไม่มีเลข)
     for (const n of names) if (n !== head) subBits.push(n)
-    if (noCode && seats > 0) subBits.push(`${seats} ที่นั่ง`)
+    if (noCode && seats > 0) subBits.push(multi ? `รวม ${list.length} โต๊ะ · ${seats} ที่นั่ง` : `${seats} ที่นั่ง`)
     subBits.push(...zones)
     const rows: NameRow[] = []
     for (const tb of list) {
@@ -124,7 +125,7 @@ const COL_GAP = 10
  *   ข) แบบยอมให้ชื่อยาวขึ้นบรรทัดใหม่: ตัวใหญ่สุดที่พอดีความสูง
  *   ใช้ ก) ถ้าตัวไม่เล็กกว่า ข) เกิน 20% (ชื่อขาดกลางชื่ออ่านยากกว่าตัวเล็กลงนิดหน่อย) ; เท่ากัน = คอลัมน์น้อยกว่า
  */
-export function fitNameList(rows: readonly NameRow[], availMm: number, members: boolean, widthMm = INNER_W): { fs: number; cols: 1 | 2 | 3 } {
+export function fitNameList(rows: readonly NameRow[], availMm: number, members: boolean, widthMm = INNER_W): { fs: number; cols: 1 | 2 | 3; overflow: boolean } {
   const room = availMm * 0.92
   const colWOf = (cols: number) => (widthMm - COL_GAP * (cols - 1)) / cols
   const heightAt = (fs: number, cols: number): number => {
@@ -156,8 +157,19 @@ export function fitNameList(rows: readonly NameRow[], availMm: number, members: 
     const b = largest(cols, NAME_FS_MAX)
     if (b !== null && (!wrap || b > wrap.fs + 0.01)) wrap = { fs: b, cols }
   }
-  const pick = noWrap && (!wrap || noWrap.fs >= wrap.fs * 0.8) ? noWrap : wrap ?? { fs: NAME_FS_MIN, cols: 1 as const }
-  return { fs: Math.round(pick.fs * 100) / 100, cols: pick.cols }
+  const pick = noWrap && (!wrap || noWrap.fs >= wrap.fs * 0.8) ? noWrap : wrap
+  if (pick) return { fs: Math.round(pick.fs * 100) / 100, cols: pick.cols, overflow: false }
+  // ไม่มีแบบไหนพอดีที่ตัวเล็กสุด (คนเยอะมาก) → 3 คอลัมน์ (จุคนได้มากสุด) ลดตัวลงอีกถึง 2.5 มม. ; ยังไม่พอ = overflow (แท็บพิมพ์เตือน)
+  const cols = (Math.min(3, Math.max(1, rows.length)) as 1 | 2 | 3)
+  for (let fs = NAME_FS_MIN - 0.25; fs >= 2.5; fs -= 0.25) {
+    if (heightAt(fs, cols) <= room) return { fs, cols, overflow: false }
+  }
+  return { fs: 2.5, cols, overflow: true }
+}
+
+/** ป้ายนี้รายชื่อยาวเกินหน้า (บางชื่อจะไม่ถูกพิมพ์) — แท็บพิมพ์ใช้เตือนก่อนพิมพ์ */
+export function signOverflows(unit: NameSignUnit, members: boolean): boolean {
+  return fitNameList(unit.rows, SHEET_H - FRAME_V - headOf(unit), members).overflow
 }
 
 /** แบ่งแถวเป็นคอลัมน์ตามลำดับ (คอลัมน์ซ้ายก่อน) — ตรงกับที่ fitNameList ใช้คำนวณ */
@@ -174,8 +186,14 @@ function codeSize(code: string, noCode: boolean): number {
   return n <= 4 ? 40 : n <= 7 ? 32 : n <= 12 ? 22 : 16
 }
 
+function headOf(unit: NameSignUnit): number {
+  return unit.noCode && unit.sub ? HEAD_H : HEAD_H - 6
+}
+
 function Sign({ unit, members }: { unit: NameSignUnit; members: boolean }) {
-  const head = unit.noCode && unit.sub ? HEAD_H : HEAD_H - 6
+  const head = headOf(unit)
+  // ชื่อโต๊ะที่ขึ้นต้นด้วย "โต๊ะ" อยู่แล้ว (เช่น โต๊ะประธาน) = ไม่ใส่ "โต๊ะ" ซ้ำ (เหมือน tableWord ของ printModel)
+  const word = !unit.noCode && !unit.code.startsWith('โต๊ะ')
   const avail = SHEET_H - FRAME_V - head
   const { fs, cols } = fitNameList(unit.rows, avail, members)
   const columns = splitCols(unit.rows, cols)
@@ -186,9 +204,10 @@ function Sign({ unit, members }: { unit: NameSignUnit; members: boolean }) {
           height: '100%', border: `${u(0.25)} solid rgb(var(--c-brand-400))`, borderRadius: u(2), padding: `${u(3)} ${u(10)} ${u(4)}`,
           display: 'flex', flexDirection: 'column', textAlign: 'center',
         }}>
-          <div style={{ flex: 'none', height: u(head), display: 'flex', flexDirection: 'column', justifyContent: 'center', overflow: 'hidden' }}>
+          {/* overflow visible: รหัสตัวใหญ่ที่เป็นชื่อไทย (สระล่าง) ไม่ถูกตัด — ใต้หัวป้ายมีที่ว่างก่อนเส้นคั่น */}
+          <div style={{ flex: 'none', height: u(head), display: 'flex', flexDirection: 'column', justifyContent: 'center', overflow: 'visible' }}>
             <p style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'center', gap: u(5), lineHeight: 1.05 }}>
-              {!unit.noCode && <span style={{ fontSize: u(14), fontWeight: 700, color: 'rgb(var(--c-brand-700))' }}>โต๊ะ</span>}
+              {word && <span style={{ fontSize: u(14), fontWeight: 700, color: 'rgb(var(--c-brand-700))' }}>โต๊ะ</span>}
               <span style={{ fontSize: u(codeSize(unit.code, unit.noCode)), fontWeight: 800, color: '#111111' }}>{unit.code}</span>
             </p>
             {/* โต๊ะไม่มีเลข/ชื่อ: บอกจำนวนที่นั่งตัวเล็ก ให้รู้ว่าป้ายนี้ของโต๊ะไหน */}

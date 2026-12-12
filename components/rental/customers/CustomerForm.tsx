@@ -12,10 +12,10 @@ import { AlertTriangle, Ban, CheckCircle2, Info, Loader2, RefreshCw, Save, Shiel
 import { createClient } from '@/lib/supabase/client'
 import { ICON_SM, ICON_XS } from '@/components/theme/icons'
 import { newUuid } from '@/lib/products'
-import { SOURCE_LABELS, parseCustomer, phoneDigits, type RentalCustomer } from '@/lib/rental'
+import { SOURCE_LABELS, parseCustomer, rentalPhoneKey, type RentalCustomer } from '@/lib/rental'
 import { WRITE_TIMEOUT_MS, customerHref, rentalErrorText, rpcWithTimeout, serverAnswered } from '@/components/rental/calendar/rpc'
 import {
-  LIMITS, STAFF_SOURCES, buildPayload, emptyFields, fieldsFromCustomer, matchesPayload, normalizeIdCard, thaiIdChecksumOk,
+  LIMITS, STAFF_SOURCES, buildPayload, duplicatePhoneFilter, emptyFields, fieldsFromCustomer, matchesPayload, normalizeIdCard, thaiIdChecksumOk,
   validateFields, type CustomerFieldKey, type CustomerFields,
 } from './customerModel'
 
@@ -68,19 +68,21 @@ export default function CustomerForm({
   }
 
   // ตรวจเบอร์ซ้ำ (เตือนเท่านั้น) — หลังออกจากช่องเบอร์
+  //   11/12/2569 (fix-25): เทียบทั้งเบอร์หลัก/เบอร์สำรองของลูกค้าคนอื่น และเบอร์แบบ +66 (= 0...)
   async function checkDuplicatePhone() {
-    const d = phoneDigits(f.phone)
+    const d = rentalPhoneKey(f.phone)
+    const filter = duplicatePhoneFilter(f.phone)
     const req = ++dupReqRef.current
-    if (d.length < 9 || d.length > 15) {
+    if (!filter) {
       setDups([])
       return
     }
-    if (mode === 'edit' && initial && phoneDigits(initial.phone) === d) {
+    if (mode === 'edit' && initial && rentalPhoneKey(initial.phone) === d) {
       setDups([])
       return
     }
     try {
-      const { data, error: e } = await supabase.from('rental_customers').select('id, name').eq('phone', d).limit(5)
+      const { data, error: e } = await supabase.from('rental_customers').select('id, name').or(filter).limit(5)
       if (req !== dupReqRef.current || e) return
       const hits: DupHit[] = []
       for (const r of (Array.isArray(data) ? data : []) as { id?: unknown; name?: unknown }[]) {
@@ -250,7 +252,7 @@ export default function CustomerForm({
               <div id={`${uid}-dups`} className="alert-warn mt-2" role="status">
                 <Info {...ICON_SM} />
                 <div className="min-w-0">
-                  <p>เบอร์นี้มีในระบบแล้ว (บันทึกซ้ำได้ถ้าเป็นคนละคน):</p>
+                  <p>เบอร์นี้มีในระบบแล้ว เป็นเบอร์หลักหรือเบอร์สำรองของ (บันทึกซ้ำได้ถ้าเป็นคนละคน):</p>
                   <ul className="mt-1 space-y-0.5">
                     {dups.map(d => (
                       <li key={d.id}>

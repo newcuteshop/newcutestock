@@ -32,7 +32,12 @@ export type Notify = (t: { ok: boolean; text: string }) => void
  * optimistic (08/12/2569 รายชื่อแขก) = แสดงผลทันทีก่อนเซิร์ฟเวอร์ตอบ (ตัวเลข/ความเต็มโต๊ะเปลี่ยนทันที)
  *   ยกเลิก (ไม่จัดเกิน) / ผิดพลาด / ไม่รู้ผล = คืนข้อมูลเดิมของแถวนั้น (ถ้ายังไม่มีข้อมูลใหม่กว่าจากเซิร์ฟเวอร์) แล้วค่อยอัปเดตตามเดิม
  */
-export interface AssignOpts { notify?: Notify; optimistic?: boolean }
+export interface AssignOpts {
+  notify?: Notify
+  optimistic?: boolean
+  /** 11/12/2569 ข้อผิดพลาดเท่านั้นไปที่ผู้เรียก (หน้าต่างเลือกที่นั่งที่บังโทสต์) — ข้อความสำเร็จยังไปที่ notify/โทสต์ของหน้าเหมือนเดิม */
+  onError?: (text: string) => void
+}
 export type AssignFn = (moves: AssignMove[], successText?: string, opts?: AssignOpts) => Promise<AssignOutcome>
 
 function parseOver(raw: unknown): OverRow[] {
@@ -76,7 +81,9 @@ export function useSeatAssign(notify: Notify) {
   /** จัดแขกตาม moves (table_id null = เอาออกจากโต๊ะ) — คืนผลหลังเซิร์ฟเวอร์ตอบ */
   const assign = useCallback(async (moves: AssignMove[], successText?: string, opts?: AssignOpts): Promise<AssignOutcome> => {
     const st = storeRef.current
-    const say: Notify = opts?.notify ?? (t => notifyRef.current(t))
+    const base: Notify = opts?.notify ?? (t => notifyRef.current(t))
+    const onError = opts?.onError
+    const say: Notify = t => { if (!t.ok && onError) onError(t.text); else base(t) }
     const ids = moves.map(m => m.party_id)
     if (ids.length === 0) return 'cancelled'
     if (ids.some(id => pendingRef.current.has(id))) {

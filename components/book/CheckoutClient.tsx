@@ -13,7 +13,8 @@ import { round2 } from '@/lib/money'
 import {
   bookingStatusPath, linePrice, MAX_PUBLIC_LINES, phoneDigits, rentalDays, sizeKey, sizeLabel, type PublicInfo,
 } from '@/lib/rental'
-import { fetchAvailability, isClientIdTaken, submitPublicRequest, type ApiFail } from '@/components/book/api'
+import { fetchAvailability, fetchRangeFree, isClientIdTaken, submitPublicRequest, type ApiFail } from '@/components/book/api'
+import { combineRangeCheck } from '@/components/book/rangeFree'
 import {
   beginCartSend, clearCart, rememberBooking, removeCartLine, resetCartClientId, setCartDates, useBookCart,
   type CartLine,
@@ -80,7 +81,8 @@ function validate(d: Draft, todayKey: string): Partial<Record<FieldKey, string>>
 }
 
 // gone = ชุดถูกปิดจากหน้าจองออนไลน์แล้ว · unknown = ตรวจไม่ได้ (เน็ต/ระบบ) ไม่บล็อกการส่ง (ฐานข้อมูลตรวจซ้ำเองตอนส่ง)
-type LineCheck = { state: 'checking' | 'ok' | 'full' | 'short' | 'gone' | 'unknown'; free: number | null }
+// split (11/12/2569 fix-25) = ว่างทีละวันพอ แต่ไม่มีตัวที่ว่างตลอดช่วงพอ (ส่งคำขอไม่ผ่าน — ต้องเลื่อนวัน)
+type LineCheck = { state: 'checking' | 'ok' | 'full' | 'short' | 'gone' | 'unknown'; free: number | null; split?: boolean }
 
 export default function CheckoutClient({ info, todayKey }: Props) {
   const router = useRouter()
@@ -132,7 +134,12 @@ export default function CheckoutClient({ info, todayKey }: Props) {
     const lines = cart.lines
     const ids = Array.from(new Set(lines.map(l => l.item_id)))
     setChecks(Object.fromEntries(lines.map(l => [l.key, { state: 'checking', free: null } as LineCheck])))
-    void Promise.all(ids.map(id => fetchAvailability(id, pickup as string, ret as string))).then(results => {
+    // 11/12/2569 (fix-25 · R1-C16): ตรวจ "ว่างตลอดช่วง" คู่กับปฏิทินรายวัน (ฐานข้อมูลต้องการตัวเดียวกันที่ว่างทุกวัน)
+    const rangeReqs = ids.map(id => {
+      const ls = lines.filter(l => l.item_id === id)
+      return fetchRangeFree({ id, code: ls[0].code }, pickup as string, ret as string, ls.map(l => l.size))
+    })
+    void Promise.all([Promise.all(ids.map(id => fetchAvailability(id, pickup as string, ret as string))), Promise.all(rangeReqs)]).then(([results, ranges]) => {
       if (my !== checkSeq.current) return
       const rangeDays = eachDay(pickup as string, ret as string)
       const out: Record<string, LineCheck> = {}
@@ -162,7 +169,9 @@ export default function CheckoutClient({ info, todayKey }: Props) {
           min = min === null ? f : Math.min(min, f)
         }
         const need = needBy[`${l.item_id}|${sizeKey(l.size)}`] ?? 1
-        out[l.key] = min === null ? { state: 'unknown', free: null } : min === 0 ? { state: 'full', free: 0 } : min < need ? { state: 'short', free: min } : { state: 'ok', free: min }
+        const rr = ranges[ids.indexOf(l.item_id)]
+        const whole = rr && rr.ok ? rr.data[sizeKey(l.size)] ?? null : null
+        out[l.key] = combineRangeCheck(min, whole, need)
       })
       setChecks(out)
     })
@@ -745,10 +754,14 @@ function CartRow({
               : check.state === 'ok'
                 ? 'ว่างช่วงวันที่เลือก'
                 : check.state === 'full'
-                  ? 'ไม่ว่างช่วงวันที่เลือก'
+                  ? check.split
+                    ? 'ไม่มีตัวที่ว่างตลอดช่วงวันที่เลือก (ว่างสลับวันกัน) — ลองเลื่อนวันรับ/คืน'
+                    : 'ไม่ว่างช่วงวันที่เลือก'
                   : check.state === 'gone'
                     ? 'ชุดนี้ปิดรับจองออนไลน์แล้ว — ลบออกจากรายการ'
-                    : `ว่างไม่พอ (ว่าง ${check.free} ตัว)`}
+                    : check.split
+                      ? `ว่างตลอดช่วงแค่ ${check.free} ตัว — ลองเลื่อนวันรับ/คืน`
+                      : `ว่างไม่พอ (ว่าง ${check.free} ตัว)`}
           </p>
         )}
       </div>

@@ -13,10 +13,11 @@ import { isMigrationMissing } from '@/lib/migration'
 import { isNetworkError } from '@/lib/products'
 import {
   parsePublicAvailability, parsePublicBooking, parsePublicCatalog, parsePublicInfo, parsePublicItem,
-  parsePublicRequestResult,
+  parsePublicRequestResult, sizeKey,
   type PublicAvailability, type PublicBooking, type PublicCatalog, type PublicInfo, type PublicItem,
   type PublicRequestResult, type RentalSize,
 } from '@/lib/rental'
+import { catalogFallbackFree, exactFree, parseRangeFree } from '@/components/book/rangeFree'
 
 export type PublicClient = SupabaseClient
 
@@ -168,6 +169,32 @@ export async function fetchAvailability(itemId: string, from: string, to: string
   const r = await rpc(sb ?? null, 'rental_public_availability', { p_item_id: itemId, p_from: from, p_to: to })
   if (!r.ok) return strip(r)
   return { ok: true, data: parsePublicAvailability(r.raw) }
+}
+
+/**
+ * 11/12/2569 (fix-25 · R1-C16): จำนวนชิ้นที่ว่าง "ตลอดช่วง" วันรับ–คืน ของแต่ละไซส์ที่ขอ (ตรงกับที่ส่งคำขอได้จริง)
+ * data[sizeKey] = จำนวน หรือ null = ไม่รู้ (ใช้ผลรายวันแทน)
+ * ยังไม่รัน fix-25 → ใช้ available ของรายการชุด (rental_public_catalog) แทน ทีละไซส์ — บอกได้แค่ "ไม่มีตัวว่าง" (0) หรือไม่รู้
+ */
+export async function fetchRangeFree(
+  item: { id: string; code: string }, pickup: string, ret: string, sizes: readonly RentalSize[], sb?: PublicClient,
+): Promise<ApiResult<Record<string, number | null>>> {
+  const wanted = Array.from(new Map(sizes.map(s => [sizeKey(s), s] as const)).values())
+  const r = await rpc(sb ?? null, 'rental_public_range_free', { p_item_id: item.id, p_pickup: pickup, p_return: ret })
+  if (r.ok) {
+    const map = parseRangeFree(r.raw)
+    if (!map) return { ok: false, message: MSG_BAD_REPLY, missing: false, unsure: false }
+    return { ok: true, data: Object.fromEntries(wanted.map(s => [sizeKey(s), exactFree(map, s)])) }
+  }
+  if (!r.missing) return strip(r)
+  const out: Record<string, number | null> = {}
+  const res = await Promise.all(wanted.map(s =>
+    fetchCatalog({ categoryId: null, search: item.code, pickup, ret, size: s, accessories: true }, sb)))
+  wanted.forEach((s, i) => {
+    const c = res[i]
+    out[sizeKey(s)] = c && c.ok ? catalogFallbackFree(c.data, item.id) : null
+  })
+  return { ok: true, data: out }
 }
 
 /** การจองของผู้ถือลิงก์ (rental_public_booking) — data = null เมื่อไม่พบ (โทเคนผิด) */

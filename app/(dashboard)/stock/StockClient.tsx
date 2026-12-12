@@ -4,7 +4,8 @@ import { useRouter } from 'next/navigation'
 import { createClient } from '@/lib/supabase/client'
 import BarcodeScanner from '@/components/BarcodeScanner'
 import { productLabel, variantText, thaiError, formatThaiDateTime } from '@/lib/format'
-import { codeCandidates, findByCode, normalizeScannedCode } from '@/lib/barcode'
+import { codeCandidates, normalizeScannedCode } from '@/lib/barcode'
+import { findByCodeOpenFirst, isClosedForSale, openFirst } from '@/lib/products'
 import {
   AlertCircle, AlertTriangle, ArrowDownToLine, ArrowDownUp, ArrowUpFromLine, Camera, CheckCircle2, ChevronRight,
   History, Loader2, Minus, Plus, Search, SearchX, Shirt, SlidersHorizontal, Undo2, type LucideIcon,
@@ -21,6 +22,8 @@ export interface StockProduct {
   size: string | null
   color: string | null
   stock_qty: number
+  // 11/12/2569: หน้านี้แสดงสินค้าที่ปิดขายด้วย (false/null = ปิดขาย) — ให้ปรับยอด/รับคืนสต๊อกที่ค้างได้
+  is_active: boolean | null
 }
 
 export interface StockMovementRow {
@@ -177,12 +180,16 @@ export default function StockClient({ products, movements, initialType }: {
   }, [router])
 
   // ===== ค้นหาสินค้า =====
+  // 11/12/2569: สินค้าที่ปิดขายอยู่ท้ายรายการ (ยังค้นหา/สแกนเจอ ไว้ปรับยอด/รับคืนสต๊อกที่ค้าง) — ที่เปิดขายขึ้นก่อนเสมอ
+  //   รหัสตรงเป๊ะใช้ findByCodeOpenFirst: หาในตัวที่เปิดขายครบทั้งบาร์โค้ดและ SKU ก่อน ค่อยหาในตัวที่ปิดขาย
+  const ordered = useMemo(() => openFirst(products), [products])
+
   const matches = useMemo(() => {
     const q = search.trim().toLowerCase()
-    if (!q) return products
+    if (!q) return ordered
     const tokens = q.split(/\s+/).filter(Boolean)
     const codes = codeCandidates(search).map(c => c.toLowerCase())
-    const filtered = products.filter(p => {
+    const filtered = ordered.filter(p => {
       const hay = `${p.name} ${p.sku} ${p.barcode ?? ''} ${variantText(p)}`.toLowerCase()
       if (tokens.every(t => hay.includes(t))) return true
       // พิมพ์/สแกนตอนคีย์บอร์ดเป็นภาษาไทย → ลองเทียบกับ SKU/บาร์โค้ดที่แปลงกลับแล้ว
@@ -191,9 +198,9 @@ export default function StockClient({ products, movements, initialType }: {
       return codes.some(c => sku.includes(c) || (bc !== '' && bc.includes(c)))
     })
     // รหัสตรงเป๊ะขึ้นก่อน
-    const exact = findByCode(products, search)
+    const exact = findByCodeOpenFirst(ordered, search)
     return exact ? [exact, ...filtered.filter(p => p.id !== exact.id)] : filtered
-  }, [products, search])
+  }, [ordered, search])
 
   function selectProduct(p: StockProduct) {
     setProductId(p.id)
@@ -221,7 +228,7 @@ export default function StockClient({ products, movements, initialType }: {
     e.preventDefault()
     if (!search.trim()) return
     // เครื่องสแกน USB พิมพ์รหัสแล้วกด Enter
-    const exact = findByCode(products, search)
+    const exact = findByCodeOpenFirst(ordered, search)
     if (exact) { selectProduct(exact); return }
     if (matches.length === 1) { selectProduct(matches[0]); return }
     setPickMsg(matches.length === 0
@@ -230,10 +237,10 @@ export default function StockClient({ products, movements, initialType }: {
   }
 
   function handleScan(code: string): { ok: boolean; message: string } {
-    const p = findByCode(products, code)
+    const p = findByCodeOpenFirst(ordered, code)
     if (!p) return { ok: false, message: `ไม่พบสินค้า: ${code}` }
     selectProduct(p)
-    return { ok: true, message: `เลือก: ${productLabel(p)}` }
+    return { ok: true, message: `เลือก: ${productLabel(p)}${isClosedForSale(p) ? ' (ปิดขาย)' : ''}` }
   }
 
   // ===== ประเภท / จำนวน =====
@@ -384,13 +391,19 @@ export default function StockClient({ products, movements, initialType }: {
               {/* มือถือเล็กซ่อนกล่องไอคอน ให้ชื่อสินค้ามีที่พอ */}
               <span className="icon-bubble hidden sm:inline-grid"><Shirt {...ICON} /></span>
               <div className="flex-1 min-w-0">
-                <p className="font-semibold text-gray-900 break-words">{productLabel(selected)}</p>
+                <p className="font-semibold text-gray-900 break-words">
+                  {productLabel(selected)}
+                  {isClosedForSale(selected) && <span className="chip-outline ml-1.5 align-middle text-amber-800">ปิดขาย</span>}
+                </p>
                 <p className="text-xs text-gray-500 break-all">
                   SKU {selected.sku}{selected.barcode ? ` · ${selected.barcode}` : ''}
                 </p>
                 <p className="text-sm text-gray-700 mt-0.5">
                   คงเหลือ <span className={`font-semibold tabular-nums ${selected.stock_qty <= 0 ? 'text-red-700' : 'text-gray-900'}`}>{num(selected.stock_qty)}</span> ชิ้น
                 </p>
+                {isClosedForSale(selected) && (
+                  <p className="text-xs text-amber-800 mt-0.5">สินค้านี้ปิดขายอยู่ (ไม่ขึ้นหน้าขาย) — รับ-จ่าย/ปรับยอดสต๊อกได้ตามปกติ</p>
+                )}
               </div>
               <button type="button" onClick={changeProduct} className="btn-secondary shrink-0 px-4">
                 เปลี่ยน
@@ -426,7 +439,7 @@ export default function StockClient({ products, movements, initialType }: {
               {products.length === 0 ? (
                 <div className="empty-state py-6">
                   <span className="icon-bubble"><Shirt {...ICON} /></span>
-                  <p className="empty-state-title">ยังไม่มีสินค้าที่เปิดใช้งาน — เพิ่มสินค้าที่เมนูจัดการสินค้าก่อน</p>
+                  <p className="empty-state-title">ยังไม่มีสินค้า — เพิ่มสินค้าที่เมนูจัดการสินค้าก่อน</p>
                 </div>
               ) : matches.length === 0 ? (
                 <div className="empty-state py-6">
@@ -439,7 +452,10 @@ export default function StockClient({ products, movements, initialType }: {
                     <button key={p.id} type="button" onClick={() => selectProduct(p)}
                       className="w-full min-h-[52px] px-4 py-2.5 flex items-center gap-3 text-left transition-colors [@media(hover:hover)]:hover:bg-gray-50 active:bg-gray-100 focus-visible:-outline-offset-2">
                       <div className="flex-1 min-w-0">
-                        <p className="text-sm font-medium text-gray-900 break-words">{productLabel(p)}</p>
+                        <p className="text-sm font-medium text-gray-900 break-words">
+                          {productLabel(p)}
+                          {isClosedForSale(p) && <span className="chip-outline ml-1.5 align-middle text-amber-800">ปิดขาย</span>}
+                        </p>
                         <p className="text-xs text-gray-500 truncate">{p.sku}</p>
                       </div>
                       <span className={`text-xs whitespace-nowrap shrink-0 tabular-nums ${p.stock_qty <= 0 ? 'text-red-700 font-medium' : 'text-gray-500'}`}>

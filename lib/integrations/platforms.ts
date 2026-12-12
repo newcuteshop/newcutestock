@@ -1,7 +1,7 @@
 // lib/integrations/platforms.ts — ข้อมูลแพลตฟอร์มที่หน้าจอและเซิร์ฟเวอร์ใช้ร่วมกัน (ไม่มีความลับ ใช้ใน 'use client' ได้)
 // ห้าม import node:crypto / supabase admin / adapter ในไฟล์นี้
 import type {
-  AttentionReason, ChannelStatus, OrderStatus, Platform, SyncLogKind,
+  AttentionReason, ChannelJson, ChannelStatus, OrderStatus, Platform, SyncLogKind,
 } from './types'
 
 /** ช่องกรอกคีย์ในหน้าตั้งค่า — name = ชื่อแถวใน integration_credentials (a-z0-9_) */
@@ -27,6 +27,9 @@ export interface PlatformCapabilities {
   feed: boolean            // มีลิงก์ฟีดสินค้า
   csvImport: boolean       // นำเข้า CSV ออเดอร์ได้ (ทุกช่องทาง)
   csvExport: boolean       // ส่งออก CSV สต๊อกได้ (ทุกช่องทาง)
+  /** แก้ 11/12/2569: ออเดอร์ที่ดึงผ่าน API มีจำนวน "ยกเลิกบางชิ้น" มาด้วย (adapter ส่ง qty_cancelled ต่อบรรทัด)
+   *  — LINE ไม่มี (adapter ส่ง 0 เสมอ) ซิงก์รอบถัดไปจึงทับจำนวนยกเลิกที่แก้เองกลับเป็น 0 */
+  partialCancel: boolean
 }
 
 export interface PlatformMeta {
@@ -61,7 +64,7 @@ export const PLATFORM_META: Record<Platform, PlatformMeta> = {
       { name: 'api_key', label: 'API Key', secret: true, required: true, help: 'OA Plus > Settings > API keys > Generate (บัญชี Admin)', pattern: '^\\S{16,512}$' },
       { name: 'webhook_secret', label: 'Webhook Secret key', secret: true, required: true, help: 'E-Commerce > Shop settings > Open API settings > Edit webhook', pattern: '^\\S{8,512}$' },
     ],
-    capabilities: { pushStock: true, pullOrders: true, webhook: true, oauth: false, catalog: true, feed: false, ...ALL_CSV },
+    capabilities: { pushStock: true, pullOrders: true, webhook: true, oauth: false, catalog: true, feed: false, ...ALL_CSV, partialCancel: false },
     phase: 'full',
     supportsSandbox: false,
     webhookPath: '/api/integrations/line/webhook',
@@ -87,7 +90,7 @@ export const PLATFORM_META: Record<Platform, PlatformMeta> = {
       { name: 'app_secret', label: 'App Secret (ไม่บังคับ)', secret: true, required: false, pattern: '^[0-9a-f]{32}$', help: 'ใส่เมื่อเปิด "Require App Secret" ในแอป' },
       { name: 'business_id', label: 'Business ID (ไม่บังคับ)', secret: false, required: false, pattern: '^[0-9]{5,30}$', settingsKey: 'business_id' },
     ],
-    capabilities: { pushStock: true, pullOrders: false, webhook: false, oauth: false, catalog: true, feed: true, ...ALL_CSV },
+    capabilities: { pushStock: true, pullOrders: false, webhook: false, oauth: false, catalog: true, feed: true, ...ALL_CSV, partialCancel: false },
     phase: 'full',
     supportsSandbox: false,
     webhookPath: null,
@@ -112,7 +115,7 @@ export const PLATFORM_META: Record<Platform, PlatformMeta> = {
       { name: 'partner_id', label: 'Partner ID', secret: false, required: true, pattern: '^[0-9]{1,20}$', settingsKey: 'partner_id' },
       { name: 'partner_key', label: 'Partner Key', secret: true, required: true, pattern: '^\\S{16,256}$' },
     ],
-    capabilities: { pushStock: false, pullOrders: false, webhook: false, oauth: true, catalog: false, feed: false, ...ALL_CSV },
+    capabilities: { pushStock: false, pullOrders: false, webhook: false, oauth: true, catalog: false, feed: false, ...ALL_CSV, partialCancel: true },
     phase: 'auth_only',
     supportsSandbox: true,
     webhookPath: '/api/integrations/shopee/webhook',
@@ -136,7 +139,7 @@ export const PLATFORM_META: Record<Platform, PlatformMeta> = {
       { name: 'app_key', label: 'App Key', secret: false, required: true, pattern: '^[0-9]{3,20}$', settingsKey: 'app_key' },
       { name: 'app_secret', label: 'App Secret', secret: true, required: true, pattern: '^\\S{16,256}$' },
     ],
-    capabilities: { pushStock: false, pullOrders: false, webhook: false, oauth: true, catalog: false, feed: false, ...ALL_CSV },
+    capabilities: { pushStock: false, pullOrders: false, webhook: false, oauth: true, catalog: false, feed: false, ...ALL_CSV, partialCancel: true },
     phase: 'auth_only',
     supportsSandbox: false,
     webhookPath: '/api/integrations/lazada/webhook',
@@ -161,7 +164,7 @@ export const PLATFORM_META: Record<Platform, PlatformMeta> = {
       { name: 'app_secret', label: 'App Secret', secret: true, required: true, pattern: '^\\S{8,256}$' },
       { name: 'service_id', label: 'Service ID', secret: false, required: true, pattern: '^[0-9]{4,30}$', settingsKey: 'service_id' },
     ],
-    capabilities: { pushStock: false, pullOrders: false, webhook: false, oauth: true, catalog: false, feed: false, ...ALL_CSV },
+    capabilities: { pushStock: false, pullOrders: false, webhook: false, oauth: true, catalog: false, feed: false, ...ALL_CSV, partialCancel: true },
     phase: 'auth_only',
     supportsSandbox: false,
     webhookPath: '/api/integrations/tiktok/webhook',
@@ -181,7 +184,7 @@ export const PLATFORM_META: Record<Platform, PlatformMeta> = {
     badge: '+',
     authKind: 'none',
     credentialFields: [],
-    capabilities: { pushStock: false, pullOrders: false, webhook: false, oauth: false, catalog: false, feed: true, ...ALL_CSV },
+    capabilities: { pushStock: false, pullOrders: false, webhook: false, oauth: false, catalog: false, feed: true, ...ALL_CSV, partialCancel: false },
     phase: 'fallback',
     supportsSandbox: false,
     webhookPath: null,
@@ -258,4 +261,22 @@ export function platformUrls(platform: Platform, baseUrl: string): { webhook: st
 
 export function isPlatform(v: unknown): v is Platform {
   return typeof v === 'string' && (v === 'line' || v === 'meta' || v === 'shopee' || v === 'lazada' || v === 'tiktok' || v === 'generic')
+}
+
+/**
+ * แก้ 11/12/2569: ยกเลิก/คืนเงิน "ชิ้นที่ขายเกิน" กับลูกค้าแล้ว ต้องทำทางไหน (ขึ้นกับว่าช่องทางนี้บอกจำนวนยกเลิกบางชิ้นได้ทางไหน)
+ *   'sync'  = ออเดอร์ซิงก์ผ่าน API และแพลตฟอร์มแจ้งยกเลิกบางชิ้นมา → ยกเลิกชิ้นนั้นที่แพลตฟอร์ม รอซิงก์ (ยอดบิล+สต๊อกลดเอง)
+ *   'csv'   = ออเดอร์เข้าทางไฟล์ CSV เท่านั้น → นำเข้าออเดอร์นี้ซ้ำ ใส่จำนวนในคอลัมน์ "ยกเลิก" (ยอดบิล+สต๊อกลดเอง)
+ *   'waive' = ซิงก์ผ่าน API แต่แพลตฟอร์มไม่แจ้งยกเลิกบางชิ้น (LINE) → กด "ไม่ต้องตัดชิ้นที่ขายเกิน" ให้สต๊อกถูก
+ *             (ยอดขายในบิลยังนับชิ้นนั้น — ยังไม่มีปุ่มลดยอดบิลรายชิ้น) ; นำเข้า CSV ซ้ำใช้ไม่ได้ เพราะซิงก์รอบถัดไปทับกลับเป็น 0
+ * เดิมหน้าจอบอกทุกช่องทางว่า "ยกเลิกที่แพลตฟอร์มแล้วรอซิงก์" — LINE ทำแบบนั้นไม่ได้ ชิ้นที่คืนเงินแล้วจึงถูกตัดสต๊อกภายหลัง
+ */
+export type OversoldRefundPath = 'sync' | 'csv' | 'waive'
+
+export function oversoldRefundPath(c: Pick<ChannelJson, 'platform' | 'options' | 'db_capabilities'>): OversoldRefundPath {
+  const caps = PLATFORM_META[c.platform]?.capabilities
+  if (!caps) return 'waive'
+  if (caps.pullOrders && !caps.partialCancel) return 'waive'
+  if (caps.pullOrders && c.db_capabilities?.pull_orders === true && c.options?.pull_orders === true) return 'sync'
+  return caps.csvImport ? 'csv' : 'waive'
 }

@@ -18,7 +18,7 @@ import DateRangeDialog from '@/components/pos/DateRangeDialog'
 import { ICON, ICON_SM, ICON_XS } from '@/components/theme/icons'
 import { createClient } from '@/lib/supabase/client'
 import { fetchAllRows } from '@/lib/fetchAllRows'
-import { csvFilename, downloadCsv, toCsv, type CsvRow } from '@/lib/csvCore'
+import { csvFilename, downloadCsv, excelTextCell, toCsv, type CsvRow } from '@/lib/csvCore'
 import { formatThaiDate, formatThaiDateTime } from '@/lib/format'
 import { exportErrorText } from '@/lib/exportError'
 import {
@@ -67,13 +67,16 @@ function salesCsv(rows: readonly ExportSaleRow[]): string {
   return toCsv(out, { bom: true })
 }
 
-function itemsCsv(rows: readonly ExportSaleItemRow[]): string {
+// SKU เขียนเป็น ="รหัส" (excelTextCell แบบเดียวกับไฟล์ส่งออกสินค้า) — 11/12/2569: เดิมเขียนข้อความธรรมดา
+//   Excel แปลง '0012' → 12, '12-36' / 'SEP-01' → วันที่, เลข 13 หลัก → 8.85E+12 แล้ว VLOOKUP กับรายการสินค้าไม่ตรง
+// export ไว้ให้ชุดทดสอบ tools/seat-tests/app-audit-fixes.test.mjs เรียกตรง
+export function itemsCsv(rows: readonly ExportSaleItemRow[]): string {
   const out: CsvRow[] = [ITEMS_HEADER]
   for (const r of rows) {
     out.push([
       r.sale_no,
       formatThaiDateTime(r.created_at),
-      r.sku,
+      excelTextCell(r.sku),
       r.product_name,
       r.size,
       r.color,

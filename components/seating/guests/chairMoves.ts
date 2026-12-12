@@ -10,8 +10,8 @@
 import type { LayoutDoc, LayoutItem, SeatNeedInput, SeatParty } from '@/lib/seating'
 import { partyNeed } from '@/lib/seating'
 import {
-  chairsInLabelOrder, chairsText, defaultSeatNo, formatSeatLabels, hasSeatNumbers, heldChairs, perimeterKeys, planChairs, seatLabel, spareChairs,
-  suggestChairsFrom, validChairs,
+  chairsContiguous, chairsInLabelOrder, chairsText, defaultSeatNo, formatSeatLabels, hasSeatNumbers, heldChairs, perimeterKeys, planChairs, seatLabel,
+  spareChairs, suggestChairs, suggestChairsFrom, validChairs,
 } from '@/lib/seatingChairs'
 import type { AssignMove } from './useAssign'
 
@@ -273,6 +273,64 @@ export function numberTableAndSeat(
   const out = withChairsFrom(nextDoc, virt, moves, kidsTakeSeat, tableId, startKey)
   hold.forEach((ks, id) => out.push({ party_id: id, table_id: tableId, chairs: ks, same_table: true }))
   return { doc: nextDoc, moves: out, held: hold.size, range: formatSeatLabels(Object.values(seatno.labels)) }
+}
+
+/**
+ * 11/12/2569 (ผลตรวจ R2-C7) เติมเก้าอี้ให้กลุ่มที่มีที่นั่งแล้วแต่ยังไม่ครบ (เช่น เช็คอินมาเพิ่มหลังเลือกที่นั่ง) — ติดกับเก้าอี้เดิมก่อน
+ * - เริ่มที่เก้าอี้ว่างที่ติดกับเก้าอี้ของกลุ่ม (ฝั่งเลขมากกว่าตัวท้ายก่อน เช่น 1–2 → 3) เดินต่อแบบ suggestChairsFrom ; ได้ชุดที่ยังติดกันทั้งกลุ่ม = ใช้ชุดนั้น
+ * - ไม่มีเก้าอี้ว่างติดกัน = suggestChairs (ที่ว่างอื่นของโต๊ะ) ; ว่างไม่พอ = ได้เท่าที่ว่าง ; ไม่ทับ taken / เก้าอี้เดิมของกลุ่ม
+ * คืนเฉพาะเก้าอี้ที่เพิ่ม — ผู้เรียกต่อท้ายเก้าอี้เดิม (เก้าอี้เดิมอยู่ก่อน = N ตัวแรกตามลำดับที่เลือก ตรงกับ heldChairs/fix-19)
+ */
+export function topUpChairs(item: LayoutItem, taken: ReadonlySet<string>, have: readonly string[], n: number): string[] {
+  if (!(n > 0)) return []
+  const order = chairsInLabelOrder(item)
+  const mine = validChairs(item, have)
+  const busy = new Set<string>([...Array.from(taken), ...mine])
+  const free = order.filter(k => !busy.has(k))
+  if (free.length === 0) return []
+  if (mine.length === 0) return suggestChairs(item, busy, n)
+  const last = Math.max(...mine.map(k => order.indexOf(k)))
+  const touch = free.filter(k => mine.some(h => chairsContiguous(item, [h, k])))
+  const rank = (k: string): number => {
+    const i = order.indexOf(k)
+    return i > last ? i : order.length + (order.length - i)
+  }
+  touch.sort((a, b) => rank(a) - rank(b))
+  for (const k of touch) {
+    const pick = suggestChairsFrom(item, busy, k, n)
+    if (chairsContiguous(item, [...mine, ...pick])) return pick
+  }
+  return touch.length > 0 ? suggestChairsFrom(item, busy, touch[0], n) : suggestChairs(item, busy, n)
+}
+
+/**
+ * 11/12/2569 (ผลตรวจ R2-C7) ปุ่ม "เรียงให้อัตโนมัติ" ของหน้าต่างเลือกที่นั่ง — คืน id → เก้าอี้ใหม่ (เฉพาะกลุ่มที่เปลี่ยน)
+ * rows = ทุกกลุ่มที่โต๊ะนี้ตามลำดับไฟล์ ; need = partyNeed ; chairs = ร่างตอนนี้
+ * - ไม่ใช้ที่นั่ง (need ≤ 0) = คืนเก้าอี้ทั้งหมด ([]) แบบเดิม
+ * - มีเก้าอี้ครบ/เกิน = คงไว้ ; มีแต่ยังไม่ครบ = เติมติดกับเก้าอี้เดิม (topUpChairs — เดิมข้ามไป กลุ่มที่เช็คอินมาเพิ่มจึงไม่ได้ที่นั่งเพิ่ม)
+ * - ยังไม่มีเลย = planChairs แบบเดิม (หลังเติมให้กลุ่มที่นั่งอยู่แล้ว)
+ */
+export function autoArrangeChairs(
+  item: LayoutItem,
+  rows: readonly { id: string; need: number; chairs: readonly string[] }[],
+): Map<string, string[]> {
+  const taken = new Set<string>()
+  for (const r of rows) if (r.need > 0) for (const k of r.chairs) taken.add(k)
+  const out = new Map<string, string[]>()
+  for (const r of rows) {
+    if (r.need <= 0 || r.chairs.length === 0 || r.chairs.length >= r.need) continue
+    const extra = topUpChairs(item, taken, r.chairs, r.need - r.chairs.length)
+    if (extra.length === 0) continue
+    for (const k of extra) taken.add(k)
+    out.set(r.id, [...r.chairs, ...extra])
+  }
+  const plan = planChairs(item, rows.map(r => {
+    if (r.need <= 0) return { id: r.id, need: 0 }
+    const c = out.get(r.id) ?? r.chairs
+    return c.length > 0 ? { id: r.id, need: 0, chairs: c, keep: true } : { id: r.id, need: r.need }
+  }))
+  plan.forEach((keys, id) => out.set(id, keys))
+  return out
 }
 
 /** ข้อความที่นั่งของแขก ("5–8") — ไม่มี = '' ; 09/12/2569 เฉพาะเก้าอี้ที่ใช้อยู่จริง (partyChairs — ตัวสำรองบอกใน seatNoteOf) */

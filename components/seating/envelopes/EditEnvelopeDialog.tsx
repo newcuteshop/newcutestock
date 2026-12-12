@@ -2,8 +2,10 @@
 // แก้ไขซอง 1 ซอง: ชื่อผู้ให้ (เชื่อม/ไม่เชื่อมรายชื่อแขก) · ฝ่าย · ยอด · วิธีรับ · หมายเหตุ
 // ส่งเฉพาะช่องที่เปลี่ยน + updated_at ที่โหลดมา (เครื่องอื่นแก้ก่อน = ปฏิเสธ ไม่เขียนทับ)
 // หลังนับเงินปิดยอดแล้ว แก้ยอด/วิธีรับ/ฝ่าย ต้องใส่เหตุผล (ฐานข้อมูลบังคับซ้ำ)
-import { useMemo, useRef, useState } from 'react'
-import { Link2Off, Loader2, Pencil, Save } from 'lucide-react'
+// 11/12/2569: "ที่โหลดมา" = ภาพซองตอนเปิดหน้าต่าง (ไม่ใช่ค่าสดที่อัปเดตทุก 20 วิ) — เดิมเทียบ/ส่งจากค่าสด
+//   เครื่องอื่นแก้ระหว่างเปิดอยู่ → ฟอร์มค่าเก่าถูกส่งไปทับเงียบๆ ; ตอนนี้เตือน + ปุ่มโหลดล่าสุด และฐานข้อมูลปฏิเสธถ้ากดบันทึก
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { AlertTriangle, Link2Off, Loader2, Pencil, Save } from 'lucide-react'
 import DialogShell, { DialogMessage } from '@/components/rental/booking/DialogShell'
 import { ICON_SM } from '@/components/theme/icons'
 import { createClient } from '@/lib/supabase/client'
@@ -13,7 +15,7 @@ import { UNSURE_MSG, seatErrorText, seatRpc } from '@/components/seating/rpc'
 import type { EnvBookState } from './useEnvelopeBook'
 import AmountField from './AmountField'
 import GiverPicker, { useGiverIndex, type GiverValue } from './GiverPicker'
-import { EnvSeg, METHOD_OPTIONS, SIDE_OPTIONS, amountInputText, isEnvConflict, readAmount } from './envUi'
+import { EnvSeg, METHOD_OPTIONS, SIDE_OPTIONS, amountInputText, envMatchesSent, isEnvConflict, readAmount } from './envUi'
 
 export default function EditEnvelopeDialog({
   book, envelope, onClose, onDone,
@@ -25,7 +27,10 @@ export default function EditEnvelopeDialog({
 }) {
   const sb = useMemo(() => createClient(), [])
   const idx = useGiverIndex()
-  const base = envelope
+  // ภาพซองตอนเปิด: ฟอร์ม/การเทียบ/updated_at ที่ส่ง ใช้ภาพนี้เท่านั้น (envelope = ค่าสดจากการอัปเดตอัตโนมัติ)
+  const [base] = useState(envelope)
+  // ส่งแล้วไม่รู้ผล = จำช่องที่ส่งไว้ (ข้อมูลอัปเดตมาตรงทุกช่อง = บันทึกสำเร็จแล้ว ไม่ใช่เครื่องอื่นแก้)
+  const sentRef = useRef<Record<string, unknown> | null>(null)
   const busyRef = useRef(false)
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState<{ tone: 'err' | 'warn' | 'info'; text: string } | null>(null)
@@ -45,6 +50,17 @@ export default function EditEnvelopeDialog({
   const linkedParty = partyId ? idx.parties.find(p => p.id === partyId) ?? null : null
   const moneyChanged = (!amount.error && !sameAmount(amount.value, base.amount)) || method !== base.method || side !== base.side
   const needReason = !!book.totals?.last_count_at && moneyChanged
+  // ซองนี้ถูกแก้ (จากเครื่องอื่น) หลังเปิดหน้าต่างนี้ — ฟอร์มยังเป็นค่าเก่า ต้องโหลดล่าสุดก่อน
+  const stale = envelope.updated_at !== base.updated_at
+
+  // กดบันทึกครั้งก่อนไม่รู้ผล แล้วข้อมูลที่อัปเดตมาตรงกับที่ส่งไป = สำเร็จแล้ว → ปิดแบบสำเร็จ (ไม่ฟ้องว่าเครื่องอื่นแก้)
+  useEffect(() => {
+    const sent = sentRef.current
+    if (!sent || busy || !stale || !envMatchesSent(envelope, sent)) return
+    sentRef.current = null
+    onDone(`แก้ไขซองเลขที่ ${base.no} แล้ว`)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [envelope, busy])
 
   function pickParty(v: GiverValue | null) {
     if (!v || !v.party) {
@@ -89,6 +105,7 @@ export default function EditEnvelopeDialog({
       const res = await seatRpc(sb, 'seat_env_update', { p })
       if (!res.ok) {
         if (!res.answered) {
+          sentRef.current = p
           setMsg({ tone: 'warn', text: UNSURE_MSG })
           void book.sync()
           return
@@ -98,6 +115,7 @@ export default function EditEnvelopeDialog({
         setMsg({ tone: 'err', text })
         return
       }
+      sentRef.current = null
       const w = parseEnvWriteResult(res.data)
       if (!w) { void book.sync(); onDone(`แก้ไขซองเลขที่ ${base.no} แล้ว`); return }
       book.applyEnvelope(w.envelope, w.totals)
@@ -121,7 +139,7 @@ export default function EditEnvelopeDialog({
         <>
           <DialogMessage tone={msg?.tone ?? 'err'} text={msg?.text ?? ''} />
           <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-            {conflict ? (
+            {conflict || stale ? (
               <button type="button" className="btn-secondary" disabled={busy} onClick={() => { void book.reload(); onClose() }}>
                 โหลดล่าสุด
               </button>
@@ -136,6 +154,12 @@ export default function EditEnvelopeDialog({
         </>
       }
     >
+      {stale && (
+        <p role="alert" className="alert-warn">
+          <AlertTriangle {...ICON_SM} />
+          <span>ซองนี้ถูกแก้จากเครื่องอื่นระหว่างที่เปิดหน้าต่างนี้ — กด “โหลดล่าสุด” แล้วเปิดแก้ใหม่ (กดบันทึกตอนนี้ ระบบจะไม่ยอมเขียนทับ)</span>
+        </p>
+      )}
       <div>
         <label htmlFor="env-edit-name" className="field-label">ผู้ให้ซอง *</label>
         <input

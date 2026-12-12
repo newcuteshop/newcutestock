@@ -17,6 +17,7 @@ import { SwitchRow } from './partyBits'
 import { intIn } from './guestRpc'
 import type { AssignMove, AssignOutcome } from './useAssign'
 import { withSuggestedChairs } from './chairMoves'
+import { seatEligible } from './guestUx'
 import { hasSeatNumbers } from '@/lib/seatingChairs'
 
 export default function AssignGroupDialog({
@@ -44,7 +45,8 @@ export default function AssignGroupDialog({
     const doc = event.layout
     const kts = event.kids_take_seat
     const chosen = parties
-      .filter(p => !p.needs_review && p.rsvp !== 'no')
+      // 11/12/2569 รอตรวจ/ตอบไม่มา ไม่จัด — ยกเว้นเช็คอินแล้ว (มาแล้วนั่งจริง)
+      .filter(p => seatEligible(p))
       .filter(p => (by === 'group' ? p.group_id === groupId && !!groupId : p.side === side))
       .filter(p => !onlyUnassigned || !p.table_id)
       .sort((a, b) => partyNeed(b, kts) - partyNeed(a, kts) || thaiCollator.compare(a.name, b.name))

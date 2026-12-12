@@ -1,7 +1,9 @@
 // ===== แบบฟอร์มลูกค้าร้านเช่าชุด: ค่าในช่อง ↔ payload ของ rental_save_customer (pure — ไม่มี hook) =====
 // กติกาตรงกับฐานข้อมูล (rental_customer_write): ชื่อ 1-100 · เบอร์ 9-15 หลัก (เก็บเฉพาะตัวเลข) · LINE ≤ 50 · อีเมล ≤ 100
 // เลขบัตร/พาสปอร์ต A-Z 0-9 ≤ 30 (ตัดช่องว่าง/ขีด, ตัวพิมพ์ใหญ่) · ที่อยู่ ≤ 500 · หมายเหตุ ≤ 1000 · เหตุผลบัญชีดำ ≤ 200
-import { phoneDigits, type RentalCustomer, type RentalSource } from '@/lib/rental'
+import {
+  phoneDigits, rentalPhoneForms, rentalPhoneKey, rentalPhoneSearchDigits, type RentalCustomer, type RentalSource,
+} from '@/lib/rental'
 
 export interface CustomerFields {
   name: string
@@ -129,8 +131,9 @@ export function buildPayload(
 ): Record<string, unknown> {
   const p: Record<string, unknown> = {
     name: f.name.trim(),
-    phone: phoneDigits(f.phone),
-    phone2: f.phone2.trim() ? phoneDigits(f.phone2) : null,
+    // 11/12/2569 (fix-25): +66... ส่งเป็น 0... (เบอร์เดียวกับที่หน้าจองออนไลน์/ตรวจบัญชีดำใช้)
+    phone: rentalPhoneKey(f.phone),
+    phone2: f.phone2.trim() ? rentalPhoneKey(f.phone2) : null,
     line_id: orNull(f.line_id),
     email: orNull(f.email),
     id_card_no: orNull(normalizeIdCard(f.id_card_no)),
@@ -155,7 +158,9 @@ export function buildPayload(
 export function matchesPayload(c: RentalCustomer, p: Record<string, unknown>): boolean {
   const s = (v: unknown) => (typeof v === 'string' ? v.trim() : v === null || v === undefined ? '' : String(v))
   const same = (a: unknown, b: unknown) => s(a) === s(b)
-  if (!same(c.name, p.name) || !same(c.phone, p.phone) || !same(c.phone2, p.phone2)) return false
+  // เบอร์เทียบแบบแปลง +66 แล้ว (ฐานข้อมูลก่อน/หลัง fix-25 เก็บต่างกันได้ — ไม่ใช่ "บันทึกไม่สำเร็จ")
+  const samePhone = (a: unknown, b: unknown) => rentalPhoneKey(s(a)) === rentalPhoneKey(s(b))
+  if (!same(c.name, p.name) || !samePhone(c.phone, p.phone) || !samePhone(c.phone2, p.phone2)) return false
   if (!same(c.line_id, p.line_id) || !same(c.email, p.email) || !same(c.id_card_no, p.id_card_no)) return false
   if (!same(c.address, p.address) || !same(c.note, p.note)) return false
   if ('is_blacklisted' in p) {
@@ -165,10 +170,22 @@ export function matchesPayload(c: RentalCustomer, p: Record<string, unknown>): b
   return true
 }
 
+/**
+ * 11/12/2569 (fix-25): ตัวกรอง or=() หาลูกค้าที่ใช้เบอร์นี้แล้ว — ทั้งเบอร์หลักและเบอร์สำรอง ทั้งแบบ 0... และ 66... (ข้อมูลเก่า)
+ * (เดิมเทียบแค่เบอร์หลักตรงตัว — ลูกค้าที่มีเบอร์นี้เป็นเบอร์สำรอง/เก็บแบบ 66... ไม่ขึ้นเตือน) ; เบอร์ไม่ครบ 9-15 หลัก → null
+ */
+export function duplicatePhoneFilter(phone: string): string | null {
+  const k = rentalPhoneKey(phone)
+  if (k.length < 9 || k.length > 15) return null
+  const forms = rentalPhoneForms(k).join(',')
+  return `phone.in.(${forms}),phone2.in.(${forms})`
+}
+
 /** คำค้นลูกค้าที่ปลอดภัยสำหรับตัวกรอง or=() ของ PostgREST (ตัดอักขระพิเศษ , ( ) " \ % * :) */
 export function cleanCustomerSearch(raw: string): { text: string; digits: string } {
   const text = String(raw ?? '').replace(/[,()"\\%*:]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60)
   // พิมพ์เป็นเบอร์ (ตัวเลข/ขีด/ช่องว่างล้วน อย่างน้อย 3 หลัก) → ค้นจากเบอร์
   const digits = /^[0-9๐-๙ ()+.-]+$/.test(text) ? phoneDigits(text) : ''
-  return { text, digits: digits.length >= 3 ? digits : '' }
+  // 11/12/2569 (fix-25): เบอร์ไทยเต็มเบอร์ → ค้นโดยตัด 0 / 66 นำหน้า (เจอทั้งลูกค้าที่เก็บแบบ 0... และแบบ 66...)
+  return { text, digits: digits.length >= 3 ? rentalPhoneSearchDigits(digits) : '' }
 }

@@ -1,7 +1,7 @@
 // ===== ข้อความสำเร็จรูปสำหรับส่ง LINE ลูกค้า (คัดลอกไปวางเอง — ระบบไม่ได้ส่งให้อัตโนมัติ) =====
 // ใช้ชื่อร้านจาก rental_settings เสมอ · ไม่มีอีโมจิ · ยอดเงินจากการจองล่าสุดบนหน้าจอ
 import { baht, formatThaiDate, formatThaiDayLong } from '@/lib/format'
-import { sizeLabel, type RentalBooking, type RentalSettings } from '@/lib/rental'
+import { STATUS_LABELS, isEndedBooking, shownDue, sizeLabel, type RentalBooking, type RentalSettings } from '@/lib/rental'
 import { depositOutstanding } from './rpc'
 
 export type LineTemplate = 'confirm' | 'payment' | 'pickup' | 'return' | 'thanks'
@@ -72,6 +72,10 @@ export function buildLineMessage(
   statusUrl: string,
 ): string {
   const m = b.money
+  // 11/12/2569 (fix-24): ยกเลิก / หมดเวลา / ไม่มารับ → ลูกค้าไม่ต้องจ่ายเพิ่ม: ห้ามเขียน "ยอดคงเหลือที่ต้องชำระ" (ฐานข้อมูลยังเก็บ due เดิม)
+  const ended = isEndedBooking(b.status)
+  const due = shownDue(b.status, m.due)
+  const endedLine = ended ? `สถานะการจอง: ${STATUS_LABELS[b.status]} — ไม่มียอดค้างชำระ` : ''
   const name = b.customer.name ? `คุณ${b.customer.name}` : 'ลูกค้า'
   const link = statusUrl ? `ดูสถานะการจอง / แนบสลิป: ${statusUrl}` : ''
   switch (tpl) {
@@ -87,7 +91,7 @@ export function buildLineMessage(
           m.delivery_fee > 0 ? `ค่าจัดส่ง ${baht(m.delivery_fee)}` : '',
           `ยอดรวม ${baht(m.grand_total)}`,
           `ชำระแล้ว ${baht(m.paid)}`,
-          m.due > 0.005 ? `คงเหลือชำระ ${baht(m.due)}` : 'ชำระครบแล้ว',
+          due > 0.005 ? `คงเหลือชำระ ${baht(due)}` : ended ? endedLine : 'ชำระครบแล้ว',
           m.security_required > 0 ? `เงินประกันชุด ${baht(m.security_required)} (วางในวันรับชุด ได้คืนเมื่อคืนชุดครบสภาพดี)` : '',
         ],
         link,
@@ -95,9 +99,11 @@ export function buildLineMessage(
       ])
     case 'payment': {
       const deposit = depositOutstanding(b)
-      const amountLine = deposit > 0.005 && deposit < m.due - 0.005
-        ? [`มัดจำที่ต้องชำระเพื่อยืนยันการจอง ${baht(deposit)}`, `ยอดคงเหลือทั้งหมด ${baht(m.due)}`]
-        : [`ยอดที่ต้องชำระ ${baht(Math.max(0, m.due))}`]
+      const amountLine = ended
+        ? [endedLine]
+        : deposit > 0.005 && deposit < m.due - 0.005
+          ? [`มัดจำที่ต้องชำระเพื่อยืนยันการจอง ${baht(deposit)}`, `ยอดคงเหลือทั้งหมด ${baht(m.due)}`]
+          : [`ยอดที่ต้องชำระ ${baht(Math.max(0, m.due))}`]
       const expiry = b.status === 'pending' && b.expires_at
         ? `กรุณาชำระภายใน ${formatThaiDate(b.expires_at)} เวลา ${timeOf(b.expires_at)} น. (ระบบถือชุดไว้ให้ถึงเวลานี้)`
         : ''
@@ -120,7 +126,7 @@ export function buildLineMessage(
         periodLines(b),
         ['รายการชุด:', ...itemLines(b)],
         [
-          m.due > 0.005 ? `ยอดคงเหลือที่ต้องชำระวันรับชุด ${baht(m.due)}` : 'ชำระค่าเช่าครบแล้ว',
+          due > 0.005 ? `ยอดคงเหลือที่ต้องชำระวันรับชุด ${baht(due)}` : ended ? endedLine : 'ชำระค่าเช่าครบแล้ว',
           m.security_required - m.security_held > 0.005
             ? `เงินประกันชุดที่ต้องวาง ${baht(m.security_required - m.security_held)} (ได้คืนเมื่อคืนชุดครบสภาพดี)`
             : '',
@@ -143,7 +149,7 @@ export function buildLineMessage(
         [
           perDay > 0 ? `คืนช้ากว่ากำหนดมีค่าปรับ ${baht(perDay)} ต่อวัน` : '',
           'ไม่ต้องซักหรือรีดชุดเอง ร้านดูแลทำความสะอาดให้',
-          m.due > 0.005 ? `ยอดคงเหลือที่ต้องชำระ ${baht(m.due)}` : '',
+          due > 0.005 ? `ยอดคงเหลือที่ต้องชำระ ${baht(due)}` : endedLine,
         ],
         s.address ? `ที่อยู่ร้าน: ${s.address}` : '',
         contactLine(s),
@@ -162,7 +168,7 @@ export function buildLineMessage(
           gotBack ? 'ร้านได้รับชุดคืนเรียบร้อยแล้ว' : '',
           secOut > 0.005 ? `คืนเงินประกันให้แล้ว ${baht(secOut)}` : '',
           b.money.security_held > 0.005 ? `เงินประกันคงเหลือที่ร้านจะคืนให้ ${baht(b.money.security_held)}` : '',
-          b.money.due > 0.005 ? `ยอดคงเหลือที่ต้องชำระ ${baht(b.money.due)}` : '',
+          due > 0.005 ? `ยอดคงเหลือที่ต้องชำระ ${baht(due)}` : endedLine,
         ],
         'หวังว่าจะได้ดูแลอีกในโอกาสหน้า',
         contactLine(s),

@@ -4,14 +4,14 @@
 //   - กดซ้ำไม่ได้ระหว่างรอ (busyRef ในแต่ละป็อปอัป)
 //   - รายการเงินใช้ client_id เดิมทุกครั้งที่ส่งซ้ำ (เซิร์ฟเวอร์คืนรายการเดิม already_saved) — รหัสค้างเก็บนอกป็อปอัป (pendingIds)
 //   - "ไม่รู้ผล" (เน็ตหลุด/หมดเวลา) → โหลดการจองใหม่ก่อนให้กดซ้ำ ถ้าข้อมูลใหม่แสดงว่าสำเร็จแล้ว ถือว่าสำเร็จ (ไม่ทำซ้ำ)
-import { thaiError } from '@/lib/format'
+import { bangkokDateKey, formatThaiDateTime, thaiError } from '@/lib/format'
 import { isMigrationMissing } from '@/lib/migration'
 import { round2 } from '@/lib/money'
 import type { BrowserSupabase } from '@/lib/products'
 import {
   CHARGE_KIND_LABELS, CONDITION_LABELS, FIX05_MISSING_MSG, METHOD_LABELS, PAYMENT_KIND_LABELS,
   RENTAL_CHARGE_KINDS, RENTAL_CONDITIONS, RENTAL_PAYMENT_KINDS, RENTAL_PAYMENT_METHODS, STATUS_LABELS,
-  RENTAL_BOOKING_STATUSES, parseBookingResult,
+  RENTAL_BOOKING_STATUSES, parseBookingResult, rentalPhoneKey,
   type RentalBooking, type RentalBookingStatus, type RentalCashMethod, type RentalPaymentKind, type RentalLog,
 } from '@/lib/rental'
 
@@ -299,6 +299,16 @@ export function todayKeySafe(): string {
   }
 }
 
+/**
+ * 11/12/2569 (fix-24): วันคืนชุดที่เร็วที่สุดที่เลือกได้ = วันที่ลูกค้ารับชุดจริง (ถ้ารับก่อนวันนัด) หรือวันนัดรับ
+ *   รับก่อนวันนัด วันนัดรับ (pickup_date) ไม่เลื่อน — ค่าเช่ายังคิดจากวันนัดรับ ; วันที่รับจริงอยู่ใน picked_up_at
+ *   → คืนชุดก่อนวันนัดเดิมได้ (ฐานข้อมูลยอมเมื่อรัน fix-24 แล้ว) · ใช้บอกด้วยว่าการจองนี้รับก่อนวันนัด (ค่าที่ได้ < pickup_date)
+ */
+export function earliestReturnKey(b: Pick<RentalBooking, 'pickup_date' | 'picked_up_at'>): string {
+  const actual = b.picked_up_at ? bangkokDateKey(b.picked_up_at) : ''
+  return actual && actual < b.pickup_date ? actual : b.pickup_date
+}
+
 /** ลิงก์เต็มจาก path (เช่น /book/status/<token>) — ฝั่งเซิร์ฟเวอร์คืน path เดิม */
 export function absoluteUrl(path: string | null | undefined): string {
   if (!path) return ''
@@ -473,6 +483,9 @@ export function describeLog(
         const r = dText(d, 'force_reason')
         lines.push(`รับทั้งที่มีข้อควรระวัง${r ? `: ${r}` : ''}`)
       }
+      // 11/12/2569 (fix-24): รับก่อนวันนัด → กันชุดตั้งแต่วันที่รับจริง ; วันนัดรับและค่าเช่าคงเดิม
+      const early = dText(d, 'early_from')
+      if (early) lines.push(`รับก่อนวันนัด (นัดรับ ${fmtDay(early)}) — กันชุดตั้งแต่วันที่รับจริง ค่าเช่าคงเดิม (คิดจากวันนัดรับ)`)
       const swaps = d && Array.isArray(d.swaps) ? d.swaps : []
       const codes = swaps
         .map(s => (s && typeof s === 'object' ? (s as Record<string, unknown>).unit_code : null))
@@ -523,8 +536,20 @@ export function describeLog(
       if (dBool(d, 'auto_confirmed')) lines.push('ยืนยันการจองอัตโนมัติ')
       break
     }
-    case 'slip_reject':
+    case 'slip_reject': {
       money('amount', 'ยอดที่แจ้ง')
+      // 11/12/2569 (fix-25): การจองที่ยังรอยืนยัน → ระบบต่อเวลาถือให้ลูกค้าส่งสลิปใหม่
+      const until = dText(d, 'hold_until')
+      if (until) lines.push(`ต่อเวลาถือให้ลูกค้าส่งสลิปใหม่ถึง ${formatThaiDateTime(until)}`)
+      break
+    }
+    case 'blacklist_flag':
+    case 'blacklist_override':
+      // 11/12/2569 (fix-25): ลูกค้าคนนี้ไม่ได้ติดบัญชีดำ แต่เบอร์ตรงกับเบอร์หลัก/สำรองของลูกค้าบัญชีดำคนอื่น
+      if (dBool(d, 'phone_match')) {
+        const nm = dText(d, 'blacklisted_name')
+        lines.push(`เบอร์โทรตรงกับลูกค้าในบัญชีดำ${nm ? `: ${nm}` : ''}`)
+      }
       break
     case 'complete':
       money('grand_total', 'ยอดรวม')
@@ -567,6 +592,7 @@ export function describeLog(
         if (nm && dBool(d, 'name_differs')) lines.push(`ชื่อที่กรอก: ${nm}`)
       }
       if (dBool(d, 'blacklisted')) lines.push('ลูกค้าอยู่ในบัญชีดำ')
+      else if (dBool(d, 'blacklist_phone_match')) lines.push('เบอร์โทรตรงกับลูกค้าในบัญชีดำ — ตรวจก่อนยืนยัน') // fix-25
       break
     default:
       break
@@ -574,6 +600,74 @@ export function describeLog(
   const reason = dText(d, 'reason')
   if (reason) lines.push(`เหตุผล: ${reason}`)
   return { label, lines: lines.filter(l => l.trim() !== '') }
+}
+
+/** ธง "เบอร์ตรงกับลูกค้าบัญชีดำคนอื่น" จากประวัติ — customerId = ลูกค้าบัญชีดำคนนั้น (ประวัติเก่าที่ไม่มีรหัส = null) */
+export interface BlacklistPhoneHit {
+  customerId: string | null
+  name: string
+  reason: string
+}
+
+/**
+ * 11/12/2569 (fix-25): ประวัติบอกว่าเบอร์ของการจองนี้ตรงกับลูกค้าบัญชีดำคนอื่น (คำขอออนไลน์ติดธง / พนักงานยืนยันจองต่อ)
+ * → ข้อมูลของรายการล่าสุด ให้หน้าการจองเตือนเหมือนลูกค้าติดบัญชีดำ ; ไม่มี → null
+ * - logs เรียงใหม่ → เก่า ตามที่เซิร์ฟเวอร์ส่ง (rental_booking_json: order by id desc) — ใช้ลำดับนี้ ไม่ใช้ created_at
+ *   (ประวัติในคำสั่งเดียวกันมีเวลาเท่ากัน: เปลี่ยนลูกค้า "update" แล้วตามด้วยธงของลูกค้าคนใหม่)
+ * - เจอการเปลี่ยนลูกค้า (update + customer_changed) ก่อน → ธงที่เก่ากว่านั้นเป็นของลูกค้าคนเดิม ไม่นับ → null
+ */
+export function blacklistPhoneMatch(logs: readonly RentalLog[]): BlacklistPhoneHit | null {
+  for (const l of logs) {
+    if (l.action === 'update' && dBool(l.detail, 'customer_changed')) return null
+    if ((l.action !== 'blacklist_flag' && l.action !== 'blacklist_override') || !dBool(l.detail, 'phone_match')) continue
+    return {
+      customerId: dText(l.detail, 'blacklisted_customer_id') || null,
+      name: dText(l.detail, 'blacklisted_name'),
+      reason: dText(l.detail, 'reason'),
+    }
+  }
+  return null
+}
+
+/**
+ * 11/12/2569 (fix-25): เตือนบนการ์ดลูกค้าเฉพาะการจองที่ยังไม่ส่งมอบชุด (รอยืนยัน / ยืนยันแล้ว)
+ * — ข้อความคือ "ตรวจสอบตัวตนก่อนยืนยัน/ส่งมอบชุด" ; รับชุดไปแล้ว/จบแล้ว ไม่ต้องขึ้นแดงค้าง
+ * ลูกค้าติดบัญชีดำเอง → การ์ดเตือนแบบเดิมอยู่แล้ว (null)
+ */
+export function blacklistPhoneAlert(
+  status: RentalBookingStatus,
+  customerBlacklisted: boolean,
+  logs: readonly RentalLog[],
+): BlacklistPhoneHit | null {
+  if (customerBlacklisted || (status !== 'pending' && status !== 'confirmed')) return null
+  return blacklistPhoneMatch(logs)
+}
+
+/** แถวลูกค้าบัญชีดำที่อ่านสดจากตาราง rental_customers (ตรวจว่าธงในประวัติยังจริงอยู่ไหม) */
+export interface BlacklistLiveRow {
+  name: string | null
+  phone: string | null
+  phone2: string | null
+  is_blacklisted: boolean | null
+  blacklist_reason: string | null
+}
+
+/**
+ * 11/12/2569 (fix-25): ธงในประวัติ + ข้อมูลล่าสุด → ยังต้องเตือนไหม
+ * - ลูกค้าคนนั้นถูกเอาออกจากบัญชีดำ / ไม่พบแล้ว → null (ไม่เตือน)
+ * - เบอร์หลัก/สำรองของลูกค้าการจองนี้ ไม่ตรงกับเบอร์หลัก/สำรองของคนนั้นแล้ว (แก้เบอร์ภายหลัง) → null
+ * - ยังตรง → ใช้ชื่อ/เหตุผลล่าสุด
+ */
+export function blacklistPhoneLive(
+  hit: BlacklistPhoneHit,
+  row: BlacklistLiveRow | null,
+  customer: { phone: string | null; phone2: string | null },
+): BlacklistPhoneHit | null {
+  if (!row || row.is_blacklisted !== true) return null
+  const mine = [rentalPhoneKey(customer.phone), rentalPhoneKey(customer.phone2)].filter(k => k !== '')
+  const theirs = [rentalPhoneKey(row.phone), rentalPhoneKey(row.phone2)].filter(k => k !== '')
+  if (!mine.some(k => theirs.includes(k))) return null
+  return { customerId: hit.customerId, name: row.name ?? hit.name, reason: row.blacklist_reason ?? '' }
 }
 
 /** สถานะนี้เลยขั้นนั้นไปแล้วหรือยัง (ใช้ตรวจผลหลัง "ไม่รู้ผล") */

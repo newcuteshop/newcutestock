@@ -31,11 +31,23 @@ export function columnsFor(scope: BoardScope): WedDeliverableStatus[] {
   return ['pending', 'editing', 'review']
 }
 
+/**
+ * 11/12/2569 รายการนี้นับเป็น "เลยกำหนดส่ง" บนกระดานไหม: ยังไม่ส่ง + เลยกำหนด + งานยังไม่ปิด
+ * งานที่ปิดแล้ว (ปิดแบบบังคับทั้งที่ยังมีรายการค้าง) ไม่นับ — กฎเดียวกับมุมมอง "เลยกำหนด" ของฐานข้อมูล ตัวเลขบนเมนู และภาพรวมวันนี้
+ * (ไม่ส่ง booking_status มา = นับตามเดิม)
+ */
+export function isBoardOverdue(item: Pick<WedDeliverableBoardItem, 'status' | 'overdue'> & { booking_status?: string | null }): boolean {
+  return item.status !== 'delivered' && item.overdue && item.booking_status !== 'completed'
+}
+
 /** รายการนี้ยังอยู่ในขอบเขตที่เปิดดูไหม (หลังเปลี่ยนสถานะ) */
-export function inScope(item: Pick<WedDeliverableBoardItem, 'status' | 'overdue'>, scope: BoardScope): boolean {
+export function inScope(
+  item: Pick<WedDeliverableBoardItem, 'status' | 'overdue'> & { booking_status?: string | null },
+  scope: BoardScope,
+): boolean {
   if (scope === 'all') return true
   if (scope === 'delivered') return item.status === 'delivered'
-  if (scope === 'overdue') return item.status !== 'delivered' && item.overdue
+  if (scope === 'overdue') return isBoardOverdue(item)
   return item.status !== 'delivered'
 }
 
@@ -52,16 +64,22 @@ export function canDeliverDirectly(item: Pick<WedDeliverableBoardItem, 'link_url
   return !!(item.link_url || (item.note ?? '').trim())
 }
 
-/** เลยกำหนดกี่วัน (ยังไม่ส่ง + มีกำหนด + กำหนดอยู่ก่อนวันนี้) ; ไม่เลย = 0 */
-export function daysLate(item: Pick<WedDeliverableBoardItem, 'status' | 'due_date'>, today: string): number {
-  if (item.status === 'delivered' || !item.due_date) return 0
+/** เลยกำหนดกี่วัน (ยังไม่ส่ง + มีกำหนด + กำหนดอยู่ก่อนวันนี้) ; ไม่เลย = 0 · งานที่ปิดแล้ว = 0 (11/12/2569) */
+export function daysLate(
+  item: Pick<WedDeliverableBoardItem, 'status' | 'due_date'> & { booking_status?: string | null },
+  today: string,
+): number {
+  if (item.status === 'delivered' || !item.due_date || item.booking_status === 'completed') return 0
   const d = daysBetweenKeys(item.due_date, today)
   return Number.isFinite(d) && d > 0 ? d : 0
 }
 
-/** เหลืออีกกี่วันถึงกำหนด (0 = วันนี้) ; ไม่มีกำหนด/ส่งแล้ว/เลยแล้ว = null */
-export function daysLeft(item: Pick<WedDeliverableBoardItem, 'status' | 'due_date'>, today: string): number | null {
-  if (item.status === 'delivered' || !item.due_date) return null
+/** เหลืออีกกี่วันถึงกำหนด (0 = วันนี้) ; ไม่มีกำหนด/ส่งแล้ว/เลยแล้ว/งานที่ปิดแล้ว = null */
+export function daysLeft(
+  item: Pick<WedDeliverableBoardItem, 'status' | 'due_date'> & { booking_status?: string | null },
+  today: string,
+): number | null {
+  if (item.status === 'delivered' || !item.due_date || item.booking_status === 'completed') return null
   const d = daysBetweenKeys(today, item.due_date)
   return Number.isFinite(d) && d >= 0 ? d : null
 }

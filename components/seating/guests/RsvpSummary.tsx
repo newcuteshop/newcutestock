@@ -34,7 +34,8 @@ export default function RsvpSummary({
   const cards: Card[] = [
     {
       key: 'total', label: 'แขกทั้งหมด', tone: 'neutral', icon: Users, value: facetPeople(totals, 'rsvp', 'all'),
-      hint: `ไม่นับไม่มา ${c.people} คน`, facets: ALL_FACETS,
+      // 11/12/2569 ตอบไม่มาแต่เช็คอินแล้ว = นั่งจริง (นับใน "ไม่นับไม่มา" ด้วย) → บอกจำนวนไว้ ไม่ให้งงว่าทำไม ทั้งหมด − ไม่มา ไม่เท่ากับตัวเลขนี้
+      hint: `ไม่นับไม่มา ${c.people} คน` + (c.noArrived > 0 ? ` (รวมตอบไม่มาแต่เช็คอินแล้ว ${c.noArrived} คน)` : ''), facets: ALL_FACETS,
     },
     { key: 'yes', label: 'มา', tone: 'yes', icon: Check, value: facetPeople(totals, 'rsvp', 'yes'), facets: { ...ALL_FACETS, rsvp: 'yes' } },
     { key: 'no', label: 'ไม่มา', tone: 'no', icon: X, value: facetPeople(totals, 'rsvp', 'no'), facets: { ...ALL_FACETS, rsvp: 'no' } },

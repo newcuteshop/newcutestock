@@ -92,8 +92,23 @@ export default function CheckinDialog({
   const seatText = chairsText(table, seatKeys)
   const seatNeed = showForm ? formNeed : partyNeed(party, kts)
 
+  // 11/12/2569 "แก้จำนวน" เริ่มจากจำนวนที่บันทึกไว้ล่าสุดเสมอ — เดิมค้างตัวเลขตอนเปิดหน้าต่าง (ก่อนเครื่องอื่นเช็คอิน) หรือตัวเลขที่แก้ค้างไว้แล้วยกเลิก
+  function startEdit() {
+    if (!party) return
+    setMsg(null)
+    setAdults(party.arrived_adults ?? 0)
+    setKids(party.arrived_kids ?? 0)
+    setEditing(true)
+  }
+
   async function submit() {
     if (busyRef.current || !party || !event) return
+    // 11/12/2569 กำลังแก้จำนวน แต่เครื่องอื่นยกเลิกเช็คอินกลุ่มนี้ไปแล้ว (ข้อมูลรอบล่าสุด) → ไม่เช็คอินกลับเงียบๆ ให้ตรวจกับแขกก่อน
+    if (editing && !party.checked_in_at) {
+      setEditing(false)
+      setMsg({ tone: 'warn', text: 'กลุ่มนี้ถูกยกเลิกเช็คอินจากเครื่องอื่นแล้ว — ตรวจกับแขก ถ้ามาจริงกดเช็คอินใหม่' })
+      return
+    }
     if (adults + kids < 1) {
       setMsg({ tone: 'err', text: 'จำนวนคนที่มาต้องอย่างน้อย 1 คน' })
       return
@@ -128,6 +143,17 @@ export default function CheckinDialog({
         return
       }
       unsureRef.current = false
+      // 11/12/2569 กด "บันทึกจำนวนใหม่" แต่ก่อนหน้านั้นเครื่องอื่นยกเลิกเช็คอิน (ยังไม่ถึงรอบอัปเดต) → ฐานข้อมูลเช็คอินใหม่ให้ (เวลาเช็คอินเปลี่ยน)
+      //   บอกตรงๆ ไม่ขึ้น "แก้จำนวนแล้ว" — ให้ตรวจกับแขก ถ้าไม่ได้มาจริงกดยกเลิกเช็คอินอีกครั้ง
+      if (update && fresh?.checked_in_at && party.checked_in_at) {
+        const was = Date.parse(party.checked_in_at)
+        const now = Date.parse(fresh.checked_in_at)
+        if (Number.isFinite(was) && Number.isFinite(now) && was !== now) {
+          setEditing(false)
+          setMsg({ tone: 'warn', text: 'กลุ่มนี้ถูกยกเลิกเช็คอินจากเครื่องอื่นก่อนบันทึก — ระบบเช็คอินใหม่ตามจำนวนนี้แล้ว ตรวจกับแขกอีกครั้ง ถ้าไม่ได้มาจริงกด "ยกเลิกเช็คอิน"' })
+          return
+        }
+      }
       // 09/12/2569 มาเพิ่ม แต่เก้าอี้สำรองถูกให้คนอื่นไปแล้ว (fix-19) = บันทึกแล้ว แต่ไม่ปิดหน้าต่าง — บอกให้หาที่นั่งเพิ่ม
       const after = fresh ?? party
       const needNow = partyNeed(after, event.kids_take_seat)
@@ -162,7 +188,7 @@ export default function CheckinDialog({
     <>
       <DialogMessage tone={msg?.tone ?? 'info'} text={msg?.text ?? ''} />
       <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-        <button type="button" className="btn-secondary" onClick={() => { setMsg(null); setEditing(true) }}>
+        <button type="button" className="btn-secondary" onClick={startEdit}>
           <Pencil {...ICON_SM} />
           แก้จำนวน
         </button>

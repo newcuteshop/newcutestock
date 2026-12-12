@@ -1277,14 +1277,34 @@ export function seatBaseUrlWarning(base: string, configured?: string | null): st
 }
 
 /**
+ * 11/12/2569 ลิงก์สั้นบนชื่อเว็บเฉพาะงาน (SEAT_HOST_EVENTS เช่น https://maxbewwedding.vercel.app/p/<token>) = ลิงก์ที่แอปแจกเมื่อ
+ * "ที่อยู่เว็บหลัก" เป็นชื่อนี้ → แปลงเป็น path เต็ม /seat/<slug>/… ด้วยกติกาเดียวกับ middleware (seatHostRewrite)
+ * ไม่ใช่ลิงก์ของชื่อเว็บเฉพาะงาน / path ที่ไม่ใช่ของแขก → คืนข้อความเดิม
+ */
+function seatQrLongForm(s: string): string {
+  if (s.startsWith('/')) return s
+  let u: URL
+  try {
+    u = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(s) ? s : `https://${s}`)
+  } catch {
+    return s
+  }
+  const hostSlug = seatEventForHost(u.host)
+  if (!hostSlug) return s
+  return seatHostRewrite(hostSlug, u.pathname) ?? s
+}
+
+/**
  * อ่านข้อความจาก QR ที่สแกนที่โต๊ะลงทะเบียน: ลิงก์ส่วนตัวเต็ม (…/seat/<slug>/p/<token>) หรือโทเคน 32 ตัวเปล่าๆ
+ * + ลิงก์สั้นบนชื่อเว็บเฉพาะงาน (…/p/<token>, /t/<โต๊ะ>, "/") — 11/12/2569
  * ลิงก์ของงานอื่น → 'QR นี้เป็นของงานอื่น'
  */
 export function parseSeatQrText(text: string, slug: string): { token: string } | { error: string } {
-  const s = String(text ?? '').trim()
-  if (!s) return { error: 'อ่าน QR ไม่ได้ ลองสแกนอีกครั้ง' }
-  const bare = s.toLowerCase()
+  const raw = String(text ?? '').trim()
+  if (!raw) return { error: 'อ่าน QR ไม่ได้ ลองสแกนอีกครั้ง' }
+  const bare = raw.toLowerCase()
   if (SEAT_KEY_RE.test(bare)) return { token: bare }
+  const s = seatQrLongForm(raw)
   const m = /\/seat\/([0-9a-fA-F]{32})\/p\/([0-9a-fA-F]{32})(?:[/?#]|$)/.exec(s)
   if (m) {
     if (m[1].toLowerCase() !== String(slug ?? '').toLowerCase()) return { error: 'QR นี้เป็นของงานอื่น' }

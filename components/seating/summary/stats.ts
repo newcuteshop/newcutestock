@@ -55,7 +55,8 @@ export function eventStats(
     if (p.source === 'walkin') s.walkins += 1
     if (p.needs_review) {
       s.review += 1
-      continue
+      // 11/12/2569 รอตรวจที่เช็คอินแล้ว = นั่งโต๊ะจริง (partyNeed นับที่นั่งแล้ว) → นับในแขก/ยังไม่มีโต๊ะ ด้วย (ตรงกับแท็บแขก)
+      if (p.arrived_adults === null && p.arrived_kids === null) continue
     }
     s.parties += 1
     const [a, k] = best(p)

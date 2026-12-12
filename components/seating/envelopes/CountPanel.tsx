@@ -109,7 +109,7 @@ export default function CountPanel({ book, onPrint, onDone }: { book: EnvBookSta
         {noAmountCash > 0 && (
           <p className="alert-warn">
             <AlertTriangle {...ICON_SM} />
-            <span>มีซองเงินสด {noAmountCash} ซองที่ยังไม่ใส่ยอด — ผลต่างจะรวมเงินในซองเหล่านี้ (ใส่ยอดในแท็บ “ใส่ยอดตามเลข” ก่อน ถ้าต้องการให้ตรงทีละซอง)</span>
+            <span>มีซองเงินสด {noAmountCash} ซองที่ยังไม่ใส่ยอด — ผลต่างจะรวมเงินในซองเหล่านี้ (ถ้าต้องการให้ตรงทีละซอง ใส่ยอดในแท็บ “ใส่ยอดตามเลข” ให้เสร็จก่อนบันทึกผลการนับ — หลังบันทึกแล้วพนักงานใส่ยอดเองไม่ได้)</span>
           </p>
         )}
         <div className="space-y-3">
@@ -175,6 +175,12 @@ export default function CountPanel({ book, onPrint, onDone }: { book: EnvBookSta
           </div>
         </div>
         <DialogMessage tone={msg?.tone ?? 'err'} text={msg?.text ?? (inputError ?? '')} />
+        {/* 11/12/2569: บันทึกผลการนับ = ปิดยอด → ฐานข้อมูลล็อกพนักงาน (seat_env_check_editor) บอกก่อนกด */}
+        {!readOnly && (
+          <p className="text-sm text-amber-800">
+            หลังบันทึกผลการนับ พนักงานจะแก้ไข/ยกเลิก/ใส่ยอดซองที่ตัวเองบันทึกไม่ได้อีก — ทำได้เฉพาะผู้จัดการ
+          </p>
+        )}
         <button type="button" className="btn-primary h-12 w-full sm:w-auto" disabled={busy || !ready} onClick={() => void save()}>
           {busy ? <Loader2 {...ICON_SM} className="animate-spin" /> : <Calculator {...ICON_SM} />}
           บันทึกผลการนับ

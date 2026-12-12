@@ -19,10 +19,13 @@ export default async function StockPage({ searchParams }: {
   const initialType = parseAction(searchParams?.action)
 
   // สินค้าเกิน 1,000 รายการ (หลายไซส์/สี) ต้องดึงทีละหน้า ไม่งั้นสแกนตัวที่เกินแล้วขึ้น "ไม่พบสินค้า"
+  // 11/12/2569: รวมสินค้าที่ "ปิดขาย" ด้วย (StockClient ติดป้าย + เรียงไว้ท้าย) — เดิมกรอง is_active = true
+  //   สต๊อกที่ค้างบนสินค้าที่ปิดขายจึงปรับยอด/รับคืนไม่ได้เลย ทั้งที่ข้อความตอนลบสินค้า/เอาไซส์ออกบอกให้มาปรับที่เมนูนี้
+  //   ไซส์ที่เลิกใช้ (is_archived) ยังไม่แสดงเหมือนเดิม (นำกลับมาใช้ได้ที่หน้าแก้ไขสินค้า)
   const [products, movementsRes] = await Promise.all([
     fetchAllRows<StockProduct>((from, to) => supabase.from('products')
-      .select('id, name, sku, barcode, size, color, stock_qty')
-      .eq('is_active', true)
+      .select('id, name, sku, barcode, size, color, stock_qty, is_active')
+      .eq('is_archived', false)
       .order('name')
       .order('id')
       .range(from, to)),

@@ -4,6 +4,8 @@
 // - นับเป็น "คน" ทุกที่ (กติกาบอส 07/12/2569) — แถวเรียกว่า "รายชื่อ" (รายชื่อหนึ่งมีหลายคนได้)
 // - รายชื่อรอตรวจ: ไม่อยู่ในรายการ/ตัวเลขใด ยกเว้นตัวกรอง "รอตรวจ" (มีกล่องรอตรวจแยกด้านบนอยู่แล้ว)
 //   → ตัวเลขบนการ์ดสรุป = ตัวเลขในชิปตัวกรอง = จำนวนในรายการเสมอ
+// - 11/12/2569 เช็คอินแล้ว = นั่งโต๊ะจริง (partyNeed นับที่นั่งแล้ว) แม้เคยตอบไม่มา/ยังรอตรวจ → อยู่ในคิว "ยังไม่มีโต๊ะ" ตัวเลข
+//   และรายชื่อเพิ่มลงโต๊ะเหมือนแขกปกติ (seatEligible) ; รายชื่อที่ยังไม่มาถึง = กติกาเดิมทุกอย่าง
 // ไฟล์นี้ไม่มี import ตอนรัน (import type เท่านั้น) — Node โหลดตรงในชุดทดสอบ tools/seat-tests/guestux.test.mjs
 // อยู่ใน components/ (ไม่ใช่ lib/) เพราะมีชื่อคลาส Tailwind — tailwind.config สแกนเฉพาะ app/ components/
 import type { SeatParty, SeatRsvp, SeatSide } from '@/lib/seating'
@@ -117,16 +119,36 @@ export function countText(rows: number, people: number): string {
   return `${rows} รายชื่อ · ${people} คน`
 }
 
+// ---------------------------------------------------------------------------
+// 11/12/2569 แขกที่ต้องใช้ที่นั่ง — กติกาเดียวกับ partyNeed (lib/seating.ts) / seat_party_need ในฐานข้อมูล
+// ตอบไม่มา/รอตรวจ แต่เช็คอินแล้ว (มีตัวเลขมาจริง) = นั่งโต๊ะจริง ต้องจัดโต๊ะให้ ; ยังไม่มาถึง = กติกาเดิม
+// ---------------------------------------------------------------------------
+export type SeatEligibleRow = Pick<SeatParty, 'needs_review' | 'rsvp'>
+  & Partial<Pick<SeatParty, 'arrived_adults' | 'arrived_kids'>>
+
+/** เช็คอินแล้ว: มีตัวเลขมาจริงช่องใดช่องหนึ่ง (seat_checkin ตั้ง checked_in_at พร้อม arrived_* เสมอ) */
+export function hasArrived(p: Partial<Pick<SeatParty, 'arrived_adults' | 'arrived_kids'>>): boolean {
+  return (p.arrived_adults !== null && p.arrived_adults !== undefined) || (p.arrived_kids !== null && p.arrived_kids !== undefined)
+}
+
+/** ต้องมีที่นั่ง (มีโต๊ะหรือยังก็ได้): เช็คอินแล้ว หรือ ไม่รอตรวจและไม่ได้ตอบไม่มา */
+export function seatEligible(p: SeatEligibleRow): boolean {
+  return hasArrived(p) || (!p.needs_review && p.rsvp !== 'no')
+}
+
 type StatRow = CountRow & Pick<SeatParty, 'needs_review' | 'no_pork' | 'vegetarian' | 'table_id'>
 
-/** ตัวเลขสรุปหัวแท็บ (นับเฉพาะแขกที่ไม่รอตรวจ ; ไม่ทานหมู/มังสวิรัติ/ผู้ใหญ่/เด็ก ไม่นับที่ตอบไม่มา) — ย้ายมาจาก RsvpSummary */
+/** ตัวเลขสรุปหัวแท็บ (นับเฉพาะแขกที่ไม่รอตรวจ ; ไม่ทานหมู/มังสวิรัติ/ผู้ใหญ่/เด็ก ไม่นับที่ตอบไม่มา — ยกเว้นเช็คอินแล้ว) — ย้ายมาจาก RsvpSummary */
 export function rsvpCounts(parties: readonly StatRow[]) {
   const c = {
     rows: 0, total: 0, people: 0, adults: 0, kids: 0,
     yes: 0, no: 0, pending: 0, maybe: 0, noPork: 0, veg: 0, review: 0, assigned: 0,
+    /** 11/12/2569 คนที่ตอบไม่มาแต่เช็คอินแล้ว — อยู่ทั้งในช่อง "ไม่มา" และใน people (บอกไว้ที่การ์ด ให้ตัวเลขบวกลบกันลงตัว) */
+    noArrived: 0,
   }
   for (const p of parties) {
-    if (p.needs_review) { c.review++; continue }
+    // 11/12/2569 รอตรวจที่เช็คอินแล้ว = นั่งโต๊ะจริง → นับในช่องรอตรวจ + นับเหมือนแขกปกติด้วย (ตรงกับรายการ/ชิป)
+    if (p.needs_review) { c.review++; if (!hasArrived(p)) continue }
     const [a, k] = peopleCounts(p)
     const n = a + k
     c.rows++
@@ -135,10 +157,12 @@ export function rsvpCounts(parties: readonly StatRow[]) {
     else if (p.rsvp === 'no') c.no += n
     else if (p.rsvp === 'maybe') c.maybe += n
     else c.pending += n
-    if (p.rsvp === 'no') continue
+    // ตอบไม่มาแต่เช็คอินแล้ว = มาจริง → นับคน/อาหาร/มีโต๊ะ ตามปกติ
+    if (!seatEligible(p)) continue
     c.adults += a
     c.kids += k
     c.people += n
+    if (p.rsvp === 'no') c.noArrived += n
     if (p.no_pork) c.noPork += n
     if (p.vegetarian) c.veg += n
     if (p.table_id) c.assigned += n
@@ -169,7 +193,7 @@ export const FACET_KEYS: readonly FacetKey[] = ['rsvp', 'table', 'side', 'group'
 
 export const ALL_FACETS: Readonly<GuestFacets> = { rsvp: 'all', table: 'all', side: 'all', group: 'all', prio: 'all', other: 'none' }
 /**
- * ตัวกรองเริ่มต้นช่วงจัดที่นั่ง = "ยังไม่มีโต๊ะ" (ตอบรับ: ทั้งหมด) — ทุกคนที่ยังต้องการที่นั่ง (มา + ยังไม่ตอบ ; ไม่รวมไม่มา/รอตรวจ)
+ * ตัวกรองเริ่มต้นช่วงจัดที่นั่ง = "ยังไม่มีโต๊ะ" (ตอบรับ: ทั้งหมด) — ทุกคนที่ยังต้องการที่นั่ง (มา + ยังไม่ตอบ ; ไม่รวมไม่มา/รอตรวจ ที่ยังไม่เช็คอิน)
  * เป็นคิวงาน: จัดแล้วหายจากรายการ ตัวเลขลดลงทันที ; "มา" อย่างเดียวแตะชิปเดียว (ไม่ซ่อนคนยังไม่ตอบที่ต้องกันที่ไว้)
  */
 export const WORK_FACETS: Readonly<GuestFacets> = { ...ALL_FACETS, table: 'unseated' }
@@ -193,9 +217,12 @@ export interface FacetCtx {
 export type FacetRow = CountRow & Pick<SeatParty,
   'id' | 'table_id' | 'needs_review' | 'side' | 'group_id' | 'checked_in_at' | 'vip' | 'no_pork' | 'vegetarian'>
 
-/** ยังต้องการที่นั่ง: ไม่มีโต๊ะ · ไม่รอตรวจ · ไม่ได้ตอบไม่มา (เหมือนตัวกรอง "ยังไม่มีโต๊ะ" เดิม) */
-export function isUnseated(p: Pick<SeatParty, 'table_id' | 'needs_review' | 'rsvp'>): boolean {
-  return !p.table_id && !p.needs_review && p.rsvp !== 'no'
+/**
+ * ยังต้องการที่นั่ง: ไม่มีโต๊ะ · ไม่รอตรวจ · ไม่ได้ตอบไม่มา (เหมือนตัวกรอง "ยังไม่มีโต๊ะ" เดิม)
+ * 11/12/2569 + เช็คอินแล้วแต่ยังไม่มีโต๊ะ (แม้เคยตอบไม่มา/ยังรอตรวจ) — มาแล้วนั่งจริง ต้องอยู่ในคิวจัดโต๊ะ
+ */
+export function isUnseated(p: Pick<SeatParty, 'table_id'> & SeatEligibleRow): boolean {
+  return !p.table_id && seatEligible(p)
 }
 
 /** ค่าที่แถวนี้ "ตรง" ในแต่ละกลุ่ม (รวม 'all'/'none' ที่หมายถึงไม่กรอง) */
@@ -206,14 +233,15 @@ export function facetBuckets(p: FacetRow, ctx: FacetCtx = {}): Record<FacetKey, 
   if (isUnseated(p)) table.push('unseated')
   const other: string[] = []
   if (p.needs_review) other.push('review')
-  else {
+  // 11/12/2569 รอตรวจที่เช็คอินแล้ว = อยู่ในรายการ/ตัวเลขปกติด้วย (นั่งโต๊ะจริง) — ยังอยู่ในตัวกรอง "รอตรวจ" ด้วย
+  if (!p.needs_review || hasArrived(p)) {
     other.push('none')
     if (ctx.dups?.has(p.id)) other.push('dup')
     if (p.checked_in_at) other.push('checked')
     if (p.vip) other.push('vip')
-    // อาหาร = เฉพาะคนที่ไม่ได้ตอบไม่มา (ตัวเลขเดียวกับการ์ดสรุป/ใบสรุปโต๊ะของครัว)
-    if (p.no_pork && p.rsvp !== 'no') other.push('no_pork')
-    if (p.vegetarian && p.rsvp !== 'no') other.push('veg')
+    // อาหาร = เฉพาะคนที่ไม่ได้ตอบไม่มา (ตัวเลขเดียวกับการ์ดสรุป/ใบสรุปโต๊ะของครัว) ; ตอบไม่มาแต่เช็คอินแล้ว = นับ
+    if (p.no_pork && seatEligible(p)) other.push('no_pork')
+    if (p.vegetarian && seatEligible(p)) other.push('veg')
     if (peopleCounts(p)[1] > 0) other.push('kids')
   }
   return {
@@ -478,10 +506,10 @@ export function fillPct(fill: number, seats: number): number {
 // ---------------------------------------------------------------------------
 // จัดทั้งกลุ่ม / ย้อนกลับ
 // ---------------------------------------------------------------------------
-/** "ทั้งกลุ่ม": รายชื่อนี้ + คนในกลุ่มเดียวกันที่ยังไม่มีโต๊ะ (ไม่รวมรอตรวจ/ไม่มา) — ไม่ย้ายคนในกลุ่มที่นั่งโต๊ะอื่นอยู่แล้ว */
+/** "ทั้งกลุ่ม": รายชื่อนี้ + คนในกลุ่มเดียวกันที่ยังไม่มีโต๊ะ (ไม่รวมรอตรวจ/ไม่มา ที่ยังไม่เช็คอิน — isUnseated) — ไม่ย้ายคนในกลุ่มที่นั่งโต๊ะอื่นอยู่แล้ว */
 export function groupMoveIds(
   p: Pick<SeatParty, 'id' | 'group_id'>,
-  parties: readonly Pick<SeatParty, 'id' | 'group_id' | 'table_id' | 'needs_review' | 'rsvp'>[],
+  parties: readonly (Pick<SeatParty, 'id' | 'group_id' | 'table_id'> & SeatEligibleRow)[],
 ): string[] {
   if (!p.group_id) return [p.id]
   const out = [p.id]

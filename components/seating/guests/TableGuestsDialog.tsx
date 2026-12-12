@@ -3,6 +3,7 @@
 // - บน: คนที่นั่งโต๊ะนี้ (เอาออกได้) + ปุ่ม "เลือกเลขที่นั่ง" (โต๊ะที่มีเลขที่นั่ง → ChairPickerDialog เดิม)
 // - ล่าง: ค้นหา (กติกาเดียวกับรายชื่อแขก) + ตัวกรอง ยังไม่มีโต๊ะ/ทั้งหมด · ฝ่ายเจ้าบ่าว/เจ้าสาว → ติ๊กหลายคน → "จัดลงโต๊ะนี้"
 //   ไม่แสดงแขกรอตรวจ / ตอบไม่มา (เหมือนรายชื่อในหน้าจัดที่นั่ง) ; แขกที่อยู่โต๊ะอื่น = ติ๊กแล้วย้ายมาโต๊ะนี้
+//   11/12/2569 ยกเว้นเช็คอินแล้ว (มาแล้วนั่งจริง แม้เคยตอบไม่มา/ยังรอตรวจ) = เพิ่มลงโต๊ะได้ (guestUx.seatEligible)
 // - แขกที่หมายเหตุระบุ "โต๊ะในไฟล์ <รหัสโต๊ะนี้>" ขึ้นก่อน + ปุ่มติ๊กทั้งหมดในครั้งเดียว (lib/seatingFileCode.ts)
 // - จัดผ่านทางเดียวกับการแตะ/ลากในหน้าจัดที่นั่ง (seat_assign + ถามก่อนจัดเกิน + เสนอเก้าอี้ให้โต๊ะที่มีเลขที่นั่ง)
 // - ผล/ข้อผิดพลาดแสดงในหน้าต่างนี้ (โทสต์ของหน้าถูกฉากหลังบัง) ; ระหว่างบันทึกกดซ้ำ/ปิดไม่ได้
@@ -23,6 +24,7 @@ import { chairsText, hasSeatNumbers, heldChairs } from '@/lib/seatingChairs'
 import { useSeatEvent } from '@/components/seating/store/EventStore'
 import { applyGuestView } from './FilterBar'
 import { FillChip, RsvpChip, partyLabel, partyWords, sizeText } from './partyBits'
+import { seatEligible } from './guestUx'
 import type { TableCardData } from './TableCards'
 import type { AssignOutcome, Notify } from './useAssign'
 
@@ -74,9 +76,9 @@ export default function TableGuestsDialog({
     ? table.parties.find(p => partyNeed(p, kts) > 0 && heldChairs(table.item, p.chairs, partyNeed(p, kts)).includes(chair.key)) ?? null
     : null
 
-  // แขกที่เพิ่มลงโต๊ะนี้ได้: ไม่รอตรวจ ไม่ตอบไม่มา ไม่ได้นั่งโต๊ะนี้อยู่แล้ว
+  // แขกที่เพิ่มลงโต๊ะนี้ได้: ไม่รอตรวจ ไม่ตอบไม่มา (ยกเว้นเช็คอินแล้ว) ไม่ได้นั่งโต๊ะนี้อยู่แล้ว
   const candidates = useMemo(
-    () => parties.filter(p => !p.needs_review && p.rsvp !== 'no' && p.table_id !== table.id),
+    () => parties.filter(p => seatEligible(p) && p.table_id !== table.id),
     [parties, table.id],
   )
   const words = useMemo(() => new Map(candidates.map(p => [p.id, partyWords(p)])), [candidates])
@@ -111,7 +113,7 @@ export default function TableGuestsDialog({
     let gone = 0
     ticked.forEach((at, id) => {
       const p = partiesById.get(id)
-      if (!p || p.needs_review || p.rsvp === 'no' || p.table_id === table.id) return
+      if (!p || !seatEligible(p) || p.table_id === table.id) return
       if ((p.table_id ?? null) !== at) gone += 1
       else out.push(p)
     })

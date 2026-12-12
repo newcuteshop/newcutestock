@@ -281,7 +281,8 @@ function changeValue(field: ImportChange['field'], v: string | null): string {
 
 type Busy = 'read' | 'check' | 'import' | null
 type Filter = 'all' | 'error' | 'change'
-type Notice = { tone: 'err' | 'warn'; text: string; recheck?: boolean; productsLink?: boolean }
+// retry = ปุ่ม "นำเข้าอีกครั้ง" (ไม่แน่ใจว่าบันทึกแล้วหรือยัง) ; productsLink = ลิงก์ไปหน้าสินค้าในแท็บเดิม (บันทึกแล้วแน่นอน)
+type Notice = { tone: 'err' | 'warn'; text: string; recheck?: boolean; productsLink?: boolean; retry?: boolean }
 
 interface Picked {
   name: string
@@ -471,10 +472,14 @@ export default function ImportClient({ canStock }: { canStock: boolean }) {
         // เซิร์ฟเวอร์ปฏิเสธทั้งไฟล์ = ไม่ได้บันทึกอะไรเลย (เช่นข้อมูลในระบบเปลี่ยนหลังตรวจ จนบางแถวผิด)
         setNotice({ tone: 'err', text: `${rpcErrorText(err)} — ยังไม่ได้บันทึกอะไร กด "ตรวจอีกครั้ง" เพื่อดูแถวที่ต้องแก้`, recheck: !isMigrationMissing(err) })
       } else {
+        // 11/12/2569: เดิมให้กด "เปิดหน้าสินค้า (แท็บใหม่)" ไปตรวจก่อน — แต่แท็บใหม่ไม่มีธงเข้าสู่ระบบของหน้าต่างนี้
+        //   (sessionStorage ไม่ตามไปแท็บใหม่) ประตูเข้าระบบจึงออกจากระบบทั้งเบราว์เซอร์ แล้วกดนำเข้าซ้ำในแท็บนี้ก็ไม่ผ่าน
+        //   → ไม่ต้องออกไปตรวจเลย: กดนำเข้าซ้ำด้วยรหัสการนำเข้าเดิม ถ้าครั้งก่อนบันทึกแล้ว เซิร์ฟเวอร์คืนผลเดิม (already_saved)
+        //     หน้าจอขึ้น "ไฟล์นี้นำเข้าไปแล้ว" ; ถ้ายังไม่บันทึกก็บันทึกครั้งเดียว (import_products ใน supabase-fix-04-pos.sql)
         setNotice({
           tone: 'warn',
-          text: 'ไม่แน่ใจว่านำเข้าสำเร็จหรือไม่ เพราะการเชื่อมต่อขาดหรือรอนานเกินไประหว่างบันทึก — เปิดหน้าสินค้าตรวจดูก่อน ถ้ายังไม่มีสินค้าจากไฟล์นี้ กด "นำเข้า" อีกครั้งได้อย่างปลอดภัย (ระบบจำรหัสการนำเข้าครั้งนี้ไว้ จะไม่สร้างสินค้าซ้ำ)',
-          productsLink: true,
+          text: 'ไม่แน่ใจว่านำเข้าสำเร็จหรือไม่ เพราะการเชื่อมต่อขาดหรือรอนานเกินไประหว่างบันทึก — กด "นำเข้าอีกครั้ง" ได้อย่างปลอดภัย ระบบจำรหัสการนำเข้าครั้งนี้ไว้: ถ้าครั้งก่อนบันทึกไปแล้วจะขึ้นว่า "ไฟล์นี้นำเข้าไปแล้ว" โดยไม่สร้างสินค้าซ้ำ (อย่าเพิ่งรีเฟรชหรือปิดหน้านี้ — รหัสนี้อยู่ในหน้านี้เท่านั้น)',
+          retry: true,
         })
       }
     } finally {
@@ -661,7 +666,7 @@ export default function ImportClient({ canStock }: { canStock: boolean }) {
           {notice.tone === 'err' ? <XCircle {...ICON_SM} /> : <AlertTriangle {...ICON_SM} />}
           <div className="min-w-0 space-y-2">
             <p className="break-words">{notice.text}</p>
-            {(notice.recheck || notice.productsLink) && picked && (
+            {(notice.recheck || notice.productsLink || notice.retry) && picked && (
               <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
                 {notice.recheck && (
                   <button type="button" onClick={() => runCheck(picked)} disabled={busy !== null} className="btn-secondary w-full sm:w-auto">
@@ -669,12 +674,20 @@ export default function ImportClient({ canStock }: { canStock: boolean }) {
                     ตรวจอีกครั้ง
                   </button>
                 )}
+                {notice.retry && (
+                  // ส่งรหัสการนำเข้าเดิม (picked.clientId) — บันทึกไปแล้ว = ได้ผลเดิมกลับมา ไม่สร้างซ้ำ
+                  <button type="button" onClick={() => setConfirmOpen(true)} disabled={!canImport} className="btn-primary w-full sm:w-auto">
+                    <Upload {...ICON_SM} />
+                    นำเข้าอีกครั้ง
+                  </button>
+                )}
                 {notice.productsLink && (
-                  // แท็บใหม่ — หน้านี้ยังจำไฟล์และรหัสการนำเข้าเดิมไว้ กดนำเข้าซ้ำได้โดยไม่สร้างซ้ำ
-                  <a href="/products" target="_blank" rel="noopener" className="btn-secondary w-full sm:w-auto">
+                  // แท็บเดิมเสมอ (11/12/2569) — แท็บใหม่ไม่มีธงเข้าสู่ระบบของหน้าต่างนี้ ประตูเข้าระบบจะออกจากระบบทั้งเบราว์เซอร์
+                  // (components/auth/EntryGate.tsx) ; ลิงก์นี้ขึ้นเฉพาะตอนบันทึกเสร็จแน่นอนแล้ว ออกจากหน้านี้ได้ไม่เสียอะไร
+                  <Link href="/products" className="btn-secondary w-full sm:w-auto">
+                    ไปหน้าสินค้า
                     <ArrowRight {...ICON_SM} />
-                    เปิดหน้าสินค้า (แท็บใหม่)
-                  </a>
+                  </Link>
                 )}
               </div>
             )}
