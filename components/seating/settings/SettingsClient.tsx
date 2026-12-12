@@ -9,7 +9,7 @@ import { ICON_SM } from '@/components/theme/icons'
 import { DialogMessage } from '@/components/rental/booking/DialogShell'
 import PageToast, { useToast } from '@/components/wedding/settings/PageToast'
 import { createClient } from '@/lib/supabase/client'
-import { DEFAULT_SEATING_SHOP_NAME, parseSeatSettings, seatBaseUrlWarning, type SeatSettings } from '@/lib/seating'
+import { DEFAULT_SEATING_SHOP_NAME, httpsLower, parseSeatSettings, seatBaseUrlWarning, type SeatSettings } from '@/lib/seating'
 import { saveRecord, seatRpc } from '@/components/seating/rpc'
 import { SwitchRow } from '@/components/seating/summary/EventInfoDialog'
 import SeatLogoUploader from './SeatLogoUploader'
@@ -68,7 +68,8 @@ export default function SettingsClient({ initial }: { initial: SeatSettings }) {
     if (spare === null) { setMsg({ tone: 'err', text: 'ที่นั่งเผื่อต่อโต๊ะต้องเป็น 0–10' }); return }
     const payload = {
       updated_at: base.updated_at, shop_name: name.slice(0, 100), phone: form.phone.trim() || null,
-      line_url: form.line_url.trim() || null, public_base_url: typedBase || null,
+      // 12/12/2569: "Https://" → "https://" (ฐานข้อมูลรับเฉพาะตัวเล็ก — เดิมช่องนี้ผ่านแต่บันทึกไม่ได้)
+      line_url: form.line_url.trim() ? httpsLower(form.line_url) : null, public_base_url: typedBase || null,
       default_window_days: win, default_retention_days: ret, default_spare_seats: spare, kids_take_seat: form.kids_take_seat,
     }
     busyRef.current = true

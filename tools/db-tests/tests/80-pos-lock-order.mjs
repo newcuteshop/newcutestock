@@ -255,6 +255,9 @@ function norm(v, map) {
   if (v && typeof v === 'object' && !(v instanceof Date)) {
     const o = {};
     for (const k of Object.keys(v)) o[k] = norm(v[k], map);
+    // fix-32 (12/12/2569): "ออเดอร์วันนี้" นับตามวันที่สั่งบนแพลตฟอร์ม (ฉากนี้สั่ง 1 พ.ย.) ตั้งใจให้ต่างจากฐานเดิม
+    //   ตรวจละเอียดที่ 89-integ2-audit3 — ที่นี่เทียบแค่ว่ามีช่องนี้
+    if (Object.prototype.hasOwnProperty.call(o, 'orders_today')) o.orders_today = 'N';
     return o;
   }
   if (v instanceof Date) return 'TS';

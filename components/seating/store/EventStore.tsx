@@ -1,7 +1,8 @@
 'use client'
 // ===== ร้านผังงานแต่ง: ข้อมูลของงาน 1 งานที่ทุกแท็บใช้ร่วมกัน (ผัง/แขก/หน้างาน/พิมพ์/สรุป) =====
 // <SeatEventProvider eventId canManage> ครอบหน้างาน ; แท็บอ่านด้วย useSeatEvent()
-// - โหลดครั้งแรก/โหลดใหม่ทั้งหมด = seat_get_event ; อัปเดตเป็นระยะ = seat_event_changes (ตั้งแต่ server_now ครั้งก่อน − 2 วินาที)
+// - โหลดครั้งแรก/โหลดใหม่ทั้งหมด = seat_get_event ; อัปเดตเป็นระยะ = seat_event_changes (ตั้งแต่ server_now ครั้งก่อน − 15 วินาที)
+//   (12/12/2569: เดิม − 2 วินาที — แถวที่เขียนในรายการยาวได้เวลา = ตอนเริ่มรายการ เช่นนำเข้าหลายร้อยรายชื่อ → เครื่องอื่นพลาดถาวร ดู SEAT_SYNC_OVERLAP_MS)
 //   รวมข้อมูลตาม id: updated_at ใหม่กว่าชนะ ; รายการที่ถูกลบหายไปจากรายการ
 // - ระยะอัปเดต (setPollMs): แท็บที่กำลังแสดงตั้งเอง (หน้างาน 15 วิ / แท็บอื่น 60 วิ) ; หยุดตอนซ่อนหน้า ; กลับมาเห็นหน้า = อัปเดตทันที
 // - ไม่ throw: อัปเดตไม่สำเร็จ = ข้อมูลเดิมอยู่ครบ + syncError (หน้าบอก "ข้อมูลอาจไม่ล่าสุด — แตะเพื่อลองใหม่")
@@ -83,9 +84,18 @@ function mergeEvent(cur: SeatEvent | null, inc: SeatEvent): SeatEvent {
   return { ...base, layout: lay.layout, layout_rev: lay.layout_rev, layout_saved_at: lay.layout_saved_at }
 }
 
-function sinceOf(serverNow: string): string {
+/**
+ * ขอการเปลี่ยนแปลงย้อนก่อน server_now ครั้งก่อนกี่มิลลิวินาที (12/12/2569 — เดิม 2000)
+ * แถวที่เขียนได้ updated_at = เวลาเริ่มรายการ (now() ของ Postgres) แต่เครื่องอื่นเห็นตอนรายการจบ
+ * รายการที่นานกว่าช่วงนี้ (นำเข้าหลายร้อยรายชื่อเข้างานใหญ่ / รอคิวล็อก) = เดิมเครื่องอื่นไม่เคยได้แถวเหล่านั้นจนโหลดหน้าใหม่
+ * 15 วินาที > เวลาสูงสุดของคำสั่งผู้ใช้ที่ล็อกอิน (Supabase ตัดที่ 8 วินาที) ; ได้แถวเดิมซ้ำไม่เป็นไร (updated_at ใหม่กว่าเท่านั้นที่ทับ / ที่ถูกลบลบซ้ำได้)
+ */
+export const SEAT_SYNC_OVERLAP_MS = 15000
+
+/** p_since ของ seat_event_changes จาก server_now ครั้งก่อน */
+export function seatSyncSince(serverNow: string): string {
   const t = Date.parse(serverNow)
-  return Number.isFinite(t) ? new Date(t - 2000).toISOString() : serverNow
+  return Number.isFinite(t) ? new Date(t - SEAT_SYNC_OVERLAP_MS).toISOString() : serverNow
 }
 
 const GONE_RE = /ไม่พบงานนี้/
@@ -177,7 +187,7 @@ export function SeatEventProvider({ eventId, canManage = false, children }: { ev
     busy.current = 'sync'
     const id = eventIdRef.current
     try {
-      const res = await seatRpc(sb, 'seat_event_changes', { p_id: id, p_since: sinceOf(since) })
+      const res = await seatRpc(sb, 'seat_event_changes', { p_id: id, p_since: seatSyncSince(since) })
       if (!alive.current || eventIdRef.current !== id) return
       if (!res.ok) { handleFailure(res.error, 'sync'); return }
       const ch = parseSeatChanges(res.data)

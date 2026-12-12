@@ -16,7 +16,7 @@ export default function Loading() {
             <div className="skeleton h-11 flex-1 rounded-lg" />
             <div className="skeleton h-11 w-24 shrink-0 rounded-lg" />
           </div>
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-2 min-[1150px]:grid-cols-3 gap-2 sm:gap-3">
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-2 w1150:grid-cols-3 gap-2 sm:gap-3">
             {[...Array(6)].map((_, i) => (
               <div key={i} className="card p-3 sm:p-3.5 min-h-[72px] space-y-2">
                 <div className="skeleton h-4 w-3/4" />

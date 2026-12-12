@@ -970,7 +970,7 @@ export default function SalesClient({
             <>
               {/* จำนวนคอลัมน์เพิ่มตามความกว้างจอ (การ์ดกว้างราว 150-230px)
                   lg+: กล่องเลื่อนในตัว เว้นขอบ 4px ไม่ให้วงโฟกัสของการ์ดถูกตัดขอบ */}
-              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-2 min-[1150px]:grid-cols-3 2xl:grid-cols-4 min-[1800px]:grid-cols-5 min-[2200px]:grid-cols-6 gap-2 sm:gap-3 lg:max-h-[calc(100vh-15rem)] lg:overflow-y-auto lg:overscroll-contain lg:-m-1 lg:p-1">
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-2 w1150:grid-cols-3 2xl:grid-cols-4 w1800:grid-cols-5 w2200:grid-cols-6 gap-2 sm:gap-3 lg:max-h-[calc(100vh-15rem)] lg:overflow-y-auto lg:overscroll-contain lg:-m-1 lg:p-1">
                 {shown.map(p => {
                   const variant = variantText(p)
                   const inCart = cartQtyById.get(p.id) ?? 0

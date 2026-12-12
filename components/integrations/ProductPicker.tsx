@@ -24,13 +24,16 @@ function cleanQuery(q: string): string {
   return q.replace(/[,()*%\\"']/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60)
 }
 
+// mapError (12/12/2569 R2-C32): ข้อผิดพลาดตอนบันทึกการจับคู่ (เช่น สินค้านี้จับคู่กับรายการอื่นอยู่แล้ว)
+//   แสดงในหน้าต่างนี้ — เดิมขึ้นเฉพาะบนการ์ดด้านหลังที่หน้าต่างบังอยู่ ผู้ใช้ไม่เห็นว่าทำไมกดแล้วไม่เกิดอะไร
 export default function ProductPicker({
-  open, title, initialQuery, busy, onPick, onClose,
+  open, title, initialQuery, busy, mapError, onPick, onClose,
 }: {
   open: boolean
   title: string
   initialQuery: string
   busy: boolean
+  mapError?: string | null
   onPick: (p: PickedProduct) => void
   onClose: () => void
 }) {
@@ -163,6 +166,9 @@ export default function ProductPicker({
             </ul>
           )}
         </div>
+        {mapError && !busy && (
+          <p role="alert" className="alert-err break-words">จับคู่ไม่สำเร็จ: {mapError}</p>
+        )}
         {busy && (
           <p className="flex items-center gap-2 text-sm text-gray-600"><Loader2 {...ICON_SM} className="animate-spin" /> กำลังบันทึกการจับคู่...</p>
         )}

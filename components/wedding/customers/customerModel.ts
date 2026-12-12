@@ -146,10 +146,80 @@ export function cleanCustomerSearch(raw: string): { text: string; digits: string
   return { text: text.replace(/^@+/, ''), digits: digits.length >= 3 ? digits : '' }
 }
 
-/** ลิงก์เพิ่มเพื่อนด้วย LINE ID (ไอดีที่ขึ้นต้น @ = บัญชีทางการ ใช้ได้เหมือนกัน) */
+/**
+ * ลิงก์เพิ่มเพื่อนด้วย LINE ID
+ * 12/12/2569 บัญชีทางการ (ขึ้นต้น @) ใช้ /R/ti/p/@id ไม่มี ~ (แบบ ~%40id เปิดไม่ได้) — กติกาเดียวกับ lineIdUrl ของปฏิทิน/ร้านเช่า
+ * บัญชีส่วนตัวใช้แบบเดิม
+ */
 export function lineHref(lineId: string | null | undefined): string {
   const t = String(lineId ?? '').trim()
-  return t ? `https://line.me/R/ti/p/~${encodeURIComponent(t)}` : ''
+  if (!t) return ''
+  return t.startsWith('@') ? `https://line.me/R/ti/p/${encodeURIComponent(t)}` : `https://line.me/R/ti/p/~${encodeURIComponent(t)}`
+}
+
+/** 12/12/2569 ได้ลูกค้าที่บันทึกไว้จากการกดครั้งก่อน แต่ค่าไม่ตรงกับบนจอ (ข้อความเดียวกับป็อปอัปแพ็กเกจ) */
+export const ALREADY_DIFFERENT_MSG =
+  'ลูกค้านี้ถูกบันทึกไว้แล้วจากการกดครั้งก่อน (ค่าตามครั้งนั้น) — ตรวจข้อมูลบนจอแล้วกดบันทึกอีกครั้งเพื่อแก้เป็นค่าล่าสุด'
+
+/**
+ * 12/12/2569 เบอร์ที่ต้องตรวจซ้ำ (ตัวเลขล้วน 9-15 หลัก ไม่ซ้ำกัน): เบอร์หลัก + เบอร์สำรองที่กรอก
+ * แก้ไขลูกค้า: ข้ามเบอร์ที่ลูกค้าคนนี้มีอยู่แล้ว (หลักหรือสำรอง — ไม่เตือนเบอร์ของตัวเอง)
+ * ผู้เรียกค้นด้วย customersByPhone (ตรงกับเบอร์หลักหรือเบอร์สำรองของลูกค้าในระบบ)
+ */
+export function dupPhonesToCheck(
+  f: Pick<CustomerFields, 'phone' | 'phone2'>,
+  current: Pick<WedCustomer, 'phone' | 'phone2'> | null | undefined,
+): string[] {
+  return dupPhoneChecks(f, current).map(c => c.digits)
+}
+
+/** ช่องเบอร์ที่ตรวจซ้ำ */
+export type DupPhoneField = 'phone' | 'phone2'
+export interface DupPhoneHit { id: string; name: string }
+export type DupHitsByField = Record<DupPhoneField, DupPhoneHit[]>
+export const NO_DUP_HITS: DupHitsByField = { phone: [], phone2: [] }
+
+/**
+ * 12/12/2569 เหมือน dupPhonesToCheck แต่บอกด้วยว่าเบอร์มาจากช่องไหน (เตือนใต้ช่องที่ซ้ำจริง)
+ * เบอร์สำรองที่เหมือนเบอร์หลัก = ตรวจครั้งเดียวในชื่อช่องเบอร์หลัก
+ */
+export function dupPhoneChecks(
+  f: Pick<CustomerFields, 'phone' | 'phone2'>,
+  current: Pick<WedCustomer, 'phone' | 'phone2'> | null | undefined,
+): { field: DupPhoneField; digits: string }[] {
+  const own = current ? [phoneDigits(current.phone ?? ''), phoneDigits(current.phone2 ?? '')].filter(Boolean) : []
+  const out: { field: DupPhoneField; digits: string }[] = []
+  const fields: DupPhoneField[] = ['phone', 'phone2']
+  for (const field of fields) {
+    const d = phoneDigits(f[field] ?? '')
+    if (d.length >= 9 && d.length <= 15 && !own.includes(d) && !out.some(c => c.digits === d)) out.push({ field, digits: d })
+  }
+  return out
+}
+
+/**
+ * 12/12/2569 ผลค้นเบอร์ซ้ำแยกตามช่อง: lists[i] = ลูกค้าที่ตรงกับ checks[i] (customersByPhone)
+ * ข้ามลูกค้าคนที่กำลังแก้ (ownIds) · ลูกค้าคนเดียวไม่ขึ้นซ้ำในช่องเดียวกัน
+ * (ตรงทั้ง 2 เบอร์ที่กรอก = ขึ้นใต้ทั้ง 2 ช่อง — ทั้ง 2 เบอร์เป็นของลูกค้าคนนั้นจริง)
+ * now = ค่าบนจอตอนได้ผล: ช่องที่ถูกแก้ระหว่างรอผล (เบอร์ไม่ตรงกับที่ค้น) → ทิ้งผลของช่องนั้น (ไม่เตือนจากค่าเก่า)
+ */
+export function dupHitsByField(
+  checks: { field: DupPhoneField; digits: string }[],
+  lists: { id: string; name: string }[][],
+  ownIds: (string | null | undefined)[],
+  now?: Pick<CustomerFields, 'phone' | 'phone2'>,
+): DupHitsByField {
+  const own = new Set(ownIds.filter((x): x is string => !!x).map(x => x.toLowerCase()))
+  const out: DupHitsByField = { phone: [], phone2: [] }
+  checks.forEach((c, i) => {
+    if (now && phoneDigits(now[c.field] ?? '') !== c.digits) return
+    for (const r of lists[i] ?? []) {
+      const id = String(r.id ?? '')
+      if (!id || own.has(id.toLowerCase()) || out[c.field].some(h => h.id === id)) continue
+      out[c.field].push({ id, name: r.name })
+    }
+  })
+  return out
 }
 
 // ชื่อบัญชีโซเชียล: ตัวอักษรอังกฤษ ตัวเลข จุด ขีดล่าง (ไม่มีช่องว่าง)

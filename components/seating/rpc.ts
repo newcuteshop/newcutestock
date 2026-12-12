@@ -74,3 +74,20 @@ export function seatClearRequired(err: unknown): number | null {
 export function isChairTaken(err: unknown): boolean {
   return !!err && typeof err === 'object' && (err as { hint?: unknown }).hint === 'chair_taken'
 }
+
+/** ข้อความของ fix-28 "โต๊ะ X ที่นั่งไม่พอ: จะมี N คน (นั่งได้ M) …" (saveRecord ส่งต่อแค่ข้อความ ไม่มี hint) */
+const OVER_CAPACITY_RE = /^\s*โต๊ะ .*ที่นั่งไม่พอ(แล้ว)?: จะมี \d+ คน/
+
+/**
+ * seat_save_party (ส่ง table_id) / seat_walkin ลงโต๊ะ: โต๊ะปลายทางจะเกินที่นั่ง (fix-28 hint 'over_capacity') — 12/12/2569
+ * รับ error ของ RPC (ดู hint) หรือข้อความที่แปลแล้ว ; ฐานข้อมูลยังไม่รัน fix-28 = ไม่มีกรณีนี้ (บันทึกได้แบบเดิม)
+ */
+export function isSeatOverCapacity(err: unknown): boolean {
+  if (typeof err === 'string') return OVER_CAPACITY_RE.test(err)
+  return !!err && typeof err === 'object' && (err as { hint?: unknown }).hint === 'over_capacity'
+}
+
+/** seat_checkin แก้จำนวน: เครื่องอื่นเพิ่งยกเลิกเช็คอินกลุ่มนี้ (fix-28 hint 'not_checked_in') — 12/12/2569 */
+export function isNotCheckedIn(err: unknown): boolean {
+  return !!err && typeof err === 'object' && (err as { hint?: unknown }).hint === 'not_checked_in'
+}

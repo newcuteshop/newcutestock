@@ -14,7 +14,7 @@ export type FieldError = { id: string; message: string } | null
 
 // คอลัมน์ของตารางไซส์บนจอกว้าง ≥ 1400px (หัวตาราง + ทุกแถวใช้ชุดเดียวกัน · เขียนคลาสเต็มให้ Tailwind หาเจอ)
 export const SIZE_GRID_TABLE =
-  'min-[1400px]:grid-cols-[6rem_minmax(8rem,1.3fr)_minmax(10rem,1.5fr)_minmax(5.5rem,0.8fr)_minmax(5.5rem,0.8fr)_minmax(4.5rem,0.6fr)_minmax(5.5rem,0.7fr)_8.5rem_2.75rem]'
+  'w1400:grid-cols-[6rem_minmax(8rem,1.3fr)_minmax(10rem,1.5fr)_minmax(5.5rem,0.8fr)_minmax(5.5rem,0.8fr)_minmax(4.5rem,0.6fr)_minmax(5.5rem,0.7fr)_8.5rem_2.75rem]'
 
 function errOf(fe: FieldError, id: string): string {
   return fe && fe.id === id ? fe.message : ''
@@ -34,14 +34,14 @@ function Field({
 }) {
   return (
     <div className={`relative min-w-0 ${className}`}>
-      <label htmlFor={id} className={`field-label ${tableMode ? 'min-[1400px]:sr-only' : ''}`}>
+      <label htmlFor={id} className={`field-label ${tableMode ? 'w1400:sr-only' : ''}`}>
         {label}{required ? ' *' : ''}
       </label>
       {children}
       {error ? (
         <p id={`${id}-err`} className="field-hint font-medium text-red-700 break-words">{error}</p>
       ) : hint ? (
-        <div className={`field-hint ${tableMode ? 'min-[1400px]:hidden' : ''}`}>{hint}</div>
+        <div className={`field-hint ${tableMode ? 'w1400:hidden' : ''}`}>{hint}</div>
       ) : null}
     </div>
   )
@@ -250,9 +250,9 @@ export function SizeRow({
   )
 
   return (
-    <li className={`relative panel p-3 sm:p-4 grid grid-cols-6 gap-x-3 gap-y-3 min-[1400px]:gap-x-2 min-[1400px]:gap-y-1 min-[1400px]:items-start min-[1400px]:rounded-none min-[1400px]:border-0 min-[1400px]:border-t min-[1400px]:border-gray-150 min-[1400px]:bg-transparent min-[1400px]:px-3 min-[1400px]:py-2.5 ${SIZE_GRID_TABLE}`}>
+    <li className={`relative panel p-3 sm:p-4 grid grid-cols-6 gap-x-3 gap-y-3 w1400:gap-x-2 w1400:gap-y-1 w1400:items-start w1400:rounded-none w1400:border-0 w1400:border-t w1400:border-gray-150 w1400:bg-transparent w1400:px-3 w1400:py-2.5 ${SIZE_GRID_TABLE}`}>
       {/* ไซส์ (ตัวหนาปานกลาง อ่านง่าย) */}
-      <Field id={ids.size} label="ไซส์" required tableMode error={errOf(fieldError, ids.size)} className="col-span-2 min-[1400px]:col-span-1">
+      <Field id={ids.size} label="ไซส์" required tableMode error={errOf(fieldError, ids.size)} className="col-span-2 w1400:col-span-1">
         <input
           id={ids.size}
           className="input px-3 text-center font-semibold"
@@ -268,7 +268,7 @@ export function SizeRow({
       </Field>
 
       {/* หัวการ์ดบนมือถือ: SKU ของไซส์นี้ (ตัวอักษรความกว้างเท่ากัน อ่านง่าย) + ปุ่มเอาออก */}
-      <div className="col-span-4 flex items-end justify-end gap-2 min-w-0 min-[1400px]:hidden">
+      <div className="col-span-4 flex items-end justify-end gap-2 min-w-0 w1400:hidden">
         <div className="min-w-0 flex-1 pb-2 text-right">
           <span className={`chip max-w-full font-mono ${skuText ? '' : 'text-gray-500'}`}>
             <span className="truncate">{skuText || 'ยังไม่มี SKU'}</span>
@@ -279,7 +279,7 @@ export function SizeRow({
 
       {/* SKU */}
       <Field id={ids.sku} label="SKU" required tableMode error={errOf(fieldError, ids.sku)}
-        className="col-span-6 sm:col-span-3 lg:col-span-6 min-[1400px]:col-span-1"
+        className="col-span-6 sm:col-span-3 lg:col-span-6 w1400:col-span-1"
         hint={isNew && row.skuAuto && skuText ? 'ตั้งให้อัตโนมัติ — แก้ได้' : undefined}>
         <input
           id={ids.sku}
@@ -296,26 +296,26 @@ export function SizeRow({
 
       {/* บาร์โค้ด */}
       <Field id={ids.barcode} label="บาร์โค้ด" tableMode error={errOf(fieldError, ids.barcode)}
-        className="col-span-6 sm:col-span-3 lg:col-span-6 min-[1400px]:col-span-1" hint={convertedHint(row.barcode)}>
+        className="col-span-6 sm:col-span-3 lg:col-span-6 w1400:col-span-1" hint={convertedHint(row.barcode)}>
         <BarcodeInput id={ids.barcode} value={row.barcode} error={errOf(fieldError, ids.barcode)} disabled={disabled}
           onChange={v => onChange({ barcode: v })} onScan={onScan} />
       </Field>
 
       {/* ราคาทุน / ราคาขาย */}
-      <Field id={ids.cost} label="ทุน (฿)" tableMode error={errOf(fieldError, ids.cost)} className="col-span-3 min-[1400px]:col-span-1">
+      <Field id={ids.cost} label="ทุน (฿)" tableMode error={errOf(fieldError, ids.cost)} className="col-span-3 w1400:col-span-1">
         <input id={ids.cost} className="input px-3 tabular-nums" inputMode="decimal" autoComplete="off" placeholder="0"
           value={row.cost} disabled={disabled} onChange={e => onChange({ cost: e.target.value })}
           {...invalidProps(ids.cost, errOf(fieldError, ids.cost))} />
       </Field>
       <Field id={ids.sell} label="ขาย (฿)" required tableMode error={errOf(fieldError, ids.sell)}
-        className="col-span-3 min-[1400px]:col-span-1" hint={profitHint(row)}>
+        className="col-span-3 w1400:col-span-1" hint={profitHint(row)}>
         <input id={ids.sell} className="input px-3 tabular-nums" inputMode="decimal" autoComplete="off"
           value={row.sell} disabled={disabled} onChange={e => onChange({ sell: e.target.value })}
           {...invalidProps(ids.sell, errOf(fieldError, ids.sell))} />
       </Field>
 
       {/* ขั้นต่ำ */}
-      <Field id={ids.min} label="ขั้นต่ำ" tableMode error={errOf(fieldError, ids.min)} className="col-span-3 min-[1400px]:col-span-1">
+      <Field id={ids.min} label="ขั้นต่ำ" tableMode error={errOf(fieldError, ids.min)} className="col-span-3 w1400:col-span-1">
         <input id={ids.min} className="input px-3 tabular-nums" inputMode="numeric" autoComplete="off"
           value={row.min} disabled={disabled} onChange={e => onChange({ min: e.target.value })}
           {...invalidProps(ids.min, errOf(fieldError, ids.min))} />
@@ -324,26 +324,26 @@ export function SizeRow({
       {/* ยอดยกมา (ไซส์ใหม่) / คงเหลือ (ไซส์เดิม) */}
       {isNew ? (
         canStock ? (
-          <Field id={ids.opening} label="ยอดยกมา" tableMode error={errOf(fieldError, ids.opening)} className="col-span-3 min-[1400px]:col-span-1">
+          <Field id={ids.opening} label="ยอดยกมา" tableMode error={errOf(fieldError, ids.opening)} className="col-span-3 w1400:col-span-1">
             <input id={ids.opening} className="input px-3 tabular-nums" inputMode="numeric" autoComplete="off" placeholder="0"
               value={row.opening} disabled={disabled} onChange={e => onChange({ opening: e.target.value })}
               {...invalidProps(ids.opening, errOf(fieldError, ids.opening))} />
           </Field>
         ) : (
-          <div className="col-span-3 min-[1400px]:col-span-1 min-w-0">
-            <p className="field-label min-[1400px]:sr-only">คงเหลือ</p>
+          <div className="col-span-3 w1400:col-span-1 min-w-0">
+            <p className="field-label w1400:sr-only">คงเหลือ</p>
             <div className="panel flex min-h-[44px] items-center px-3.5 text-sm text-gray-500">ใหม่ · 0</div>
           </div>
         )
       ) : (
-        <div className="col-span-3 min-[1400px]:col-span-1 min-w-0">
-          <p className="field-label min-[1400px]:sr-only">คงเหลือ</p>
+        <div className="col-span-3 w1400:col-span-1 min-w-0">
+          <p className="field-label w1400:sr-only">คงเหลือ</p>
           <StockBox row={row} />
         </div>
       )}
 
       {/* เปิด/ปิดขายเฉพาะไซส์นี้ */}
-      <div className="col-span-6 min-[1400px]:col-span-1 min-w-0">
+      <div className="col-span-6 w1400:col-span-1 min-w-0">
         <button
           type="button"
           role="switch"
@@ -363,13 +363,13 @@ export function SizeRow({
       </div>
 
       {/* ปุ่มเอาออก (จอกว้าง = คอลัมน์สุดท้าย) */}
-      <div className="hidden min-[1400px]:flex min-[1400px]:col-span-1 items-start justify-end">
+      <div className="hidden w1400:flex w1400:col-span-1 items-start justify-end">
         {removeButton('')}
       </div>
 
       {/* คำอธิบายเพิ่ม: มีประวัติ / สต๊อกค้าง / ข้อความหลังกดเอาออก */}
       {(hint || (row.hasHistory && !isNew && !stockLocked) || row.restored) && (
-        <div className="col-span-6 min-[1400px]:col-span-full flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-gray-600">
+        <div className="col-span-6 w1400:col-span-full flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-gray-600">
           {row.restored && (
             <span className="inline-flex items-center gap-1 font-medium text-brand-700">
               <History size={14} strokeWidth={2} aria-hidden="true" />

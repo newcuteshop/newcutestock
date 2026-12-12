@@ -21,7 +21,7 @@ import {
 import PrintPortal from '@/components/pos/PrintPortal'
 import {
   dayMoneyTotals, fmtCount, parsePaymentRows, PAYMENT_ROW_COLUMNS, paymentDirection, rentalErrorText, signedAmount,
-  type PaymentRow,
+  slipApprovedLater, type PaymentRow,
 } from '@/components/rental/money/moneyRows'
 import { isFreshSlipUrl, signSlipUrls, type SignedSlipUrl } from '@/components/rental/money/slipUrls'
 import SlipReviewDialog, { type SlipReviewResult } from '@/components/rental/money/SlipReviewDialog'
@@ -880,13 +880,7 @@ export default function PaymentsClient({
   )
 }
 
-// สลิปที่อนุมัติทีหลัง (เวลาเงินเข้า ≠ เวลาที่ลูกค้าแจ้ง เกิน 1 นาที) → แสดงเวลาแจ้งเดิมกำกับ
-function slipApprovedLater(p: PaymentRow): boolean {
-  if (!p.slip_path || p.status !== 'confirmed' || !p.confirmed_at) return false
-  const a = Date.parse(p.confirmed_at)
-  const b = Date.parse(p.created_at)
-  return Number.isFinite(a) && Number.isFinite(b) && Math.abs(a - b) > 60000
-}
+// สลิปที่อนุมัติทีหลัง → slipApprovedLater ใน moneyRows (12/12/2569 ใช้ร่วมกับใบสรุปประจำวัน)
 
 // แถวรายการเงินบนมือถือ — มีการจอง = ทั้งแถวเป็นลิงก์ไปหน้าการจอง
 function PaymentMobileRow({ p }: { p: PaymentRow }) {

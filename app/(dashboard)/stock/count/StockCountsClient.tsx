@@ -12,6 +12,7 @@ import {
   type LucideIcon,
 } from 'lucide-react'
 import { ICON, ICON_SM } from '@/components/theme/icons'
+import { countScopeText, memoFor, resolveCountScope, saveScopeMemos, type ScopeMemo, type ScopeMemos } from './countScope'
 
 /** แถวรอบตรวจนับในหน้ารายการ (page.tsx อ่านจากตาราง stock_counts) */
 export interface CountRow {
@@ -48,10 +49,10 @@ export function CountStatusChip({ status }: { status: StockCountStatus }) {
   )
 }
 
-/** ขอบเขตของรอบนับ: หมวดที่เลือก / ทุกหมวด */
-export function scopeText(categoryId: string | null, categoryName: string | null): string {
-  if (!categoryId) return 'ทุกหมวดหมู่'
-  return categoryName ? `หมวด ${categoryName}` : 'หมวดที่ถูกลบไปแล้ว'
+/** ขอบเขตของรอบนับ: หมวดที่เลือก / ทุกหมวด / หมวดที่ถูกลบไปแล้ว
+ *  memo = หมวดที่เครื่องนี้จำไว้ของรอบนี้ (12/12/2569 — ลบหมวดแล้วฐานข้อมูลตั้ง category_id เป็น null ดู ./countScope.ts) */
+export function scopeText(categoryId: string | null, categoryName: string | null, memo?: ScopeMemo | null): string {
+  return countScopeText(resolveCountScope(categoryId, categoryName, memo))
 }
 
 function int(n: number): string {
@@ -103,6 +104,12 @@ export default function StockCountsClient({ openCounts, history, categories, sho
   const nameRef = useRef<HTMLInputElement>(null)
   const sheetRef = useRef<HTMLFormElement>(null)
   const titleId = useId()
+  // 12/12/2569 (R2-L16) จำหมวดของรอบที่เห็นพร้อมชื่อหมวด + อ่านที่เคยจำไว้ (หลังเปิดหน้า — ฝั่งเซิร์ฟเวอร์ไม่มี localStorage)
+  //   รอบที่ตอนนี้ไม่มีหมวด แต่เครื่องนี้จำได้ว่าเคยมี = หมวดถูกลบ → "หมวด X (ถูกลบไปแล้ว)" แทน "ทุกหมวดหมู่"
+  const [scopeMemos, setScopeMemos] = useState<ScopeMemos | null>(null)
+  useEffect(() => {
+    setScopeMemos(saveScopeMemos(openCounts.concat(history)))
+  }, [openCounts, history])
 
   function openCreate() {
     setName(`ตรวจนับ ${formatThaiDate(bangkokTodayKey())}`)
@@ -230,7 +237,7 @@ export default function StockCountsClient({ openCounts, history, categories, sho
                         <p className="min-w-0 font-semibold text-gray-900 break-words">{c.name}</p>
                         <CountStatusChip status={c.status} />
                       </div>
-                      <p className="text-sm text-gray-600 break-words">{scopeText(c.category_id, c.category_name)}</p>
+                      <p className="text-sm text-gray-600 break-words">{scopeText(c.category_id, c.category_name, memoFor(scopeMemos, c.id))}</p>
                       {c.note && <p className="text-xs text-gray-500 break-words line-clamp-2">{c.note}</p>}
                       <p className="text-xs text-gray-500 tabular-nums break-words">
                         เริ่ม {formatThaiDateTime(c.created_at)}{c.created_by_name ? ` โดย ${c.created_by_name}` : ''}
@@ -285,7 +292,7 @@ export default function StockCountsClient({ openCounts, history, categories, sho
                           </div>
                           <p className="text-sm font-medium text-gray-900 break-words">{c.name}</p>
                           <p className="text-xs text-gray-500 break-words">
-                            {scopeText(c.category_id, c.category_name)}
+                            {scopeText(c.category_id, c.category_name, memoFor(scopeMemos, c.id))}
                             {c.created_by_name ? ` · เริ่มโดย ${c.created_by_name}` : ''}
                             {c.status === 'applied' && c.applied_by_name ? ` · ปรับยอดโดย ${c.applied_by_name}` : ''}
                           </p>

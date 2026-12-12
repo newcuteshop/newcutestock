@@ -6,6 +6,10 @@ import { CalendarDays, MapPin } from 'lucide-react'
 import { ICON_XS } from '@/components/theme/icons'
 import { formatThaiDayLong } from '@/lib/format'
 import { coupleTitle, type SeatEventSummary } from '@/lib/seating'
+import { assignedPct } from './eventHelpers'
+
+// 12/12/2569 assignedPct อยู่ใน eventHelpers.ts (ไฟล์ล้วน ชุดทดสอบโหลดได้) — ส่งต่อชื่อเดิมไว้
+export { assignedPct }
 
 export function eventStateText(e: Pick<SeatEventSummary, 'archived' | 'status' | 'public_state'>): { text: string; tone: 'ok' | 'muted' | 'warn' } {
   if (e.archived) return { text: 'เก็บถาวร', tone: 'muted' }
@@ -17,7 +21,7 @@ export function eventStateText(e: Pick<SeatEventSummary, 'archived' | 'status' |
 
 export default function EventCard({ e, today }: { e: SeatEventSummary; today: string }) {
   const st = eventStateText(e)
-  const pct = e.parties > 0 ? Math.round((e.assigned_parties / e.parties) * 100) : 0
+  const pct = assignedPct(e)
   const isToday = e.event_date === today
   return (
     <li>

@@ -58,7 +58,8 @@ export function EnvPill() {
 const MAPPING_STYLE: Record<MappingStatus, { label: string; cls: string; icon: LucideIcon }> = {
   mapped: { label: 'จับคู่แล้ว', cls: 'border-green-200 bg-green-50 text-green-800', icon: Link2 },
   unmapped: { label: 'ยังไม่จับคู่', cls: 'border-amber-200 bg-amber-50 text-amber-800', icon: Link2Off },
-  conflict: { label: 'SKU ซ้ำหลายสินค้า', cls: 'border-red-200 bg-red-50 text-red-800', icon: AlertTriangle },
+  // 12/12/2569 R2-L18: สาเหตุมีหลายแบบ (SKU ซ้ำบนแพลตฟอร์ม / สินค้าจับคู่กับรายการอื่นแล้ว / ตรงหลายสินค้า) — ป้ายกลางตรงกับปุ่มตัวกรอง รายละเอียดอยู่บนการ์ด
+  conflict: { label: 'SKU ซ้ำ', cls: 'border-red-200 bg-red-50 text-red-800', icon: AlertTriangle },
   ignored: { label: 'ไม่ซิงก์', cls: 'border-gray-200 bg-gray-50 text-gray-600', icon: EyeOff },
   gone: { label: 'หายจากแพลตฟอร์ม', cls: 'border-gray-200 bg-gray-50 text-gray-600', icon: XCircle },
 }

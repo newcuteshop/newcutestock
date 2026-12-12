@@ -1,7 +1,37 @@
 // ===== ร้านผังงานแต่ง: แปลงข้อมูลงาน → ข้อมูลเข้าของตัววางแผนจัดที่นั่ง (plan.ts) =====
 import { partyNeed, tableCode, tablesOf, type LayoutDoc, type LayoutItem, type SeatGroup, type SeatParty, type SeatSide, type SeatTableRole } from '@/lib/seating'
 import { renumberOrder, viewTransform } from '@/lib/seatingGeo'
-import { naturalCompare, type PlanParty, type PlanTable } from './plan'
+import { naturalCompare, type PlanParty, type PlanResult, type PlanTable } from './plan'
+
+/** แขกที่มีโต๊ะอยู่แล้วแต่จัดใหม่ไม่ลง = คงโต๊ะเดิม (table_id = โต๊ะที่นั่งอยู่) */
+export interface KeptParty { id: string; table_id: string }
+
+/**
+ * 12/12/2569 (ผลตรวจรอบ 3) วางแผนแบบ "จัดใหม่" โดยไม่นับที่นั่งของแขกที่จัดไม่ลงเป็นที่ว่าง
+ * เดิม: จัดใหม่ทั้งหมด / จัดทั้งกลุ่ม (ปิด "เฉพาะที่ยังไม่มีโต๊ะ") ถือว่าแขกที่กำลังจัดใหม่ลุกจากโต๊ะเดิมทุกคน
+ *   → แขกที่จัดใหม่ไม่ลงยังนั่งโต๊ะเดิม (ไม่ถูกย้าย) แต่ตัววางแผนเอาคนอื่นลงที่ของเขาไปแล้ว
+ *   = ตัวอย่างดูพอดี แต่กดยืนยันแล้วโต๊ะเกิน (ฐานข้อมูลถาม "จัดเกิน" ขัดกับตัวอย่างที่เพิ่งเห็น)
+ * ตอนนี้: แขกที่มีโต๊ะแล้วแต่จัดไม่ลง = คงโต๊ะเดิม → นับเป็นคนนั่งโต๊ะนั้น แล้ววางแผนใหม่ (วนจนไม่มีคนแบบนี้เพิ่ม)
+ *   แขกที่ยังไม่มีโต๊ะและจัดไม่ลง = unplaced เหมือนเดิม ; ไม่มีใครถูกย้ายออกจากโต๊ะ (ไม่ส่ง table_id: null)
+ * run(moving, todo) = วางแผน 1 รอบ (โต๊ะคิดด้วย toPlanTables(..., moving, ...)) ; รอบสุดท้ายคืนพร้อมรายชื่อคนที่คงโต๊ะเดิม
+ */
+export function planKeepingSeated<R extends { plan: PlanResult }>(
+  todo: readonly SeatParty[],
+  run: (moving: ReadonlySet<string>, todo: readonly SeatParty[]) => R,
+): R & { kept: KeptParty[] } {
+  const kept: KeptParty[] = []
+  let cur = todo.slice()
+  for (;;) {
+    const r = run(new Set(cur.map(p => p.id)), cur)
+    const unplaced = new Set(r.plan.unplaced)
+    const stay = cur.filter(p => !!p.table_id && unplaced.has(p.id))
+    // ทุกรอบตัดคนออกอย่างน้อย 1 คน → จบภายใน todo.length + 1 รอบ
+    if (stay.length === 0) return { ...r, kept }
+    for (const p of stay) kept.push({ id: p.id, table_id: p.table_id as string })
+    const ids = new Set(stay.map(p => p.id))
+    cur = cur.filter(p => !ids.has(p.id))
+  }
+}
 
 /** โต๊ะบทบาทพิเศษ — ไม่ใช้จัดอัตโนมัติ เว้นแต่ผู้ใช้เลือกเอง */
 export const SPECIAL_ROLES: readonly SeatTableRole[] = ['head', 'cocktail', 'lounge']

@@ -1,5 +1,8 @@
 'use client'
 // ประวัติการแก้ไขซอง (ผู้จัดการ): ทั้งงาน หรือเฉพาะซองเดียว — ใหม่สุดก่อน · ใคร/เมื่อไร/ค่าเดิม → ค่าใหม่/เหตุผล
+// 12/12/2569 (ผลตรวจรอบ 3): ฐานข้อมูลส่งประวัติได้ไม่เกิน 1,000 แถวล่าสุด (seat_env_history) — เดิมตัดทิ้งเงียบๆ
+//   งานใหญ่ (บันทึก 600 ซอง + กรอกยอดตามเลขซองอีก 600) รายการเก่าหายจากหน้านี้โดยไม่รู้ตัว
+//   → บอกจำนวนที่แสดง + ถ้าครบเพดาน บอกว่ารายการเก่ากว่านี้ไม่แสดง ให้ดูประวัติรายซอง (ปุ่มประวัติของซองนั้น — ซองเดียวไม่ถึงเพดาน)
 import { useEffect, useMemo, useState } from 'react'
 import { History, Loader2, RefreshCw } from 'lucide-react'
 import DialogShell, { DialogMessage } from '@/components/rental/booking/DialogShell'
@@ -68,6 +71,21 @@ export function envLogText(l: SeatEnvLog): string {
   }
 }
 
+/** เพดานแถวที่ seat_env_history ส่งมา (limit 1000 ในฐานข้อมูล) */
+export const ENV_HISTORY_LIMIT = 1000
+
+/** 12/12/2569 ข้อความใต้หัวหน้าต่าง + คำเตือนเมื่อแสดงไม่ครบ (ทั้งงานและได้ครบเพดาน) */
+export function envHistoryNote(count: number, wholeEvent: boolean): { subtitle: string; partial: string | null } {
+  const partial = count >= ENV_HISTORY_LIMIT
+  return {
+    subtitle: `ใหม่สุดก่อน · ${count.toLocaleString('th-TH')} รายการ${partial ? 'ล่าสุด' : ''}`,
+    partial: partial
+      ? `แสดง ${ENV_HISTORY_LIMIT.toLocaleString('th-TH')} รายการล่าสุดเท่านั้น — รายการที่เก่ากว่านี้ไม่แสดงที่นี่`
+        + (wholeEvent ? ' (ไม่ได้หายไปไหน) ดูประวัติเต็มของซองที่ต้องการได้จากปุ่มประวัติของซองนั้นในรายการซอง' : '')
+      : null,
+  }
+}
+
 export default function EnvHistoryDialog({
   eventId, envelope, onClose,
 }: {
@@ -94,10 +112,12 @@ export default function EnvHistoryDialog({
     return () => { cancelled = true }
   }, [sb, eventId, envId, tick])
 
+  const note = rows ? envHistoryNote(rows.length, !envelope) : null
+
   return (
     <DialogShell
       title={envelope ? `ประวัติซองเลขที่ ${envelope.no}` : 'ประวัติการแก้ไขซอง'}
-      subtitle="ใหม่สุดก่อน"
+      subtitle={note ? note.subtitle : 'ใหม่สุดก่อน'}
       icon={<History {...ICON_SM} />}
       wide
       onClose={onClose}
@@ -118,6 +138,7 @@ export default function EnvHistoryDialog({
         <p className="flex items-center gap-2 text-gray-600"><Loader2 {...ICON_SM} className="animate-spin" />กำลังโหลด...</p>
       )}
       {rows && rows.length === 0 && <p className="text-gray-600">ยังไม่มีประวัติ</p>}
+      {note?.partial && <DialogMessage tone="warn" text={note.partial} />}
       {rows && rows.length > 0 && (
         <ul className="space-y-2">
           {rows.map(l => (

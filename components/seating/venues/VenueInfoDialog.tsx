@@ -5,7 +5,7 @@ import { Loader2, Pencil } from 'lucide-react'
 import DialogShell, { DialogMessage } from '@/components/rental/booking/DialogShell'
 import { ICON, ICON_SM } from '@/components/theme/icons'
 import { createClient } from '@/lib/supabase/client'
-import { parseSeatVenue, type SeatVenue } from '@/lib/seating'
+import { httpsLower, parseSeatVenue, type SeatVenue } from '@/lib/seating'
 import { saveRecord, seatRpc } from '@/components/seating/rpc'
 
 export default function VenueInfoDialog({ venue, onSaved, onClose }: { venue: SeatVenue; onSaved: (v: SeatVenue) => void; onClose: () => void }) {
@@ -24,7 +24,8 @@ export default function VenueInfoDialog({ venue, onSaved, onClose }: { venue: Se
     if (busyRef.current) return
     const n = name.trim()
     if (!n) { setErr('กรุณาใส่ชื่อผังสถานที่'); return }
-    const url = mapUrl.trim()
+    // 12/12/2569: "Https://" → "https://" (ฐานข้อมูลรับเฉพาะตัวเล็ก — เดิมช่องนี้ผ่านแต่บันทึกไม่ได้)
+    const url = httpsLower(mapUrl)
     if (url && !/^https:\/\//i.test(url)) { setErr('ลิงก์แผนที่ต้องขึ้นต้นด้วย https://'); return }
     busyRef.current = true
     setBusy(true)

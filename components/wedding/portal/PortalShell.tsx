@@ -87,7 +87,7 @@ export default function PortalShell({ shop, children }: { shop: WedPublicShop | 
               {/* ชื่อร้านหนา 800 (กติกาเดียวกับชื่อหน้า/ชื่อร้านในเมนูหลังร้าน — ฟอนต์ Prompt)
                   จอแคบกว่า 390px ใช้ 14px: "b.oncloud.wedding content" ที่ 15px/800 กว้าง 204px เกินช่อง ~197px ของจอ 375 → ถูกตัด "…" */}
               <span
-                className="block truncate text-[14px] font-extrabold leading-tight text-gray-900 min-[390px]:text-[15px] sm:text-base"
+                className="block truncate text-[14px] font-extrabold leading-tight text-gray-900 sm:text-base"
                 title={shop?.name || undefined}
               >
                 {shop?.name || 'ติดตามงาน'}

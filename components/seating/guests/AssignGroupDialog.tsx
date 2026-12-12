@@ -2,16 +2,18 @@
 // ===== ร้านผังงานแต่ง: จัดทั้งกลุ่ม/ทั้งฝ่ายลงโต๊ะในครั้งเดียว =====
 // เลือกกลุ่มหรือฝ่าย → เลือกโต๊ะตามลำดับ (แตะเรียงเอง หรือ "โต๊ะว่างถัดไปอัตโนมัติ" ตามแถวบนลงล่าง) → เว้นที่ว่างต่อโต๊ะ
 // → ดูตัวอย่าง → บันทึกด้วย seat_assign ครั้งเดียว (โต๊ะจะเกิน = ถามก่อน)
+// 12/12/2569 (ผลตรวจรอบ 3): ปิด "เฉพาะที่ยังไม่มีโต๊ะ" — แขกที่มีโต๊ะแล้วแต่จัดใหม่ไม่ลง = คงโต๊ะเดิม และนับที่นั่งของเขาที่โต๊ะนั้น
+//   (planKeepingSeated) — เดิมนับเป็นที่ว่าง ตัวอย่างดูพอดีแต่ยืนยันแล้วโต๊ะเกิน
 import { useMemo, useState } from 'react'
 import clsx from 'clsx'
 import { FolderInput } from 'lucide-react'
 import DialogShell, { DialogMessage } from '@/components/rental/booking/DialogShell'
 import { ICON } from '@/components/theme/icons'
-import { SIDE_LABEL, partyNeed, type SeatSide } from '@/lib/seating'
+import { SIDE_LABEL, partyNeed, tableCode, type SeatSide } from '@/lib/seating'
 import { thaiCollator } from '@/lib/seatingSearch'
 import { useSeatEvent } from '@/components/seating/store/EventStore'
 import { planGroupAssign } from './plan'
-import { plannableTables, toPlanParty, toPlanTables } from './planInput'
+import { planKeepingSeated, plannableTables, toPlanParty, toPlanTables } from './planInput'
 import { PlanPreview } from './AutoSeatDialog'
 import { SwitchRow } from './partyBits'
 import { intIn } from './guestRpc'
@@ -50,20 +52,23 @@ export default function AssignGroupDialog({
       .filter(p => (by === 'group' ? p.group_id === groupId && !!groupId : p.side === side))
       .filter(p => !onlyUnassigned || !p.table_id)
       .sort((a, b) => partyNeed(b, kts) - partyNeed(a, kts) || thaiCollator.compare(a.name, b.name))
-    const moving = new Set(chosen.map(p => p.id))
     const allTables = plannableTables(doc, mode === 'pick')
-    const ordered = toPlanTables(doc, allTables, parties, moving, kts, 'rows')
-    const tables = mode === 'pick'
-      ? picked.map(id => ordered.find(t => t.id === id)).filter((t): t is NonNullable<typeof t> => !!t).map((t, i) => ({ ...t, order: i }))
-      : ordered
-    const pp = chosen.map(p => toPlanParty(p, kts, groupsById))
-    const needs = new Map(pp.map(p => [p.id, p.need]))
-    const plan = planGroupAssign(pp, tables, intIn(spare, 0, 10, event.spare_seats))
-    return { chosen, ordered, tables, plan, needs }
+    const needs = new Map(chosen.map(p => [p.id, partyNeed(p, kts)]))
+    // 12/12/2569: แขกที่มีโต๊ะแล้วแต่จัดใหม่ไม่ลง = คงโต๊ะเดิม (นับที่นั่งที่โต๊ะเดิม แล้ววางแผนใหม่ — ลำดับแขกเหมือนเดิม)
+    const { ordered, tables, plan, kept } = planKeepingSeated(chosen, (moving, list) => {
+      const ordered = toPlanTables(doc, allTables, parties, moving, kts, 'rows')
+      const tables = mode === 'pick'
+        ? picked.map(id => ordered.find(t => t.id === id)).filter((t): t is NonNullable<typeof t> => !!t).map((t, i) => ({ ...t, order: i }))
+        : ordered
+      const plan = planGroupAssign(list.map(p => toPlanParty(p, kts, groupsById)), tables, intIn(spare, 0, 10, event.spare_seats))
+      return { ordered, tables, plan }
+    })
+    const codes = new Map(doc.items.filter(i => i.type === 'table').map(i => [i.id, tableCode(i) || '?']))
+    return { chosen, ordered, tables, plan, needs, kept, codes }
   }, [event, parties, by, groupId, side, onlyUnassigned, mode, picked, spare, groupsById])
 
   if (!event || !computed) return null
-  const { chosen, ordered, tables, plan, needs } = computed
+  const { chosen, ordered, tables, plan, needs, kept, codes } = computed
   const people = chosen.reduce((s, p) => s + (needs.get(p.id) ?? 0), 0)
   // fix-14: โต๊ะที่มีเลขที่นั่ง → เลือกเก้าอี้ติดกันให้ด้วย
   const anyNumbered = event.layout.items.some(i => i.type === 'table' && hasSeatNumbers(i))
@@ -157,7 +162,7 @@ export default function AssignGroupDialog({
       {chosen.length === 0 ? (
         <DialogMessage tone="info" text="ไม่มีแขกตามที่เลือก" />
       ) : (
-        <PlanPreview plan={plan} tables={tables} partiesById={partiesById} needs={needs} />
+        <PlanPreview plan={plan} tables={tables} partiesById={partiesById} needs={needs} kept={kept} codeOf={id => codes.get(id) ?? '?'} />
       )}
     </DialogShell>
   )

@@ -525,3 +525,112 @@ export function planChairs(
   }
   return out
 }
+
+// ===== 12/12/2569 (ผลตรวจรอบ 3) แก้จำนวนที่นั่ง/รูปทรง/ขนาดโต๊ะที่เปิดเลขที่นั่ง → เลขของเก้าอี้ที่ยังอยู่เปลี่ยนเงียบๆ =====
+// แขกจำเก้าอี้ด้วยรหัส (b1) — รหัสไม่หาย ฐานข้อมูลจึงไม่ถาม แต่เลขถูกคำนวณใหม่ทั้งโต๊ะ (โต๊ะยาว 10 → 12 ที่: b1 เลข 6 → 7)
+// = QR/หน้าค้นหาของแขกขึ้นเลขใหม่ ไม่ตรงกับที่บอกไว้/ป้ายที่พิมพ์ ; ตัวแก้ผังไม่บอกอะไรเลย
+// ตอนนี้: ตัวแก้ผังเทียบก่อน/หลังทุกครั้งที่แก้ (seatRelabels) → แถบเตือนบอกเลขเดิม → เลขใหม่ + ปุ่ม "คงเลขเดิม" (keepSeatLabels)
+// ไม่แตะรหัสเก้าอี้ที่แขกเลือกไว้ ; คงเลขเดิม = ใส่เป็น "เลขที่แก้เอง" (เห็นในแผงเลขที่นั่ง ล้างกลับเป็นอัตโนมัติได้)
+
+export interface SeatLabelChange { key: string; from: string; to: string }
+
+/** เก้าอี้ที่ยังอยู่ (รหัสเดิม) แต่เลขต่างกันระหว่างโต๊ะ 2 สถานะ — เรียงตามเลขเดิม */
+export function seatLabelChanges(before: { seatno?: SeatNo | null }, after: { seatno?: SeatNo | null }): SeatLabelChange[] {
+  const a = before.seatno?.labels
+  const b = after.seatno?.labels
+  if (!a || !b) return []
+  return Object.keys(b)
+    .filter(k => Object.prototype.hasOwnProperty.call(a, k) && a[k] !== b[k])
+    .map(k => ({ key: k, from: a[k], to: b[k] }))
+    .sort((p, q) => seatLabelCompare(p.from, q.from) || (p.key < q.key ? -1 : 1))
+}
+
+/**
+ * โต๊ะที่เลขของเก้าอี้เดิมเปลี่ยนเพราะ "รูปร่าง" ของโต๊ะเปลี่ยน (จำนวนที่นั่ง/รูปทรง/กว้าง/ยาว) — เทียบผังก่อน/หลังแก้ 1 ครั้ง
+ * after ต้องผ่าน syncSeatNo แล้ว (เลขตามรูปร่างใหม่) ; ตั้งเลขในแผงเลขที่นั่งเอง (รูปร่างไม่เปลี่ยน) = ไม่นับ (เห็นเลขบนจออยู่แล้ว)
+ */
+export function seatRelabels(before: readonly ChairItem[], after: readonly ChairItem[]): { id: string; changes: SeatLabelChange[] }[] {
+  const prev = new Map<string, ChairItem>()
+  for (const it of before) if (it.id && hasSeatNumbers(it)) prev.set(it.id, it)
+  const out: { id: string; changes: SeatLabelChange[] }[] = []
+  for (const it of after) {
+    if (!it.id || !hasSeatNumbers(it)) continue
+    const old = prev.get(it.id)
+    if (!old) continue
+    if (!seatShapeChanged(old, it)) continue
+    const changes = seatLabelChanges(old, it)
+    if (changes.length > 0) out.push({ id: it.id, changes })
+  }
+  return out
+}
+
+/**
+ * "คงเลขเดิม": เก้าอี้ที่ยังอยู่ได้เลขเดิม (จาก before) ; เก้าอี้ใหม่ได้เลขอัตโนมัติถ้าไม่ซ้ำ ไม่งั้นเลขถัดจากเลขมากสุด (อักษรนำหน้าเดิม)
+ * ใส่เป็นเลขที่แก้เอง (manual) เฉพาะตัวที่ต่างจากเลขอัตโนมัติ ; ผลมีเลขครบทุกเก้าอี้ ไม่ซ้ำ รูปแบบถูก — ทำไม่ได้ = null
+ * รหัสเก้าอี้/แขกไม่ถูกแตะ — เปลี่ยนแค่เลขบนเก้าอี้
+ */
+export function keepSeatLabels<T extends ChairItem>(before: { seatno?: SeatNo | null }, after: T): T | null {
+  const old = before.seatno?.labels
+  const sn = after.seatno
+  if (!old || !sn || !hasSeatNumbers(after)) return null
+  const keys = chairKeys(after.shape, after.seats)
+  if (keys.length === 0) return null
+  const prefix = sn.prefix ?? ''
+  const auto = generateLabels(after, { scheme: sn.scheme, start: sn.start, dir: sn.dir, first: sn.first, ...(sn.prefix ? { prefix: sn.prefix } : {}) })
+  const want: Record<string, string> = {}
+  const used = new Set<string>()
+  for (const k of keys) {
+    if (!Object.prototype.hasOwnProperty.call(old, k)) continue
+    want[k] = old[k]
+    used.add(old[k].toUpperCase())
+  }
+  let next = 0
+  used.forEach(v => {
+    const rest = v.slice(prefix.length)
+    if (v.startsWith(prefix.toUpperCase()) && /^\d+$/.test(rest)) next = Math.max(next, Number(rest))
+  })
+  for (const k of keys) {
+    if (k in want) continue
+    let v = sn.labels[k] ?? auto[k]
+    if (!v || used.has(v.toUpperCase())) {
+      do { v = `${prefix}${++next}` } while (used.has(v.toUpperCase()))
+    }
+    want[k] = v
+    used.add(v.toUpperCase())
+  }
+  if (keys.some(k => !SEAT_LABEL_RE.test(want[k])) || used.size !== keys.length) return null
+  const manualEntries = keys.filter(k => want[k] !== auto[k]).map(k => [k, want[k]] as [string, string])
+  const { manual: _drop, ...rest } = sn
+  void _drop
+  const res = syncSeatNo({ ...after, seatno: { ...rest, ...(manualEntries.length > 0 ? { manual: Object.fromEntries(manualEntries) } : {}), labels: want } })
+  return res.seatno && sameLabels(res.seatno.labels, want) ? res : null
+}
+
+/** รูปร่างโต๊ะที่มีผลต่อเลขอัตโนมัติเปลี่ยนไหม (จำนวนที่นั่ง/รูปทรง/กว้าง/ยาว) */
+export function seatShapeChanged(a: ChairItem, b: ChairItem): boolean {
+  return !(seatsOf(a) === seatsOf(b) && (a.shape ?? 'round') === (b.shape ?? 'round') && a.w === b.w && a.h === b.h)
+}
+
+/**
+ * 12/12/2569 (ผลตรวจรอบ 3 รอบทวน) "ใช้เลขใหม่" ตอนเลขซ้ำ: เลขที่แก้เอง (manual — รวมที่ได้จาก "คงเลขเดิม") ไม่ขยับตามจำนวนที่นั่ง
+ *   แต่เลขอัตโนมัติขยับ → เพิ่มที่นั่งทีหลังแล้วชนกัน (คงเลขเดิมที่ 12 ที่ → เพิ่มเป็น 14 ที่: a7 ได้ 7 ซ้ำกับ b2 ที่คงไว้ = 7)
+ *   = ผังบันทึกไม่ได้ทั้งผัง ; เดิมปุ่ม "ใช้เลขใหม่" แค่ปิดแถบ เลขซ้ำยังอยู่
+ * ตอนนี้: ตัดเลขที่แก้เองเฉพาะตัวที่ชนกัน (ให้กลับเป็นเลขอัตโนมัติ) ทำซ้ำจนไม่ซ้ำ — เลขอัตโนมัติไม่ซ้ำกันเองเสมอ จึงจบเสมอ
+ *   เลขที่แก้เองที่ไม่ชนใคร (เช่น "V1") คงไว้ ; ไม่มีเลขซ้ำ = คืนชิ้นเดิม ; รหัสเก้าอี้/แขกไม่ถูกแตะ
+ */
+export function autoLabelsForClashes<T extends ChairItem>(item: T): T {
+  let cur = syncSeatNo(item)
+  for (let guard = 0; guard <= CHAIRS_MAX; guard++) {
+    const sn = cur.seatno
+    if (!sn || !sn.manual || !hasSeatNumbers(cur)) return cur
+    const dups = new Set(duplicateLabels(cur).map(v => v.toUpperCase()))
+    if (dups.size === 0) return cur
+    const labels = sn.labels
+    const keep = Object.entries(sn.manual).filter(([k]) => !dups.has(String(labels[k] ?? '').toUpperCase()))
+    if (keep.length === Object.keys(sn.manual).length) return cur
+    const { manual: _drop, ...rest } = sn
+    void _drop
+    cur = syncSeatNo({ ...cur, seatno: { ...rest, ...(keep.length > 0 ? { manual: Object.fromEntries(keep) } : {}) } })
+  }
+  return cur
+}

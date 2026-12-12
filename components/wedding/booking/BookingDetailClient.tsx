@@ -1050,14 +1050,14 @@ function ActionButtons({
         <BtnView b={primary} className="btn-primary w-full text-base" />
       )}
       {rest.length > 0 && (
-        <div className="grid grid-cols-1 min-[420px]:grid-cols-2 gap-2">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
           {rest.map(x => <BtnView key={x.key} b={x} className="btn-secondary" />)}
         </div>
       )}
       {payKinds.length > 0 && (
         <div>
           <p className="section-kicker mb-1.5">เงิน</p>
-          <div className="grid grid-cols-1 min-[420px]:grid-cols-2 gap-2">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
             {payKinds.map(k => (
               <button key={k} type="button" className="btn-soft" onClick={() => onOpen({ kind: 'pay', payKind: k })}>
                 <Wallet {...ICON_SM} />

@@ -199,11 +199,11 @@ export default function SizeEditor({
           <p>กดเลือกไซส์ด้านบน หรือพิมพ์ไซส์เองแล้วกดเพิ่ม</p>
         </div>
       ) : (
-        <div className="min-[1400px]:rounded-xl min-[1400px]:border min-[1400px]:border-gray-200 min-[1400px]:bg-white min-[1400px]:overflow-hidden">
+        <div className="w1400:rounded-xl w1400:border w1400:border-gray-200 w1400:bg-white w1400:overflow-hidden">
           {/* หัวตาราง (จอกว้างเท่านั้น) */}
           <div
             aria-hidden="true"
-            className={`relative hidden min-[1400px]:grid min-[1400px]:gap-x-2 bg-gray-50 px-3 py-2.5 text-[13px] font-semibold text-gray-600 border-b border-gray-200 ${SIZE_GRID_TABLE}`}
+            className={`relative hidden w1400:grid w1400:gap-x-2 bg-gray-50 px-3 py-2.5 text-[13px] font-semibold text-gray-600 border-b border-gray-200 ${SIZE_GRID_TABLE}`}
           >
             <span>ไซส์ *</span>
             <span>SKU *</span>
@@ -216,7 +216,7 @@ export default function SizeEditor({
             <span>เปิดขาย</span>
             <span className="sr-only">เอาออก</span>
           </div>
-          <ul className="grid gap-3 lg:grid-cols-2 min-[1400px]:grid-cols-1 min-[1400px]:gap-0 min-[1400px]:[&>li:first-child]:border-t-0" aria-label="ไซส์ของสินค้านี้">
+          <ul className="grid gap-3 lg:grid-cols-2 w1400:grid-cols-1 w1400:gap-0 w1400:[&>li:first-child]:border-t-0" aria-label="ไซส์ของสินค้านี้">
             {form.rows.map(row => (
               <SizeRow
                 key={row.key}

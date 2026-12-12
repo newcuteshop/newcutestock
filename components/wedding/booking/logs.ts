@@ -38,6 +38,8 @@ const LOG_LABELS: Record<string, string> = {
   deliverable_add: 'เพิ่มรายการส่งงาน',
   deliverable_update: 'แก้รายการส่งงาน',
   deliverable_delete: 'ลบรายการส่งงาน',
+  // 12/12/2569 wed_recalc เลื่อนกำหนดส่งของรายการที่ยังไม่ส่งตามวันงานวันสุดท้ายที่เปลี่ยน (เดิมขึ้นเป็นรหัส deliverables_shift)
+  deliverables_shift: 'เลื่อนกำหนดส่งงานตามวันงานใหม่ (อัตโนมัติ)',
   crew_paid: 'จ่ายค่าตัวทีมงานแล้ว',
   crew_unpaid: 'ยกเลิกสถานะจ่ายค่าตัวทีมงาน',
 }
@@ -316,6 +318,17 @@ export function describeLog(
         if (st[0] !== st[1] && typeof st[0] === 'string') lines.push(`${deliverableStatusLabel(st[0])} → ${deliverableStatusLabel(st[1])}`)
         else if (log.action === 'deliverable_add') lines.push(deliverableStatusLabel(st[1]))
       }
+      break
+    }
+    case 'deliverables_shift': {
+      // detail = {from, to, days, items} (supabase-fix-07 wed_recalc) — days ติดลบ = เลื่อนให้เร็วขึ้น
+      const items = dNum(d, 'items')
+      const n = dNum(d, 'days')
+      const from = dText(d, 'from')
+      const to = dText(d, 'to')
+      const move = n === null || n === 0 ? 'เลื่อนตามวันงานใหม่' : n > 0 ? `เลื่อนออกไป ${n} วัน` : `เลื่อนเร็วขึ้น ${-n} วัน`
+      lines.push(`กำหนดส่ง${items !== null ? ` ${items} รายการ` : ''}ที่ยังไม่ส่ง ${move}`)
+      if (from || to) lines.push(`วันงานวันสุดท้าย ${from ? fmtDay(from) : '-'} → ${to ? fmtDay(to) : '-'}`)
       break
     }
     case 'crew_paid': {

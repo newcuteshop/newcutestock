@@ -95,6 +95,8 @@ export interface SeatEventSummary {
   status: SeatEventStatus; archived: boolean; public_state: 'ok' | 'draft' | 'closed'
   parties: number; people_expected: number; assigned_parties: number; checked_in_people: number
   tables: number; seats: number; needs_review: number; updated_at: string
+  /** 12/12/2569 (supabase-fix-29) แขกที่ต้องมีที่นั่ง (เช็คอินแล้ว หรือ ไม่ตอบไม่มาและไม่รอตรวจ) / ที่มีโต๊ะแล้ว — ยังไม่รัน fix-29 = null */
+  seatable_parties?: number | null; assigned_seatable?: number | null
 }
 export interface SeatGroup { id: string; event_id: string; name: string; color: string; show_public: boolean; sort: number; updated_at: string }
 export interface SeatParty {
@@ -324,6 +326,25 @@ export function emptyLayout(w = 30, d = 20): LayoutDoc {
     bg: null,
     items: [],
   }
+}
+
+/**
+ * 12/12/2569 ขอบเขตรูปพื้นหลัง (เมตร) — ตรงกับ seat_check_layout ในฐานข้อมูล (fix-12: x, y −1000…1000 ; กว้าง/สูง 0.001…2000)
+ * เทียบสเกล 2 จุดกรอกผิดหน่วย (เช่น เซนติเมตร) / ใส่ความกว้างมากกับรูปแนวตั้ง → เกินขอบเขต
+ */
+export const BG_LIMITS = { posMin: -1000, posMax: 1000, sizeMin: 0.001, sizeMax: 2000 } as const
+
+/** ข้อผิดพลาดของรูปพื้นหลังที่เกินขอบเขต (ว่าง = บันทึกได้) — ตรวจค่าที่ปัด 3 ตำแหน่งแล้ว (ค่าที่ส่งจริง) */
+export function bgLimitErrors(bg: Pick<LayoutBg, 'x' | 'y' | 'w' | 'h'>): string[] {
+  const L = BG_LIMITS
+  const out: string[] = []
+  const hint = ' — กด "พอดีห้อง" ในหน้าต่างรูปพื้นหลัง หรือกดย้อนกลับ'
+  const pos = (v: number) => Number.isFinite(v) && v >= L.posMin && v <= L.posMax
+  const size = (v: number) => Number.isFinite(v) && v >= L.sizeMin && v <= L.sizeMax
+  if (!pos(round3(bg.x)) || !pos(round3(bg.y))) out.push(`รูปพื้นหลัง: ตำแหน่งต้องอยู่ระหว่าง ${L.posMin} ถึง ${L.posMax} เมตร${hint}`)
+  if (!size(round3(bg.w))) out.push(`รูปพื้นหลัง: ความกว้างต้องอยู่ระหว่าง ${L.sizeMin} ถึง ${L.sizeMax} เมตร${hint}`)
+  if (!size(round3(bg.h))) out.push(`รูปพื้นหลัง: ความสูงต้องอยู่ระหว่าง ${L.sizeMin} ถึง ${L.sizeMax} เมตร${hint}`)
+  return out
 }
 
 function parseBg(raw: unknown): LayoutBg | null {
@@ -578,7 +599,11 @@ export function normalizeLayout(input: unknown): { doc: LayoutDoc; errors: strin
   if (o.bg !== undefined && o.bg !== null) {
     bg = parseBg(o.bg)
     if (!bg) errors.push('ข้อมูลรูปพื้นหลังไม่ถูกต้อง')
-    else bg = { ...bg, x: round3(bg.x), y: round3(bg.y), w: round3(bg.w), h: round3(bg.h), opacity: round3(bg.opacity) }
+    else {
+      bg = { ...bg, x: round3(bg.x), y: round3(bg.y), w: round3(bg.w), h: round3(bg.h), opacity: round3(bg.opacity) }
+      // 12/12/2569 (ผลตรวจรอบ 3) ขอบเขตเดียวกับ seat_check_layout — เดิมไม่ตรวจ ส่งไปแล้วฐานข้อมูลปฏิเสธทุกครั้ง (บันทึกอัตโนมัติวนพัง)
+      errors.push(...bgLimitErrors(bg))
+    }
   }
   const rawItems = o.items === undefined ? [] : o.items
   if (!Array.isArray(rawItems)) errors.push('รายการของในผังไม่ถูกต้อง')
@@ -1053,6 +1078,9 @@ export function parseSeatEventSummary(raw: unknown): SeatEventSummary | null {
     seats: Math.max(0, intOr(o.seats, 0)),
     needs_review: Math.max(0, intOr(o.needs_review, 0)),
     updated_at: str(o.updated_at),
+    // 12/12/2569 fix-29: ฐานข้อมูลรุ่นก่อนไม่มีสองช่องนี้ = null (การ์ดคิดแบบเดิม)
+    seatable_parties: intN(o.seatable_parties) === null ? null : Math.max(0, intN(o.seatable_parties) as number),
+    assigned_seatable: intN(o.assigned_seatable) === null ? null : Math.max(0, intN(o.assigned_seatable) as number),
   }
 }
 
@@ -1165,6 +1193,15 @@ export function parseSeatChanges(raw: unknown): SeatChanges | null {
 /** ข้อความฝากจากฟอร์มสร้างงานถึงแท็บผังของงานใหม่ (งานอื่นถูกเลิกผูกผัง — fix-15) — เก็บใน sessionStorage ไม่ใส่ใน URL */
 export function seatLinkFlashKey(eventId: string): string {
   return `seat-link-flash:${eventId}`
+}
+
+/**
+ * 12/12/2569 (ผลตรวจรอบ 3) ลิงก์ที่ขึ้นต้นด้วย "Https://" / "HTTPS://" (มือถือพิมพ์ตัวใหญ่ให้เอง) → "https://" ก่อนส่ง
+ * ช่องกรอกรับทุกแบบ (/^https:\/\//i) แต่ฐานข้อมูล (seat_json_url) รับเฉพาะตัวเล็ก → เดิมบันทึกไม่ได้ ขึ้น "ต้องขึ้นต้นด้วย https://"
+ * ตัดช่องว่างหัวท้ายด้วย ; ส่วนอื่นของลิงก์ไม่แตะ
+ */
+export function httpsLower(v: string): string {
+  return v.trim().replace(/^https:\/\//i, 'https://')
 }
 
 /** "name1 & name2" (ช่องว่างหนึ่งช่องรอบ &) ; ช่องใดว่างแสดงช่องเดียว */

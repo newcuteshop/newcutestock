@@ -9,10 +9,11 @@ import clsx from 'clsx'
 import { Clapperboard, Loader2 } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { ICON_SM } from '@/components/theme/icons'
-import { formatThaiDate, isDayKey } from '@/lib/format'
+import { bangkokTodayKey, formatThaiDate, isDayKey } from '@/lib/format'
 import { newUuid } from '@/lib/products'
 import {
   DELIVERABLE_STATUS_LABELS, WED_DELIVERABLE_STATUSES, crewDisplayName, crewRoleLabel, isHttpUrlOrEmpty, safeHttpUrl,
+  wedDueDateProblem,
   type WedBooking, type WedCrew, type WedDeliverable, type WedDeliverableStatus,
 } from '@/lib/wedding'
 import DialogShell, { DialogMessage } from '@/components/rental/booking/DialogShell'
@@ -94,7 +95,9 @@ export default function DeliverableDialog({
   const cleanNote = note.trim()
   const linkOk = isHttpUrlOrEmpty(cleanLink) && cleanLink.length <= MAX_LINK
   const needProof = status === 'delivered' && cleanLink === '' && cleanNote === ''
-  const dueOk = due === '' || isDayKey(due)
+  // 12/12/2569 กำหนดส่งที่เปลี่ยน: ช่วง 2 ปีย้อนหลัง – 4 ปีล่วงหน้า (กันพิมพ์ปี พ.ศ. → ลูกค้าเห็นกำหนดส่งปี 3112) — วันเดิมไม่ตรวจ (ตรงกับ fix-30)
+  const dueProblem = due !== '' && isDayKey(due) && due !== (item?.due_date ?? '') ? wedDueDateProblem(due, bangkokTodayKey()) : null
+  const dueOk = (due === '' || isDayKey(due)) && !dueProblem
   const canSubmit = !busy && cleanName.length >= 1 && cleanName.length <= MAX_NAME && qtyOk && unit.trim().length <= MAX_UNIT
     && dueOk && linkOk && cleanNote.length <= MAX_NOTE && !needProof
 
@@ -231,8 +234,19 @@ export default function DeliverableDialog({
       </div>
       <div>
         <label htmlFor={ids.due} className="field-label">กำหนดส่ง</label>
-        <input id={ids.due} type="date" className="input" value={due} disabled={disabled} onChange={e => setDue(e.target.value)} />
-        <p className="field-hint">{due && isDayKey(due) ? formatThaiDate(due) : 'ไม่ระบุ = ไม่นับเกินกำหนด'}</p>
+        <input
+          id={ids.due}
+          type="date"
+          className="input"
+          value={due}
+          disabled={disabled}
+          aria-invalid={!!dueProblem}
+          aria-describedby={`${ids.due}-hint`}
+          onChange={e => setDue(e.target.value)}
+        />
+        <p id={`${ids.due}-hint`} className={clsx('text-xs', dueProblem ? 'mt-1 font-medium text-red-700' : 'field-hint')}>
+          {dueProblem ? `กำหนดส่ง${dueProblem}` : due && isDayKey(due) ? formatThaiDate(due) : 'ไม่ระบุ = ไม่นับเกินกำหนด'}
+        </p>
       </div>
       <div>
         <p className="field-label">สถานะ</p>

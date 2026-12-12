@@ -161,6 +161,23 @@ export interface ListingJson {
   product: ListingProduct | null
   owed_qty: number | null       // ชิ้นที่ค้างส่งจากการขายเกิน (ทุกช่องทาง)
   push_qty: number | null       // จำนวนที่จะส่งตอนนี้ (สูตรเดียวกับ worker)
+  // fix-32 (12/12/2569): มีเฉพาะรายการ "SKU ซ้ำ" บนฐานที่รัน supabase-fix-32 แล้ว (ไม่มีคีย์ = ฐานเดิม → หน้าจอใช้ข้อความกลาง)
+  conflict_reason?: ConflictReason | null   // null = สถานะเก่า (กดจับคู่อัตโนมัติตรวจใหม่ได้)
+  conflict_other?: string | null            // ชื่อ · ตัวเลือก (SKU) ของรายการที่ชนกัน
+}
+
+/** สาเหตุที่รายการเป็น "SKU ซ้ำ" (fix-32) */
+export type ConflictReason = 'platform_dup' | 'stand_in' | 'multi_product' | 'product_taken'
+
+/** ออเดอร์ของรายการที่ยังตัดสต๊อกจากสินค้าเดิมไว้ ตอนเปลี่ยนไปจับคู่กับสินค้าอื่น (fix-32 — ระบบไม่ย้ายสต๊อกให้เอง) */
+export interface HeldStock {
+  product_id: string
+  label: string                 // ชื่อสินค้าเดิม
+  sku: string
+  held_qty: number              // ชิ้นที่ตัดไปแล้วยังไม่คืน
+  oversold_qty: number          // ชิ้นค้างส่ง (ขายเกิน) ที่ยังผูกกับสินค้าเดิม
+  order_count: number
+  order_refs: string[]          // เลขออเดอร์ (ไม่เกิน 5 เลข)
 }
 
 export interface ListingPage { total: number; offset: number; limit: number; rows: ListingJson[] }
@@ -173,7 +190,10 @@ export interface UnmatchedListing extends ListingJson {
   candidates: { id: string; sku: string; label: string; is_active: boolean; stock_qty: number }[]
 }
 
-export interface SetMappingResult extends ListingJson { affected_order_ids: string[] }
+export interface SetMappingResult extends ListingJson {
+  affected_order_ids: string[]
+  held_stock?: HeldStock[]      // fix-32: มีเฉพาะเมื่อมีออเดอร์ที่ตัดสต๊อกจากสินค้าอื่นไปแล้ว
+}
 
 export interface AutoMatchResult {
   changed: number

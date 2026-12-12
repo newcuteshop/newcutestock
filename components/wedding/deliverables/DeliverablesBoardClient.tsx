@@ -13,33 +13,32 @@ import { ICON, ICON_SM, ICON_XS } from '@/components/theme/icons'
 import { bangkokTodayKey, formatThaiDate, isDayKey } from '@/lib/format'
 import { isMigrationMissing } from '@/lib/migration'
 import {
-  DELIVERABLE_STATUS_LABELS, FIX07_MISSING_MSG, crewDisplayName, parseCrewList, parseDeliverablesBoard,
+  DELIVERABLE_STATUS_LABELS, FIX07_MISSING_MSG, compareBoardItems, crewDisplayName, parseCrewList, parseDeliverablesBoard,
   type WedCrew, type WedDeliverableBoardItem, type WedDeliverableStatus,
 } from '@/lib/wedding'
 import MigrationNotice from '@/components/pos/MigrationNotice'
 import { fmtCount, rpcWithTimeout, wedErrorText } from '@/components/wedding/money/wedRpc'
 import Toast, { type ToastMsg } from '@/components/wedding/money/Toast'
 import {
-  BOARD_SCOPES, canDeliverDirectly, columnsFor, inScope, isBoardOverdue, matchesFilters, scopeToFilter,
+  BOARD_SCOPES, boardLimitNote, canDeliverDirectly, columnsFor, inScope, isBoardOverdue, matchesFilters, scopeToFilter,
   type BoardScope, type EditorFilter,
 } from './boardModel'
 import { saveDeliverable, type DeliverableWriteResult } from './deliverableWrites'
 import DeliverableCard from './DeliverableCard'
 import DeliverableDialog from './DeliverableDialog'
 
-// wed_deliverables_board คืนไม่เกินนี้ต่อครั้ง (เรียงตามกำหนดส่ง) — ถึงเพดานแล้วแนะนำให้เลือกช่วงวันที่
+// wed_deliverables_board คืนไม่เกินนี้ต่อครั้ง (ยังไม่ส่งก่อน เรียงตามกำหนดส่ง · ส่งแล้วล่าสุดก่อน — fix-30) — ถึงเพดานแล้วแนะนำให้เลือกช่วงวันที่
 const BOARD_LIMIT = 1000
-// คอลัมน์ "ส่งแล้ว" แสดงทีละเท่านี้ (งานเก่าสะสมเยอะ)
+// คอลัมน์ "ส่งแล้ว" แสดงทีละเท่านี้ (งานเก่าสะสมเยอะ — ส่งล่าสุดขึ้นก่อน งานเก่าอยู่หลังปุ่ม "แสดงเพิ่ม")
 const DELIVERED_PAGE = 30
 // กลับมาที่แท็บหลังทิ้งไว้นานกว่านี้ → โหลดใหม่เงียบๆ (มีคนอัปเดตจากเครื่องอื่น)
 const STALE_MS = 60000
 
 type DialogState = { item: WedDeliverableBoardItem; mode: 'edit' | 'deliver' } | null
 
+// 12/12/2569 ลำดับเดียวกับฐานข้อมูล (fix-30): ยังไม่ส่ง = กำหนดส่งใกล้สุดก่อน · ส่งแล้ว = ส่งล่าสุดก่อน
 function sortItems(list: WedDeliverableBoardItem[]): WedDeliverableBoardItem[] {
-  return [...list].sort((a, b) =>
-    (a.due_date ?? '9999-99-99').localeCompare(b.due_date ?? '9999-99-99') ||
-    a.booking_no.localeCompare(b.booking_no) || a.sort_order - b.sort_order)
+  return [...list].sort(compareBoardItems)
 }
 
 // คลาสของกระดาน/รายการในคอลัมน์ตามจำนวนคอลัมน์ (สตริงเต็มให้ Tailwind เห็น)
@@ -436,7 +435,7 @@ export default function DeliverablesBoardClient({
           {items.length >= BOARD_LIMIT && (
             <p className="alert-warn text-sm">
               <AlertTriangle {...ICON_SM} />
-              <span className="min-w-0">แสดง {fmtCount(BOARD_LIMIT)} รายการแรกตามกำหนดส่ง — เลือกช่วงกำหนดส่งให้แคบลงเพื่อดูรายการที่เหลือ</span>
+              <span className="min-w-0">{boardLimitNote(loadedScope, fmtCount(BOARD_LIMIT))}</span>
             </p>
           )}
 

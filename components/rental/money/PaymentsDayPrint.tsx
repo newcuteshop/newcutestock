@@ -2,12 +2,21 @@
 // ใช้คลาส .receipt* ใน globals.css (ตัวอักษรดำล้วน ไม่มีพื้นหลัง — เครื่องพิมพ์ความร้อนพิมพ์ได้แต่สีดำ)
 // ไม่มี hook/สถานะ → ใช้ได้ทั้ง server และ client ; ชื่อร้านมาจาก rental_settings.shop_name เสมอ (ห้าม hardcode)
 // ยอดเงิน: นับเฉพาะรายการที่ยืนยันแล้วและไม่ถูกยกเลิก (กติกาเดียวกับหน้าจอ — dayMoneyTotals)
+// เวลาของรายการ = เวลาเงินเข้า/ออกจริง (paymentMoneyTime: สลิป = เวลาอนุมัติ) — กติกาเดียวกับหน้าจอที่เลือกรายการของวันด้วย confirmed_at
 import type { ReactNode } from 'react'
 import { baht, formatThaiDateTime, formatThaiDayLong, formatThaiTime } from '@/lib/format'
 import {
-  METHOD_LABELS, PAYMENT_KIND_LABELS, RENTAL_CASH_METHODS, RENTAL_PAYMENT_KINDS,
+  METHOD_LABELS, PAYMENT_KIND_LABELS, RENTAL_CASH_METHODS, RENTAL_PAYMENT_KINDS, paymentMoneyTime,
 } from '@/lib/rental'
-import { fmtCount, isCountedPayment, signedAmount, type DayMoneyTotals, type PaymentRow } from './moneyRows'
+import {
+  fmtCount, isCountedPayment, signedAmount, slipApprovedLater, type DayMoneyTotals, type PaymentRow,
+} from './moneyRows'
+
+// 12/12/2569 เวลาเงินเข้า/ออกจริงเป็นมิลลิวินาที (อ่านไม่ได้ = 0) — ใช้เรียงรายการบนใบพิมพ์
+function moneyMs(p: PaymentRow): number {
+  const t = Date.parse(paymentMoneyTime(p))
+  return Number.isFinite(t) ? t : 0
+}
 
 function Row({ label, value, className }: { label: ReactNode; value: ReactNode; className?: string }) {
   return (
@@ -49,8 +58,9 @@ export default function PaymentsDayPrint({
   pendingSlips: number
   printedAt: string | Date
 }) {
-  // เรียงตามเวลา (เก่า → ใหม่) อ่านง่ายบนกระดาษ
-  const ordered = [...rows].sort((a, b) => (a.created_at < b.created_at ? -1 : a.created_at > b.created_at ? 1 : 0))
+  // เรียงตามเวลาเงินเข้า/ออกจริง (เก่า → ใหม่) อ่านง่ายบนกระดาษ
+  //   12/12/2569 เดิมเรียงตามเวลาแจ้ง (created_at) — สลิปแจ้งเมื่อคืนแต่อนุมัติเช้านี้ขึ้นก่อนเงินสดตอนเช้า
+  const ordered = [...rows].sort((a, b) => moneyMs(a) - moneyMs(b) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
   const counted = ordered.filter(isCountedPayment)
   const voided = ordered.filter(p => !!p.voided_at)
   const methods = RENTAL_CASH_METHODS.filter(m => totals.by_method[m].count > 0 || m === 'cash')
@@ -104,7 +114,7 @@ export default function PaymentsDayPrint({
           {counted.map(p => (
             <div key={p.id} className="receipt-item">
               <Row
-                label={`${formatThaiTime(p.created_at)} ${p.receipt_no ?? ''}`}
+                label={`${formatThaiTime(paymentMoneyTime(p))} ${p.receipt_no ?? ''}`}
                 value={signedBaht(signedAmount(p))}
               />
               <p className="receipt-small">
@@ -112,6 +122,7 @@ export default function PaymentsDayPrint({
                 {p.booking ? ` · ${p.booking.booking_no}` : ''}
                 {p.booking?.customer_name ? ` · ${p.booking.customer_name}` : ''}
               </p>
+              {slipApprovedLater(p) && <p className="receipt-small">แจ้งเมื่อ {formatThaiDateTime(p.created_at)}</p>}
             </div>
           ))}
         </>

@@ -13,7 +13,10 @@ import {
   computeCountTotals, countLineBlocksApply, countLineProblem, parseSetCountItemResult, parseStockCount, recalcCountItem,
   type CountLineProblem, type StockCount, type StockCountItem,
 } from '@/lib/pos'
-import { CountStatusChip, scopeText } from '../StockCountsClient'
+import { CountStatusChip } from '../StockCountsClient'
+import {
+  countScopeText, inPendingScope, memoFor, pendingScopeOf, resolveCountScope, saveScopeMemos, type ScopeMemo,
+} from '../countScope'
 import {
   AlertCircle, AlertTriangle, ArrowLeft, Ban, Camera, CheckCircle2, ClipboardCheck, Info, Loader2, Minus, Pencil,
   Plus, RotateCcw, Save, ScanBarcode, Search, SearchX, Trash2, Undo2, WifiOff, X,
@@ -329,6 +332,20 @@ export default function CountClient({ initialCount, products, showCost, loadedAt
   if (storeRef.current === null) storeRef.current = initStore(initialCount, products)
   const [view, setView] = useState<View>(() => buildView(storeRef.current as Store))
   const [meta, setMeta] = useState<CountMeta>(() => metaOf(initialCount))
+  // 12/12/2569 (R2-L16) หมวดของรอบนี้ที่จำไว้: ลบหมวดแล้วฐานข้อมูลตั้ง category_id เป็น null (ดู ../countScope.ts)
+  //   จำใน localStorage (เปิดหน้านี้ครั้งหลังก็รู้) + ใน ref (หมวดถูกลบระหว่างเปิดหน้านี้อยู่ แม้เบราว์เซอร์ไม่ให้ใช้ localStorage)
+  const seenScopeRef = useRef<ScopeMemo | null>(null)
+  const [scopeMemo, setScopeMemo] = useState<ScopeMemo | null>(null)
+  const metaCategoryId = meta.category_id
+  const metaCategoryName = meta.category_name
+  useEffect(() => {
+    if (metaCategoryId && metaCategoryName) {
+      seenScopeRef.current = { c: metaCategoryId.toLowerCase(), n: metaCategoryName, t: Date.now() }
+    }
+    const stored = memoFor(saveScopeMemos([{ id: countId, category_id: metaCategoryId, category_name: metaCategoryName }]), countId)
+    setScopeMemo(stored ?? seenScopeRef.current)
+  }, [countId, metaCategoryId, metaCategoryName])
+  const scope = resolveCountScope(meta.category_id, meta.category_name, scopeMemo)
 
   const [tab, setTab] = useState<Tab>('counted')
   const [search, setSearch] = useState('')
@@ -827,11 +844,26 @@ export default function CountClient({ initialCount, products, showCost, loadedAt
   // ===== รายการตามแท็บ =====
   const countedIds = useMemo(() => new Set(view.items.map(it => it.product_id)), [view.items])
   const scopeId = meta.category_id
+  // 12/12/2569 (R2-L16) หมวดของรอบถูกลบ (เครื่องนี้จำได้) → รายการ "ยังไม่นับ" ไม่ใช่สินค้าทั้งร้าน (pendingScopeOf ใน ../countScope.ts)
+  //   หน้าที่โหลดไว้ก่อนลบ: สินค้ายังอ้างรหัสเดิม → กรองตามรหัสเดิม ได้รายการที่เหลือของหมวดนั้นถูกต้อง
+  //   เปิดหน้าใหม่หลังลบ: สินค้าของหมวดเดิมกลายเป็น "ไม่มีหมวดหมู่" → แสดงสินค้าที่ไม่มีหมวดหมู่ + ค้นหาได้จากสินค้าทุกหมวด
+  //     (แก้ตามผลรีวิว: เดิมกรองด้วยรหัสเดิมต่อ → รายการว่างเสมอ ค้นหาชื่อแล้วไม่มีให้แตะ นับได้แค่สแกน/พิมพ์รหัสตรง)
+  const scopeKind = scope.kind
+  const scopeCatId = scope.kind === 'all' ? null : scope.id
+  const pendingScope = useMemo(
+    () => pendingScopeOf(scopeKind, scopeCatId, sortedProducts),
+    [scopeKind, scopeCatId, sortedProducts],
+  )
+  const pendingUncat = pendingScope.kind === 'uncategorized'
   // 11/12/2569: สินค้าที่ปิดขายขึ้นในรายการ "ยังไม่นับ" เฉพาะตัวที่ยังมีสต๊อกในระบบ (ต้องนับให้ตรง/เป็น 0)
   //   ตัวที่ปิดขายและสต๊อก 0 ไม่ขึ้น (ไม่รกรายการ) แต่ยังสแกน/ค้นหานับได้
+  const uncountedProducts = useMemo(
+    () => sortedProducts.filter(p => !countedIds.has(p.id) && showInNotCounted(p)),
+    [sortedProducts, countedIds],
+  )
   const notCounted = useMemo(
-    () => sortedProducts.filter(p => (!scopeId || p.category_id === scopeId) && !countedIds.has(p.id) && showInNotCounted(p)),
-    [sortedProducts, scopeId, countedIds],
+    () => uncountedProducts.filter(p => inPendingScope(pendingScope, p.category_id, false)),
+    [uncountedProducts, pendingScope],
   )
   const diffItems = useMemo(() => view.items.filter(it => it.diff !== 0), [view.items])
   const totals = useMemo(() => computeCountTotals(view.items), [view.items])
@@ -863,9 +895,10 @@ export default function CountClient({ initialCount, products, showCost, loadedAt
       counted: q ? view.items.filter(m) : view.items,
       diff: q ? diffItems.filter(m) : diffItems,
       fix: q ? fixItems.filter(m) : fixItems,
-      pending: q ? notCounted.filter(m) : notCounted,
+      // ค้นหาในแท็บ "ยังไม่นับ": หมวด/ทุกหมวด = กรองจาก notCounted เหมือนเดิม · หมวดถูกลบ (pendingUncat) = ค้นจากสินค้าทุกหมวด
+      pending: q ? uncountedProducts.filter(p => inPendingScope(pendingScope, p.category_id, true) && m(p)) : notCounted,
     }
-  }, [q, searchTokens, searchCodes, view.items, diffItems, fixItems, notCounted])
+  }, [q, searchTokens, searchCodes, view.items, diffItems, fixItems, notCounted, uncountedProducts, pendingScope])
 
   const rows: RowEntry[] = useMemo(() => {
     if (activeTab === 'pending') {
@@ -1118,7 +1151,7 @@ export default function CountClient({ initialCount, products, showCost, loadedAt
           <h1 className="page-title break-words">{meta.name || 'รอบตรวจนับ'}</h1>
           <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-gray-500">
             <CountStatusChip status={meta.status} />
-            <span className="break-words">{scopeText(meta.category_id, meta.category_name)}</span>
+            <span className="break-words">{countScopeText(scope)}</span>
           </div>
           <p className="page-subtitle tabular-nums break-words">
             เริ่ม {formatThaiDateTime(meta.created_at)}{meta.created_by_name ? ` โดย ${meta.created_by_name}` : ''}
@@ -1338,6 +1371,18 @@ export default function CountClient({ initialCount, products, showCost, loadedAt
             ))}
           </div>
 
+          {/* 12/12/2569 (R2-L16) หมวดของรอบถูกลบ + เปิดหน้าหลังลบ → บอกว่าแท็บ "ยังไม่นับ" แสดงอะไร (ระบบไม่รู้แล้วว่าสินค้าตัวไหนเคยอยู่ในหมวดนั้น) */}
+          {activeTab === 'pending' && pendingUncat && (
+            <div className="alert-info">
+              <Info {...ICON_SM} />
+              <p className="min-w-0 break-words">
+                {q
+                  ? 'หมวดหมู่ของรอบนี้ถูกลบไปแล้ว — ผลค้นหาในแท็บนี้มาจากสินค้าทุกหมวดที่ยังไม่นับ'
+                  : 'หมวดหมู่ของรอบนี้ถูกลบไปแล้ว — แท็บนี้แสดงสินค้าที่ไม่มีหมวดหมู่ (สินค้าของหมวดที่ถูกลบย้ายมาอยู่ที่นี่ อาจมีสินค้าอื่นที่ไม่มีหมวดปนมาด้วย) · ค้นหาได้จากสินค้าทุกหมวด'}
+              </p>
+            </div>
+          )}
+
           <div className="card overflow-hidden">
             {/* หัวคอลัมน์ (md+) */}
             <div className={`hidden md:grid ${showDiff ? 'grid-cols-[minmax(0,1fr)_6rem_6rem_6rem]' : 'grid-cols-[minmax(0,1fr)_6rem_6rem]'} gap-x-3 px-5 py-2.5 text-[13px] font-semibold text-gray-600 bg-gray-50 border-b border-gray-200`}>
@@ -1354,13 +1399,16 @@ export default function CountClient({ initialCount, products, showCost, loadedAt
                 </span>
                 <p className="empty-state-title break-words">
                   {q ? `ไม่พบสินค้าที่ตรงกับ “${search.trim()}” ในแท็บนี้`
-                    : activeTab === 'pending' ? 'นับครบทุกรายการแล้ว'
+                    : activeTab === 'pending' ? (pendingUncat ? 'สินค้าที่ไม่มีหมวดหมู่นับครบแล้ว' : 'นับครบทุกรายการแล้ว')
                       : activeTab === 'diff' ? 'ยังไม่มีรายการที่ยอดต่างจากระบบ'
                         : activeTab === 'fix' ? 'แก้ครบแล้ว ไม่มีรายการที่ขวางการปรับยอด'
                           : isOpen ? 'ยังไม่ได้นับสินค้า' : 'รอบนี้ไม่มีรายการที่นับ'}
                 </p>
                 {!q && activeTab === 'counted' && isOpen && (
                   <p>สแกนบาร์โค้ด หรือแตะสินค้าในแท็บ &quot;ยังไม่นับ&quot; เพื่อกรอกจำนวน</p>
+                )}
+                {!q && activeTab === 'pending' && pendingUncat && (
+                  <p>ถ้าสินค้าของหมวดเดิมถูกย้ายไปหมวดอื่นแล้ว ค้นหาชื่อในช่องค้นหา (ค้นจากสินค้าทุกหมวด) หรือสแกนบาร์โค้ดเพื่อนับต่อ</p>
                 )}
               </div>
             ) : (
@@ -1494,8 +1542,12 @@ export default function CountClient({ initialCount, products, showCost, loadedAt
         {/* รายการที่ต้องแก้ก่อนปรับยอด: บอกจำนวนไว้ติดปุ่ม (จอ sm ขึ้นไป) — กดปรับยอดได้ แต่เซิร์ฟเวอร์จะปฏิเสธพร้อมเหตุผลจนกว่าจะแก้ครบ
             มือถือแสดงเหนือรายการแทน (ไม่งั้นแถบล่างสูงจนบังช่องกรอกจำนวนและปุ่มบันทึก) */}
         {isOpen && fixInfo.total > 0 && <div className="mb-3 hidden sm:block">{renderFixWarn(true)}</div>}
-        <div className="flex flex-col gap-3 md:flex-row md:items-center">
-          <dl className={`grid ${!showDiff ? 'grid-cols-2' : showCost ? 'grid-cols-4' : 'grid-cols-3'} gap-2 md:flex md:gap-8 flex-1 min-w-0`}>
+        {/* 12/12/2569 (ผลตรวจ R2-L17) จอ 375: 4 ช่องกว้างเท่ากัน (~82px) → "+1,234 / -1,234" ล้นทับช่องมูลค่าต่าง และมูลค่าต่างถูกตัด "…"
+            → 4 ช่อง: "รายการ"/"นับได้รวม" กว้างเท่าตัวเลข ที่เหลือแบ่งให้ "เพิ่ม / ลด" กับ "มูลค่าต่าง" (ยังแถวเดียว แถบล่างไม่สูงขึ้น)
+               และ "เพิ่ม / ลด" ขึ้นบรรทัดใหม่หลัง "/" ได้เมื่อไม่พอ (เดิมห้ามขึ้นบรรทัด → ล้นทับช่องถัดไป)
+            → ยอดรวมกับปุ่มวางข้างกันตั้งแต่ lg (เดิม md: จอ 768–1023 มีเมนูข้าง ช่องยอดรวมเหลือ ~200px ตัวเลข 4 ช่องเกยกัน) */}
+        <div className="flex flex-col gap-3 lg:flex-row lg:items-center">
+          <dl className={`grid ${!showDiff ? 'grid-cols-2' : showCost ? 'grid-cols-[auto_auto_minmax(0,1fr)_minmax(0,1fr)]' : 'grid-cols-3'} gap-2 lg:flex lg:gap-8 flex-1 min-w-0`}>
             <div className="min-w-0">
               <dt className="text-[11px] sm:text-xs text-gray-500">รายการ</dt>
               <dd className="text-sm sm:text-base font-semibold text-gray-900 tabular-nums">{int(totals.lines)}</dd>
@@ -1507,9 +1559,10 @@ export default function CountClient({ initialCount, products, showCost, loadedAt
             {showDiff && (
               <div className="min-w-0">
                 <dt className="text-[11px] sm:text-xs text-gray-500">เพิ่ม / ลด</dt>
-                <dd className="text-sm sm:text-base font-semibold tabular-nums whitespace-nowrap">
+                <dd className="text-sm sm:text-base font-semibold tabular-nums">
                   <span className={totals.diff_plus > 0 ? 'text-green-700' : 'text-gray-400'}>+{int(totals.diff_plus)}</span>
-                  <span className="text-gray-300"> / </span>
+                  {/* ช่องว่างหน้า "/" ห้ามตัดบรรทัด (U+00A0) → ขึ้นบรรทัดใหม่ได้เฉพาะหลัง "/" : "+1,234 /" แล้ว "-1,234" */}
+                  <span className="text-gray-300">{'\u00a0/ '}</span>
                   <span className={totals.diff_minus > 0 ? 'text-red-700' : 'text-gray-400'}>-{int(totals.diff_minus)}</span>
                 </dd>
               </div>
@@ -1529,7 +1582,7 @@ export default function CountClient({ initialCount, products, showCost, loadedAt
               onClick={openApply}
               disabled={applyDisabled}
               aria-describedby={fixInfo.total > 0 ? 'cnt-fix-warn' : undefined}
-              className="btn-primary w-full md:w-auto min-h-[48px] px-6"
+              className="btn-primary w-full lg:w-auto min-h-[48px] px-6"
             >
               {action === 'apply' || view.queued > 0
                 ? <Loader2 {...ICON_SM} className="animate-spin" />

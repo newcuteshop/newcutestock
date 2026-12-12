@@ -8,6 +8,9 @@
 // - ปุ่ม "เต็มจอ": ตัวแก้ทั้งชุดเต็มหน้าต่าง ซ่อนเมนู/หัวของแอป (Esc = ปิดแผง → เลิกเลือก → ออกจากเต็มจอ) — จำไว้ในเครื่อง
 // - ผังถูกบันทึกจากเครื่องอื่นระหว่างที่เครื่องนี้ไม่มีที่แก้ค้าง → ใช้ผังใหม่ให้เลย (ล้างประวัติย้อนกลับ) ; มีที่แก้ค้าง → ชนตอนบันทึก → ConflictDialog
 // - คีย์ลัด (เฉพาะตอนแท็บนี้แสดง และไม่ได้พิมพ์ในช่องกรอก): Ctrl/⌘+Z, Ctrl/⌘+Shift+Z, Ctrl+Y, Ctrl/⌘+D, Delete/Backspace, Esc, ลูกศร (Shift = 1 ม.)
+// - 12/12/2569 (ผลตรวจรอบ 3): แก้จำนวนที่นั่ง/รูปทรง/ขนาดโต๊ะที่เปิดเลขที่นั่ง แล้วเลขของเก้าอี้เดิมเปลี่ยน → แถบเตือนเหนือผัง
+//   "เลขเดิม → เลขใหม่" + ปุ่ม "คงเลขเดิม" (seatRelabel.ts) — เดิมเปลี่ยนเงียบๆ แขกที่เลือกเก้าอี้ไว้เห็นเลขใหม่โดยไม่มีใครรู้
+//   (รอบทวน) เลขที่คงไว้ชนกับเลขอัตโนมัติหลังเพิ่มที่นั่งอีก = แถบบอกเลขซ้ำ ; "ใช้เลขใหม่" แก้เลขซ้ำให้ด้วย (เดิมแค่ปิดแถบ ผังบันทึกไม่ได้)
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
 import clsx from 'clsx'
 import { Copy, Download, ImageDown, ListOrdered, Loader2, LogOut, Map as MapIcon, Save, SlidersHorizontal, Trash2 } from 'lucide-react'
@@ -34,10 +37,11 @@ import Toolbar from './Toolbar'
 import Map3dButton from '@/components/seating/map3d/Map3dButton'
 import RenumberDialog from './RenumberDialog'
 import BgImageDialog from './BgImageDialog'
-import CalibrateOverlay, { calibrateBg } from './CalibrateOverlay'
+import CalibrateOverlay, { CALIBRATE_TOO_BIG, calibrateBgSafe } from './CalibrateOverlay'
 import RemoveTablesDialog, { type RemovedTableInfo } from './RemoveTablesDialog'
 import ConflictDialog from './ConflictDialog'
 import ExportPngDialog from './ExportPngDialog'
+import { autoRelabeled, keepRelabeled, liveRelabels, nextRelabels, relabelHeldCount, relabelText, type RelabelEntry } from './seatRelabel'
 import ApplyVenueDialog, { briefText } from './ApplyVenueDialog'
 import SaveAsVenueDialog from './SaveAsVenueDialog'
 
@@ -145,6 +149,14 @@ export default function Editor(props: EditorProps) {
   autoRef.current = auto
   const edRef = useRef(ed)
   edRef.current = ed
+
+  // ----- 12/12/2569 เลขที่นั่งเปลี่ยนเพราะแก้จำนวนที่นั่ง/รูปทรง/ขนาดโต๊ะ (แก้จากแผงรายละเอียด/ผืนผ้าใบ) → แถบเตือน -----
+  const [relabel, setRelabel] = useState<RelabelEntry[] | null>(null)
+  const userCommit = useCallback((next: LayoutDoc, nextSel?: string[]) => {
+    const cur = edRef.current.doc
+    edRef.current.commit(next, nextSel)
+    setRelabel(prev => nextRelabels(prev, cur, next))
+  }, [])
   useEffect(() => {
     const a = autoRef.current
     if (props.rev === a.rev()) return
@@ -169,6 +181,27 @@ export default function Editor(props: EditorProps) {
   }, [doc, parties])
 
   const bgUrl = doc.bg ? seatPublicUrl(doc.bg.path) || null : null
+  // แถบเตือนเลขที่นั่งที่ยังตรงกับผังตอนนี้ (ย้อนกลับ/ตั้งเลขใหม่ = หายเอง)
+  const relabelLive = useMemo(() => liveRelabels(relabel, doc), [relabel, doc])
+  function keepOldSeatNumbers() {
+    const r = keepRelabeled(doc, relabelLive)
+    if (r.kept > 0) ed.commit(r.doc)
+    setRelabel(null)
+    setToast(r.failed > 0
+      ? { ok: false, text: `คงเลขเดิมไม่ได้ ${r.failed} โต๊ะ (เลขจะซ้ำกัน) — แก้เลขเองในแผงเลขที่นั่งของโต๊ะนั้น` }
+      : { ok: true, text: 'คงเลขที่นั่งเดิมแล้ว — เก้าอี้ที่เพิ่มได้เลขถัดไป (กดย้อนกลับได้)' })
+  }
+  // "ใช้เลขใหม่": เลขไม่ซ้ำ = ปิดแถบ ; เลขซ้ำ (เลขที่คงไว้/แก้เองชนเลขอัตโนมัติ) = เลขที่ชนกันกลับเป็นเลขอัตโนมัติ — ไม่งั้นผังบันทึกไม่ได้
+  function acceptNewSeatNumbers() {
+    const r = autoRelabeled(doc, relabelLive)
+    if (r.fixed > 0) ed.commit(r.doc)
+    setRelabel(null)
+    if (r.fixed > 0) {
+      const more = r.lines.length > 2 ? ` และอีก ${r.lines.length - 2} โต๊ะ` : ''
+      const detail = r.lines.length > 0 ? ` — ${r.lines.slice(0, 2).join(' ; ')}${more}` : ''
+      setToast({ ok: true, text: `ใช้เลขอัตโนมัติแทนเลขที่ซ้ำแล้ว${detail} (กดย้อนกลับได้)` })
+    }
+  }
 
   // ----- การกระทำ -----
   const addKind = useCallback((kind: string, at?: Pt) => {
@@ -364,11 +397,12 @@ export default function Editor(props: EditorProps) {
   }
   function applyCalibrate(realM: number) {
     if (doc.bg && calibrate?.a && calibrate.b) {
-      const bg = calibrateBg(doc.bg, calibrate.a, calibrate.b, realM)
+      // 12/12/2569: ผลเกินขอบเขตของฐานข้อมูล = ไม่ปรับ (กล่องเทียบสเกลกันไว้แล้ว — ตรงนี้กันซ้ำ)
+      const bg = calibrateBgSafe(doc.bg, calibrate.a, calibrate.b, realM)
       if (bg) {
         ed.commit({ ...doc, bg })
         setToast({ ok: true, text: 'ปรับขนาดรูปพื้นหลังแล้ว (กดย้อนกลับได้)' })
-      }
+      } else setToast({ ok: false, text: CALIBRATE_TOO_BIG })
     }
     setCalibrate(null)
   }
@@ -400,7 +434,7 @@ export default function Editor(props: EditorProps) {
 
   const panel = sel.length > 0 ? (
     <PropertiesPanel
-      doc={doc} sel={sel} commit={ed.commit} stretchRound={stretchRound} setStretchRound={setStretchRound}
+      doc={doc} sel={sel} commit={userCommit} stretchRound={stretchRound} setStretchRound={setStretchRound}
       fills={fills} partiesByTable={parties?.byTable ?? null}
       onDuplicate={duplicateSel} onDelete={deleteSel} onFocus={focusItem}
     />
@@ -450,6 +484,25 @@ export default function Editor(props: EditorProps) {
           </div>
         </div>
       )}
+      {relabelLive.length > 0 && (() => {
+        const t = relabelText(relabelLive, doc, relabelHeldCount(relabelLive, parties?.byTable ?? null))
+        return (
+          <div className="alert-warn" role="status">
+            <div className="min-w-0 flex-1 space-y-1 text-sm">
+              <p className="font-semibold">{t.title}</p>
+              <ul className="list-disc pl-5">
+                {t.lines.slice(0, 4).map(l => <li key={l} className="break-words">{l}</li>)}
+                {t.lines.length > 4 && <li>และอีก {t.lines.length - 4} โต๊ะ</li>}
+              </ul>
+              <p className="break-words">{t.note}</p>
+              <div className="flex flex-wrap gap-2 pt-1">
+                <button type="button" className="btn-secondary min-h-[44px]" onClick={keepOldSeatNumbers}>คงเลขเดิม</button>
+                <button type="button" className="btn-ghost min-h-[44px]" onClick={acceptNewSeatNumbers}>ใช้เลขใหม่</button>
+              </div>
+            </div>
+          </div>
+        )
+      })()}
       {(auto.status === 'error' || auto.status === 'unsure') && auto.message && (
         <button type="button" className="alert-warn w-full text-left text-sm" onClick={() => auto.saveNow()}>
           <span className="min-w-0 break-words">{auto.message}</span>
@@ -474,14 +527,14 @@ export default function Editor(props: EditorProps) {
             fs ? 'min-h-0 flex-1' : 'h-[60dvh] min-h-[320px] lg:h-[calc(100dvh-13rem)] lg:min-h-[480px]',
           )}>
             <EditorCanvas
-              doc={doc} sel={sel} onSelect={ed.select} onCommit={ed.commit}
+              doc={doc} sel={sel} onSelect={ed.select} onCommit={userCommit}
               snapOn={snapOn} showNames={showNames} boxMode={boxMode} freeRotate={freeRotate} stretchRound={stretchRound}
               fills={fills} bgUrl={bgUrl} calibrate={calibrate} onCalibratePoint={onCalibratePoint}
               onDropKind={(k, pt) => addKind(k, pt)} apiRef={canvasApi}
               className="absolute inset-0"
               ariaLabel={mode === 'event' ? 'ผังของงาน (แตะเพื่อเลือก ลากเพื่อย้าย)' : 'ผังสถานที่ (แตะเพื่อเลือก ลากเพื่อย้าย)'}
             />
-            {calibrate && <CalibrateOverlay state={calibrate} onCancel={() => setCalibrate(null)} onApply={applyCalibrate} />}
+            {calibrate && <CalibrateOverlay state={calibrate} bg={doc.bg} onCancel={() => setCalibrate(null)} onApply={applyCalibrate} />}
             {paletteOpen && !calibrate && (
               <PalettePopover
                 id={paletteId} anchorRef={addBtnRef}

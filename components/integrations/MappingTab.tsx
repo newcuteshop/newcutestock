@@ -1,7 +1,7 @@
 'use client'
 // แท็บ "จับคู่สินค้า": รายการบนแพลตฟอร์ม (1 แถว = 1 ไซส์) ↔ สินค้าในแอป
 // จับคู่อัตโนมัติด้วย SKU (ตรงตัว ไม่สนตัวพิมพ์เล็ก-ใหญ่) + เลือกเองได้ + ปิดการซิงก์รายตัว + กันสต๊อกรายตัว
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import clsx from 'clsx'
 import {
@@ -12,12 +12,16 @@ import { createClient } from '@/lib/supabase/client'
 import { productLabel, thaiError } from '@/lib/format'
 import { PLATFORM_META } from '@/lib/integrations/platforms'
 import type {
-  ChannelJson, InitialPushPreview, ListingFilter, ListingJson, ListingPage,
+  ChannelJson, HeldStock, InitialPushPreview, ListingFilter, ListingJson, ListingPage,
 } from '@/lib/integrations/types'
 import {
   autoMatch, resolveOrder, setListingOptions, setMapping,
 } from '@/app/(dashboard)/settings/integrations/actions'
 import { FlashMessage, MappingPill, type Flash } from './bits'
+import {
+  heldStockLines, leftFilterNote, listingIsOut, listingPushView, loadMoreOffset, matchSourceText, mergeListingRows,
+  shownInFilterCount, staleErrorNote, unmapDoneText, unmappedText,
+} from './mappingView'
 import ProductPicker, { type PickedProduct } from './ProductPicker'
 import StockPushPanel from './StockPushPanel'
 import { qty, relativeThai } from './format'
@@ -80,12 +84,24 @@ export default function MappingTab({
   const [bufferDraft, setBufferDraft] = useState<Record<string, string>>({})
   const [pickerFor, setPickerFor] = useState<ListingJson | null>(null)
   const [loadingMore, setLoadingMore] = useState(false)
+  // R2-D0 (12/12/2569): ออเดอร์ที่ยังตัดสต๊อกจากสินค้าเดิม ตอนเปลี่ยนสินค้าที่จับคู่ — เตือนเท่านั้น ไม่ย้ายสต๊อกให้เอง
+  const [held, setHeld] = useState<Record<string, { items: HeldStock[]; newLabel: string }>>({})
+  // R2-C33 (12/12/2569): แถวที่เพิ่งกดทำอะไร + แถวที่ "โหลดเพิ่ม" มา → ไม่ทิ้งตอนหน้าโหลดข้อมูลใหม่ (เดิมกลับไปหน้าแรก แถว+ปุ่มประมวลผลหาย)
+  const pinnedRef = useRef<Set<string>>(new Set())
+  const moreRef = useRef<Set<string>>(new Set())
+  // แถวที่เซิร์ฟเวอร์ส่งมาในชุดล่าสุด (หน้าแรกที่โหลดใหม่ + โหลดเพิ่ม) = อยู่ในตัวกรองแน่นอน ไม่ตัดสินเอง
+  //   (ผลตรวจซ้ำ 12/12/2569: ฐานที่ยังไม่รัน fix-32 ตัวกรอง "ส่งไม่สำเร็จ" ส่งรายการที่ไม่ได้จับคู่มาด้วย — ตัดสินเองแล้วนับไม่ตรง/ปุ่มโหลดเพิ่มไม่หาย)
+  const confirmedRef = useRef<Set<string>>(new Set((page?.rows ?? []).map(r => r.id)))
 
-  // หน้าโหลดข้อมูลใหม่ (router.refresh / เปลี่ยนตัวกรอง) → ใช้ชุดใหม่
+  // หน้าโหลดข้อมูลใหม่ (router.refresh) → ใช้ชุดใหม่ แต่คงแถวที่เพิ่งกดทำ/โหลดเพิ่มไว้ (เปลี่ยนตัวกรอง/ค้นหา = แท็บสร้างใหม่ทั้งแท็บ)
+  // โหลดไม่สำเร็จ (page = null) → คงรายการเดิมไว้ แล้วบอกข้อผิดพลาดด้านบน
   useEffect(() => {
-    setRows(page?.rows ?? [])
-    setTotal(page?.total ?? 0)
+    if (!page) return
+    confirmedRef.current = new Set(page.rows.map(r => r.id))
+    setRows(prev => mergeListingRows(prev, page.rows, id => pinnedRef.current.has(id) || moreRef.current.has(id)))
+    setTotal(page.total)
   }, [page])
+  useEffect(() => { if (loadError) setTopFlash({ ok: false, text: loadError }) }, [loadError])
   useEffect(() => { setSearch(q) }, [q])
 
   function patchRow(l: ListingJson) {
@@ -102,6 +118,9 @@ export default function MappingTab({
 
   async function onAutoMatch(refetch: boolean) {
     setTopFlash(null)
+    // ทำทั้งช่องทาง = เริ่มรายการใหม่จากหน้าแรก (คงไว้เฉพาะแถวที่ยังมีปุ่มประมวลผล/คำเตือนสต๊อกค้างอยู่)
+    pinnedRef.current = new Set([...Object.keys(affected), ...Object.keys(held)])
+    moreRef.current = new Set()
     await run(refetch ? 'refetch' : 'automatch', async () => {
       const res = await callAction(() => autoMatch(channel.id, { refetch }))
       if (!res.ok) { setTopFlash({ ok: false, text: res.error }); router.refresh(); return }
@@ -118,10 +137,12 @@ export default function MappingTab({
     })
   }
 
-  async function doMapping(l: ListingJson, productId: string | null, ignore: boolean, doneText: string) {
+  async function doMapping(l: ListingJson, productId: string | null, ignore: boolean, doneText: string | ((after: ListingJson) => string)) {
     flashRow(l.id, null)
+    pinnedRef.current.add(l.id)
     await run(`map:${l.id}`, async () => {
       const res = await callAction(() => setMapping(l.id, productId, ignore))
+      // R2-C32: ข้อผิดพลาดขึ้นในหน้าต่างเลือกสินค้าด้วย (mapError) — เดิมขึ้นเฉพาะบนการ์ดที่ถูกหน้าต่างบังอยู่
       if (!res.ok) { flashRow(l.id, { ok: false, text: res.error }); return }
       patchRow(res.listing)
       const ids = Array.isArray(res.affectedOrderIds) ? res.affectedOrderIds : []
@@ -131,7 +152,15 @@ export default function MappingTab({
         else delete n[l.id]
         return n
       })
-      flashRow(l.id, { ok: true, text: doneText })
+      const heldItems = Array.isArray(res.heldStock) ? res.heldStock : []
+      const p = res.listing.product
+      setHeld(prev => {
+        const n = { ...prev }
+        if (heldItems.length > 0 && p) n[l.id] = { items: heldItems, newLabel: p.label || productLabel(p) }
+        else delete n[l.id]
+        return n
+      })
+      flashRow(l.id, { ok: true, text: typeof doneText === 'function' ? doneText(res.listing) : doneText })
       setPickerFor(null)
       router.refresh()
     })
@@ -144,6 +173,7 @@ export default function MappingTab({
 
   async function onTogglePush(l: ListingJson) {
     flashRow(l.id, null)
+    pinnedRef.current.add(l.id)
     await run(`push:${l.id}`, async () => {
       const res = await callAction(() => setListingOptions(l.id, { pushEnabled: !l.push_enabled }))
       if (!res.ok) { flashRow(l.id, { ok: false, text: res.error }); return }
@@ -160,6 +190,7 @@ export default function MappingTab({
       value = Number(raw)
     }
     flashRow(l.id, null)
+    pinnedRef.current.add(l.id)
     await run(`buf:${l.id}`, async () => {
       const res = await callAction(() => setListingOptions(l.id, { bufferOverride: value }))
       if (!res.ok) { flashRow(l.id, { ok: false, text: res.error }); return }
@@ -174,6 +205,7 @@ export default function MappingTab({
     const ids = affected[l.id] ?? []
     if (ids.length === 0) return
     flashRow(l.id, null)
+    pinnedRef.current.add(l.id)
     await run(`reproc:${l.id}`, async () => {
       let deducted = 0
       let failed = 0
@@ -195,12 +227,15 @@ export default function MappingTab({
     if (loadingMore) return
     setLoadingMore(true)
     try {
+      // R2-C33: นับแถวที่มาจากเซิร์ฟเวอร์ หักแถวที่เพิ่งกดทำ (อาจย้ายตำแหน่ง/หลุดตัวกรอง) → ไม่ข้ามแถว (แถวซ้ำตัดทิ้งด้านล่าง)
       const { data, error } = await supabase.rpc('list_channel_listings', {
-        p_channel_id: channel.id, p_filter: filter, p_search: q || null, p_limit: PAGE, p_offset: rows.length,
+        p_channel_id: channel.id, p_filter: filter, p_search: q || null, p_limit: PAGE,
+        p_offset: loadMoreOffset(rows, pinnedRef.current),
       })
       if (error) throw error
       const pg = data as ListingPage | null
       if (pg && Array.isArray(pg.rows)) {
+        pg.rows.forEach(r => { moreRef.current.add(r.id); confirmedRef.current.add(r.id) })
         setRows(prev => {
           const seen = new Set(prev.map(r => r.id))
           return [...prev, ...pg.rows.filter(r => !seen.has(r.id))]
@@ -216,6 +251,9 @@ export default function MappingTab({
 
   const canPush = meta.capabilities.pushStock
   const primaryRefetch = meta.capabilities.catalog
+  // แถวที่ยังอยู่ในตัวกรอง (แถวที่เพิ่งกดทำจนย้ายไปตัวกรองอื่นยังแสดงไว้ แต่ไม่นับ — แถวที่เซิร์ฟเวอร์ส่งมาเชื่อเซิร์ฟเวอร์)
+  const shownInFilter = shownInFilterCount(rows, filter, pinnedRef.current, confirmedRef.current)
+  const pickerFlash = pickerFor ? rowFlash[pickerFor.id] : undefined
 
   return (
     <div className="space-y-4 sm:space-y-6">
@@ -328,7 +366,7 @@ export default function MappingTab({
         </div>
       ) : (
         <>
-          <p className="text-sm text-gray-600" aria-live="polite">แสดง {qty(rows.length)} จาก {qty(total)} รายการ</p>
+          <p className="text-sm text-gray-600" aria-live="polite">แสดง {qty(Math.min(shownInFilter, total))} จาก {qty(total)} รายการ</p>
           <ul className="grid gap-3 sm:gap-4 xl:grid-cols-2">
             {rows.map(l => (
               <ListingCard
@@ -339,10 +377,14 @@ export default function MappingTab({
                 busy={busy}
                 flash={rowFlash[l.id] ?? null}
                 affectedCount={(affected[l.id] ?? []).length}
+                held={held[l.id] ?? null}
+                movedNote={listingIsOut(l, filter, pinnedRef.current, confirmedRef.current) ? leftFilterNote(l, filter) : null}
+                staleNote={staleErrorNote(l, filter)}
+                onDismissHeld={() => setHeld(prev => { const n = { ...prev }; delete n[l.id]; return n })}
                 bufferDraft={bufferDraft[l.id]}
                 onBufferDraft={v => setBufferDraft(prev => ({ ...prev, [l.id]: v }))}
                 onPick={() => { flashRow(l.id, null); setPickerFor(l) }}
-                onUnmap={() => doMapping(l, null, false, 'ยกเลิกการจับคู่แล้ว')}
+                onUnmap={() => doMapping(l, null, false, unmapDoneText)}
                 onIgnore={() => doMapping(l, null, true, 'ตั้งเป็น "ไม่ซิงก์" แล้ว — รายการนี้จะไม่ถูกส่งสต๊อก')}
                 onUnignore={() => doMapping(l, null, false, 'เลิก "ไม่ซิงก์" แล้ว — กดจับคู่อัตโนมัติหรือเลือกสินค้าต่อได้')}
                 onTogglePush={() => onTogglePush(l)}
@@ -351,10 +393,10 @@ export default function MappingTab({
               />
             ))}
           </ul>
-          {rows.length < total && (
+          {shownInFilter < total && (
             <button type="button" onClick={loadMore} disabled={loadingMore} className="btn-secondary w-full">
               {loadingMore ? <Loader2 {...ICON_SM} className="animate-spin" /> : <RefreshCw {...ICON_SM} />}
-              โหลดเพิ่ม ({qty(total - rows.length)} รายการ)
+              โหลดเพิ่ม ({qty(total - shownInFilter)} รายการ)
             </button>
           )}
         </>
@@ -365,6 +407,7 @@ export default function MappingTab({
         title={pickerFor ? `เลือกสินค้าในแอปให้ ${pickerFor.external_name ?? pickerFor.external_sku ?? 'รายการนี้'}${pickerFor.external_variant_name ? ` · ${pickerFor.external_variant_name}` : ''}` : ''}
         initialQuery={pickerFor?.external_sku ?? ''}
         busy={pickerFor !== null && busy === `map:${pickerFor.id}`}
+        mapError={pickerFlash && !pickerFlash.ok ? pickerFlash.text : null}
         onPick={onPick}
         onClose={() => setPickerFor(null)}
       />
@@ -373,7 +416,7 @@ export default function MappingTab({
 }
 
 function ListingCard({
-  l, channel, nowMs, busy, flash, affectedCount, bufferDraft,
+  l, channel, nowMs, busy, flash, affectedCount, held, movedNote, staleNote, onDismissHeld, bufferDraft,
   onBufferDraft, onPick, onUnmap, onIgnore, onUnignore, onTogglePush, onSaveBuffer, onReprocess,
 }: {
   l: ListingJson
@@ -382,6 +425,10 @@ function ListingCard({
   busy: string | null
   flash: Flash | null
   affectedCount: number
+  held: { items: HeldStock[]; newLabel: string } | null
+  movedNote: string | null
+  staleNote: string | null
+  onDismissHeld: () => void
   bufferDraft: string | undefined
   onBufferDraft: (v: string) => void
   onPick: () => void
@@ -399,6 +446,11 @@ function ListingCard({
   const owed = l.owed_qty ?? 0
   const bufferShown = bufferDraft ?? (l.buffer_override === null ? '' : String(l.buffer_override))
   const bufferDirty = bufferDraft !== undefined && bufferDraft.trim() !== (l.buffer_override === null ? '' : String(l.buffer_override))
+  // R2-L21 (12/12/2569): "จะส่ง" เฉพาะเมื่อระบบส่งสต๊อกให้รายการนี้จริง — ไม่งั้นบอกว่าต้องตั้งเองบนแพลตฟอร์ม/ปิดส่งอยู่
+  const pushView = listingPushView(l, channel, meta.capabilities.pushStock, meta.label)
+  const sourceText = matchSourceText(l)
+  // R2-L19: ข้อความ "ส่งไม่สำเร็จ" เฉพาะรายการที่จับคู่อยู่ (ตรงกับตัวกรอง/ตัวเลขบนปุ่ม)
+  const showPushError = !!l.last_error && l.mapping_status === 'mapped'
 
   return (
     <li className={clsx('card p-4 space-y-3', l.mapping_status === 'conflict' && 'border-red-200', owed > 0 && 'border-red-300')}>
@@ -410,7 +462,7 @@ function ListingCard({
           </p>
           <p className="text-xs text-gray-500 break-all">
             SKU บนแพลตฟอร์ม: <span className="font-mono text-gray-700">{l.external_sku || '-'}</span>
-            {l.match_source && <> · {l.match_source === 'auto' ? 'จับคู่อัตโนมัติ' : 'เลือกเอง'}</>}
+            {sourceText && <> · {sourceText}</>}
           </p>
         </div>
         <MappingPill status={l.mapping_status} />
@@ -428,15 +480,7 @@ function ListingCard({
             {!l.product.is_active && <span className="chip-outline shrink-0 text-amber-800">ปิดขาย (ส่ง 0)</span>}
           </div>
         ) : (
-          <p className="text-sm text-gray-600">
-            {l.mapping_status === 'conflict'
-              ? 'SKU นี้ตรงกับสินค้าในแอปมากกว่า 1 ตัว — เลือกเองว่าคือตัวไหน'
-              : l.mapping_status === 'ignored'
-                ? 'ไม่ซิงก์รายการนี้ (ไม่ส่งสต๊อก ออเดอร์ที่มีรายการนี้จะรอจับคู่)'
-                : l.mapping_status === 'gone'
-                  ? 'รายการนี้ไม่มีบนแพลตฟอร์มแล้ว'
-                  : 'ยังไม่ได้เลือกสินค้าในแอป'}
-          </p>
+          <p className="text-sm text-gray-600 break-words">{unmappedText(l)}</p>
         )}
       </div>
 
@@ -451,10 +495,13 @@ function ListingCard({
           <dd className="font-semibold tabular-nums text-gray-900">{l.product ? qty(l.product.stock_qty) : '-'}</dd>
         </div>
         <div className="panel px-2 py-1.5">
-          <dt className="text-xs text-gray-500">จะส่ง</dt>
-          <dd className="font-semibold tabular-nums text-brand-700">{l.push_qty === null ? '-' : qty(l.push_qty)}</dd>
+          <dt className="text-xs text-gray-500">{pushView.label}</dt>
+          <dd className={clsx('font-semibold tabular-nums', pushView.kind === 'push' ? 'text-brand-700' : 'text-gray-700')}>
+            {pushView.qty === null ? '-' : qty(pushView.qty)}
+          </dd>
         </div>
       </dl>
+      {pushView.note && <p className="text-xs text-gray-600 break-words">{pushView.note}</p>}
       {owed > 0 && (
         <p className="flex items-start gap-1.5 text-sm font-semibold text-red-700">
           <AlertTriangle {...ICON_SM} className="mt-0.5" />
@@ -463,18 +510,36 @@ function ListingCard({
       )}
 
       {/* ผลการส่งล่าสุด */}
-      {(l.last_pushed_at || l.last_error) && (
+      {(l.last_pushed_at || showPushError) && (
         <div className="text-xs space-y-0.5">
           {l.last_pushed_at && (
             <p className="text-gray-500">ส่งล่าสุด {qty(l.last_pushed_qty)} ชิ้น · {relativeThai(l.last_pushed_at, nowMs)}</p>
           )}
-          {l.last_error && (
+          {showPushError && (
             <p className="text-red-700 break-words">ส่งไม่สำเร็จ{l.last_error_at ? ` (${relativeThai(l.last_error_at, nowMs)})` : ''}: {l.last_error}</p>
           )}
         </div>
       )}
+      {staleNote && <p className="text-xs text-gray-500 break-words">{staleNote}</p>}
 
       <FlashMessage flash={flash} />
+      {movedNote && <p className="text-xs text-gray-500 break-words">{movedNote}</p>}
+
+      {held && held.items.length > 0 && (
+        <div className="alert-warn" role="status">
+          <AlertTriangle size={18} strokeWidth={1.9} aria-hidden="true" />
+          <div className="min-w-0 space-y-2">
+            {held.items.map(h => (
+              <div key={h.product_id} className="space-y-1">
+                {heldStockLines(h, held.newLabel).map((t, i) => (
+                  <p key={i} className={clsx('break-words', i === 0 && 'font-semibold')}>{t}</p>
+                ))}
+              </div>
+            ))}
+            <button type="button" onClick={onDismissHeld} className="btn-ghost w-full sm:w-auto px-4">รับทราบ</button>
+          </div>
+        </div>
+      )}
 
       {affectedCount > 0 && (
         <div className="alert-warn">

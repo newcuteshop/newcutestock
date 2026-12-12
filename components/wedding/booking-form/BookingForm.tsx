@@ -441,6 +441,7 @@ export default function BookingForm({
     manager,
     planOpen,
     originalPackageId: booking?.package.id ?? null,
+    originalBalanceDueOverride: booking?.money.balance_due_date_override ?? null,
   }), [mode, today, requireDates, originalDates, manager, planOpen, booking])
   const core = useMemo(() => checkCore(draft, ctx), [draft, ctx])
   const custCheck = useMemo(() => checkCustomerDraft(draft.newCustomer), [draft.newCustomer])

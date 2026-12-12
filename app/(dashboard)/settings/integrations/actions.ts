@@ -9,7 +9,7 @@ import { createClient } from '@/lib/supabase/server'
 import { getAdminSessionOrError, type AppSession } from '@/lib/auth/permissions'
 import type {
   ActionResult, AutoMatchResult, ChannelEnvironment, ChannelJson, ChannelOptionsInput, ChannelStateAction, ChannelStatus,
-  ExportStockRow, ListingJson, OrderJson, Platform, ResolveOrderAction, SetMappingResult,
+  ExportStockRow, HeldStock, ListingJson, OrderJson, Platform, ResolveOrderAction, SetMappingResult,
 } from '@/lib/integrations/types'
 import { isPlatform, PLATFORM_META } from '@/lib/integrations/platforms'
 import * as store from '@/lib/integrations/store'
@@ -381,15 +381,20 @@ export async function autoMatch(channelId: string, opts?: { refetch?: boolean })
   })
 }
 
-export async function setMapping(listingId: string, productId: string | null, ignore?: boolean): Promise<ActionResult<{ listing: ListingJson; affectedOrderIds: string[] }>> {
+// heldStock (fix-32, 12/12/2569) = ออเดอร์ที่ตัดสต๊อกจากสินค้าเดิมไปแล้วตอนเปลี่ยนสินค้าที่จับคู่ — ฐานที่ยังไม่รัน fix-32 = [] เสมอ
+export async function setMapping(listingId: string, productId: string | null, ignore?: boolean): Promise<ActionResult<{ listing: ListingJson; affectedOrderIds: string[]; heldStock: HeldStock[] }>> {
   return withAdmin(async () => {
     const lid = uuid(listingId, 'รหัสรายการ')
     const pid = productId === null || productId === undefined || productId === '' ? null : uuid(productId, 'รหัสสินค้า')
     if (ignore !== undefined && typeof ignore !== 'boolean') fail('ค่าไม่ถูกต้อง')
     const r = await sessionRpc<SetMappingResult>('set_listing_mapping', { p_listing_id: lid, p_product_id: pid, p_ignore: ignore === true })
-    const { affected_order_ids, ...listing } = r
+    const { affected_order_ids, held_stock, ...listing } = r
     revalidate(listing.channel_id)
-    return { listing: listing as ListingJson, affectedOrderIds: Array.isArray(affected_order_ids) ? affected_order_ids : [] }
+    return {
+      listing: listing as ListingJson,
+      affectedOrderIds: Array.isArray(affected_order_ids) ? affected_order_ids : [],
+      heldStock: Array.isArray(held_stock) ? held_stock : [],
+    }
   })
 }
 

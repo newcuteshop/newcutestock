@@ -51,6 +51,11 @@ export const MIGRATIONS = [
   'supabase-fix-24-rental.sql',
   'supabase-fix-25-rental-online.sql',
   'supabase-fix-26-wedding.sql',
+  'supabase-fix-28-seating-post.sql',
+  'supabase-fix-29-seating-ui.sql',
+  'supabase-fix-30-wedding2.sql',
+  'supabase-fix-31-rental2.sql',
+  'supabase-fix-32-integrations2.sql',
   'supabase-fix-27-grants.sql',
 ];
 

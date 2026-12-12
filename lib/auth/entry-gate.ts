@@ -53,6 +53,42 @@ export function isPublicPath(pathname: string | null | undefined): boolean {
   )
 }
 
+/** หน้า 404 รากแสดงให้ใคร (notFoundAudience) */
+export type NotFoundAudience =
+  | { kind: 'staff' } // หน้าระบบ → ประตูเข้าระบบ + ปุ่มกลับหน้าภาพรวม (แบบเดิม)
+  | { kind: 'seat'; href: string | null } // แขกหาโต๊ะ — href = หน้าหาโต๊ะของงาน (รู้รหัสงาน) / null = ไม่รู้
+  | { kind: 'wedding'; href: string | null } // คู่บ่าวสาว (หน้าติดตามงาน) — href = หน้าติดตามงานของโทเคนนั้น / null
+  | { kind: 'public' } // หน้าสาธารณะอื่น (/book, API ของแขก/ลูกค้า)
+
+/**
+ * 12/12/2569 (ผลตรวจ R1-L3/R1-L16) หน้า 404 ราก (app/not-found.tsx) เป็นของใคร
+ * ที่อยู่ที่ไม่มีหน้าจริงจะได้หน้า 404 ราก แม้อยู่ใต้หน้าสาธารณะ — เช่น /seat/<รหัสงาน>/p (โทเคนขาดเพราะแอปแชตตัด),
+ *   /seat/<รหัสงาน>/x, /wedding-status/<โทเคน>/x — เดิมหน้านั้นมีประตูเข้าระบบเสมอ → แขกถูกพาไปหน้าเข้าสู่ระบบของร้าน
+ *   และถ้าทีมงานลองเปิดลิงก์แขกที่ผิดในเครื่องตัวเอง ก็ถูกออกจากระบบด้วย
+ * → path สาธารณะ (isPublicPath) หรือชื่อเว็บเฉพาะงาน (publicHosts) = แขก: ไม่มีประตูเข้าระบบ ไม่มีลิงก์หน้าหลังร้าน
+ *   ลิงก์กลับ: /seat/<รหัสงาน 32 ตัว> · /wedding-status/<โทเคน 64 ตัว> · ชื่อเว็บเฉพาะงาน = "/" (หน้าหาโต๊ะของงาน)
+ * ไม่มีโค้ดเบราว์เซอร์ (ชุดทดสอบเรียกตรง) — hostname = location.hostname, publicHosts = Object.keys(SEAT_HOST_EVENTS)
+ */
+export function notFoundAudience(
+  pathname: string | null | undefined,
+  hostname?: string | null,
+  publicHosts: readonly string[] = [],
+): NotFoundAudience {
+  const host = String(hostname ?? '').trim().toLowerCase().replace(/:\d+$/, '')
+  if (host && publicHosts.some(h => String(h).trim().toLowerCase() === host)) return { kind: 'seat', href: '/' }
+  const p = typeof pathname === 'string' ? pathname : ''
+  if (!isPublicPath(p)) return { kind: 'staff' }
+  if (p === '/seat' || p.startsWith('/seat/')) {
+    const m = /^\/seat\/([0-9a-f]{32})(?:\/|$)/i.exec(p)
+    return { kind: 'seat', href: m ? `/seat/${m[1].toLowerCase()}` : null }
+  }
+  if (p === '/wedding-status' || p.startsWith('/wedding-status/')) {
+    const m = /^\/wedding-status\/([0-9a-f]{64})(?:\/|$)/i.exec(p)
+    return { kind: 'wedding', href: m ? `/wedding-status/${m[1].toLowerCase()}` : null }
+  }
+  return { kind: 'public' }
+}
+
 // หน้าต่างนี้เข้าสู่ระบบเองแล้วหรือยัง
 export function hasEnteredThisWindow(): boolean {
   try {

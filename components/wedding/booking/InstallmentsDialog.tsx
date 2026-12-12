@@ -8,9 +8,11 @@ import clsx from 'clsx'
 import { CalendarClock, Loader2, Plus, Trash2 } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { ICON_SM, ICON_XS } from '@/components/theme/icons'
-import { baht, formatThaiDate, isDayKey } from '@/lib/format'
+import { bangkokTodayKey, baht, formatThaiDate, isDayKey } from '@/lib/format'
 import { parseMoneyInput, round2 } from '@/lib/money'
-import { INSTALLMENT_STATUS_CHIP, INSTALLMENT_STATUS_LABELS, MAX_WED_MONEY, type WedBooking } from '@/lib/wedding'
+import {
+  INSTALLMENT_STATUS_CHIP, INSTALLMENT_STATUS_LABELS, MAX_WED_MONEY, wedDueDateProblem, type WedBooking,
+} from '@/lib/wedding'
 import DialogShell, { DialogMessage } from '@/components/rental/booking/DialogShell'
 import { EPS, runWedWrite } from './rpc'
 import { installmentDeferred } from '../docs/docKinds'
@@ -62,9 +64,14 @@ export default function InstallmentsDialog({
   const parsedRows = rows.map(r => ({ ...r, value: parseMoneyInput(r.amount) }))
   const sum = round2(parsedRows.reduce((s, r) => s + (r.value !== null && r.value > 0 ? r.value : 0), 0))
   const diff = round2(total - sum)
+  // 12/12/2569 วันครบกำหนดที่ลูกค้าเห็น: ช่วง 2 ปีย้อนหลัง – 4 ปีล่วงหน้า (กันพิมพ์ปี พ.ศ.) — วันที่มีอยู่แล้วในงวดเดิม/วันชำระยอดคงเหลือไม่ตรวจ (ตรงกับ fix-30)
+  const today = bangkokTodayKey()
+  const knownDues = new Set([...booking.installments.map(i => i.due_date ?? ''), booking.money.balance_due_date ?? ''])
   const rowErrors = parsedRows.map(r => {
     if (r.label.trim().length > MAX_LABEL) return `ชื่องวดไม่เกิน ${MAX_LABEL} ตัวอักษร`
     if (r.due !== '' && !isDayKey(r.due)) return 'วันที่ไม่ถูกต้อง'
+    const dueProblem = r.due !== '' && !knownDues.has(r.due) ? wedDueDateProblem(r.due, today) : null
+    if (dueProblem) return `วันครบกำหนด${dueProblem}`
     if (r.amount.trim() === '') return 'ใส่ยอดงวดนี้'
     if (r.value === null) return 'ยอดต้องเป็นตัวเลข'
     if (r.value <= 0) return 'ยอดต้องมากกว่า 0'

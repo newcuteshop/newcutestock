@@ -1,9 +1,10 @@
 // ===== กระดานงานตัดต่อ/ส่งงาน: ตัวกรอง คอลัมน์ ขั้นถัดไป และการตรวจฟอร์ม (pure — ไม่มี hook) =====
 // ข้อมูลมาจาก wed_deliverables_board(p_status, p_from, p_to) — ฐานข้อมูลกรองสถานะ/ช่วงกำหนดส่งให้ (ไม่เกิน 1,000 รายการ)
 // ตัวกรองผู้ตัดต่อ/คำค้นทำในเครื่อง (ข้อมูลชุดเดียวกัน ไม่ต้องยิงฐานข้อมูลซ้ำทุกครั้งที่เปลี่ยน)
-import { daysBetweenKeys } from '@/lib/format'
+import { daysBetweenKeys, isDayKey } from '@/lib/format'
 import {
-  isHttpUrlOrEmpty, type WedBoardFilter, type WedDeliverableBoardItem, type WedDeliverableInput, type WedDeliverableStatus,
+  isHttpUrlOrEmpty, wedDueDateProblem,
+  type WedBoardFilter, type WedDeliverableBoardItem, type WedDeliverableInput, type WedDeliverableStatus,
 } from '@/lib/wedding'
 
 export type BoardScope = 'open' | 'overdue' | 'delivered' | 'all'
@@ -22,6 +23,16 @@ export function isBoardScope(v: unknown): v is BoardScope {
 /** ตัวกรองที่ส่งให้ wed_deliverables_board (null = ทุกสถานะ) */
 export function scopeToFilter(scope: BoardScope): WedBoardFilter | null {
   return scope === 'all' ? null : scope
+}
+
+/**
+ * 12/12/2569 ข้อความเมื่อรายการถึงเพดาน (1,000) ตามลำดับของ wed_deliverables_board (fix-30):
+ * ยังไม่ส่ง/เลยกำหนด = กำหนดส่งใกล้สุดก่อน · ส่งแล้ว = ส่งล่าสุดก่อน · ทั้งหมด = งานที่ยังไม่ส่งขึ้นก่อน (ไม่หลุดเพราะงานเก่าที่ส่งแล้ว)
+ */
+export function boardLimitNote(scope: BoardScope, limitText: string): string {
+  if (scope === 'delivered') return `แสดง ${limitText} รายการที่ส่งล่าสุด — เลือกช่วงกำหนดส่งเพื่อดูรายการที่เก่ากว่า`
+  if (scope === 'all') return `แสดง ${limitText} รายการ (งานที่ยังไม่ส่งขึ้นก่อน แล้วตามด้วยที่ส่งล่าสุด) — เลือกช่วงกำหนดส่งให้แคบลงเพื่อดูรายการที่เหลือ`
+  return `แสดง ${limitText} รายการแรกตามกำหนดส่ง — เลือกช่วงกำหนดส่งให้แคบลงเพื่อดูรายการที่เหลือ`
 }
 
 /** คอลัมน์ที่แสดงตามขอบเขต (ยังไม่ส่ง/เลยกำหนด = 3 ขั้นก่อนส่ง · ส่งแล้ว = คอลัมน์เดียว · ทั้งหมด = 4 ขั้น) */
@@ -129,8 +140,22 @@ export function fieldsFromItem(item: WedDeliverableBoardItem, presetStatus?: Wed
   }
 }
 
-export function validateDeliverable(f: DeliverableFields): Partial<Record<DeliverableFieldKey, string>> {
+/**
+ * ตรวจฟอร์ม → {ช่อง: ข้อความ} (ว่าง = ผ่าน)
+ * 12/12/2569 due = { today, original }: กำหนดส่งที่เปลี่ยนต้องอยู่ในช่วง 2 ปีย้อนหลัง – 4 ปีล่วงหน้า (กันพิมพ์ปี พ.ศ.) ;
+ *   วันเดิมที่บันทึกไว้แล้วไม่ตรวจ (ตรงกับ wed_save_deliverable ของ fix-30) ; ไม่ส่ง due = ไม่ตรวจช่วง (แบบเดิม)
+ */
+export function validateDeliverable(
+  f: DeliverableFields,
+  due?: { today: string; original: string | null },
+): Partial<Record<DeliverableFieldKey, string>> {
   const e: Partial<Record<DeliverableFieldKey, string>> = {}
+  const dueDay = f.due_date.trim()
+  if (dueDay && !isDayKey(dueDay)) e.due_date = 'วันที่ไม่ถูกต้อง'
+  else if (dueDay && due && dueDay !== (due.original ?? '')) {
+    const p = wedDueDateProblem(dueDay, due.today)
+    if (p) e.due_date = `กำหนดส่ง${p}`
+  }
   const name = f.name.trim()
   if (!name) e.name = 'กรุณาใส่ชื่องานที่ส่ง'
   else if (name.length > DELIVERABLE_LIMITS.name) e.name = `ชื่อยาวเกินไป (สูงสุด ${DELIVERABLE_LIMITS.name} ตัวอักษร)`

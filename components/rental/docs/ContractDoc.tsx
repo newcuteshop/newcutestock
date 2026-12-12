@@ -45,6 +45,10 @@ function ContractCopy({
   const terms = termsList(settings.terms_text)
   const ended = b.status === 'cancelled' || b.status === 'expired' || b.status === 'no_show'
   const depositTotal = b.lines.reduce((s, l) => s + l.deposit, 0)
+  // 12/12/2569 พนักงานกำหนดเงินประกันเอง (security_override) → ยอดที่ต้องวางจริง = security_required (ฐานข้อมูลใช้ค่านี้)
+  //   แถวรวมของตารางต้องพิมพ์ยอดเดียวกับสรุปด้านล่าง ไม่ใช่ผลรวมประกันรายชุด (เดิมสัญญาพิมพ์ 2 ยอดขัดกัน)
+  const securityOverridden = m.security_override !== null
+  const securityTotal = securityOverridden ? m.security_required : depositTotal
 
   return (
     <div className="rdoc-page">
@@ -129,8 +133,15 @@ function ContractCopy({
             <tr>
               <td colSpan={5} style={{ textAlign: 'right', fontWeight: 700 }}>รวม {b.lines.length} รายการ</td>
               <td className="num" style={{ fontWeight: 700 }}>{amount(m.rent_total)}</td>
-              <td className="num" style={{ fontWeight: 700 }}>{amount(depositTotal)}</td>
+              <td className="num" style={{ fontWeight: 700 }}>{amount(securityTotal)}{securityOverridden ? ' *' : ''}</td>
             </tr>
+            {securityOverridden && (
+              <tr>
+                <td colSpan={7} className="rdoc-small" style={{ textAlign: 'right' }}>
+                  * เงินประกันกำหนดเองสำหรับการจองนี้ {amount(m.security_required)} บาท (ตามรายการชุด {amount(depositTotal)} บาท)
+                </td>
+              </tr>
+            )}
           </tbody>
         </table>
       </div>
@@ -176,7 +187,7 @@ function ContractCopy({
               <td>{amount(Math.abs(m.due))}</td>
             </tr>
             <tr><td>มัดจำจองที่ต้องชำระ</td><td>{amount(m.deposit_required)}</td></tr>
-            <tr><td>เงินประกันชุดที่ต้องวาง</td><td>{amount(m.security_required)}</td></tr>
+            <tr><td>เงินประกันชุดที่ต้องวาง{securityOverridden ? ' (กำหนดเอง)' : ''}</td><td>{amount(m.security_required)}</td></tr>
             <tr><td>เงินประกันที่ร้านรับไว้</td><td>{amount(m.security_held)}</td></tr>
           </tbody>
         </table>

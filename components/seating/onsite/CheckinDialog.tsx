@@ -4,6 +4,8 @@
 // - ไม่รู้ผล (เน็ตหลุด) → บอกตรงๆ ให้กดอีกครั้งได้ (ระบบไม่นับซ้ำ) + อัปเดตข้อมูลทันที
 // - fix-14: ที่นั่งที่เลือกไว้ "ที่นั่ง 5–8" ใต้รหัสโต๊ะ + เก้าอี้ในผังย่อ (พนักงานพาไปนั่ง)
 // - เช็คอินแล้ว: แก้จำนวน (p_update) / ยกเลิกเช็คอิน (ต้องมีเหตุผล) / ย้ายโต๊ะ
+// - 12/12/2569 (ผลตรวจรอบ 3): แก้จำนวนของกลุ่มที่เครื่องอื่นเพิ่งยกเลิกเช็คอิน → ฐานข้อมูล (fix-28) ไม่บันทึก (hint not_checked_in)
+//   ปิดโหมดแก้จำนวน + อัปเดตข้อมูล + บอกให้ตรวจกับแขก (เดิม: ฐานข้อมูลเช็คอินกลับให้เงียบๆ — ยังรองรับกรณีฐานข้อมูลยังไม่รัน fix-28 ด้านล่าง)
 import { useMemo, useRef, useState } from 'react'
 import { ArrowRightLeft, CheckCircle2, Loader2, Pencil, Undo2 } from 'lucide-react'
 import DialogShell, { DialogMessage } from '@/components/rental/booking/DialogShell'
@@ -17,7 +19,7 @@ import { focusViewBox, viewTransform } from '@/lib/seatingGeo'
 import LayoutSvg from '@/components/seating/map/LayoutSvg'
 import TableChart from '@/components/seating/map/TableChart'
 import { mapPlan } from '@/components/seating/map/mapPlan'
-import { seatErrorText, seatRpc } from '@/components/seating/rpc'
+import { isNotCheckedIn, seatErrorText, seatRpc } from '@/components/seating/rpc'
 import { useSeatEvent } from '@/components/seating/store/EventStore'
 import Stepper from './Stepper'
 import { expectedCounts, partyFlags, readDeskName, saveDeskName, sizeText } from './onsiteModel'
@@ -124,7 +126,12 @@ export default function CheckinDialog({
         p_desk: desk.trim() ? desk.trim() : null, p_update: update,
       })
       if (!res.ok) {
-        if (res.answered) setMsg({ tone: 'err', text: seatErrorText(res.error) })
+        // 12/12/2569: เครื่องอื่นยกเลิกเช็คอินไปแล้ว (fix-28) — ไม่ได้บันทึกอะไร ; อัปเดตให้เห็นสถานะจริง
+        if (res.answered && update && isNotCheckedIn(res.error)) {
+          setEditing(false)
+          setMsg({ tone: 'warn', text: seatErrorText(res.error) })
+          void store.sync()
+        } else if (res.answered) setMsg({ tone: 'err', text: seatErrorText(res.error) })
         else {
           unsureRef.current = true
           setMsg({ tone: 'warn', text: UNSURE_CHECKIN_MSG })

@@ -3,6 +3,9 @@
 //   ชื่อบ่าวสาว 2 ช่อง (& คั่น) → วันงาน (+ พ.ศ. ใต้ช่อง) → เวลา → เริ่มจาก: ผังร้าน (ผังตั้งต้นของร้านเลือกไว้ก่อน) / ห้องเปล่า / คัดลอกงานเดิม
 //   ชื่อ/ที่อยู่/ลิงก์แผนที่ของสถานที่เติมจากผังร้านให้เอง (แก้ได้)
 // - client_id เดิมทุกครั้งที่กดซ้ำ (เน็ตหลุดแล้วกดใหม่ = ได้งานเดิม ไม่เกิดงานซ้ำ) ; สำเร็จ → ไปแท็บผังของงานใหม่
+//   12/12/2569 (ผลตรวจรอบ 3): กดครั้งก่อนไม่รู้ผล แล้วแก้ชื่อ/วัน/เวลา/สถานที่/ผังเริ่มต้นก่อนกดใหม่ → ฐานข้อมูลตอบ "สร้างไว้แล้ว"
+//   ด้วยข้อมูลครั้งก่อน (already_saved) — เดิมพาไปหน้างานเงียบๆ ที่แก้ทีหลังหายโดยไม่รู้ตัว ; ตอนนี้เทียบก่อน ไม่ตรง = บอกว่าช่องไหน
+//   ยังไม่ถูกบันทึก + ปุ่มเปิดงานที่สร้างไว้ (ไม่สร้างงานใหม่ซ้ำ — ใช้ client_id เดิมเหมือนเดิม)
 // - fix-15: เริ่มจากผังร้าน (ผู้จัดการ) = ผูกผังของงานกับผังร้านไว้เป็นค่าเริ่มต้น (แก้ฝั่งไหน อีกฝั่งเปลี่ยนตาม — เอาติ๊กออกได้)
 //   ผังร้านผูกได้ทีละงาน → บอกก่อนกดว่างานไหนจะเลิกผูก ; สร้างแล้วงานอื่นถูกเลิกผูกจริง → ฝากข้อความให้แท็บผังของงานใหม่ (sessionStorage)
 import { useMemo, useRef, useState } from 'react'
@@ -14,10 +17,11 @@ import { DialogMessage } from '@/components/rental/booking/DialogShell'
 import { createClient } from '@/lib/supabase/client'
 import { formatThaiDate, formatThaiDayLong, isDayKey } from '@/lib/format'
 import { newUuid } from '@/lib/products'
-import { coupleTitle, parseSeatEvent, parseSeatEventBrief, seatLinkFlashKey, type SeatEventBrief, type SeatEventSummary, type SeatVenue } from '@/lib/seating'
+import { coupleTitle, httpsLower, parseSeatEvent, parseSeatEventBrief, seatLinkFlashKey, type SeatEventBrief, type SeatEventSummary, type SeatVenue } from '@/lib/seating'
 import LayoutSvg from '@/components/seating/map/LayoutSvg'
 import { UNSURE_MSG, seatErrorText, seatRpc } from '@/components/seating/rpc'
 import CoupleNamesField from './CoupleNamesField'
+import { alreadyCreatedNote } from './eventHelpers'
 import { UnitBox, UnitSr, unitInputClass } from '@/components/seating/editor/fields'
 
 type Source = 'venue' | 'blank' | 'copy'
@@ -62,6 +66,9 @@ export default function NewEventForm({
   const [busy, setBusy] = useState(false)
   const busyRef = useRef(false)
   const clientId = useRef(newUuid())
+  // 12/12/2569: ข้อมูลที่เคยส่งด้วย client_id นี้แล้วไม่รู้ผล + งานที่สร้างไว้แล้วแต่ข้อมูลไม่ตรงกับที่แก้ทีหลัง
+  const sentRef = useRef<Record<string, unknown>[]>([])
+  const [already, setAlready] = useState<{ id: string; text: string } | null>(null)
 
   function pickVenue(v: SeatVenue) {
     setVenueId(v.id)
@@ -116,15 +123,18 @@ export default function NewEventForm({
     if (source !== 'copy' || placeTouched) {
       p.venue_name = place.name.trim() || null
       p.venue_address = place.address.trim() || null
-      p.map_url = place.map.trim() || null
+      p.map_url = place.map.trim() ? httpsLower(place.map) : null // 12/12/2569: "Https://" → "https://" (ฐานข้อมูลรับเฉพาะตัวเล็ก)
     }
 
     busyRef.current = true
     setBusy(true)
     setErr(null)
+    setAlready(null)
     try {
       const res = await seatRpc(sb, 'seat_create_event', { p })
       if (!res.ok) {
+        // ไม่รู้ผล = อาจสร้างงานแล้วด้วยข้อมูลชุดนี้ (จำไว้เทียบตอนกดใหม่)
+        if (!res.answered) sentRef.current.push(p)
         setErr(res.answered ? { text: seatErrorText(res.error), tone: 'err' } : { text: UNSURE_MSG, tone: 'warn' })
         return
       }
@@ -132,6 +142,11 @@ export default function NewEventForm({
       if (!ev) {
         setErr({ text: 'สร้างงานแล้วแต่อ่านผลไม่ได้ — เปิดรายการงานเพื่อดูงานใหม่', tone: 'warn' })
         return
+      }
+      // 12/12/2569: สร้างไว้แล้วตั้งแต่ครั้งก่อน + ข้อมูลไม่ตรงกับที่แก้ทีหลัง → บอกก่อน ไม่พาไปหน้างานเงียบๆ
+      if ((res.data as { already_saved?: unknown } | null)?.already_saved === true) {
+        const note = alreadyCreatedNote(ev, p, sentRef.current)
+        if (note) { setAlready({ id: ev.id, text: note }); return }
       }
       const unlinked = parseSeatEventBrief((res.data as { unlinked_event?: unknown } | null)?.unlinked_event)
       if (ev.layout_linked || unlinked) {
@@ -329,6 +344,15 @@ export default function NewEventForm({
       </fieldset>
 
       {err && !['couple', 'date'].includes(err.field ?? '') && <DialogMessage tone={err.tone} text={err.text} />}
+      {already && (
+        <div className="space-y-2">
+          <DialogMessage tone="warn" text={already.text} />
+          <button type="button" className="btn-secondary w-full sm:w-auto"
+            onClick={() => { router.push(`/seating/events/${encodeURIComponent(already.id)}?tab=summary`); router.refresh() }}>
+            เปิดงานที่สร้างไว้
+          </button>
+        </div>
+      )}
 
       <div className="flex justify-end border-t border-gray-150 pt-4">
         <button type="submit" className="btn-primary w-full sm:w-auto sm:min-w-[12rem]" disabled={busy}>

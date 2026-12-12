@@ -1,14 +1,16 @@
 'use client'
 // ===== ร้านผังงานแต่ง: ให้ระบบจัดที่นั่งให้ (plan.ts) — ดูตัวอย่างก่อน แล้วบันทึกด้วย seat_assign ครั้งเดียว =====
 // VIP ก่อน (โต๊ะใกล้เวที) → ฝ่าย → กลุ่ม → กลุ่มใหญ่ก่อน ; ไม่แยกกลุ่มแขก ; เว้นที่ว่างต่อโต๊ะตามที่ตั้ง ; จัดไม่ลง = แจ้งรายชื่อ
+// 12/12/2569 (ผลตรวจรอบ 3): "จัดใหม่ทั้งหมด" — แขกที่มีโต๊ะแล้วแต่จัดใหม่ไม่ลง = คงโต๊ะเดิม และนับที่นั่งของเขาที่โต๊ะนั้น
+//   (planKeepingSeated) — เดิมนับเป็นที่ว่าง ตัวอย่างดูพอดีแต่ยืนยันแล้วโต๊ะเกิน ; ตัวอย่างแยกรายชื่อ "คงโต๊ะเดิม" กับ "จัดไม่ลง"
 import { useMemo, useState } from 'react'
 import { Sparkles } from 'lucide-react'
 import DialogShell, { DialogMessage } from '@/components/rental/booking/DialogShell'
 import { ICON } from '@/components/theme/icons'
-import type { SeatParty } from '@/lib/seating'
+import { partyNeed, tableCode, type SeatParty } from '@/lib/seating'
 import { useSeatEvent } from '@/components/seating/store/EventStore'
 import { planAutoSeat, stagePoint, type PlanResult, type PlanTable } from './plan'
-import { isSpecialTable, plannableTables, toPlanParty, toPlanTables } from './planInput'
+import { isSpecialTable, planKeepingSeated, plannableTables, toPlanParty, toPlanTables, type KeptParty } from './planInput'
 import { SwitchRow, namesPreview } from './partyBits'
 import { intIn } from './guestRpc'
 import type { AssignMove, AssignOutcome } from './useAssign'
@@ -16,17 +18,45 @@ import { withSuggestedChairs } from './chairMoves'
 import { seatEligible } from './guestUx'
 import { hasSeatNumbers } from '@/lib/seatingChairs'
 
-/** ตัวอย่างผลการจัด: โต๊ะ → ชื่อแขก + ที่นั่งหลังจัด ; จัดไม่ลง = รายชื่อ */
+/**
+ * 12/12/2569 ข้อความใต้ตัวอย่าง: แขกที่มีโต๊ะแล้วแต่จัดใหม่ไม่ลง = "คงโต๊ะเดิม (โต๊ะ X)" (ไม่ถูกย้าย ไม่หลุดโต๊ะ)
+ * แยกจาก "จัดไม่ลง" (ยังไม่มีโต๊ะ — จัดเองได้ภายหลัง) ; เดิมรวมกันเป็น "จัดไม่ลง … (จัดเองได้ภายหลัง)" ทั้งที่เขายังนั่งโต๊ะเดิม
+ */
+export function planNotes(
+  plan: Pick<PlanResult, 'unplaced'>,
+  kept: readonly KeptParty[],
+  nameOf: (id: string) => string,
+  codeOf: (tableId: string) => string,
+): { keptText: string | null; unplacedText: string | null } {
+  const keptIds = new Set(kept.map(k => k.id))
+  const unplaced = plan.unplaced.filter(id => !keptIds.has(id))
+  return {
+    keptText: kept.length > 0
+      ? `คงโต๊ะเดิม ${kept.length} กลุ่ม (จัดใหม่ไม่ลง — ไม่ย้าย ยังนั่งโต๊ะเดิม): ${namesPreview(kept.map(k => `${nameOf(k.id)} (โต๊ะ ${codeOf(k.table_id)})`), 15)}`
+      : null,
+    unplacedText: unplaced.length > 0
+      ? `จัดไม่ลง ${unplaced.length} กลุ่ม: ${namesPreview(unplaced.map(nameOf), 15)} — ที่นั่งไม่พอหรือกลุ่มใหญ่กว่าโต๊ะ (จัดเองได้ภายหลัง)`
+      : null,
+  }
+}
+
+/** ตัวอย่างผลการจัด: โต๊ะ → ชื่อแขก + ที่นั่งหลังจัด ; จัดไม่ลง = รายชื่อ ; คงโต๊ะเดิม = รายชื่อ (12/12/2569) */
 export function PlanPreview({
-  plan, tables, partiesById, needs,
+  plan, tables, partiesById, needs, kept = [], codeOf,
 }: {
   plan: PlanResult
   tables: readonly PlanTable[]
   partiesById: ReadonlyMap<string, SeatParty>
   /** ที่นั่งของแต่ละแขก (partyNeed) */
   needs: ReadonlyMap<string, number>
+  /** แขกที่มีโต๊ะแล้วแต่จัดใหม่ไม่ลง = คงโต๊ะเดิม (นับใน fill ของโต๊ะแล้ว) */
+  kept?: readonly KeptParty[]
+  /** รหัสโต๊ะ (รวมโต๊ะที่ไม่อยู่ในรายการวางแผน เช่น โต๊ะพิเศษ) */
+  codeOf?: (tableId: string) => string
 }) {
   const rows = tables.filter(t => (plan.byTable[t.id] ?? []).length > 0)
+  const notes = planNotes(plan, kept, id => partiesById.get(id)?.name ?? '?',
+    id => codeOf?.(id) ?? tables.find(t => t.id === id)?.code ?? '?')
   return (
     <div className="space-y-3">
       {rows.length === 0 ? (
@@ -47,12 +77,8 @@ export function PlanPreview({
           })}
         </ul>
       )}
-      {plan.unplaced.length > 0 && (
-        <DialogMessage
-          tone="warn"
-          text={`จัดไม่ลง ${plan.unplaced.length} กลุ่ม: ${namesPreview(plan.unplaced.map(id => partiesById.get(id)?.name ?? '?'), 15)} — ที่นั่งไม่พอหรือกลุ่มใหญ่กว่าโต๊ะ (จัดเองได้ภายหลัง)`}
-        />
-      )}
+      {notes.keptText && <DialogMessage tone="info" text={notes.keptText} />}
+      {notes.unplacedText && <DialogMessage tone="warn" text={notes.unplacedText} />}
     </div>
   )
 }
@@ -84,21 +110,24 @@ export default function AutoSeatDialog({
       // ทั้งหมด: ไม่ย้ายคนที่นั่งโต๊ะบ่าวสาว/โต๊ะพิเศษอยู่แล้ว (ยกเว้นเลือกให้ใช้โต๊ะพิเศษ)
       return special || !p.table_id || !headIds.has(p.table_id)
     })
-    const moving = new Set(todo.map(p => p.id))
-    const tables = toPlanTables(doc, tablesAll, parties, moving, event.kids_take_seat, 'code')
-    const pp = todo.map(p => toPlanParty(p, event.kids_take_seat, groupsById))
-    const needs = new Map(pp.map(p => [p.id, p.need]))
-    const plan = planAutoSeat({
-      parties: pp,
-      tables,
-      spare: intIn(spare, 0, 10, event.spare_seats),
-      stage: stagePoint(doc.items),
+    const needs = new Map(todo.map(p => [p.id, partyNeed(p, event.kids_take_seat)]))
+    // 12/12/2569: แขกที่มีโต๊ะแล้วแต่จัดใหม่ไม่ลง = คงโต๊ะเดิม (นับที่นั่งที่โต๊ะเดิม แล้ววางแผนใหม่)
+    const { plan, tables, kept } = planKeepingSeated(todo, (moving, list) => {
+      const tables = toPlanTables(doc, tablesAll, parties, moving, event.kids_take_seat, 'code')
+      const plan = planAutoSeat({
+        parties: list.map(p => toPlanParty(p, event.kids_take_seat, groupsById)),
+        tables,
+        spare: intIn(spare, 0, 10, event.spare_seats),
+        stage: stagePoint(doc.items),
+      })
+      return { plan, tables }
     })
-    return { plan, tables, todo, needs }
+    const codes = new Map(doc.items.filter(i => i.type === 'table').map(i => [i.id, tableCode(i) || '?']))
+    return { plan, tables, todo, needs, kept, codes }
   }, [event, parties, scope, special, spare, groupsById])
 
   if (!event || !computed) return null
-  const { plan, tables, todo, needs } = computed
+  const { plan, tables, todo, needs, kept, codes } = computed
   // ทั้งหมด: แขกที่จัดไม่ลงจะไม่ถูกย้าย (คงโต๊ะเดิม)
   const baseMoves: AssignMove[] = plan.moves.map(m => ({ party_id: m.party_id, table_id: m.table_id }))
   // fix-14: โต๊ะที่มีเลขที่นั่ง → เลือกเก้าอี้ติดกันให้ด้วย
@@ -154,7 +183,7 @@ export default function AutoSeatDialog({
       <p className="text-sm text-gray-700">
         แขก {todo.length} กลุ่ม · โต๊ะ {tables.length} ตัว — VIP ได้โต๊ะใกล้เวทีก่อน แล้วจัดตามฝ่าย กลุ่ม และขนาด โดยไม่แยกคนในกลุ่มเดียวกัน
       </p>
-      <PlanPreview plan={plan} tables={tables} partiesById={partiesById} needs={needs} />
+      <PlanPreview plan={plan} tables={tables} partiesById={partiesById} needs={needs} kept={kept} codeOf={id => codes.get(id) ?? '?'} />
     </DialogShell>
   )
 }

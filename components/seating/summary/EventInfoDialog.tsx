@@ -12,7 +12,7 @@ import TabBar, { tabPanelProps, type TabDef } from '@/components/wedding/setting
 import { ICON_SM } from '@/components/theme/icons'
 import { createClient } from '@/lib/supabase/client'
 import { formatThaiDayLong, isDayKey } from '@/lib/format'
-import { parseSeatBundle, parseSeatEvent, type SeatEvent, type SeatScheduleRow } from '@/lib/seating'
+import { httpsLower, parseSeatBundle, parseSeatEvent, type SeatEvent, type SeatScheduleRow } from '@/lib/seating'
 import { saveRecord, seatRpc } from '@/components/seating/rpc'
 import { useSeatEvent } from '@/components/seating/store/EventStore'
 import CoupleNamesField from '@/components/seating/events/CoupleNamesField'
@@ -54,6 +54,8 @@ export function formOf(e: SeatEvent): Form {
 }
 
 const nz = (v: string) => (v.trim() ? v.trim() : null)
+// 12/12/2569: "Https://" → "https://" (ฐานข้อมูลรับเฉพาะตัวเล็ก — httpsLower)
+const nzUrl = (v: string) => (v.trim() ? httpsLower(v) : null)
 
 function validate(f: Form): string | null {
   if (!f.name1.trim() || !f.name2.trim()) return 'กรุณาใส่ชื่อบ่าวสาวทั้ง 2 ช่อง'
@@ -78,7 +80,7 @@ function payloadOf(e: Pick<SeatEvent, 'id' | 'updated_at'>, f: Form): Record<str
     id: e.id, updated_at: e.updated_at,
     name1: f.name1.trim(), name2: f.name2.trim(), name1_en: nz(f.name1_en), name2_en: nz(f.name2_en),
     event_date: f.event_date, start_time: nz(f.start_time), venue_name: nz(f.venue_name), venue_address: nz(f.venue_address),
-    map_url: nz(f.map_url), note: nz(f.note),
+    map_url: nzUrl(f.map_url), note: nz(f.note),
     lookup_enabled: f.lookup_enabled, en_enabled: f.en_enabled, show_tablemates: f.show_tablemates,
     welcome_text: nz(f.welcome_text), welcome_text_en: nz(f.welcome_text_en), announcement: nz(f.announcement),
     announcement_en: nz(f.announcement_en), wifi_name: nz(f.wifi_name), wifi_pass: nz(f.wifi_pass),

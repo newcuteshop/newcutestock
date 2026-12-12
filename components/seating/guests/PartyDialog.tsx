@@ -7,6 +7,11 @@
 // - เปลี่ยนจาก "ไม่มา" (จำนวนที่ตอบ 0/0) เป็นสถานะอื่น → ล้างช่องจำนวนที่ตอบ (ว่าง = ตามที่เชิญ) ; "มา" แต่ 0/0 = เตือน + ปุ่มล้างช่อง
 // - เช็คอินแล้ว → บอกจำนวนที่มาจริง + แก้ผู้ใหญ่/เด็กในหน้านี้ไม่เปลี่ยนที่นั่ง (แก้จำนวนที่มาได้ที่แท็บจุดต้อนรับ)
 // - เพิ่มใหม่ได้ "บันทึกไว้แล้ว" จากการกดครั้งก่อนแต่ไม่ตรงกับฟอร์ม → เปลี่ยนเป็นโหมดแก้ไขแถวที่บันทึกไว้ + แจ้งให้กดบันทึกอีกครั้ง
+// 12/12/2569 (ผลตรวจรอบ 3):
+// - เลือกโต๊ะ: เซิร์ฟเวอร์ (fix-28) ตรวจที่นั่งของโต๊ะปลายทางอีกชั้น (ตัวเลขโต๊ะในเครื่องอาจเก่า 15–60 วินาที)
+//   ติ๊ก "จัดเกิน" = ส่ง force: true ; เซิร์ฟเวอร์บอกว่าเกิน (hint over_capacity) = อัปเดตตัวเลขโต๊ะ + ขึ้นช่องติ๊ก "จัดเกิน" ให้กดบันทึกอีกครั้ง
+//   ฐานข้อมูลยังไม่รัน fix-28 = force ไม่มีผล (บันทึกได้แบบเดิม)
+// - สร้างลิงก์ใหม่ระหว่างเปิดหน้าต่าง: เครื่องอื่นแก้แขกรายนี้ไปแล้ว = เปลี่ยนแค่ลิงก์ (กดบันทึกจะชนเวอร์ชัน) — เดิมทับที่เครื่องอื่นแก้เงียบๆ
 import { useMemo, useRef, useState } from 'react'
 import clsx from 'clsx'
 import { Copy, Link2, RefreshCw, UserPlus, UserRound } from 'lucide-react'
@@ -19,7 +24,7 @@ import {
   RSVP_LABEL, SIDE_LABEL, parseSeatParty, partyNeed, seatAbsUrl, seatBaseUrl, seatBaseUrlWarning, seatPartyPath,
   type SeatParty, type SeatRsvp, type SeatSide,
 } from '@/lib/seating'
-import { copyText, saveRecord, seatErrorText, seatRpc } from '@/components/seating/rpc'
+import { copyText, isSeatOverCapacity, saveRecord, seatErrorText, seatRpc } from '@/components/seating/rpc'
 import { useSeatEvent } from '@/components/seating/store/EventStore'
 import { fetchPartyChangedSince, intIn, textOrNull } from './guestRpc'
 import { SwitchRow, invitationText } from './partyBits'
@@ -98,6 +103,28 @@ export function savedMatchesForm(saved: SeatParty, f: Form): boolean {
   return f.rsvp === saved.rsvp && (f.table_id ?? null) === (saved.table_id ?? null)
 }
 
+/**
+ * 12/12/2569 สร้างลิงก์ใหม่ระหว่างเปิดหน้าต่าง: seat_rotate_party_token คืนแถวล่าสุด (updated_at ใหม่ + ที่เครื่องอื่นแก้ทั้งหมด)
+ * ช่องที่แก้ได้ในหน้านี้ตรงกับที่เปิดมา = ใช้แถวใหม่ (บันทึกต่อได้ตามปกติ)
+ * ต่างกัน (เครื่องอื่นแก้ระหว่างนั้น) = เปลี่ยนแค่ลิงก์ เก็บ updated_at เดิม → กดบันทึกจะชนเวอร์ชัน + ปุ่มโหลดข้อมูลล่าสุด
+ *   (เดิมใช้แถวใหม่ทั้งแถวแต่ฟอร์มยังเป็นค่าตอนเปิด → บันทึกส่งค่าเก่าทับที่เครื่องอื่นแก้ โดยไม่ชนเวอร์ชัน)
+ */
+export function rotatedBase(base: SeatParty, fresh: SeatParty): { base: SeatParty; changedElsewhere: boolean } {
+  const same = savedMatchesForm(fresh, formOf(base)) && !!base.needs_review === !!fresh.needs_review
+  if (same) return { base: fresh, changedElsewhere: false }
+  return { base: { ...base, token: fresh.token }, changedElsewhere: true }
+}
+
+/**
+ * 12/12/2569 ช่อง force ที่ส่งไปกับ seat_save_party (fix-28) — ส่งเฉพาะตอนส่ง table_id
+ * เพิ่มใหม่ลงโต๊ะ = ส่ง true/false เสมอ (เซิร์ฟเวอร์ตรวจที่นั่งเมื่อมีช่องนี้) ; ย้ายโต๊ะแขกเดิม = ส่งเฉพาะ true (ตรวจเสมออยู่แล้ว)
+ */
+export function forceArg(isNew: boolean, sentTable: unknown, confirmed: boolean): { force?: boolean } {
+  if (typeof sentTable !== 'string' || !sentTable) return {}
+  if (isNew) return { force: confirmed }
+  return confirmed ? { force: true } : {}
+}
+
 export default function PartyDialog({
   party, onClose, notify, locked,
 }: {
@@ -146,6 +173,11 @@ export default function PartyDialog({
     return { key: `${form.table_id}:${after}`, code: opt.code, seats: opt.fill.seats, need: after }
   }, [form, base, tableOptions, kts])
   const [overOk, setOverOk] = useState<string | null>(null)
+  // 12/12/2569: เซิร์ฟเวอร์ (fix-28) บอกว่าโต๊ะนี้ที่นั่งไม่พอ ทั้งที่ตัวเลขในเครื่องยังว่าง (เครื่องอื่นเพิ่งจัดคนลง) → ขึ้นช่องติ๊ก "จัดเกิน" ของโต๊ะนี้
+  const [srvOver, setSrvOver] = useState<{ table: string; text: string } | null>(null)
+  const srvOverShown = !over && srvOver && srvOver.table === form.table_id ? srvOver : null
+  const srvOverKey = srvOverShown ? `srv:${srvOverShown.table}` : null
+  const overConfirmed = over ? overOk === over.key : srvOverKey !== null && overOk === srvOverKey
 
   async function reloadLatest() {
     if (!base || !event) return
@@ -182,7 +214,7 @@ export default function PartyDialog({
       sent = { ...values }
       if (form.rsvp !== 'pending') sent.rsvp = form.rsvp
       if (form.table_id) sent.table_id = form.table_id
-      args = { event_id: event.id, client_id: clientId.current, ...sent }
+      args = { event_id: event.id, client_id: clientId.current, ...sent, ...forceArg(true, sent.table_id, overConfirmed) }
     } else {
       const old = valuesOf(formOf(base))
       sent = {}
@@ -191,7 +223,7 @@ export default function PartyDialog({
       if (form.table_id !== base.table_id) sent.table_id = form.table_id
       if (form.approve && base.needs_review) sent.needs_review = false
       if (Object.keys(sent).length === 0) { onClose(); return }
-      args = { id: base.id, updated_at: base.updated_at, ...sent }
+      args = { id: base.id, updated_at: base.updated_at, ...sent, ...forceArg(false, sent.table_id, overConfirmed) }
     }
     busyRef.current = true
     setBusy(true)
@@ -226,6 +258,14 @@ export default function PartyDialog({
         return
       }
       wasUnsure.current = false
+      // 12/12/2569: โต๊ะปลายทางที่นั่งไม่พอ (fix-28 — ตัวเลขในเครื่องเก่า) → อัปเดตตัวเลขโต๊ะ + ขึ้นช่องติ๊ก "จัดเกิน" (ยังไม่ได้บันทึก)
+      if (isSeatOverCapacity(out.message) && form.table_id) {
+        setSrvOver({ table: form.table_id, text: out.message })
+        setOverOk(null)
+        void store.sync()
+        setMsg({ tone: 'warn', text: out.message })
+        return
+      }
       if (out.conflict) setConflict(true)
       setMsg({ tone: 'err', text: out.gone ? 'แขกรายนี้ถูกลบไปแล้วจากเครื่องอื่น' : out.message })
     } finally {
@@ -349,6 +389,16 @@ export default function PartyDialog({
               </label>
             </div>
           )}
+          {srvOverShown && srvOverKey && (
+            <div className="alert-warn mt-2 flex-col items-stretch">
+              <p className="min-w-0 break-words">{srvOverShown.text}</p>
+              <label className="flex min-h-[44px] items-center gap-2 text-sm">
+                <input type="checkbox" className="h-5 w-5" checked={overOk === srvOverKey}
+                  onChange={e => setOverOk(e.target.checked ? srvOverKey : null)} />
+                จัดเกิน (เตรียมเก้าอี้เสริมไว้แล้ว)
+              </label>
+            </div>
+          )}
         </div>
       </section>
 
@@ -453,7 +503,16 @@ export default function PartyDialog({
       </section>
 
       {base && event && (
-        <PersonalLink party={base} locked={locked} onRotated={fresh => { setBase(fresh); store.applyParties([fresh]) }} settingsBase={seatBaseUrl(settings)} configured={settings?.public_base_url ?? null} />
+        <PersonalLink party={base} locked={locked} onRotated={fresh => {
+          store.applyParties([fresh])
+          // 12/12/2569: เครื่องอื่นแก้แขกรายนี้ระหว่างเปิดหน้าต่าง = เปลี่ยนแค่ลิงก์ (ไม่เอาแถวใหม่มาเป็นฐานของฟอร์มเดิม)
+          const r = rotatedBase(base, fresh)
+          setBase(r.base)
+          if (r.changedElsewhere) {
+            setConflict(true)
+            setMsg({ tone: 'warn', text: 'สร้างลิงก์ใหม่แล้ว — แต่เครื่องอื่นเพิ่งแก้แขกรายนี้ กด "โหลดข้อมูลล่าสุด" ก่อนแก้ต่อ (ถ้ากดบันทึกเลยจะไม่ทับของเครื่องอื่น)' })
+          }
+        }} settingsBase={seatBaseUrl(settings)} configured={settings?.public_base_url ?? null} />
       )}
     </DialogShell>
   )

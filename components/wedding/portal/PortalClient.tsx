@@ -14,8 +14,8 @@ import {
 import { ICON_SM, ICON_XS } from '@/components/theme/icons'
 import { baht, formatThaiDate, formatThaiDateTime, formatThaiDayLong } from '@/lib/format'
 import {
-  DELIVERABLE_STATUS_CHIP, INSTALLMENT_STATUS_CHIP, INSTALLMENT_STATUS_LABELS, WED_STATUS_CHIP, sessionTimeText,
-  termsLines, weddingStatusPath,
+  DELIVERABLE_STATUS_CHIP, INSTALLMENT_STATUS_CHIP, INSTALLMENT_STATUS_LABELS, WED_STATUS_CHIP, WED_STATUS_SHORT, amountDueNow, sessionTimeText,
+  termsLines, wedNoDeposit, weddingStatusPath,
   type WedBookingStatus, type WedPublicBooking, type WedPublicSession,
 } from '@/lib/wedding'
 import CopyButton from '@/components/book/CopyButton'
@@ -120,7 +120,12 @@ export default function PortalClient({ token, initial }: { token: string; initia
               <h1 id="wp-title" className="page-title break-words">{b.couple_names || '-'}</h1>
               <p className="text-sm text-gray-600">เลขที่งาน <span className="font-medium text-gray-900">{b.booking_no}</span></p>
             </div>
-            {b.status && <span className={clsx(WED_STATUS_CHIP[b.status], 'h-7 px-3 text-sm')}>{b.status_label}</span>}
+            {/* 12/12/2569 ล็อกคิวที่ได้รับมัดจำครบ/ไม่เก็บมัดจำ → "ล็อกคิว" (ป้ายเต็ม "ล็อกคิว รอมัดจำ" ขัดกับกล่องสถานะด้านล่าง) */}
+            {b.status && (
+              <span className={clsx(WED_STATUS_CHIP[b.status], 'h-7 px-3 text-sm')}>
+                {b.status === 'hold' && depositState(m).settled ? WED_STATUS_SHORT.hold : b.status_label}
+              </span>
+            )}
           </div>
 
           <dl className="grid grid-cols-2 gap-x-4 gap-y-3 text-sm">
@@ -212,6 +217,10 @@ export default function PortalClient({ token, initial }: { token: string; initia
               <p className="break-words text-base font-semibold text-gray-900">{b.package_name || 'แพ็กเกจกำหนดเอง'}</p>
               {b.package_hours !== null && b.package_hours > 0 && (
                 <p className="text-sm text-gray-600">ถ่ายทำ {b.package_hours} ชั่วโมง</p>
+              )}
+              {/* 12/12/2569 รายละเอียดแพ็กเกจ (ทีมงาน/คลิป/เวลาส่งงาน — ชุดเดียวกับที่พิมพ์ในเอกสาร) ; ฐานข้อมูลก่อน fix-30 ไม่ส่งมา = ไม่แสดง */}
+              {b.package_description && (
+                <p className="mt-1 whitespace-pre-line break-words text-sm text-gray-700">{b.package_description}</p>
               )}
               {b.addons.length > 0 && (
                 <p className="mt-1 break-words text-sm text-gray-700">
@@ -445,44 +454,99 @@ function Deliverables({ booking: b }: { booking: WedPublicBooking }) {
   return null
 }
 
+// 12/12/2569 สถานะมัดจำที่ใช้กับป้ายหัวหน้าและกล่องสถานะ
+//   - noDeposit = งานที่ตั้งราคาแล้ว (ยอดงาน > 0) และมัดจำ ฿0 — งานที่ยังไม่ได้เลือกแพ็กเกจ/ตั้งราคา (ยอด 0 → มัดจำ 0)
+//     ไม่นับว่า "ไม่ต้องมัดจำ" (ร้านยังไม่ได้กำหนดยอด) → ใช้ข้อความรอชำระมัดจำแบบเดิม
+//   - depositPaid = มีมัดจำที่ต้องจ่าย (> 0) และจ่ายครบแล้ว
+function depositState(m: WedPublicBooking['money']): { noDeposit: boolean; depositPaid: boolean; settled: boolean } {
+  const zeroDeposit = wedNoDeposit(m)
+  const noDeposit = zeroDeposit && m.grand_total > 0.005
+  const depositPaid = !zeroDeposit && m.deposit_met
+  return { noDeposit, depositPaid, settled: noDeposit || depositPaid }
+}
+
 // ข้อความอธิบายสถานะ + สิ่งที่คู่บ่าวสาวต้องทำต่อ
+// 12/12/2569 ดูยอดที่ชำระแล้วด้วย (แบบเดียวกับกล่องสถานะของร้าน — เดิมดูแค่สถานะงาน):
+//   - สอบถาม/ล็อกคิว ที่ได้รับมัดจำครบแล้ว → "ได้รับมัดจำแล้ว รอร้านยืนยันคิว" (ไม่ขอให้ชำระมัดจำซ้ำ) ; ไม่เก็บมัดจำ → ไม่พูดถึงมัดจำ
+//   - ล็อกคิวที่รับเงินแล้ว ระบบไม่ปล่อยคิวเมื่อหมดเวลา (wed_expire_holds) → ไม่แสดงเวลาล็อกที่ผ่านไปแล้ว
+//   - ยืนยันแล้ว แต่งวดถัดไป (เช่น มัดจำ) ครบกำหนดก่อนวันชำระยอดคงเหลือ → บอกงวดนั้นด้วย (ตรงกับกล่องชำระเงินด้านล่าง)
+//     แล้วบรรทัดยอดค้างเขียนว่า "ยอดค้างทั้งหมด … (รวมงวดข้างต้นแล้ว)" — ไม่ให้อ่านเป็นหนี้ 2 ก้อนบวกกัน
+//     (ตารางงวดด้านล่างใช้คำว่า "ยอดคงเหลือ" กับงวดสุดท้ายซึ่งยอดน้อยกว่า)
 function StatusMessage({ booking: b }: { booking: WedPublicBooking }) {
   const m = b.money
   const balanceDue = finalDueDate(b)
+  const { noDeposit, depositPaid } = depositState(m)
+  const gotMoney = m.paid > 0.005
+  // เวลาล็อกคิวยังไม่ผ่าน (ผ่านแล้วแต่ยังเป็นล็อกคิว = รับเงินไว้แล้ว ระบบไม่ปล่อยคิว)
+  const holdMs = b.hold_until ? Date.parse(b.hold_until) : NaN
+  const holdLive = Number.isFinite(holdMs) && holdMs > Date.now()
   switch (b.status) {
     case 'inquiry':
       return (
         <div className="alert-info">
           <Info {...ICON_SM} />
-          <p className="min-w-0">ร้านได้รับข้อมูลงานแล้ว — ยังไม่ได้ล็อกคิว ติดต่อร้านเพื่อยืนยันวันและชำระมัดจำ</p>
+          <p className="min-w-0">
+            {depositPaid ? 'ร้านได้รับมัดจำแล้ว — รอร้านยืนยันคิว'
+              : noDeposit ? 'ร้านได้รับข้อมูลงานแล้ว — ยังไม่ได้ยืนยันคิว ติดต่อร้านเพื่อยืนยันวัน'
+                : 'ร้านได้รับข้อมูลงานแล้ว — ยังไม่ได้ล็อกคิว ติดต่อร้านเพื่อยืนยันวันและชำระมัดจำ'}
+          </p>
         </div>
       )
     case 'hold':
+      if (depositPaid || noDeposit) {
+        return (
+          <div className="alert-info">
+            <CheckCircle2 {...ICON_SM} />
+            <div className="min-w-0 space-y-1">
+              <p className="font-semibold">{depositPaid ? 'ได้รับมัดจำแล้ว รอร้านยืนยันคิว' : 'ล็อกคิวไว้ให้แล้ว รอร้านยืนยันคิว'}</p>
+              {noDeposit && <p>งานนี้ไม่ต้องชำระมัดจำ</p>}
+              {!gotMoney && holdLive && b.hold_until && <p>ร้านล็อกคิวไว้ถึง {formatThaiDateTime(b.hold_until)} น.</p>}
+            </div>
+          </div>
+        )
+      }
       return (
         <div className="alert-warn">
           <Hourglass {...ICON_SM} />
           <div className="min-w-0 space-y-1">
             <p className="font-semibold">ล็อกคิวไว้ให้แล้ว รอชำระมัดจำ</p>
-            {m.deposit_due > 0 && <p>ชำระมัดจำ {baht(m.deposit_due)} เพื่อยืนยันคิวงาน</p>}
-            {b.hold_until && <p>ร้านล็อกคิวไว้ถึง {formatThaiDateTime(b.hold_until)} น.</p>}
+            {m.deposit_due > 0 && <p>ชำระมัดจำ{gotMoney ? 'ส่วนที่เหลือ' : ''} {baht(m.deposit_due)} เพื่อยืนยันคิวงาน</p>}
+            {holdLive && b.hold_until
+              ? <p>ร้านล็อกคิวไว้ถึง {formatThaiDateTime(b.hold_until)} น.</p>
+              : gotMoney && <p>ร้านยังล็อกคิวไว้ให้ (ได้รับเงินแล้ว {baht(m.paid)})</p>}
           </div>
         </div>
       )
-    case 'confirmed':
+    case 'confirmed': {
+      // งวดถัดไปที่ครบกำหนดก่อนวันชำระยอดคงเหลือ (เช่น ยืนยันก่อนได้มัดจำ / แบ่งหลายงวด)
+      const nd = b.next_due
+      const ndAmount = amountDueNow(b)
+      const showNext = !!nd && !!nd.due_date && ndAmount > 0.005 && nd.due_date !== balanceDue
       return (
         <div className="alert-ok">
           <CheckCircle2 {...ICON_SM} />
           <div className="min-w-0 space-y-1">
             <p className="font-semibold">ยืนยันคิวงานเรียบร้อย</p>
-            {m.due > 0.005 && (
+            {showNext && nd && nd.due_date && (
+              <p className={nd.overdue ? 'font-semibold text-red-700' : undefined}>
+                {nd.label || 'งวดถัดไป'} {baht(ndAmount)} {nd.overdue ? 'เลยกำหนดชำระตั้งแต่' : 'ชำระภายใน'} {formatThaiDate(nd.due_date)}
+              </p>
+            )}
+            {m.due > 0.005 && (showNext && nd ? (
+              <p>
+                ยอดค้างทั้งหมด {baht(m.due)} (รวม{nd.label || 'งวดถัดไป'}ข้างต้นแล้ว)
+                {balanceDue ? ` ชำระครบภายใน ${formatThaiDate(balanceDue)}` : ''}
+              </p>
+            ) : (
               <p>
                 ยอดคงเหลือ {baht(m.due)}
                 {balanceDue ? ` ชำระภายใน ${formatThaiDate(balanceDue)}` : ''}
               </p>
-            )}
+            ))}
           </div>
         </div>
       )
+    }
     case 'in_production':
       return (
         <div className="alert-info">

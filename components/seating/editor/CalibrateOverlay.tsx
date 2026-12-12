@@ -1,11 +1,13 @@
 'use client'
 // ===== ตัวแก้ผัง: เทียบสเกลรูปพื้นหลัง 2 จุด — แถบบอกขั้นตอนบนผัง + ช่องกรอกระยะจริง =====
 // แตะจุด A → แตะจุด B → กรอกระยะจริง (เมตร) → ย่อ/ขยายรูปโดยจุด A อยู่กับที่ (ย้อนกลับได้)
+// 12/12/2569 (ผลตรวจรอบ 3): ผลที่เกินขอบเขตของฐานข้อมูล (กว้าง/สูง ≤ 2000 ม. ตำแหน่ง ±1000 ม. — BG_LIMITS) = ไม่ปรับ บอกให้ตรวจระยะ
+//   เดิมปรับให้เลย แล้วบันทึกอัตโนมัติถูกปฏิเสธทุกครั้ง (กรอกเป็นเซนติเมตร เช่น 800 แทน 8)
 import { useState } from 'react'
 import { Ruler, X } from 'lucide-react'
 import DialogShell, { DialogMessage } from '@/components/rental/booking/DialogShell'
 import { ICON, ICON_SM } from '@/components/theme/icons'
-import type { LayoutBg } from '@/lib/seating'
+import { bgLimitErrors, type LayoutBg } from '@/lib/seating'
 import type { Pt } from '@/lib/seatingGeo'
 import { r3 } from './ops'
 import { UnitBox, UnitSr, unitInputClass } from './fields'
@@ -19,12 +21,22 @@ export function calibrateBg(bg: LayoutBg, a: Pt, b: Pt, realM: number): LayoutBg
   return { ...bg, x: r3(a.x - (a.x - bg.x) * k), y: r3(a.y - (a.y - bg.y) * k), w: r3(bg.w * k), h: r3(bg.h * k) }
 }
 
+export const CALIBRATE_TOO_BIG = 'ระยะที่กรอกทำให้รูปใหญ่เกินไป (กรอกเป็นเมตร ไม่ใช่เซนติเมตร) — ตรวจระยะอีกครั้ง'
+
+/** 12/12/2569 ผลเทียบสเกลที่บันทึกได้ (อยู่ในขอบเขตของฐานข้อมูล) — เกินขอบเขต/คำนวณไม่ได้ = null */
+export function calibrateBgSafe(bg: LayoutBg, a: Pt, b: Pt, realM: number): LayoutBg | null {
+  const r = calibrateBg(bg, a, b, realM)
+  return r && bgLimitErrors(r).length === 0 ? r : null
+}
+
 export default function CalibrateOverlay({
-  state, onCancel, onApply,
+  state, onCancel, onApply, bg = null,
 }: {
   state: CalibrateState
   onCancel: () => void
   onApply: (realM: number) => void
+  /** รูปพื้นหลังตอนนี้ — ใช้ตรวจผลก่อนปรับ (12/12/2569) */
+  bg?: LayoutBg | null
 }) {
   const [dist, setDist] = useState('')
   const [err, setErr] = useState('')
@@ -54,6 +66,8 @@ export default function CalibrateOverlay({
                 <button type="button" className="btn-primary" onClick={() => {
                   const n = Number(dist.replace(',', '.'))
                   if (!(n > 0) || n > 1000) { setErr('กรอกระยะเป็นเมตร มากกว่า 0'); return }
+                  // 12/12/2569: ผลเกินขอบเขตของฐานข้อมูล = ไม่ปรับ (เดิมปรับแล้วบันทึกไม่ได้)
+                  if (bg && state.a && state.b && !calibrateBgSafe(bg, state.a, state.b, n)) { setErr(CALIBRATE_TOO_BIG); return }
                   onApply(n)
                 }}>ปรับขนาดรูป</button>
               </div>

@@ -9,6 +9,8 @@
 //   แขกที่เคยตอบ "ไม่มา" ทางลิงก์ = จำนวนที่ตอบ 0/0 → ยังนับ 0 ที่นั่ง : บอกก่อนกด
 //   (11/12/2569 รอบ 2) หลังตั้ง "มา" สำเร็จ → อ่านแถวล่าสุด (seat_event_changes) แล้วล้างจำนวนที่ตอบทีละราย (seat_save_party {id, updated_at, rsvp_adults: null, rsvp_kids: null})
 //   เฉพาะรายการที่ยังเป็น "มา" + 0/0 + ยังไม่เช็คอิน ; จำนวนที่ตอบจริง (มากกว่า 0) ไม่แตะ ; ล้างไม่สำเร็จ = แจ้งชื่อค้างไว้ (แก้ในหน้าแก้ไขแขกทีละราย)
+// 12/12/2569 (ผลตรวจรอบ 3): ฐานข้อมูลรัน supabase-fix-28 แล้ว = seat_bulk_update_parties ล้าง 0/0 ให้เองในคำสั่งเดียวกัน
+//   → แถวที่อ่านกลับมาจำนวนที่ตอบว่างแล้ว นับว่าเปลี่ยนแล้ว (ไม่ส่ง seat_save_party ซ้ำ) ; ยังไม่รัน = ล้างทีละรายแบบเดิม
 import { useMemo, useRef, useState } from 'react'
 import clsx from 'clsx'
 import { CheckCheck, ChevronDown, Flag, FolderInput, MoreHorizontal, MoveRight, Star, Tags, Trash2, Users, X } from 'lucide-react'
@@ -50,6 +52,12 @@ export function resetSince(serverNow: string | null, zero: readonly { updated_at
 
 export type ZeroReset = { fixed: SeatParty[]; left: { name: string }[] }
 
+/** 12/12/2569 จำนวนที่ตอบว่างทั้งคู่ (= ตามที่เชิญ) + ยังไม่เช็คอิน */
+function serverCleared(p: Pick<SeatParty, 'rsvp_adults' | 'rsvp_kids' | 'arrived_adults' | 'arrived_kids'>): boolean {
+  const none = (v: number | null | undefined) => v === null || v === undefined
+  return none(p.rsvp_adults) && none(p.rsvp_kids) && none(p.arrived_adults) && none(p.arrived_kids)
+}
+
 /** 11/12/2569 หลังตั้ง "มา" สำเร็จ: ล้างจำนวนที่ตอบ 0/0 → null (= ตามที่เชิญ) ทีละราย ด้วย seat_save_party เดิม (ไม่มี RPC ใหม่ / ไม่แก้ฐานข้อมูล)
  *  - อ่านแถวล่าสุดครั้งเดียว (seat_event_changes ตั้งแต่ since) เพื่อได้ updated_at หลัง bulk
  *  - ล้างเฉพาะแถวที่ยังเป็น "มา" + 0/0 + ยังไม่เช็คอิน (เครื่องอื่นแก้ไปแล้ว/เช็คอินแล้ว = ไม่แตะ)
@@ -68,6 +76,8 @@ export async function resetZeroCounts(
   for (const z of zero) {
     const f = byId.get(z.id)
     if (!f) { out.left.push(z); continue }
+    // 12/12/2569: เซิร์ฟเวอร์ (fix-28) ล้างให้แล้ว — "มา" + จำนวนที่ตอบว่าง + ยังไม่เช็คอิน
+    if (f.rsvp === 'yes' && serverCleared(f)) { out.fixed.push(f); continue }
     if (f.rsvp !== 'yes' || zeroAnswerParties([f]).length === 0) continue
     const r = await call('seat_save_party', { p: { id: f.id, updated_at: f.updated_at, rsvp_adults: null, rsvp_kids: null } })
     const row = r.ok ? parseSeatParty(r.data) : null

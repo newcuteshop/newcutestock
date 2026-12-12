@@ -131,6 +131,17 @@ export function signedAmount(p: Pick<RentalPayment, 'kind' | 'amount'>): number 
   return paymentDirection(p.kind) === 'out' ? -p.amount : p.amount
 }
 
+/**
+ * สลิปที่อนุมัติทีหลัง (เวลาเงินเข้า ≠ เวลาที่ลูกค้าแจ้ง เกิน 1 นาที) → แสดงเวลาแจ้งเดิมกำกับ
+ * 12/12/2569 ย้ายมาจากหน้าการเงิน ให้ใบสรุปประจำวัน (80 มม.) ใช้กติกาเดียวกัน
+ */
+export function slipApprovedLater(p: Pick<RentalPayment, 'slip_path' | 'status' | 'created_at' | 'confirmed_at'>): boolean {
+  if (!p.slip_path || p.status !== 'confirmed' || !p.confirmed_at) return false
+  const a = Date.parse(p.confirmed_at)
+  const b = Date.parse(p.created_at)
+  return Number.isFinite(a) && Number.isFinite(b) && Math.abs(a - b) > 60000
+}
+
 export interface MethodTotal {
   in: number
   out: number

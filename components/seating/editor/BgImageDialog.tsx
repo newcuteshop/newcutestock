@@ -2,12 +2,14 @@
 // ===== ตัวแก้ผัง: รูปพื้นหลัง (แปลนจริงของสถานที่) — อัปโหลด, ความจาง, ตำแหน่ง/ขนาด, ล็อก, เอาออก, เทียบสเกล 2 จุด =====
 // อัปโหลดเข้าถัง seating-public เป็น 'bg/<uuid>.<ext>' (พนักงานอัปโหลดได้) — รูปเก่าไม่ลบ (ผังที่คัดลอกไปอาจยังใช้รูปเดิม)
 // รูปพื้นหลังไม่ถูกส่งให้แขกเด็ดขาด (seat_pub_event ไม่ส่ง bg)
+// 12/12/2569 (ผลตรวจรอบ 3): ช่องความกว้างจำกัดไม่ให้ความสูง (= กว้าง ÷ สัดส่วนรูป) เกิน 2000 ม. (ขอบเขตของฐานข้อมูล — BG_LIMITS)
+//   เดิมรูปแนวตั้งใส่กว้าง 1000 ได้ → สูง 2500 → บันทึกอัตโนมัติถูกปฏิเสธทุกครั้ง
 import { useMemo, useRef, useState } from 'react'
 import { ImageIcon, Loader2, Maximize, Ruler, Trash2, Upload } from 'lucide-react'
 import DialogShell, { DialogMessage } from '@/components/rental/booking/DialogShell'
 import { ICON, ICON_SM } from '@/components/theme/icons'
 import { createClient } from '@/lib/supabase/client'
-import type { LayoutBg, LayoutDoc } from '@/lib/seating'
+import { BG_LIMITS, type LayoutBg, type LayoutDoc } from '@/lib/seating'
 import { prepareSeatImage, SEAT_BG_MAX_EDGE, uploadSeatPublic } from '@/components/seating/storage'
 import { r3, setBg } from './ops'
 import { NumField, SwitchRow } from './fields'
@@ -18,6 +20,12 @@ function fitRoom(doc: LayoutDoc, ratio: number): Pick<LayoutBg, 'x' | 'y' | 'w' 
   let h = rw / ratio
   if (h > rd) { h = rd; w = rd * ratio }
   return { x: 0, y: 0, w: r3(w), h: r3(h) }
+}
+
+/** 12/12/2569 ความกว้างสูงสุดที่ใส่ได้: ≤ 1000 ม. และความสูง (กว้าง ÷ สัดส่วน) ไม่เกิน BG_LIMITS.sizeMax */
+export function bgMaxWidth(ratio: number): number {
+  if (!(ratio > 0) || !Number.isFinite(ratio)) return 1000
+  return Math.max(0.5, Math.min(1000, Math.floor(BG_LIMITS.sizeMax * ratio)))
 }
 
 export default function BgImageDialog({
@@ -36,6 +44,7 @@ export default function BgImageDialog({
   const bg = doc.bg
   const [opacity, setOpacity] = useState(bg?.opacity ?? 0.5)
   const ratio = bg && bg.h > 0 ? bg.w / bg.h : 1
+  const maxW = bgMaxWidth(ratio)
 
   async function onFile(f: File | undefined) {
     if (!f || busyRef.current) return
@@ -97,7 +106,7 @@ export default function BgImageDialog({
             <div className="grid grid-cols-3 gap-3">
               <NumField label="X" unit="m" value={bg.x} min={-100} max={400} onCommit={n => n !== null && patch({ x: n })} />
               <NumField label="Y" unit="m" value={bg.y} min={-100} max={400} onCommit={n => n !== null && patch({ y: n })} />
-              <NumField label="กว้าง" unit="m" value={bg.w} min={0.5} max={1000} onCommit={n => n !== null && patch({ w: n, h: r3(n / ratio) })} />
+              <NumField label="กว้าง" unit="m" value={bg.w} min={0.5} max={maxW} onCommit={n => n !== null && n <= maxW && patch({ w: n, h: r3(n / ratio) })} />
             </div>
             <div className="grid grid-cols-2 gap-2">
               <button type="button" className="btn-secondary" onClick={() => patch(fitRoom(doc, ratio))}>

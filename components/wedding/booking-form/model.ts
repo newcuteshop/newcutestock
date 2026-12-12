@@ -8,6 +8,7 @@ import { addDaysToKey, isDayKey } from '@/lib/format'
 import {
   MAX_PACKAGE_DELIVERABLES, MAX_RUN_SHEET_ROWS, MAX_SOURCE_DETAIL, MAX_WED_MONEY, MAX_WED_SESSIONS, WED_CREW_ROLES,
   WED_PAYMENT_METHODS, WED_SESSION_STATUSES, WED_SESSION_TYPES, WED_SOURCES, normTime, phoneDigits, safeHttpUrl,
+  wedDueDateProblem,
   type WedBooking, type WedCrew, type WedCrewRole, type WedCustomer, type WedDeliverablePlanItem, type WedPackage,
   type WedPaymentMethod, type WedQuote, type WedSessionStatus, type WedSessionType, type WedSource,
 } from '@/lib/wedding'
@@ -913,6 +914,8 @@ export interface CoreCtx extends SessionsCheckCtx {
   planOpen: boolean
   /** แก้ไข: แพ็กเกจเดิมของงาน (เลือกตัวเดิม = ไม่ส่งรายละเอียดแพ็กเกจซ้ำ ถ้าไม่ได้ปรับเอง) */
   originalPackageId?: string | null
+  /** 12/12/2569 แก้ไข: วันชำระยอดคงเหลือที่กำหนดเองไว้เดิม (ไม่เปลี่ยน = ไม่ตรวจช่วงปี) */
+  originalBalanceDueOverride?: string | null
 }
 
 /**
@@ -1026,6 +1029,11 @@ export function checkCore(d: WedDraft, ctx: CoreCtx): CoreCheck {
   const dep = checkMoney(d.depositOverride, 'มัดจำ')
   if (dep.problem) money.depositOverride = dep.problem
   if (d.balanceDueOverride.trim() && !isDayKey(d.balanceDueOverride)) money.balanceDueOverride = 'วันที่ไม่ถูกต้อง'
+  else if (isDayKey(d.balanceDueOverride) && d.balanceDueOverride !== (ctx.originalBalanceDueOverride ?? '')) {
+    // 12/12/2569 ลูกค้าเห็นวันนี้ในหน้าติดตามงาน/เอกสาร → กันพิมพ์ปี พ.ศ. (ช่วงเดียวกับวันครบกำหนดงวด) ; วันเดิมไม่ตรวจ
+    const p = wedDueDateProblem(d.balanceDueOverride, ctx.today)
+    if (p) money.balanceDueOverride = `วันชำระยอดคงเหลือ${p}`
+  }
   add('money', money.travelFee ?? money.discount ?? money.discountNote ?? money.depositOverride ?? money.balanceDueOverride)
   if (money.travelFee || money.discount || money.depositOverride || money.balanceDueOverride) quotable = false
 

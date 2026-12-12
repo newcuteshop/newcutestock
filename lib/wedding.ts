@@ -1616,6 +1616,23 @@ export function wedNoDeposit(m: Pick<WedMoney, 'deposit_required'>): boolean {
   return m.deposit_required <= 0.005
 }
 
+/**
+ * 12/12/2569 วันครบกำหนดงวดชำระ / กำหนดส่งงาน (ลูกค้าเห็นในหน้าติดตามงานและเอกสาร): ย้อนหลังไม่เกิน 2 ปี ล่วงหน้าไม่เกิน 4 ปี
+ * กันพิมพ์ปี พ.ศ. ลงช่องวันที่ (เช่น 2569 → ลูกค้าเห็น "ชำระภายใน 11/12/3112" และงวดไม่มีวันเลยกำหนด) — ตรงกับ supabase-fix-30
+ * (คิวงานล่วงหน้าได้ 3 ปี + ส่งงานหลังวันงานได้ถึง 1 ปี → กำหนดส่ง/งวดหลังวันงานยังอยู่ในช่วง)
+ */
+export const WED_DUE_BACK_DAYS = 730
+export const WED_DUE_AHEAD_DAYS = 1500
+
+/** ข้อความปัญหาของวันครบกำหนด (ผ่าน = null) — ผู้เรียกข้ามวันที่เดิมที่บันทึกไว้แล้ว (ฐานข้อมูลก็ข้ามแบบเดียวกัน) */
+export function wedDueDateProblem(day: string, today: string): string | null {
+  if (!isDayKey(day) || !isDayKey(today)) return null
+  const yearHint = `ใช้ปี ค.ศ. เช่น ${today.slice(0, 4)} ไม่ใช่ พ.ศ. ${Number(today.slice(0, 4)) + 543}`
+  if (day < addDaysToKey(today, -WED_DUE_BACK_DAYS)) return `ย้อนหลังได้ไม่เกิน 2 ปี — ตรวจปีที่กรอก (${yearHint})`
+  if (day > addDaysToKey(today, WED_DUE_AHEAD_DAYS)) return `ล่วงหน้าได้ไม่เกิน 4 ปี — ตรวจปีที่กรอก (${yearHint})`
+  return null
+}
+
 /** งวดมาตรฐาน (ตัวอย่างก่อนบันทึก / ข้อความในหน้าจอ) — กติกาเดียวกับ wed_default_plan */
 export interface WedPlanPreviewRow {
   label: string
@@ -2423,8 +2440,27 @@ export function parseDeliverableBoardItem(raw: unknown): WedDeliverableBoardItem
 export function parseDeliverablesBoard(raw: unknown): WedDeliverableBoardItem[] {
   const top = asObjLoose(raw)
   const src = top ? pick(top, 'items', 'deliverables') : raw
-  return list(src, parseDeliverableBoardItem).sort((a, b) =>
-    (a.due_date ?? '9999-99-99').localeCompare(b.due_date ?? '9999-99-99') || a.sort_order - b.sort_order)
+  return list(src, parseDeliverableBoardItem).sort(compareBoardItems)
+}
+
+/**
+ * ลำดับบนกระดานงานตัดต่อ (ตรงกับ wed_deliverables_board ของ supabase-fix-30):
+ *   ยังไม่ส่ง = กำหนดส่งใกล้สุดก่อน (ไม่มีกำหนดอยู่ท้าย) ; ส่งแล้ว = ส่งล่าสุดก่อน (12/12/2569 — เดิมกำหนดส่งเก่าสุดก่อน
+ *   งานที่เพิ่งส่งเมื่อวานจึงถูกดันไปท้ายคอลัมน์ "ส่งแล้ว") ; ยังไม่ส่งอยู่ก่อนส่งแล้วเสมอ
+ */
+export function compareBoardItems(
+  a: Pick<WedDeliverableBoardItem, 'status' | 'due_date' | 'delivered_at' | 'booking_no' | 'sort_order'>,
+  b: Pick<WedDeliverableBoardItem, 'status' | 'due_date' | 'delivered_at' | 'booking_no' | 'sort_order'>,
+): number {
+  const da = a.status === 'delivered'
+  const db = b.status === 'delivered'
+  if (da !== db) return da ? 1 : -1
+  const tail = a.booking_no.localeCompare(b.booking_no) || a.sort_order - b.sort_order
+  if (!da) return (a.due_date ?? '9999-99-99').localeCompare(b.due_date ?? '9999-99-99') || tail
+  const ta = a.delivered_at ? Date.parse(a.delivered_at) : NaN
+  const tb = b.delivered_at ? Date.parse(b.delivered_at) : NaN
+  const byTime = Number.isFinite(ta) && Number.isFinite(tb) ? tb - ta : Number.isFinite(ta) ? -1 : Number.isFinite(tb) ? 1 : 0
+  return byTime || (b.due_date ?? '').localeCompare(a.due_date ?? '') || tail
 }
 
 // ---------------------------------------------------------------------------
@@ -3124,6 +3160,8 @@ export interface WedPublicBooking {
   sessions: WedPublicSession[]
   package_name: string | null
   package_hours: number | null
+  /** 12/12/2569 รายละเอียดแพ็กเกจ (หลายบรรทัด — ชุดเดียวกับในเอกสาร) ; ฐานข้อมูลก่อน supabase-fix-30 ไม่ส่งมา = null */
+  package_description: string | null
   addons: { name: string; qty: number; unit: string | null }[]
   deliverables: WedPublicDeliverable[]
   /** แผนชิ้นงานจากแพ็กเกจ (มีเฉพาะตอนยังไม่ได้สร้างรายการส่งงาน) */
@@ -3156,7 +3194,8 @@ const EMPTY_PUBLIC_SHOP: WedPublicShop = {
 function emptyPublicBooking(state: WedPublicBooking['state'], message: string | null): WedPublicBooking {
   return {
     state, message, shop: { ...EMPTY_PUBLIC_SHOP }, booking_no: '', status: null, status_label: '', couple_names: '',
-    customer_name_masked: '', phone_masked: '', sessions: [], package_name: null, package_hours: null, addons: [],
+    customer_name_masked: '', phone_masked: '', sessions: [], package_name: null, package_hours: null,
+    package_description: null, addons: [],
     deliverables: [], deliverables_plan: [],
     money: { grand_total: 0, paid: 0, due: 0, deposit_required: 0, deposit_met: false, deposit_due: 0, balance_due_date: null },
     installments: [], next_due: null, payment_info: { promptpay_id: null, promptpay_name: null, bank_accounts: [] },
@@ -3226,6 +3265,8 @@ export function parseWedPublicBooking(raw: unknown): WedPublicBooking {
       }).sort((a, b) => `${a.date ?? '9999'} ${a.start_time ?? '99'}`.localeCompare(`${b.date ?? '9999'} ${b.start_time ?? '99'}`)),
       package_name: textOrNull(o.package_name),
       package_hours: has(o, 'package_hours') ? Math.max(0, Math.round(num(o.package_hours) * 10) / 10) : null,
+      // 12/12/2569 fix-30: รายละเอียดแพ็กเกจ (ตัดบรรทัดว่างหัว/ท้าย)
+      package_description: textOrNull(o.package_description)?.trim() || null,
       addons: list(o.addons, r => {
         const a = asObjLoose(r)
         if (!a) return null

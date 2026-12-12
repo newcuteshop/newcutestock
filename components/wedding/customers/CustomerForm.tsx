@@ -4,23 +4,33 @@
 //   ไม่รู้ผล → ตรวจในฐานข้อมูลก่อนว่ามีลูกค้ารหัสคำขอนี้แล้วหรือยัง (มีแล้ว = บันทึกสำเร็จ) แล้วจึงให้กดซ้ำ
 // - แก้ไข: ส่ง updated_at ไปกันเขียนทับข้อมูลที่เครื่องอื่นเพิ่งแก้ ; ไม่รู้ผล → โหลดลูกค้าใหม่มาเทียบก่อน
 // - เบอร์ซ้ำไม่ห้าม (พ่อแม่/ญาติติดต่อแทนได้หลายงาน) แต่เตือนให้เห็นว่ามีในระบบแล้ว
-import { useId, useMemo, useRef, useState, type FormEvent } from 'react'
+//   12/12/2569 เทียบทั้งเบอร์หลักและเบอร์สำรอง (ของที่กรอก × ของลูกค้าในระบบ) — กติกาเดียวกับฟอร์มงาน (customersByPhone)
+//   คำเตือนขึ้นใต้ช่องที่ซ้ำจริง (เบอร์หลัก / เบอร์สำรอง) และผูก aria-describedby กับช่องนั้น
+// - 12/12/2569 เพิ่มใหม่บันทึกสำเร็จ → ล็อกฟอร์มไว้จนเปลี่ยนหน้า (ไม่ล้างรหัสคำขอ) — กดซ้ำระหว่างรอเปิดหน้าลูกค้าไม่สร้างลูกค้าซ้ำ
+// - 12/12/2569 ได้ลูกค้าที่บันทึกไว้จากการกดครั้งก่อนคืนมา แต่ค่าบนจอถูกแก้หลังจากนั้น (เช่น แก้เบอร์หลังเน็ตหลุด)
+//   → ไม่ไปหน้าลูกค้าเงียบๆ ด้วยค่าเก่า: ฟอร์มเปลี่ยนเป็นแก้ไขลูกค้าคนนั้น (ค่าบนจอคงไว้) แล้วบอกให้กดบันทึกอีกครั้ง
+import { useId, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import Link from 'next/link'
 import { AlertTriangle, CheckCircle2, Info, Loader2, RefreshCw, Save, X, XCircle } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { ICON_SM, ICON_XS } from '@/components/theme/icons'
 import { newUuid } from '@/lib/products'
-import { WED_SOURCES, WED_SOURCE_LABELS, parseWedCustomer, phoneDigits, type WedCustomer } from '@/lib/wedding'
+import { WED_SOURCES, WED_SOURCE_LABELS, parseWedCustomer, type WedCustomer } from '@/lib/wedding'
 import { WRITE_TIMEOUT_MS, rpcWithTimeout, serverAnswered, wedCustomerHref, wedErrorText } from '@/components/wedding/money/wedRpc'
+import { customersByPhone } from '@/components/wedding/booking-form/search'
 import {
-  LIMITS, buildPayload, emptyFields, fieldsFromCustomer, matchesPayload, validateFields,
-  type CustomerFieldKey, type CustomerFields,
+  ALREADY_DIFFERENT_MSG, LIMITS, NO_DUP_HITS, buildPayload, dupHitsByField, dupPhoneChecks, emptyFields, fieldsFromCustomer,
+  matchesPayload, validateFields,
+  type CustomerFieldKey, type CustomerFields, type DupHitsByField, type DupPhoneField,
 } from './customerModel'
 
 const UNSURE_MSG = 'ไม่แน่ใจว่าบันทึกแล้วหรือยัง (เน็ตหลุด/เซิร์ฟเวอร์ตอบช้า) — กดบันทึกอีกครั้งได้ ระบบจะไม่สร้างซ้ำ'
 const CONFLICT_RE = /ถูกแก้ไขจากเครื่องอื่น/
-
-interface DupHit { id: string; name: string }
+// 12/12/2569 คำเตือนเบอร์ซ้ำแยกตามช่อง (ขึ้นใต้ช่องที่ซ้ำจริง)
+const DUP_LEAD: Record<DupPhoneField, string> = {
+  phone: 'เบอร์นี้มีในระบบแล้ว',
+  phone2: 'เบอร์สำรองนี้มีในระบบแล้ว',
+}
 
 export default function CustomerForm({
   mode,
@@ -43,42 +53,82 @@ export default function CustomerForm({
   const [error, setError] = useState('')
   const [conflict, setConflict] = useState(false)
   const [info, setInfo] = useState('')
-  const [dups, setDups] = useState<DupHit[]>([])
+  const [warn, setWarn] = useState('')
+  // 12/12/2569 แยกตามช่อง (เดิมรวมเป็นรายการเดียวใต้เบอร์หลัก — ซ้ำที่เบอร์สำรองก็ขึ้นว่าเบอร์หลักซ้ำ)
+  const [dups, setDups] = useState<DupHitsByField>(NO_DUP_HITS)
+  // 12/12/2569 เพิ่มใหม่: ลูกค้าที่ถูกบันทึกไว้แล้วจากการกดครั้งก่อน (ค่าไม่ตรงกับบนจอ) → บันทึกครั้งถัดไป = แก้ไขลูกค้าคนนี้
+  const [adopted, setAdopted] = useState<WedCustomer | null>(null)
+  // 12/12/2569 เพิ่มใหม่บันทึกสำเร็จแล้ว (รอเปิดหน้าลูกค้า) → ล็อกฟอร์ม
+  const [done, setDone] = useState<WedCustomer | null>(null)
   const busyRef = useRef(false)
+  const doneRef = useRef(false)
+  const adoptedRef = useRef<WedCustomer | null>(null)
   const clientIdRef = useRef('')
   const dupReqRef = useRef(0)
+  // ค่าบนจอล่าสุด (ผลตรวจเบอร์ซ้ำที่มาช้า เทียบกับค่านี้)
+  const fRef = useRef(f)
+  fRef.current = f
 
   const errors = validateFields(f)
   const shownErrors = tried ? errors : {}
+  // ลูกค้าที่กำลังแก้: แก้ไข = ลูกค้าที่เปิดมา · เพิ่มใหม่ที่ได้ลูกค้าจากการกดครั้งก่อน = ลูกค้าคนนั้น
+  const target = mode === 'edit' ? initial : adopted
 
   // เปลี่ยนค่า → ล้างข้อความผลการบันทึกเดิม
   function set<K extends CustomerFieldKey>(key: K, value: CustomerFields[K]) {
-    if (busyRef.current) return
+    if (busyRef.current || doneRef.current) return
     setF(prev => ({ ...prev, [key]: value }))
     setInfo('')
     if (!conflict) setError('')
   }
 
-  // ตรวจเบอร์ซ้ำ (เตือนเท่านั้น) — หลังออกจากช่องเบอร์
+  // ตรวจเบอร์ซ้ำ (เตือนเท่านั้น) — หลังออกจากช่องเบอร์หลัก/เบอร์สำรอง
+  //   12/12/2569 เทียบทั้งเบอร์หลักและเบอร์สำรองของลูกค้าในระบบ (customersByPhone) กับทั้ง 2 เบอร์ที่กรอก
+  //   ผลแยกตามช่องที่กรอก → คำเตือนขึ้นใต้ช่องที่ซ้ำจริง
   async function checkDuplicatePhone() {
-    const d = phoneDigits(f.phone)
+    const checks = dupPhoneChecks(f, mode === 'edit' ? initial : null)
     const req = ++dupReqRef.current
-    if (d.length < 9 || d.length > 15 || (mode === 'edit' && initial && phoneDigits(initial.phone) === d)) {
-      setDups([])
+    if (checks.length === 0) {
+      setDups(NO_DUP_HITS)
       return
     }
     try {
-      const { data, error: e } = await supabase.from('wed_customers').select('id, name').eq('phone', d).limit(5)
-      if (req !== dupReqRef.current || e) return
-      const hits: DupHit[] = []
-      for (const r of (Array.isArray(data) ? data : []) as { id?: unknown; name?: unknown }[]) {
-        const id = typeof r.id === 'string' ? r.id : ''
-        if (id && id !== initial?.id) hits.push({ id, name: typeof r.name === 'string' ? r.name : '' })
-      }
-      setDups(hits)
+      const lists = await Promise.all(checks.map(c => customersByPhone(supabase, c.digits, 5)))
+      if (req !== dupReqRef.current) return
+      // ช่องที่ถูกแก้ระหว่างรอผล → ไม่เตือนจากค่าเก่า (อีกช่องยังเตือนได้)
+      setDups(dupHitsByField(checks, lists, [initial?.id, adoptedRef.current?.id], fRef.current))
     } catch {
       // ตรวจไม่ได้ (เน็ตหลุด) — ไม่เป็นไร แค่ไม่เตือน
     }
+  }
+
+  // แก้เบอร์ในช่องไหน → ล้างคำเตือนของช่องนั้น (คำเตือนของอีกช่องคงไว้) — ออกจากช่องแล้วตรวจใหม่
+  function clearDup(field: DupPhoneField) {
+    setDups(prev => (prev[field].length > 0 ? { ...prev, [field]: [] } : prev))
+  }
+
+  // คำเตือนเบอร์ซ้ำใต้ช่อง (เตือนเท่านั้น บันทึกได้)
+  const dupId = (field: DupPhoneField) => `${uid}-${field}-dups`
+  function dupWarning(field: DupPhoneField) {
+    const hits = dups[field]
+    if (hits.length === 0) return null
+    return (
+      <div id={dupId(field)} className="alert-warn mt-2" role="status">
+        <Info {...ICON_SM} />
+        <div className="min-w-0">
+          <p>{DUP_LEAD[field]} (เป็นเบอร์หลักหรือเบอร์สำรองของลูกค้าด้านล่าง — บันทึกซ้ำได้ถ้าเป็นคนละคน):</p>
+          <ul className="mt-1 space-y-0.5">
+            {hits.map(d => (
+              <li key={d.id}>
+                <Link href={wedCustomerHref(d.id)} className="font-medium text-brand-700 underline underline-offset-4 break-words">
+                  {d.name || 'ลูกค้า'}
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </div>
+      </div>
+    )
   }
 
   // โหลดข้อมูลล่าสุดของลูกค้า (ใช้ตอนชนกับเครื่องอื่น / ไม่รู้ผลการแก้ไข)
@@ -88,11 +138,30 @@ export default function CustomerForm({
     return parseWedCustomer(res.data)
   }
 
+  // บันทึกสำเร็จ → แจ้งหน้าแม่ ; เพิ่มใหม่ = ล็อกฟอร์มไว้ (ไม่ล้างรหัสคำขอ — กดซ้ำได้ลูกค้าคนเดิมคืน ไม่สร้างซ้ำ)
+  function finish(c: WedCustomer, info: { already_saved: boolean }) {
+    if (mode === 'new') {
+      doneRef.current = true
+      setDone(c)
+    }
+    onSaved(c, info)
+  }
+
+  // ได้ลูกค้าจากการกดครั้งก่อน แต่ค่าไม่ตรงกับบนจอ → เปลี่ยนเป็นแก้ไขลูกค้าคนนั้น (ค่าบนจอคงไว้) ให้กดบันทึกอีกครั้ง
+  function adopt(c: WedCustomer) {
+    adoptedRef.current = c
+    setAdopted(c)
+    setBaseUpdatedAt(c.updated_at ?? '')
+    setConflict(false)
+    setError('')
+    setWarn(ALREADY_DIFFERENT_MSG)
+  }
+
   async function reloadLatest() {
-    if (!initial || busyRef.current) return
+    if (!target || busyRef.current) return
     busyRef.current = true
     setBusy(true)
-    const latest = await fetchLatest(initial.id)
+    const latest = await fetchLatest(target.id)
     busyRef.current = false
     setBusy(false)
     if (!latest) {
@@ -103,13 +172,14 @@ export default function CustomerForm({
     setBaseUpdatedAt(latest.updated_at ?? '')
     setConflict(false)
     setError('')
+    setWarn('')
     setTried(false)
     setInfo('โหลดข้อมูลล่าสุดแล้ว — แก้ไขอีกครั้งแล้วกดบันทึก')
   }
 
   async function handleSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
-    if (busyRef.current) return
+    if (busyRef.current || doneRef.current) return
     setTried(true)
     if (Object.keys(errors).length > 0) {
       setError('กรุณาแก้ช่องที่มีข้อความสีแดงก่อนบันทึก')
@@ -117,17 +187,21 @@ export default function CustomerForm({
       document.getElementById(`${uid}-${first}`)?.focus()
       return
     }
-    if (mode === 'new' && !clientIdRef.current) clientIdRef.current = newUuid()
+    // เพิ่มใหม่ที่ได้ลูกค้าจากการกดครั้งก่อนแล้ว (adopted) = แก้ไขลูกค้าคนนั้น (ส่ง id + updated_at กันเขียนทับ)
+    const editTarget = mode === 'edit' ? initial : adoptedRef.current
+    const writeMode: 'new' | 'edit' = editTarget ? 'edit' : 'new'
+    if (writeMode === 'new' && !clientIdRef.current) clientIdRef.current = newUuid()
     const payload = buildPayload(f, {
-      mode,
+      mode: writeMode,
       clientId: clientIdRef.current,
-      id: initial?.id,
+      id: editTarget?.id,
       updatedAt: baseUpdatedAt || undefined,
     })
     busyRef.current = true
     setBusy(true)
     setError('')
     setInfo('')
+    setWarn('')
     try {
       const res = await rpcWithTimeout(supabase, 'wed_save_customer', { p_customer: payload }, WRITE_TIMEOUT_MS)
       if (!res.error) {
@@ -137,10 +211,14 @@ export default function CustomerForm({
           return
         }
         const already = !!(res.data && typeof res.data === 'object' && (res.data as { already_saved?: unknown }).already_saved === true)
-        clientIdRef.current = ''
         setBaseUpdatedAt(saved.updated_at ?? '')
         setConflict(false)
-        onSaved(saved, { already_saved: already })
+        // 12/12/2569 ลูกค้าที่บันทึกไว้จากการกดครั้งก่อน (ค่าตามครั้งนั้น) ไม่ตรงกับค่าบนจอ → ให้กดบันทึกทับ (ไม่ทิ้งค่าที่แก้เงียบๆ)
+        if (writeMode === 'new' && already && !matchesPayload(saved, payload)) {
+          adopt(saved)
+          return
+        }
+        finish(saved, { already_saved: already })
         return
       }
       if (!res.timedOut && serverAnswered(res.error)) {
@@ -150,26 +228,27 @@ export default function CustomerForm({
         return
       }
       // ===== ไม่รู้ผล (เน็ตหลุด/หมดเวลา) → ตรวจในฐานข้อมูลก่อนให้กดซ้ำ =====
-      if (mode === 'new') {
+      if (writeMode === 'new') {
         const cid = clientIdRef.current
         const { data, error: qe } = await supabase.from('wed_customers').select('id').eq('client_id', cid).maybeSingle()
         const foundId = !qe && data && typeof (data as { id?: unknown }).id === 'string' ? (data as { id: string }).id : ''
         if (foundId) {
           const latest = await fetchLatest(foundId)
           if (latest) {
-            clientIdRef.current = ''
-            onSaved(latest, { already_saved: true })
+            setBaseUpdatedAt(latest.updated_at ?? '')
+            if (matchesPayload(latest, payload)) finish(latest, { already_saved: true })
+            else adopt(latest)
             return
           }
         }
         setError(UNSURE_MSG)
         return
       }
-      if (initial) {
-        const latest = await fetchLatest(initial.id)
+      if (editTarget) {
+        const latest = await fetchLatest(editTarget.id)
         if (latest && matchesPayload(latest, payload)) {
           setBaseUpdatedAt(latest.updated_at ?? '')
-          onSaved(latest, { already_saved: true })
+          finish(latest, { already_saved: mode === 'edit' })
           return
         }
         if (latest && (latest.updated_at ?? '') !== baseUpdatedAt) {
@@ -196,7 +275,7 @@ export default function CustomerForm({
   const describe = (k: CustomerFieldKey, hint?: string) => [shownErrors[k] ? errId(k) : '', hint ?? ''].filter(Boolean).join(' ') || undefined
 
   // ช่องข้อความบรรทัดเดียว (ใช้ซ้ำหลายช่อง)
-  function TextField({ k, label, required, placeholder, max, inputMode, type, autoCapitalize, className }: {
+  function TextField({ k, label, required, placeholder, max, inputMode, type, autoCapitalize, className, onEdit, onBlur, hint, after }: {
     k: CustomerFieldKey
     label: string
     required?: boolean
@@ -206,6 +285,13 @@ export default function CustomerForm({
     type?: 'text' | 'tel' | 'email'
     autoCapitalize?: 'none' | 'sentences'
     className?: string
+    /** หลังเปลี่ยนค่า (เช่น ล้างคำเตือนเบอร์ซ้ำ) */
+    onEdit?: () => void
+    onBlur?: () => void
+    /** id ข้อความใต้ช่องเพิ่มเติม (aria-describedby) เช่น คำเตือนเบอร์ซ้ำ */
+    hint?: string
+    /** แสดงใต้ช่อง (หลังข้อความผิดพลาด) */
+    after?: ReactNode
   }) {
     return (
       <div className={className}>
@@ -218,17 +304,19 @@ export default function CustomerForm({
           type={type ?? 'text'}
           inputMode={inputMode}
           value={String(f[k])}
-          onChange={e => set(k, e.target.value as CustomerFields[typeof k])}
+          onChange={e => { set(k, e.target.value as CustomerFields[typeof k]); onEdit?.() }}
+          onBlur={onBlur}
           maxLength={max}
           autoComplete="off"
           autoCapitalize={autoCapitalize}
           spellCheck={autoCapitalize === 'none' ? false : undefined}
           placeholder={placeholder}
           aria-invalid={!!shownErrors[k]}
-          aria-describedby={describe(k)}
+          aria-describedby={describe(k, hint)}
           required={required}
         />
         {fieldError(k)}
+        {after}
       </div>
     )
   }
@@ -259,35 +347,24 @@ export default function CustomerForm({
               type="tel"
               inputMode="tel"
               value={f.phone}
-              onChange={e => { set('phone', e.target.value); setDups([]) }}
+              onChange={e => { set('phone', e.target.value); clearDup('phone') }}
               onBlur={() => void checkDuplicatePhone()}
               maxLength={24}
               autoComplete="off"
               placeholder="เช่น 0812345678"
               aria-invalid={!!shownErrors.phone}
-              aria-describedby={describe('phone', dups.length > 0 ? `${uid}-dups` : undefined)}
+              aria-describedby={describe('phone', dups.phone.length > 0 ? dupId('phone') : undefined)}
               required
             />
             {fieldError('phone')}
-            {dups.length > 0 && (
-              <div id={`${uid}-dups`} className="alert-warn mt-2" role="status">
-                <Info {...ICON_SM} />
-                <div className="min-w-0">
-                  <p>เบอร์นี้มีในระบบแล้ว (บันทึกซ้ำได้ถ้าเป็นคนละคน):</p>
-                  <ul className="mt-1 space-y-0.5">
-                    {dups.map(d => (
-                      <li key={d.id}>
-                        <Link href={wedCustomerHref(d.id)} className="font-medium text-brand-700 underline underline-offset-4 break-words">
-                          {d.name || 'ลูกค้า'}
-                        </Link>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              </div>
-            )}
+            {dupWarning('phone')}
           </div>
-          {TextField({ k: 'phone2', label: 'เบอร์โทรสำรอง', max: 24, type: 'tel', inputMode: 'tel' })}
+          {TextField({
+            k: 'phone2', label: 'เบอร์โทรสำรอง', max: 24, type: 'tel', inputMode: 'tel',
+            onEdit: () => clearDup('phone2'), onBlur: () => void checkDuplicatePhone(),
+            hint: dups.phone2.length > 0 ? dupId('phone2') : undefined,
+            after: dupWarning('phone2'),
+          })}
           {TextField({ k: 'line_id', label: 'LINE ID', max: LIMITS.line_id + 10, autoCapitalize: 'none' })}
           {TextField({ k: 'instagram', label: 'Instagram', max: LIMITS.instagram + 10, autoCapitalize: 'none', placeholder: 'ชื่อบัญชี หรือลิงก์โปรไฟล์' })}
           {TextField({ k: 'facebook', label: 'Facebook', max: LIMITS.facebook + 10, autoCapitalize: 'none', placeholder: 'ชื่อเพจ/บัญชี หรือลิงก์' })}
@@ -353,7 +430,7 @@ export default function CustomerForm({
             {conflict ? <AlertTriangle {...ICON_SM} /> : <XCircle {...ICON_SM} />}
             <div className="min-w-0 space-y-2">
               <p className="break-words">{error}</p>
-              {conflict && mode === 'edit' && (
+              {conflict && target && (
                 <button type="button" onClick={() => void reloadLatest()} disabled={busy} className="btn-secondary px-4 text-sm">
                   <RefreshCw {...ICON_SM} />
                   โหลดข้อมูลล่าสุด (ค่าที่แก้ไว้จะหาย)
@@ -362,8 +439,24 @@ export default function CustomerForm({
             </div>
           </div>
         )}
+        {warn && (
+          <div role="alert" className="alert-warn">
+            <AlertTriangle {...ICON_SM} />
+            <p className="min-w-0 break-words">{warn}</p>
+          </div>
+        )}
         {info && (
           <p className="alert-ok"><CheckCircle2 {...ICON_SM} /><span className="min-w-0">{info}</span></p>
+        )}
+        {/* 12/12/2569 เพิ่มใหม่บันทึกแล้ว: ฟอร์มล็อกไว้ระหว่างเปิดหน้าลูกค้า (ลิงก์สำรองถ้าหน้าไม่เปลี่ยน) */}
+        {done && (
+          <p className="alert-ok">
+            <CheckCircle2 {...ICON_SM} />
+            <span className="min-w-0">
+              บันทึกลูกค้าแล้ว — กำลังเปิดหน้าลูกค้า{' '}
+              <Link href={wedCustomerHref(done.id)} className="font-medium underline underline-offset-4">เปิดหน้าลูกค้า</Link>
+            </span>
+          </p>
         )}
       </div>
 
@@ -374,9 +467,9 @@ export default function CustomerForm({
             ยกเลิก
           </button>
         )}
-        <button type="submit" disabled={busy} className="btn-primary w-full sm:w-auto px-6">
-          {busy ? <Loader2 {...ICON_SM} className="animate-spin" /> : <Save {...ICON_SM} />}
-          {busy ? 'กำลังบันทึก...' : mode === 'new' ? 'บันทึกลูกค้าใหม่' : 'บันทึกการแก้ไข'}
+        <button type="submit" disabled={busy || !!done} className="btn-primary w-full sm:w-auto px-6">
+          {busy ? <Loader2 {...ICON_SM} className="animate-spin" /> : done ? <CheckCircle2 {...ICON_SM} /> : <Save {...ICON_SM} />}
+          {busy ? 'กำลังบันทึก...' : done ? 'บันทึกแล้ว' : mode === 'new' && !adopted ? 'บันทึกลูกค้าใหม่' : 'บันทึกการแก้ไข'}
         </button>
       </div>
     </form>

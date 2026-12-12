@@ -1,6 +1,8 @@
 'use client'
 // แขกที่ไม่มีชื่อในรายการ (walk-in): ชื่อ · ฝ่าย · กลุ่ม · ผู้ใหญ่/เด็ก · โต๊ะแนะนำที่ว่างพอ (กลุ่มเดียวกัน → ฝ่ายเดียวกัน → ว่างมากสุด)
 // seat_walkin = เพิ่มแขก + ตอบมา + เช็คอิน ในครั้งเดียว ; client_id เดิมทุกครั้งที่กดซ้ำ (เน็ตหลุดแล้วกดใหม่ไม่เกิดแขกซ้ำ)
+// 12/12/2569 (ผลตรวจรอบ 3): ลงโต๊ะ = ฐานข้อมูล (fix-28) ตรวจที่นั่งอีกชั้น — โต๊ะเพิ่งเต็มจากเครื่องอื่น (hint over_capacity) = ไม่บันทึก
+//   อัปเดตตัวเลขโต๊ะทันที (โต๊ะที่ไม่ว่างพอหลุดจากรายการแนะนำเอง) + บอกให้เลือกโต๊ะอื่น ; ฐานข้อมูลยังไม่รัน fix-28 = แบบเดิม
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Loader2, UserPlus } from 'lucide-react'
 import DialogShell, { DialogMessage } from '@/components/rental/booking/DialogShell'
@@ -8,7 +10,7 @@ import { ICON_SM } from '@/components/theme/icons'
 import { createClient } from '@/lib/supabase/client'
 import { newUuid } from '@/lib/products'
 import { SIDE_LABEL, parseSeatParty, tableCode, type SeatSide } from '@/lib/seating'
-import { seatErrorText, seatRpc } from '@/components/seating/rpc'
+import { isSeatOverCapacity, seatErrorText, seatRpc } from '@/components/seating/rpc'
 import { useSeatEvent } from '@/components/seating/store/EventStore'
 import Stepper from './Stepper'
 import { readDeskName, saveDeskName, suggestTables } from './onsiteModel'
@@ -68,7 +70,11 @@ export default function WalkinDialog({ onClose, onDone }: { onClose(): void; onD
         },
       })
       if (!res.ok) {
-        if (res.answered) setMsg({ tone: 'err', text: seatErrorText(res.error) })
+        // 12/12/2569: โต๊ะที่เลือกเพิ่งเต็ม (fix-28) — ยังไม่ได้บันทึก ; อัปเดตตัวเลขโต๊ะ ให้เลือกโต๊ะอื่น
+        if (res.answered && isSeatOverCapacity(res.error)) {
+          setMsg({ tone: 'warn', text: seatErrorText(res.error) })
+          void store.sync()
+        } else if (res.answered) setMsg({ tone: 'err', text: seatErrorText(res.error) })
         else {
           setMsg({ tone: 'warn', text: UNSURE_CHECKIN_MSG })
           void store.sync()

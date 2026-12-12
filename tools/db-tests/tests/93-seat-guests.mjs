@@ -321,8 +321,9 @@ export function register(test) {
     const dates = list.map((x) => x.event_date);
     eq(dates, [...dates].sort().reverse());
     const s0 = list.find((x) => x.id === st.ev.id);
-    eq(Object.keys(s0).sort(), ['archived', 'assigned_parties', 'checked_in_people', 'event_date', 'id', 'name1', 'name2', 'needs_review', 'parties',
-      'people_expected', 'public_state', 'seats', 'slug', 'start_time', 'status', 'tables', 'updated_at', 'venue_name'].sort());
+    // 12/12/2569 fix-29: + seatable_parties / assigned_seatable (ตัวหาร "จัดโต๊ะแล้ว X%" ของการ์ดงาน — 107-seat-ui-audit3)
+    eq(Object.keys(s0).sort(), ['archived', 'assigned_parties', 'assigned_seatable', 'checked_in_people', 'event_date', 'id', 'name1', 'name2', 'needs_review', 'parties',
+      'people_expected', 'public_state', 'seatable_parties', 'seats', 'slug', 'start_time', 'status', 'tables', 'updated_at', 'venue_name'].sort());
     eq([s0.tables, s0.seats], [3, 20]);
     await st.u.smgr.rpc('seat_save_settings', { p_settings: { default_window_days: 30, default_spare_seats: 1, kids_take_seat: true } });
   });

@@ -7,7 +7,7 @@ import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'rea
 import Link from 'next/link'
 import { Clapperboard, ExternalLink, Loader2, Save, Trash2 } from 'lucide-react'
 import { ICON_SM } from '@/components/theme/icons'
-import { formatThaiDate, formatThaiDayLong, isDayKey } from '@/lib/format'
+import { bangkokTodayKey, formatThaiDate, formatThaiDayLong, isDayKey } from '@/lib/format'
 import {
   DELIVERABLE_STATUS_LABELS, WED_DELIVERABLE_STATUSES, crewDisplayName, crewRoleLabel, safeHttpUrl,
   type WedCrew, type WedDeliverableBoardItem,
@@ -53,7 +53,8 @@ export default function DeliverableDialog({
     if (mode === 'deliver') linkRef.current?.focus()
   }, [mode])
 
-  const errors = validateDeliverable(f)
+  // 12/12/2569 กำหนดส่งที่เปลี่ยน: กันพิมพ์ปี พ.ศ. (ลูกค้าเห็นในหน้าติดตามงาน) — วันเดิมของรายการไม่ตรวจ
+  const errors = validateDeliverable(f, { today: bangkokTodayKey(), original: item.due_date })
   const shown = tried ? errors : {}
 
   // ผู้ตัดต่อ: ทีมที่ใช้งานอยู่ (ตำแหน่งตัดต่อขึ้นก่อน) + คนเดิมของรายการแม้ปิดใช้งานไปแล้ว
@@ -262,12 +263,14 @@ export default function DeliverableDialog({
                 className="input tabular-nums"
                 value={f.due_date}
                 onChange={e => set('due_date', e.target.value)}
-                aria-describedby={`${uid}-due-be`}
+                aria-invalid={!!shown.due_date}
+                aria-describedby={[`${uid}-due-be`, shown.due_date ? errId('due_date') : ''].filter(Boolean).join(' ')}
               />
               <p id={`${uid}-due-be`} className="field-hint">
                 {isDayKey(f.due_date) ? formatThaiDayLong(f.due_date) : 'ไม่กำหนดวันส่ง'}
                 {item.last_session_date ? ` · วันงานสุดท้าย ${formatThaiDate(item.last_session_date)}` : ''}
               </p>
+              {fieldError('due_date')}
             </div>
             <div>
               <label htmlFor={fid('editor_crew_id')} className="field-label">ผู้ตัดต่อ</label>

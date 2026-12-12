@@ -98,8 +98,11 @@ export function register(test) {
     eq(mine.map((x) => [x.name, x.due_date, x.overdue, x.booking_no, x.couple_names, x.booking_status, x.last_session_date]), [
       ['ภาพตกแต่ง', addDays(past, 30), true, b.booking_no, 'คู่ย้อนหลัง', 'confirmed', past],
       ['วิดีโอไฮไลต์', addDays(past, 45), false, b.booking_no, 'คู่ย้อนหลัง', 'confirmed', past]]);
-    const dates = all.map((x) => x.due_date ?? '9999');
+    // 12/12/2569 supabase-fix-30: ยังไม่ส่งขึ้นก่อน (เรียงตามกำหนดส่ง) แล้วตามด้วยที่ส่งแล้ว (ส่งล่าสุดก่อน — ทดสอบใน 37-wedding2-audit3)
+    const dates = all.filter((x) => x.status !== 'delivered').map((x) => x.due_date ?? '9999');
     eq(dates, [...dates].sort(), 'ต้องเรียงตามกำหนดส่ง');
+    const firstDone = all.findIndex((x) => x.status === 'delivered');
+    ok(firstDone < 0 || all.slice(firstDone).every((x) => x.status === 'delivered'), 'รายการที่ส่งแล้วต้องอยู่ท้าย');
     const overdue = await st.u.staff.rpc('wed_deliverables_board', { p_status: 'overdue' });
     ok(overdue.every((x) => x.overdue) && overdue.some((x) => x.booking_id === b.id), 'กรองเลยกำหนดผิด');
     eq((await st.u.staff.rpc('wed_badges')).deliverables_overdue, overdue.length);

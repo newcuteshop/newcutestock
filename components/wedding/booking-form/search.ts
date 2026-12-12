@@ -15,7 +15,9 @@ export const CUSTOMER_LITE_COLUMNS = 'id, name, partner_name, phone, phone2, lin
 export function customerOrFilter(raw: string): string | null {
   const digits = phoneTerm(raw)
   if (digits) return `phone.ilike.%${digits}%,phone2.ilike.%${digits}%`
-  const name = cleanNameTerm(raw)
+  // 12/12/2569 พิมพ์ไอจีแบบมี @ นำหน้า (@mew.jay) → ตัด @ ออก: หน้าลูกค้าเก็บไอจีแบบไม่มี @ (ตรงกับช่องค้นหาในหน้าลูกค้า)
+  //   LINE ID ทางการ (@xxx) ยังเจอ เพราะค้นแบบ "มีคำนี้อยู่ข้างใน"
+  const name = cleanNameTerm(raw).replace(/^@+/, '').trim()
   if (name.length < 1) return null
   return `name.ilike.%${name}%,partner_name.ilike.%${name}%,line_id.ilike.%${name}%,instagram.ilike.%${name}%`
 }
