@@ -329,6 +329,46 @@ export default async function (t) {
     t.eq('price' in nm.rows[0].data, false, 'ไม่มีสิทธิ์ยอดเงิน = ไม่ส่งราคา แม้จับคู่ไว้')
   })
 
+  t.test('คำสถานะแบบชีตแพลนงานแต่งทั่วไป (อยู่ระหว่างดำเนินการ / ยังไม่ได้เริ่ม / รอราคากับแพ็กเกจ / ยังไม่ได้ติดต่อ)', async () => {
+    t.eq(P.planParseTaskStatus('อยู่ระหว่างดำเนินการ').value, 'doing')
+    t.eq(P.planParseTaskStatus('ยังไม่ได้เริ่ม').value, 'todo')
+    t.eq(P.planParseTaskStatus(' เสร็จแล้ว ').value, 'done')
+    t.eq(P.planParseTaskStatus('ยังไม่ได้ทำ').value, 'todo')
+    t.eq(P.planParseTaskStatus('ไม่ทำ').value, 'skip', 'คำเดิมไม่เปลี่ยน')
+    t.eq(P.planParseVendorStatus('รอราคากับแพ็กเกจ').value, 'quote')
+    t.eq(P.planParseVendorStatus('รอราคากับแพ็คเกจ').value, 'quote')
+    t.eq(P.planParseVendorStatus('จอง').value, 'booked')
+    t.eq(P.planIsVendorNotContacted('ยังไม่ได้ติดต่อ'), true)
+    t.eq(P.planIsVendorNotContacted(' ยังไม่ติดต่อ '), true)
+    t.eq(P.planIsVendorNotContacted('ติดต่อแล้ว'), false)
+    t.eq(P.planIsVendorNotContacted(''), false)
+    // แถวว่างของเทมเพลต (มีแต่สถานะ) = ข้ามเงียบ ; แถวที่มีชื่อแต่ยังไม่ได้ติดต่อ = แสดงว่าไม่นำเข้า
+    const r = recs('ชื่อเวนเดอร์\tชื่อผู้ติดต่อ\tหมวด\tสถานะ\nร้านทดสอบ ก\tคุณทดสอบ\tหมวดทดสอบ ก\tจอง\nร้านทดสอบ ข\t\tหมวดทดสอบ ข\tรอราคากับแพ็กเกจ\nช่างภาพทดสอบ\t\tหมวดทดสอบ ข\tยังไม่ได้ติดต่อ\n\t\t\tยังไม่ได้ติดต่อ\n\t\t\tยังไม่ได้ติดต่อ')
+    const b = P.planBuildImport('vendors', r, ['name', 'contact_name', 'category', 'status'], true, CTX)
+    t.eq(b.rows.map(x => [x.data.name, x.data.status ?? null, x.ignored === null, x.problems.length]),
+      [['ร้านทดสอบ ก', 'booked', true, 0], ['ร้านทดสอบ ข', 'quote', true, 0], ['ช่างภาพทดสอบ', null, false, 0]])
+    t.ok(b.rows[2].ignored.includes('ยังไม่ได้ติดต่อ'), 'บอกเหตุผลที่ไม่นำเข้า')
+    t.eq([b.dataRows, b.sendRows, P.planSendableRows(b).length], [3, 2, 2])
+    const m = P.planBuildImport('vendors', recs('ชื่อเวนเดอร์\tหมวด\tสถานะ\nร้านทดสอบ ค\tหมวดทดสอบ ค\tยังไม่ได้ติดต่อ\nร้านทดสอบ ง\t\tติดต่อแล้ว'), ['name', 'category', 'status'], true, CTX)
+    t.eq([m.rows[1].data.category, m.rows[1].data.status], ['หมวดทดสอบ ค', 'contacted'], 'หมวดจากแถวที่ไม่นำเข้ายังใช้กับแถวถัดไป (เซลล์ผสาน)')
+    const tk = P.planBuildImport('tasks', recs('สิ่งที่ต้องทำ\tวันครบกำหนด\tสถานะ\nงานทดสอบ ก\t11/01/2027\tอยู่ระหว่างดำเนินการ\nงานทดสอบ ข\t11/02/2027\tยังไม่ได้เริ่ม\nงานทดสอบ ค\t11/03/2027\tเสร็จแล้ว'), ['title', 'due_date', 'status'], true, CTX)
+    t.eq(tk.rows.map(x => [x.data.status, x.problems.length]), [['doing', 0], ['todo', 0], ['done', 0]])
+  })
+
+  t.test('หัวตารางซ้ำกลางตาราง = ไม่นำเข้า (ชีตที่แบ่งเป็นช่วง มีหัวตารางทุกช่วง)', async () => {
+    const r = recs('สิ่งที่ต้องทำ\tหมวดหมู่\tวันครบกำหนด\tสถานะ\nงานทดสอบ ก\tหมวดทดสอบ ก\t11/01/2027\tเสร็จแล้ว\nสิ่งที่ต้องทำ\tหมวดหมู่\tวันครบกำหนด\tสถานะ\nงานทดสอบ ข\tหมวดทดสอบ ก\t11/02/2027\tยังไม่ได้เริ่ม')
+    const g = P.planGuessMapping('tasks', r, true)
+    t.eq(g.mapping, ['title', 'category', 'due_date', 'status'])
+    const b = P.planBuildImport('tasks', r, g.mapping, true, CTX)
+    t.eq(b.rows.map(x => [x.row, x.ignored, x.problems.length]), [[2, null, 0], [3, 'หัวตารางซ้ำ', 0], [4, null, 0]])
+    t.eq([b.sendRows, P.planSendableRows(b).length], [2, 2])
+    const v = P.planBuildImport('vendors', recs('ชื่อเวนเดอร์\tสถานะ\nร้านทดสอบ ก\tจองแล้ว\nชื่อเวนเดอร์\tสถานะ'), ['name', 'status'], true, CTX)
+    t.eq(v.rows.map(x => x.ignored), [null, 'หัวตารางซ้ำ'])
+    // แถวข้อมูลที่บังเอิญมีคำซ้ำกับหัวแค่บางช่อง ไม่ถูกข้าม
+    const d = P.planBuildImport('tasks', recs('สิ่งที่ต้องทำ\tสถานะ\nสิ่งที่ต้องทำ\tเสร็จแล้ว'), ['title', 'status'], true, CTX)
+    t.eq([d.rows[0].ignored, d.rows[0].data.status], [null, 'done'])
+  })
+
   t.test('สร้างแถว: ลำดับงานวันจริง + ของที่ต้องเตรียม (แถวหัวข้อกลุ่ม)', async () => {
     const tl = P.planBuildImport('timeline', recs('เวลา\tกิจกรรม\tผู้ดูแล\n06:00\tช่างแต่งหน้าเริ่มงาน\tคุณทดสอบ ข\n18.30-19.00 น.\tเริ่มงานเลี้ยง\t\nเช้ามืด\tรับดอกไม้\t'), ['time_at', 'activity', 'person'], true, CTX)
     t.eq(tl.rows.map(r => [r.data.time_at ?? null, r.data.time_end ?? null]), [['06:00', null], ['18:30', '19:00'], [null, null]])

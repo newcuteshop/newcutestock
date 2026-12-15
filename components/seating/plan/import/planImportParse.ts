@@ -266,15 +266,24 @@ function wordMap<T extends string>(entries: readonly (readonly [T, readonly stri
 }
 
 const TASK_STATUS_WORDS = wordMap<PlanTaskStatus>([
-  ['todo', ['todo', 'to do', 'ยังไม่เริ่ม', 'ยังไม่ทำ', 'รอทำ', 'not started', 'open']],
-  ['doing', ['doing', 'กำลังทำ', 'กำลังดำเนินการ', 'ระหว่างทำ', 'ดำเนินการ', 'in progress', 'wip', 'started']],
+  ['todo', [
+    'todo', 'to do', 'ยังไม่เริ่ม', 'ยังไม่ทำ', 'รอทำ', 'not started', 'open',
+    'ยังไม่ได้เริ่ม', 'ยังไม่ได้ทำ', 'ยังไม่ดำเนินการ', 'ยังไม่ได้ดำเนินการ',
+  ]],
+  ['doing', [
+    'doing', 'กำลังทำ', 'กำลังดำเนินการ', 'ระหว่างทำ', 'ดำเนินการ', 'in progress', 'wip', 'started',
+    'อยู่ระหว่างดำเนินการ', 'ระหว่างดำเนินการ', 'อยู่ระหว่างทำ', 'กำลังดำเนินการอยู่',
+  ]],
   ['done', ['done', 'เสร็จแล้ว', 'เสร็จ', 'ทำแล้ว', 'เรียบร้อย', 'เรียบร้อยแล้ว', 'complete', 'completed', 'finished']],
   ['skip', ['skip', 'ไม่จำเป็น', 'ข้าม', 'ไม่ทำ', 'ยกเลิก', 'n/a', 'na', 'not needed', 'cancelled', 'canceled']],
 ])
 const VENDOR_STATUS_WORDS = wordMap<PlanVendorStatus>([
   ['contacted', ['contacted', 'ติดต่อแล้ว', 'ติดต่อ', 'สอบถามแล้ว', 'ทักแล้ว', 'contact']],
   ['meeting', ['meeting', 'นัดหมายแล้ว', 'นัดแล้ว', 'นัดหมาย', 'นัด', 'meet', 'appointment']],
-  ['quote', ['quote', 'รอราคาและแพ็กเกจ', 'รอราคา', 'ขอราคา', 'รอแพ็กเกจ', 'รอใบเสนอราคา', 'quotation', 'waiting for quote']],
+  ['quote', [
+    'quote', 'รอราคาและแพ็กเกจ', 'รอราคา', 'ขอราคา', 'รอแพ็กเกจ', 'รอใบเสนอราคา', 'quotation', 'waiting for quote',
+    'รอราคากับแพ็กเกจ', 'รอราคาและแพ็คเกจ', 'รอราคากับแพ็คเกจ', 'รอแพ็คเกจ',
+  ]],
   ['booked', ['booked', 'จองแล้ว', 'จอง', 'มัดจำแล้ว', 'ตกลงแล้ว', 'เลือกแล้ว', 'book', 'confirmed', 'hired']],
   ['declined', ['declined', 'ไม่เลือก', 'ไม่เอา', 'ยกเลิก', 'ปฏิเสธ', 'rejected', 'decline', 'cancelled', 'canceled']],
 ])
@@ -320,6 +329,17 @@ export function planParseTaskStatus(raw: unknown): PlanCell<PlanTaskStatus> {
   const b = planBoolCell(raw)
   if (b.error === null && b.value !== null) return { value: b.value ? 'done' : 'todo', error: null }
   return { value: null, error: `อ่านค่า "${planSquash(raw)}" ไม่ได้ (ใช้ ${labelsOf(PLAN_TASK_STATUSES, PLAN_TASK_STATUS_LABEL)})` }
+}
+
+// สถานะ "ยังไม่ได้ติดต่อ" (ค่าเริ่มต้นของชีตแพลนงานแต่งทั่วไป) — แอปไม่มีสถานะนี้ (เวนเดอร์ = ร้านที่ติดต่อแล้ว)
+// แถวที่มีชื่อ = แสดงว่าไม่นำเข้า ; แถวที่ไม่มีชื่อ (แถวว่างของเทมเพลตที่ใส่สถานะไว้ล่วงหน้า) = ข้ามเหมือนแถวว่าง
+const VENDOR_NOT_CONTACTED_WORDS: ReadonlySet<string> = new Set(
+  ['ยังไม่ได้ติดต่อ', 'ยังไม่ติดต่อ', 'not contacted', 'not yet contacted'].map(w => planNorm(w)),
+)
+
+/** สถานะเวนเดอร์เป็น "ยังไม่ได้ติดต่อ" */
+export function planIsVendorNotContacted(raw: unknown): boolean {
+  return VENDOR_NOT_CONTACTED_WORDS.has(planNorm(planSquash(raw)))
 }
 
 /** สถานะเวนเดอร์ */
@@ -518,6 +538,16 @@ function textField(cells: Cells, key: string, label: string, max: number, proble
   return r.value
 }
 
+/** แถวที่ไม่ส่ง (หัวตารางซ้ำ) — ข้อมูลขั้นต่ำไว้แสดงชื่อแถวในหน้าต่าง */
+function placeholderRow(kind: PlanImportUiKind, line: number, text: string): PlanImportRow {
+  switch (kind) {
+    case 'tasks': return { row: line, title: text, period: 'm1' }
+    case 'payments': return { row: line, title: text, amount: null }
+    case 'timeline': return { row: line, activity: text }
+    default: return { row: line, name: text }
+  }
+}
+
 function labelOf(kind: PlanImportUiKind, key: string): string {
   return PLAN_IMPORT_FIELDS[kind].find(f => f.key === key)?.label ?? key
 }
@@ -583,6 +613,19 @@ export function planBuildImport(
     const onlyKey = filled === 1 ? Array.from(colOf.keys()).find(k => !planIsBlank(cells[k])) ?? null : null
     const problems: string[] = []
     const notes: string[] = []
+
+    // หัวตารางซ้ำกลางตาราง (ชีตที่แบ่งเป็นช่วงๆ มักมีหัวตารางทุกช่วง): ทุกช่องที่มีค่า = ชื่อช่องของคอลัมน์นั้นเอง
+    if (filled >= 2) {
+      let same = 0
+      colOf.forEach((_j, key) => {
+        const v = cells[key]
+        if (!planIsBlank(v) && planHeaderField(kind, v)?.key === key) same++
+      })
+      if (same === filled) {
+        rows.push({ row: rec.line, data: placeholderRow(kind, rec.line, mainText), problems, notes, ignored: 'หัวตารางซ้ำ' })
+        continue
+      }
+    }
 
     // แถวหัวข้อในชีต: มีค่าช่องเดียว = ช่องหลักที่เป็นชื่อช่วงเวลา/กลุ่ม/หมวดล้วนๆ หรือช่องช่วงเวลา/กลุ่ม/หมวดเอง
     if (onlyKey) {
@@ -695,6 +738,18 @@ export function planBuildImport(
       if (note) row.note = note
       data = row
     } else if (kind === 'vendors') {
+      if (cells.status !== undefined && planIsVendorNotContacted(cells.status)) {
+        category() // หมวดของแถวนี้ยังใช้กับแถวถัดไปที่ช่องหมวดว่าง (เซลล์ผสาน)
+        if (planIsBlank(cells.name ?? '')) continue
+        rows.push({
+          row: rec.line,
+          data: { row: rec.line, name: mainText },
+          problems,
+          notes,
+          ignored: 'สถานะ "ยังไม่ได้ติดต่อ" (เวนเดอร์ในแอปคือร้านที่ติดต่อแล้ว)',
+        })
+        continue
+      }
       const name = textField(cells, 'name', labelOf(kind, 'name'), PLAN_TEXT_MAX.vendorName, problems)
       required('name', name)
       const row: PlanImportVendorRow = { row: rec.line, name: name ?? '' }
