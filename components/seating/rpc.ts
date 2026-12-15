@@ -6,6 +6,7 @@ import type { BrowserSupabase } from '@/lib/products'
 import { FIX12_MISSING_MSG } from '@/lib/seating'
 import { callRpc, type RpcResult } from '@/components/rental/booking/rpc'
 import { rentalErrorText } from '@/components/rental/money/moneyRows'
+import { FIX33_MISSING_MSG } from '@/components/seating/plan/contract'
 
 export { saveRecord, isVersionConflictText, copyText, type SaveOutcome } from '@/components/wedding/settings/wedRpc'
 export { UNSURE_MSG, serverAnswered, type RpcResult } from '@/components/rental/booking/rpc'
@@ -29,6 +30,39 @@ export function seatErrorText(err: unknown): string {
 /** ฐานข้อมูลยังไม่มีระบบร้านผังงานแต่ง (ยังไม่ได้รัน supabase-fix-12-seating.sql) */
 export function seatMissing(err: unknown): boolean {
   return isMigrationMissing(err)
+}
+
+// ---------------------------------------------------------------------------
+// แท็บ "วางแผนงาน" (supabase-fix-33-seating-plan.sql) — 15/12/2569
+// ---------------------------------------------------------------------------
+
+/** ข้อความผิดพลาดของแท็บวางแผนงาน — ยังไม่รัน fix-33 → บอกไฟล์ที่ต้องรัน ; ข้อความไทยจาก RPC ใช้ตามเดิม (กติกาเดียวกับ seatErrorText) */
+export function planErrorText(err: unknown): string {
+  if (isMigrationMissing(err)) return FIX33_MISSING_MSG
+  if (err && typeof err === 'object') {
+    const e = err as { message?: unknown; code?: unknown }
+    const msg = e.message
+    if (typeof msg === 'string' && /[฀-๿]/.test(msg) && !/^\s*(TypeError|Error):/.test(msg)) return msg.trim()
+    // ซ้ำกับแถวที่มีอยู่ (ไม่ควรเกิด — RPC ตรวจชื่อซ้ำเป็นภาษาไทยเอง) : ไม่ใช้ข้อความ SKU/บาร์โค้ดของหน้าสต๊อก
+    if (String(e.code ?? '') === '23505') return PLAN_DUPLICATE_MSG
+  }
+  const text = rentalErrorText(err, FIX33_MISSING_MSG)
+  // ข้อความอังกฤษดิบจากเซิร์ฟเวอร์ → ข้อความไทยกลาง (ไม่โชว์ภาษาอังกฤษให้ผู้ใช้อย่างเดียว)
+  return /[฀-๿]/.test(text) ? text : PLAN_GENERIC_ERROR_MSG
+}
+export const PLAN_DUPLICATE_MSG = 'มีรายการนี้อยู่แล้ว — โหลดข้อมูลล่าสุดแล้วตรวจอีกครั้ง'
+export const PLAN_GENERIC_ERROR_MSG = 'ทำรายการไม่สำเร็จ — ลองใหม่อีกครั้ง ถ้ายังไม่ได้ให้แจ้งผู้ดูแลระบบ'
+
+/** ฐานข้อมูลยังไม่มีแท็บวางแผนงาน (ยังไม่ได้รัน supabase-fix-33-seating-plan.sql) — PGRST202 / PGRST205 / 42883 / 42P01 / 42703 / ข้อความ 404 */
+export function planMissing(err: unknown): boolean {
+  return isMigrationMissing(err)
+}
+
+/** hint ของ error จาก RPC แท็บวางแผนงาน (เช่น 'no_money' / 'version_conflict') ; ไม่มี = null */
+export function planHint(err: unknown): string | null {
+  if (!err || typeof err !== 'object') return null
+  const hint = (err as { hint?: unknown }).hint
+  return typeof hint === 'string' && hint.trim() !== '' ? hint.trim() : null
 }
 
 /** ถูกปฏิเสธเพราะเครื่องอื่นบันทึกผังก่อน (rev ไม่ตรง) */

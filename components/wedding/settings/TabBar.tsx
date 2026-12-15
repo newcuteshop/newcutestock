@@ -19,6 +19,8 @@ export interface TabDef<K extends string> {
   label: string
   icon: LucideIcon
   dot?: boolean
+  /** ข้อความของจุดสำหรับโปรแกรมอ่านจอ (ไม่ใส่ = "ยังไม่บันทึก") */
+  dotLabel?: string
   count?: number | null
 }
 
@@ -77,7 +79,7 @@ export default function TabBar<K extends string>({
             {t.dot && (
               <>
                 <span className="text-amber-800" aria-hidden="true">•</span>
-                <span className="sr-only"> (ยังไม่บันทึก)</span>
+                <span className="sr-only"> ({t.dotLabel ?? "ยังไม่บันทึก"})</span>
               </>
             )}
           </button>
