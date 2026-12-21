@@ -11,6 +11,25 @@ export const r3 = (n: number) => Math.round(n * 1000) / 1000
 
 export type LayoutRev = number | string
 
+/** ของที่ด้านยาวสุดบนจอสั้นกว่านี้ (px) = ไม่มีที่จับย่อขยาย */
+export const RESIZE_MIN_PX = 44
+/** ด้านแคบบนจอสั้นกว่านี้ (px) = ไม่มีที่จับกลางขอบยาว (จะทับกลางตัวของ) */
+const RESIZE_SLIM_PX = 36
+
+/**
+ * ที่จับย่อขยายของชิ้นที่เลือก ตามขนาดบนจอ (px) — r = รัศมีวงกด (px)
+ * ทุกขนาดต้องเหลือที่กลางตัวของให้ลากย้าย: เดิมวงกด 22px เท่ากันหมด โต๊ะที่ซูมออกจนเล็กถูกทับทั้งตัว ลากย้ายแล้วกลายเป็นปรับขนาด (21/12/2569)
+ *   เล็กมาก = ไม่มีที่จับ (ซูมเข้า หรือใส่ตัวเลขในแผงรายละเอียด) ; เส้นบาง (กำแพง/รั้ว) = มุมกับปลายสองด้าน ; ใหญ่ ≥ 88px = วงกด 22px เท่าเดิม
+ */
+export function resizeHandles(wPx: number, hPx: number): { r: number; list: [number, number][] } {
+  const slim = Math.min(wPx, hPx)
+  if (!(Math.max(wPx, hPx) >= RESIZE_MIN_PX)) return { r: 0, list: [] }
+  const thin = slim < RESIZE_SLIM_PX
+  const list = HANDLES.filter(([hx, hy]) => !thin || (wPx >= hPx ? hx !== 0 : hy !== 0)).map(([hx, hy]): [number, number] => [hx, hy])
+  return { r: Math.min(22, Math.max(9, (thin ? Math.max(wPx, hPx) : slim) * 0.25)), list }
+}
+const HANDLES: readonly [number, number][] = [[-1, -1], [0, -1], [1, -1], [1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0]]
+
 const BACK_TYPES = new Set(['zone', 'building', 'water', 'label'])
 
 /** แทนของบางชิ้นด้วยผลของ fn (ชิ้นที่ไม่อยู่ใน ids คงเดิม — อ้างอิงเดิม เพื่อให้ ItemShape ไม่วาดใหม่) */

@@ -142,7 +142,7 @@ export default function Palette({ onAdd, cols = 2, autoFocus = false, onDrag }: 
         />
       </label>
       <p className="sr-only" aria-live="polite">{q.trim() ? (found ? `พบ ${found} รายการ` : 'ไม่พบวัตถุที่ค้นหา') : ''}</p>
-      <div className="-mr-1 min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain pr-1" data-palette-list>
+      <div className="relative -mr-1 min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain pr-1" data-palette-list>
         {sections.length === 0 && (
           <p className="text-sm text-gray-600">{`ไม่พบ “${q.trim()}” — ลองคำอื่น เช่น ห้องน้ำ รั้ว เต็นท์ ซุ้ม`}</p>
         )}

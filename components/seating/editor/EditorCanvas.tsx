@@ -19,7 +19,7 @@ import { docBBox, focusViewBox, hitTest, itemBBox, rotatePoint, snap, type BBox,
 import LayoutSvg from '@/components/seating/map/LayoutSvg'
 import { mapPlan } from '@/components/seating/map/mapPlan'
 import usePanZoom, { type TouchJudge } from '@/components/seating/map/usePanZoom'
-import { patchItems, r3 } from './ops'
+import { patchItems, r3, resizeHandles } from './ops'
 import { judgeTouchList, unmatchedTouches } from '@/lib/seatingPanZoomCore'
 import { CHAIR_GAP, chairRadius, chairSlots } from '@/lib/seatingChairs'
 
@@ -55,7 +55,6 @@ type DownInfo = {
   shift: boolean; ctrl: boolean; meta: boolean; trust: boolean
 }
 
-const HANDLES: readonly [number, number][] = [[-1, -1], [0, -1], [1, -1], [1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0]]
 const LOCK_PATH = 'M7 11V8a5 5 0 0 1 10 0v3M5 11h14v10H5z'
 
 // ----- เคอร์เซอร์เมาส์ (08/12/2569) บอส: "ในการที่จะคลิ๊กค้างแล้วจะเลื่อนไปในทิศทางไหน ตรงลูกศรเม้าท์ต้องเปลี่ยนเป็นสัญลักรูปมือด้วย
@@ -650,6 +649,8 @@ function Handles({ item, unit }: { item: LayoutItem; unit: number }) {
   const hh = item.h / 2
   const vis = 6 * unit
   const hit = 22 * unit
+  // วงกดของที่จับเล็กลงตามขนาดของบนจอ — กลางตัวของเหลือที่ให้ลากย้ายเสมอ (ดู resizeHandles)
+  const resize = resizeHandles(item.w / unit, item.h / unit)
   // โต๊ะที่มีเก้าอี้ (fix-14): ปุ่มหมุนอยู่นอกแถวเก้าอี้ ไม่บังเลขที่นั่งตัวกลาง
   const chairOut = item.type === 'table' && chairSlots(item).length > 0 ? CHAIR_GAP + 2 * chairRadius(item) : 0
   const rotY = -hh - Math.max(30 * unit, chairOut + 14 * unit)
@@ -657,9 +658,9 @@ function Handles({ item, unit }: { item: LayoutItem; unit: number }) {
     <g transform={`translate(${item.x} ${item.y})${item.rot ? ` rotate(${item.rot})` : ''}`}>
       <line x1={0} y1={-hh - chairOut} x2={0} y2={rotY} style={{ stroke: 'rgb(var(--c-brand-600))', pointerEvents: 'none' }}
         strokeWidth={1.5} vectorEffect="non-scaling-stroke" />
-      {HANDLES.map(([hx, hy]) => (
+      {resize.list.map(([hx, hy]) => (
         <g key={`${hx},${hy}`} data-handle={`${hx},${hy}`} style={{ cursor: resizeCursor(hx, hy, item.rot) }}>
-          <circle cx={hx * hw} cy={hy * hh} r={hit} style={{ fill: 'transparent' }} />
+          <circle cx={hx * hw} cy={hy * hh} r={resize.r * unit} style={{ fill: 'transparent' }} />
           <rect x={hx * hw - vis} y={hy * hh - vis} width={vis * 2} height={vis * 2}
             style={{ fill: '#FFFFFF', stroke: 'rgb(var(--c-brand-600))' }} strokeWidth={1.5} vectorEffect="non-scaling-stroke" />
         </g>

@@ -554,7 +554,7 @@ export default function Editor(props: EditorProps) {
             )}
           </div>
           {listView && (
-            <div className={clsx('card overflow-y-auto overscroll-contain', fs ? 'min-h-0 flex-1' : 'max-h-[70dvh] lg:max-h-[calc(100dvh-13rem)]')}>
+            <div className={clsx('card relative overflow-y-auto overscroll-contain', fs ? 'min-h-0 flex-1' : 'max-h-[70dvh] lg:max-h-[calc(100dvh-13rem)]')}>
               <TableListPanel doc={doc} sel={sel} fills={fills} onPick={focusItem} />
             </div>
           )}
@@ -576,7 +576,8 @@ export default function Editor(props: EditorProps) {
           </div>
         </div>
 
-        <aside className={clsx('card hidden overflow-y-auto overscroll-contain p-4 lg:block', fs ? 'min-h-0' : 'max-h-[calc(100dvh-13rem)] min-h-[480px]')} aria-label={sel.length ? 'รายละเอียดของที่เลือก' : 'ห้องและเครื่องมือ'}>
+        {/* relative: ข้อความ sr-only (absolute) ในแผงต้องอยู่ในกรอบเลื่อนนี้ — ไม่งั้นดันหน้าเว็บให้ยาว แล้วจอกระโดดตอนเลือกโต๊ะ */}
+        <aside className={clsx('card relative hidden overflow-y-auto overscroll-contain p-4 lg:block', fs ? 'min-h-0' : 'max-h-[calc(100dvh-13rem)] min-h-[480px]')} aria-label={sel.length ? 'รายละเอียดของที่เลือก' : 'ห้องและเครื่องมือ'}>
           {panel}
         </aside>
       </div>
