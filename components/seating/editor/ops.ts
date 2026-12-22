@@ -13,21 +13,31 @@ export type LayoutRev = number | string
 
 /** ของที่ด้านยาวสุดบนจอสั้นกว่านี้ (px) = ไม่มีที่จับย่อขยาย */
 export const RESIZE_MIN_PX = 44
-/** ด้านแคบบนจอสั้นกว่านี้ (px) = ไม่มีที่จับกลางขอบยาว (จะทับกลางตัวของ) */
+/** ด้านแคบบนจอสั้นกว่านี้ (px) = ลากปรับด้านนั้นไม่ได้ (ที่จับจะซ้อนกัน) เหลือแค่ปลายสองด้าน */
 const RESIZE_SLIM_PX = 36
 
 /**
  * ที่จับย่อขยายของชิ้นที่เลือก ตามขนาดบนจอ (px) — r = รัศมีวงกด (px)
  * ทุกขนาดต้องเหลือที่กลางตัวของให้ลากย้าย: เดิมวงกด 22px เท่ากันหมด โต๊ะที่ซูมออกจนเล็กถูกทับทั้งตัว ลากย้ายแล้วกลายเป็นปรับขนาด (21/12/2569)
- *   เล็กมาก = ไม่มีที่จับ (ซูมเข้า หรือใส่ตัวเลขในแผงรายละเอียด) ; เส้นบาง (กำแพง/รั้ว) = มุมกับปลายสองด้าน ; ใหญ่ ≥ 88px = วงกด 22px เท่าเดิม
+ *   เล็กมาก = ไม่มีที่จับ (ซูมเข้า หรือใส่ตัวเลขในแผงรายละเอียด) ; ใหญ่ ≥ 88px = วงกด 22px เท่าเดิม
+ *   เส้นบาง (กำแพง/รั้ว) = ปลายสองด้าน (ปรับความยาวอย่างเดียว) — เดิมมุมซ้อนทับปลาย ดึงให้ยาวแล้วความหนาเพิ่มตาม (22/12/2569)
  */
 export function resizeHandles(wPx: number, hPx: number): { r: number; list: [number, number][] } {
   const slim = Math.min(wPx, hPx)
   if (!(Math.max(wPx, hPx) >= RESIZE_MIN_PX)) return { r: 0, list: [] }
   const thin = slim < RESIZE_SLIM_PX
-  const list = HANDLES.filter(([hx, hy]) => !thin || (wPx >= hPx ? hx !== 0 : hy !== 0)).map(([hx, hy]): [number, number] => [hx, hy])
+  const list = HANDLES.filter(([hx, hy]) => !thin || (wPx >= hPx ? hy === 0 : hx === 0)).map(([hx, hy]): [number, number] => [hx, hy])
   return { r: Math.min(22, Math.max(9, (thin ? Math.max(wPx, hPx) : slim) * 0.25)), list }
 }
+
+/** ความกว้างอย่างน้อย (px) ของแถบกดลากย้ายของชิ้นที่เลือก */
+const MOVE_GRIP_PX = 24
+/** แถบกดลากย้าย (px) ของชิ้นที่เลือกที่บางเกินจะกดโดน (กำแพงซูมออก = เส้น 2px) ; null = ตัวของใหญ่พอแล้ว */
+export function moveGrip(wPx: number, hPx: number): { w: number; h: number } | null {
+  if (!(Math.min(wPx, hPx) < MOVE_GRIP_PX)) return null
+  return { w: Math.max(wPx, MOVE_GRIP_PX), h: Math.max(hPx, MOVE_GRIP_PX) }
+}
+
 const HANDLES: readonly [number, number][] = [[-1, -1], [0, -1], [1, -1], [1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0]]
 
 const BACK_TYPES = new Set(['zone', 'building', 'water', 'label'])

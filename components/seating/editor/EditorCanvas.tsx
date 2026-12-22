@@ -15,11 +15,11 @@
 // เคอร์เซอร์เมาส์บอกว่ากดค้างแล้วลากจะทำอะไร (08/12/2569 — ดู RESIZE_CURSORS) ; ไม่มี <title> ทั้งผัง (ป้ายลอยทับผังทุกครั้งที่ชี้เมาส์) — ชื่อผังอยู่ที่ aria-label
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type MutableRefObject, type PointerEvent as ReactPointerEvent } from 'react'
 import { mergeGroups, type LayoutDoc, type LayoutItem, type SeatTableFill } from '@/lib/seating'
-import { docBBox, focusViewBox, hitTest, itemBBox, rotatePoint, snap, type BBox, type Pt } from '@/lib/seatingGeo'
+import { BACKDROP_TYPES, docBBox, focusViewBox, hitTest, itemBBox, rotatePoint, snap, type BBox, type Pt } from '@/lib/seatingGeo'
 import LayoutSvg from '@/components/seating/map/LayoutSvg'
 import { mapPlan } from '@/components/seating/map/mapPlan'
 import usePanZoom, { type TouchJudge } from '@/components/seating/map/usePanZoom'
-import { patchItems, r3, resizeHandles } from './ops'
+import { moveGrip, patchItems, r3, resizeHandles } from './ops'
 import { judgeTouchList, unmatchedTouches } from '@/lib/seatingPanZoomCore'
 import { CHAIR_GAP, chairRadius, chairSlots } from '@/lib/seatingChairs'
 
@@ -194,6 +194,7 @@ export default function EditorCanvas({
       const it = docRef.current.items.find(i => i.id === selRef.current[0])
       if (it && !it.locked) {
         if (handle === 'rot') return ROTATE_CURSOR
+        if (handle === 'move') return 'grab'
         const [hx, hy] = handle.split(',').map(Number)
         return resizeCursor(hx, hy, it.rot)
       }
@@ -324,7 +325,7 @@ export default function EditorCanvas({
     if (!pt) { decision.current = 'pan'; return }
     const additive = info.shift || info.ctrl || info.meta
     const handle = info.target?.closest?.('[data-handle]')?.getAttribute('data-handle') ?? null
-    if (handle && !o.calibrate && selRef.current.length === 1) {
+    if (handle && handle !== 'move' && !o.calibrate && selRef.current.length === 1) {
       const it = d.items.find(i => i.id === selRef.current[0])
       if (it && !it.locked) {
         decision.current = 'mine'
@@ -344,7 +345,11 @@ export default function EditorCanvas({
     }
     // ชั้นการวาดของผังสี (โซนในอาคารอยู่บนหลังคา ฯลฯ) — แตะแล้วได้ชิ้นที่เห็นอยู่บนสุด
     const plan = planOf(d.items)
-    const hit = hitTest(d.items, pt, it => plan.byId.get(it.id)?.layer ?? 0)
+    let hit = hitTest(d.items, pt, it => plan.byId.get(it.id)?.layer ?? 0)
+    // แถบกดลากย้ายของชิ้นบางที่เลือกอยู่ (ดู moveGrip) — ใต้จุดกดเป็นที่ว่าง/พื้นหลัง/ของที่ล็อก = จับชิ้นที่เลือก ; โดนโต๊ะหรือของอื่น = ชิ้นนั้น
+    if (handle === 'move' && selRef.current.length === 1 && (!hit || hit.locked || BACKDROP_TYPES.has(hit.type))) {
+      hit = d.items.find(i => i.id === selRef.current[0]) ?? hit
+    }
     if (hit && !hit.locked && !o.boxMode) {
       decision.current = 'mine'
       if (additive) {
@@ -651,6 +656,7 @@ function Handles({ item, unit }: { item: LayoutItem; unit: number }) {
   const hit = 22 * unit
   // วงกดของที่จับเล็กลงตามขนาดของบนจอ — กลางตัวของเหลือที่ให้ลากย้ายเสมอ (ดู resizeHandles)
   const resize = resizeHandles(item.w / unit, item.h / unit)
+  const grip = moveGrip(item.w / unit, item.h / unit)
   // โต๊ะที่มีเก้าอี้ (fix-14): ปุ่มหมุนอยู่นอกแถวเก้าอี้ ไม่บังเลขที่นั่งตัวกลาง
   const chairOut = item.type === 'table' && chairSlots(item).length > 0 ? CHAIR_GAP + 2 * chairRadius(item) : 0
   const rotY = -hh - Math.max(30 * unit, chairOut + 14 * unit)
@@ -658,6 +664,9 @@ function Handles({ item, unit }: { item: LayoutItem; unit: number }) {
     <g transform={`translate(${item.x} ${item.y})${item.rot ? ` rotate(${item.rot})` : ''}`}>
       <line x1={0} y1={-hh - chairOut} x2={0} y2={rotY} style={{ stroke: 'rgb(var(--c-brand-600))', pointerEvents: 'none' }}
         strokeWidth={1.5} vectorEffect="non-scaling-stroke" />
+      {grip && (
+        <rect data-handle="move" x={-grip.w * unit / 2} y={-grip.h * unit / 2} width={grip.w * unit} height={grip.h * unit} style={{ fill: 'transparent' }} />
+      )}
       {resize.list.map(([hx, hy]) => (
         <g key={`${hx},${hy}`} data-handle={`${hx},${hy}`} style={{ cursor: resizeCursor(hx, hy, item.rot) }}>
           <circle cx={hx * hw} cy={hy * hh} r={resize.r * unit} style={{ fill: 'transparent' }} />

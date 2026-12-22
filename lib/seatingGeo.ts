@@ -90,7 +90,7 @@ export function pointInItem(item: ItemGeom, pt: Pt): boolean {
 }
 
 // พื้นหลัง (แตะทีหลังของอื่น / ไม่นับว่าชิดกัน) — 08/12/2569 + พื้นถนน/ทางเดินสวน/สนามหญ้า/จุดโยนช่อดอกไม้ และหลังคา (เต็นท์/ศาลา/กันสาด)
-const BACKDROP_TYPES = new Set(['zone', 'building', 'water', 'label', 'road', 'garden-path', 'lawn', 'bouquet-toss', 'tent', 'pavilion', 'canopy'])
+export const BACKDROP_TYPES: ReadonlySet<string> = new Set(['zone', 'building', 'water', 'label', 'road', 'garden-path', 'lawn', 'bouquet-toss', 'tent', 'pavilion', 'canopy'])
 /** ชิ้นที่เป็น "พื้นที่" ที่โต๊ะตั้งอยู่ข้างใน (คำบอกทาง "อยู่ใน …") — 08/12/2569 + เต็นท์/ศาลา/กันสาด/สนามหญ้า */
 const AREA_TYPES = new Set(['zone', 'building', 'tent', 'pavilion', 'canopy', 'lawn'])
 
