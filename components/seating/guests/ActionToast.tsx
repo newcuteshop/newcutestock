@@ -27,7 +27,7 @@ export default function ActionToast({ value, onClose, raised }: { value: ActionT
       role="status"
       aria-live="polite"
       className={clsx(
-        'pointer-events-none fixed inset-x-3 z-40 flex justify-center md:left-[calc(15rem_+_1rem)]',
+        'pointer-events-none fixed inset-x-3 z-40 flex justify-center md:left-[calc(var(--nav-w)_+_1rem)]',
         raised ? 'bottom-[calc(9.5rem_+_env(safe-area-inset-bottom))] md:bottom-28' : 'bottom-[calc(1rem_+_env(safe-area-inset-bottom))] lg:bottom-6',
       )}
     >

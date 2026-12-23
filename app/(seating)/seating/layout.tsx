@@ -16,7 +16,7 @@ import { loadSeatingBadges, loadSeatingBrand } from '@/lib/seatingServer'
 // - ไม่ใช้ generateMetadata ใน layout (จะอ่านตั้งค่าใหม่ทุกการเปลี่ยนหน้า) — ไอคอนแท็บใช้ ShopTabIcon ฝั่ง client
 // - ตัวเลขบนเมนู "งานทั้งหมด" = คำตอบรับแบบเปิดที่รอตรวจ (seat_badges) — อ่านไม่ได้ = ไม่แสดงตัวเลข
 //   layout ไม่ render ใหม่ตอนเปลี่ยนหน้าในแอป → หน้าที่ทำให้ตัวเลขเปลี่ยน (อนุมัติ/ลบรายการรอตรวจ) เรียก router.refresh()
-// - ทั้งหน้าอยู่ในธีม "ไม้สักกับทองเหลือง" (data-shop="seating") แถบเมนูน้ำตาลเข้ม
+// - ทั้งหน้าอยู่ในธีม "ไม้สักกับทองเหลือง" (data-shop="seating") แถบเมนูแก้วใสโทนสว่างเหมือนทุกร้าน
 
 function navBadges(b: { rsvp_review: number } | null): NavBadges | undefined {
   if (!b) return undefined

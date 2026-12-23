@@ -1,7 +1,7 @@
 'use client'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
-import { useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type FocusEvent, type MouseEvent, type PointerEvent, type ReactNode, type RefObject } from 'react'
 import {
   ArrowDownUp,
   ArrowLeftRight,
@@ -9,6 +9,7 @@ import {
   Calculator,
   CalendarDays,
   CalendarHeart,
+  ChevronLeft,
   Clapperboard,
   ClipboardCheck,
   ClipboardList,
@@ -23,6 +24,7 @@ import {
   PlusCircle,
   ReceiptText,
   ScanBarcode,
+  Search,
   Settings,
   Shirt,
   Store,
@@ -44,6 +46,10 @@ import WeddingMark from '@/components/theme/WeddingMark'
 import WeddingLogo from '@/components/theme/WeddingLogo'
 import SeatingMark from '@/components/seating/SeatingMark'
 import { ICON, ICON_SM } from '@/components/theme/icons'
+import { isNavMini, setNavMini } from '@/lib/navMini'
+import './nav.css'
+
+const useIsoLayoutEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect
 
 // ร้านที่เมนูชุดนี้เป็นของ — NEWCUTE (ขายเสื้อผ้า), ร้านเช่าชุด (/rental/*), ร้าน b.oncloud คอนเทนต์งานแต่ง (/wedding/*)
 // หรือร้านผังงานแต่ง (/seating/*)
@@ -159,19 +165,80 @@ function badgeCount(badges: NavBadges | undefined, key: NavBadgeKey | undefined)
   return typeof n === 'number' && Number.isFinite(n) && n > 0 ? Math.floor(n) : 0
 }
 
+// กลุ่มเมนูที่มีแผ่นเลื่อน (ตามคลิปที่บอสส่ง 23/12/2569): แผ่นขาวเลื่อนไปหาเมนูที่เลือก + แผ่นใสเลื่อนตามเมาส์
+// วัดตำแหน่งจาก DOM (offsetTop/offsetHeight) — ลูกทุกตัวที่เลื่อนไปหาได้คือ .nav-item · picked = คีย์ของเมนูที่เลือก (เปลี่ยน = วัดใหม่)
+type Slot = { top: number; height: number }
+const sameSlot = (a: Slot | null, b: Slot | null) => a === b || (!!a && !!b && a.top === b.top && a.height === b.height)
+
+export function NavGlide({ picked, children }: { picked?: string | null; children: ReactNode }) {
+  const box = useRef<HTMLDivElement>(null)
+  const [pick, setPick] = useState<Slot | null>(null)
+  const [ready, setReady] = useState(false)
+  // enter เพิ่มทุกครั้งที่เมาส์เข้ามาจากข้างนอก → แผ่นใสชิ้นใหม่โผล่ตรงเมนูนั้นเลย ไม่เลื่อนมาจากที่เก่า
+  const [glow, setGlow] = useState<(Slot & { enter: number }) | null>(null)
+  const enter = useRef(0)
+
+  useIsoLayoutEffect(() => {
+    const el = box.current
+    if (!el) return
+    const measure = () => {
+      const item = el.querySelector<HTMLElement>('.nav-item[data-picked]')
+      const next = item ? { top: item.offsetTop, height: item.offsetHeight } : null
+      setPick(old => (sameSlot(old, next) ? old : next))
+      setReady(true)
+    }
+    measure()
+    // ฟอนต์โหลดเสร็จ / รายการเปลี่ยนตอนค้นหา → ความสูงเปลี่ยน วัดใหม่
+    if (typeof ResizeObserver === 'undefined') return
+    const ro = new ResizeObserver(measure)
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [picked])
+
+  function onPointerOver(e: PointerEvent<HTMLDivElement>) {
+    if (e.pointerType !== 'mouse') return
+    const item = (e.target as Element).closest<HTMLElement>('.nav-item')
+    if (!item) return
+    const next = { top: item.offsetTop, height: item.offsetHeight }
+    setGlow(old => {
+      if (!old) return { ...next, enter: ++enter.current }
+      return sameSlot(old, next) ? old : { ...next, enter: old.enter }
+    })
+  }
+
+  return (
+    <div ref={box} className="nav-glide" data-ready={ready || undefined} onPointerOver={onPointerOver} onPointerLeave={() => setGlow(null)}>
+      {glow && <span key={glow.enter} aria-hidden="true" className="nav-glow" style={{ transform: `translateY(${glow.top}px)`, height: glow.height }} />}
+      {pick && <span aria-hidden="true" className="nav-pick" style={{ transform: `translateY(${pick.top}px)`, height: pick.height }} />}
+      {children}
+    </div>
+  )
+}
+
+// กดเมนูแล้วแผ่นขาวเลื่อนไปทันที ไม่รอหน้าใหม่โหลดเสร็จ — ถ้าหน้าไม่เปลี่ยนภายในเวลานี้ (เช่น ผู้ใช้กดยกเลิกออกจากหน้า) เลื่อนกลับ
+const PENDING_MS = 8000
+
 // เมนูหลัก + กลุ่ม "ตั้งค่า" (หัวข้อเล็กคั่น) — ใช้ทั้งเมนูข้างและลิ้นชักมือถือ
 export function NavLinks({
-  items, pathname, className, onNavigate, badges,
+  items, pathname, onNavigate, badges,
 }: {
   items: NavItem[]
   pathname: string | null
-  className?: string
   onNavigate?: () => void
   badges?: NavBadges
 }) {
   const main = items.filter(item => !item.group)
   const settings = items.filter(item => item.group === 'settings')
   const activeHref = activeNavHref(items, pathname)
+  const [pending, setPending] = useState<string | null>(null)
+  useEffect(() => { setPending(null) }, [pathname])
+  useEffect(() => {
+    if (!pending) return
+    const t = window.setTimeout(() => setPending(null), PENDING_MS)
+    return () => window.clearTimeout(t)
+  }, [pending])
+  const picked = pending && items.some(item => item.href === pending) ? pending : activeHref
+
   const link = (item: NavItem) => {
     const Icon = item.icon
     const count = badgeCount(badges, item.badge)
@@ -179,16 +246,27 @@ export function NavLinks({
       <Link
         key={item.href}
         href={item.href}
-        onClick={onNavigate}
+        onClick={(e: MouseEvent) => {
+          // เปิดแท็บใหม่ (Ctrl/⌘/Shift + คลิก) = หน้านี้ไม่เปลี่ยน แผ่นขาวอยู่ที่เดิม
+          if (!e.defaultPrevented && !e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey) setPending(item.href)
+          onNavigate?.()
+        }}
         aria-current={item.href === activeHref ? 'page' : undefined}
-        className={className ? `nav-item ${className}` : 'nav-item'}
+        data-picked={item.href === picked || undefined}
+        data-tip={item.label}
+        data-count={count > 0 ? (count > 99 ? '99+' : count) : undefined}
+        className="nav-item"
       >
-        <Icon {...ICON} />
-        <span>{item.label}</span>
+        <span className="nav-ico">
+          <Icon {...ICON} />
+          {/* เมนูแบบย่อ: ตัวเลขกลายเป็นจุดบนไอคอน (ตัวเลขจริงอยู่ในป้ายตอนชี้ และโปรแกรมอ่านจอยังได้ยินเต็ม) */}
+          {count > 0 && <span aria-hidden="true" className="nav-dot" />}
+        </span>
+        <span className="nav-label">{item.label}</span>
         {count > 0 && (
           // ตัวเลขรอดำเนินการ (คำขอจองออนไลน์ / สลิปรอตรวจ) — ชิดขวา, โปรแกรมอ่านจอได้ยินเป็นคำ
-          // bg-side-badge = สีของร้าน: NEWCUTE brand-600 เดิม · ร้านเช่า แดง #BF2B2B ตามตัวอย่างธีม #18 ที่บอสเลือก (ตัวอักษรขาวผ่านทั้งคู่)
-          <span className="ml-auto inline-flex h-6 min-w-[1.5rem] shrink-0 items-center justify-center rounded-full bg-side-badge px-1.5 text-xs font-semibold tabular-nums text-white">
+          // --c-side-badge = สีของร้าน: NEWCUTE brand-600 · ร้านอื่น แดง #BF2B2B (ตัวอักษรขาวผ่านทั้งคู่)
+          <span className="nav-count">
             <span aria-hidden="true">{count > 99 ? '99+' : count}</span>
             <span className="sr-only">{`(รอดำเนินการ ${count} รายการ)`}</span>
           </span>
@@ -197,15 +275,72 @@ export function NavLinks({
     )
   }
   return (
-    <>
+    // คีย์วัดใหม่รวมจำนวนรายการด้วย: ค้นหาแล้วรายการเหลือน้อยลง เมนูที่เลือกย้ายที่
+    <NavGlide picked={`${picked ?? ''}|${items.length}`}>
+      {main.length > 0 && <p aria-hidden="true" className="side-kicker"><span>เมนูหลัก</span></p>}
       {main.map(link)}
       {settings.length > 0 && (
-        <div role="group" aria-label="ตั้งค่า" className="space-y-1 pt-4">
-          <p aria-hidden="true" className="section-kicker px-3 pb-1">ตั้งค่า</p>
+        <div role="group" aria-label="ตั้งค่า">
+          <p aria-hidden="true" className="side-kicker"><span>ตั้งค่า</span></p>
           {settings.map(link)}
         </div>
       )}
-    </>
+      {items.length === 0 && <p role="status" className="side-empty">ไม่พบเมนูนี้</p>}
+    </NavGlide>
+  )
+}
+
+// ค้นหาเมนูของร้านนี้ (พิมพ์บางส่วนของชื่อเมนู) — Enter = เข้าเมนูแรกที่เจอ · Esc = ล้าง
+export function useNavSearch(items: NavItem[], pathname: string | null) {
+  const [query, setQuery] = useState('')
+  useEffect(() => { setQuery('') }, [pathname])
+  const q = query.trim().toLowerCase()
+  return { query, setQuery, found: q ? items.filter(item => item.label.toLowerCase().includes(q)) : items }
+}
+
+export function NavSearch({
+  query, setQuery, inputRef, hint, onOpen,
+}: {
+  query: string
+  setQuery: (q: string) => void
+  inputRef?: RefObject<HTMLInputElement>
+  hint?: string            // ปุ่มลัดที่โชว์ท้ายช่อง (เมนูข้างเท่านั้น)
+  onOpen?: () => void      // มี = เมนูข้างย่ออยู่ → ปุ่มแว่นขยายทับช่อง กดแล้วขยายเมนู
+}) {
+  return (
+    <div className="side-search">
+      <Search {...ICON} />
+      <input
+        ref={inputRef}
+        type="search"
+        value={query}
+        onChange={e => setQuery(e.target.value)}
+        onKeyDown={e => {
+          if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+            e.preventDefault()
+            const first = query.trim() ? e.currentTarget.closest('.side-main')?.querySelector<HTMLElement>('a.nav-item') : null
+            if (!first) return
+            first.click()
+            // ปล่อยโฟกัสออกจากช่องนี้ทันที: เมนูข้างไม่ถูกสร้างใหม่ตอนเปลี่ยนหน้า ถ้าโฟกัสค้าง ยิงบาร์โค้ดหน้าขาย/พิมพ์บาร์โค้ดจะเข้าช่องนี้แทน
+            e.currentTarget.blur()
+          } else if (e.key === 'Escape' && (query || hint)) {
+            // เมนูข้าง: ล้าง + ปล่อยโฟกัส (เหตุผลเดียวกับด้านบน) · ลิ้นชักมือถือ: ล้างคำค้นก่อน Esc อีกครั้งค่อยปิดลิ้นชัก
+            e.preventDefault()
+            e.stopPropagation()
+            setQuery('')
+            if (hint) e.currentTarget.blur()
+          }
+        }}
+        placeholder="ค้นหาเมนู"
+        aria-label="ค้นหาเมนู"
+        autoComplete="off"
+        spellCheck={false}
+        enterKeyHint="go"
+        tabIndex={onOpen ? -1 : undefined}
+      />
+      {hint && <kbd aria-hidden="true">{hint}</kbd>}
+      {onOpen && <button type="button" className="side-search-open" aria-label="ค้นหาเมนู" data-tip="ค้นหาเมนู" onClick={onOpen} />}
+    </div>
   )
 }
 
@@ -245,13 +380,13 @@ export function ShopBrand({
 }) {
   const title = compact ? 'text-base' : 'text-lg'
   if (shop === 'seating') {
-    // ร้านผังงานแต่ง: แถบเมนูข้าง/ลิ้นชักพื้นน้ำตาลเข้ม (text-side-ink สีอ่อน) แต่แถบบนมือถือ (compact) พื้นขาว → ใช้หมึกปกติ
-    // โลโก้ที่อัปโหลด: วางบนแผ่น brand-50 มุมมน (โลโก้สีเข้ม/พื้นโปร่งใสยังมองเห็นบนแถบเมนูเข้ม) ; ไม่มี/โหลดไม่ได้ = SeatingMark
+    // ร้านผังงานแต่ง: เมนูข้าง/ลิ้นชักใช้สีชุดเมนูของร้าน (text-side-*) · แถบบนมือถือ (compact) พื้นขาว → ใช้หมึกปกติ
+    // โลโก้ที่อัปโหลด: วางบนแผ่น brand-50 มุมมน (โลโก้พื้นโปร่งใสมองเห็นชัดบนแผ่นแก้ว) ; ไม่มี/โหลดไม่ได้ = SeatingMark
     const name = (shopName ?? '').trim() || DEFAULT_SEATING_SHOP_NAME
     const nameColor = compact ? 'text-ink' : 'text-side-ink'
     const kindColor = compact ? 'text-gray-500' : 'text-side-muted'
     const text = (
-      <span className="block min-w-0">
+      <span className="brand-text block min-w-0">
         <span className={`block truncate ${title} font-extrabold leading-tight ${nameColor}`} title={name}>{name}</span>
         <span className={`block truncate text-xs ${kindColor}`}>ระบบผังที่นั่ง · QR หาโต๊ะ</span>
       </span>
@@ -298,7 +433,7 @@ export function ShopBrand({
     // (line-clamp-2 ตั้ง display:-webkit-box เอง — ห้ามใส่ block ซ้อน ไม่งั้นการตัด 2 บรรทัดไม่ทำงาน)
     const nameCls = compact ? `block truncate ${title}` : 'line-clamp-2 break-words text-base'
     const text = (
-      <span className="block min-w-0">
+      <span className="brand-text block min-w-0">
         <span className={`${nameCls} font-extrabold leading-tight text-side-ink`} title={name}>{name}</span>
         <span className="block truncate text-xs text-side-muted">ระบบคอนเทนต์งานแต่ง</span>
       </span>
@@ -343,7 +478,7 @@ export function ShopBrand({
     return (
       <>
         <RentalMark size={compact ? 'sm' : 'md'} />
-        <span className="block min-w-0">
+        <span className="brand-text block min-w-0">
           <span className={`block truncate ${title} font-extrabold leading-tight text-side-ink`} title={name}>{name}</span>
           <span className="block truncate text-xs text-side-muted">ระบบร้านเช่าชุด</span>
         </span>
@@ -353,7 +488,7 @@ export function ShopBrand({
   return (
     <>
       <BrandMark size={compact ? 'sm' : 'md'} />
-      <span className="block min-w-0">
+      <span className="brand-text block min-w-0">
         <span className={`block ${title} font-extrabold leading-tight tracking-wide text-side-ink`}>NEWCUTE</span>
         <span className="block truncate text-xs text-side-muted">ระบบสต๊อกสินค้าเสื้อผ้า</span>
       </span>
@@ -368,12 +503,21 @@ export function showSwitchShop(p: Pick<NavProps, 'canSwitchShop' | 'role' | 'per
 }
 
 // ลิงก์ "เปลี่ยนร้าน" กลับหน้าเลือกร้าน — แสดงเฉพาะคนที่เข้าได้ตั้งแต่ 2 ร้าน (showSwitchShop)
-export function SwitchShopLink({ className, onNavigate }: { className?: string; onNavigate?: () => void }) {
+export function SwitchShopLink({ onNavigate }: { onNavigate?: () => void }) {
   return (
-    <Link href="/select" onClick={onNavigate} className={className ? `nav-item w-full ${className}` : 'nav-item w-full'}>
-      <ArrowLeftRight {...ICON} />
-      <span>เปลี่ยนร้าน</span>
+    <Link href="/select" onClick={onNavigate} className="nav-item" data-tip="เปลี่ยนร้าน">
+      <span className="nav-ico"><ArrowLeftRight {...ICON} /></span>
+      <span className="nav-label">เปลี่ยนร้าน</span>
     </Link>
+  )
+}
+
+export function LogoutButton({ loggingOut, onClick }: { loggingOut: boolean; onClick: () => void }) {
+  return (
+    <button type="button" onClick={onClick} disabled={loggingOut} className="nav-item nav-danger" data-tip="ออกจากระบบ">
+      <span className="nav-ico"><LogOut {...ICON} /></span>
+      <span className="nav-label">{loggingOut ? 'กำลังออกจากระบบ...' : 'ออกจากระบบ'}</span>
+    </button>
   )
 }
 
@@ -393,12 +537,11 @@ export function UserPill({ fullName, login, role }: { fullName: string | null; l
   const initial = initialOf(fullName || login)
   const RoleIcon = role === 'admin' ? Crown : UserRound
   return (
-    <div className="user-pill">
-      {/* bg-side-avatar: NEWCUTE = brand-50 เดิม · ร้านเช่า = ฟ้า #CBE8F4 (brand-50 เท่ากับสีกล่องผู้ใช้พอดี ฟองจะหายไป) */}
-      <span className="icon-bubble icon-bubble-sm rounded-full bg-side-avatar text-sm font-semibold text-gray-900" aria-hidden="true">
+    <div className="side-user" data-tip={fullName || login}>
+      <span className="side-avatar" aria-hidden="true">
         {initial || <UserRound {...ICON_SM} />}
       </span>
-      <div className="min-w-0 flex-1 leading-normal">
+      <div className="side-user-text">
         <p className="text-sm font-semibold text-gray-900 truncate" title={fullName || login}>{fullName || login}</p>
         <p className="flex items-center gap-1 min-w-0 text-xs text-gray-500">
           <RoleIcon
@@ -451,42 +594,117 @@ export function useLogout() {
   return { loggingOut, logout }
 }
 
+// ป้ายชื่อตอนเมนูย่อ: ตำแหน่งกลางเมนูที่ชี้ (วัดเทียบแผงเมนู)
+type Tip = { text: string; count?: string; y: number }
+
 export default function Sidebar({
   email, fullName, role, permissions, shop = 'newcute', shopName, shopLogoUrl, canSwitchShop = false, badges,
 }: NavProps) {
   const pathname = usePathname()
   const { loggingOut, logout } = useLogout()
   const items = visibleNavItems(permissions, role, shop)
+  const { query, setQuery, found } = useNavSearch(items, pathname)
   const login = displayLogin(email)
+  const panel = useRef<HTMLDivElement>(null)
+  const search = useRef<HTMLInputElement>(null)
+
+  // ย่อ/ขยาย: ค่าจริงอยู่ที่ <html data-nav> (สคริปต์ใน <head> ตั้งก่อนวาด) — state นี้ใช้กับป้ายชื่อและ aria เท่านั้น
+  const [mini, setMini] = useState(false)
+  const [tip, setTip] = useState<Tip | null>(null)
+  useIsoLayoutEffect(() => { setMini(isNavMini()) }, [])
+  function resize(next: boolean) {
+    setNavMini(next)
+    setMini(next)
+    setTip(null)
+    if (next) setQuery('')
+  }
+  function openSearch() {
+    if (isNavMini()) resize(false)
+    // โฟกัสทันทีในจังหวะแตะ (ห้ามรอเฟรมถัดไป — iPad จะไม่เปิดแป้นพิมพ์ให้)
+    search.current?.focus()
+  }
+
+  // Ctrl+K / ⌘K = ค้นหาเมนู (ใช้ e.code: แป้นภาษาไทยก็กดได้)
+  // ไม่ทำอะไรเมื่อ: จอมือถือที่ไม่มีเมนูข้าง / มีป็อปอัปเปิดอยู่ / มีหน้าเต็มจอทับเมนู (แก้ผังเต็มจอ, เช็คอินหน้างานเต็มจอ)
+  const openSearchRef = useRef(openSearch)
+  openSearchRef.current = openSearch
+  useEffect(() => {
+    function onKey(e: KeyboardEvent) {
+      if (e.code !== 'KeyK' || !(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || e.defaultPrevented) return
+      const el = panel.current
+      if (!el?.offsetParent || document.querySelector('[role="dialog"][aria-modal="true"]:not([aria-hidden="true"] *)')) return
+      const r = el.getBoundingClientRect()
+      if (!el.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2))) return
+      e.preventDefault()
+      openSearchRef.current()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
+
+  function showTip(target: EventTarget) {
+    const el = mini ? (target as Element).closest<HTMLElement>('[data-tip]') : null
+    if (!el || !panel.current) return setTip(null)
+    const r = el.getBoundingClientRect()
+    setTip({ text: el.dataset.tip ?? '', count: el.dataset.count, y: Math.round(r.top + r.height / 2 - panel.current.getBoundingClientRect().top) })
+  }
 
   return (
-    // พื้นตามร้าน + เส้นขวาบาง 1px (.surface-sidebar) — NEWCUTE ขาว · ร้านเช่าฟ้าจาง (ธีม #18 แถบเมนูสีตามธีม 22/10/2569)
-    <aside className="surface-sidebar hidden md:flex w-60 shrink-0 flex-col pt-safe pb-safe pl-safe">
-      {/* Logo */}
-      <div className="flex items-center gap-3 px-4 pt-5 pb-4 shrink-0">
-        <ShopBrand shop={shop} shopName={shopName} logoUrl={shopLogoUrl} />
-      </div>
-
-      {/* Nav — เมนูที่เลือกอยู่ (aria-current) = พื้นเน้นอ่อน + ตัวอักษรเน้นเข้มของร้าน (มาจาก .nav-item เอง → --c-side-active*)
-          ขอบล่าง 20px (pb-5): จอเตี้ยที่เมนูเลื่อนได้ — เลื่อนสุดแล้วชี้เมนูล่างสุด เงาตอนยกลอย (.nav-item) ไม่ถูกขอบกล่องเลื่อนตัด */}
-      <nav aria-label="เมนูหลัก" className="flex-1 overflow-y-auto overscroll-y-contain px-3 pt-2 pb-5 space-y-1">
-        <NavLinks items={items} pathname={pathname} badges={badges} />
-      </nav>
-
-      {/* ผู้ใช้ + เปลี่ยนร้าน + ออกจากระบบ (คั่นจากเมนูด้วยเส้นบาง) */}
-      <div className="shrink-0 border-t border-side-sep px-3 pt-3 pb-4 space-y-2">
-        <UserPill fullName={fullName} login={login} role={role} />
-        {showSwitchShop({ canSwitchShop, role, permissions }) && <SwitchShopLink />}
+    // แผ่นแก้ว 3 แผ่นบนฉากสีของร้าน (nav.css) — กว้างรวม 15rem เท่าเมนูเดิม ย่อแล้วเหลือแถบไอคอน (--nav-w)
+    <aside className="side-rail hidden md:block shrink-0">
+      <div className="side-scene" aria-hidden="true" />
+      <div
+        ref={panel}
+        className="side-panel"
+        onPointerOver={(e: PointerEvent) => { if (e.pointerType === 'mouse') showTip(e.target) }}
+        onPointerLeave={() => setTip(null)}
+        onFocus={(e: FocusEvent) => {
+          const el = e.target as HTMLElement
+          if (!el.matches(':focus-visible')) return
+          // รอเฟรมถัดไป: Tab แล้วรายการเลื่อนตามโฟกัส → onScroll ล้างป้ายก่อน ค่อยวางป้ายตรงตำแหน่งใหม่
+          window.requestAnimationFrame(() => { if (document.activeElement === el) showTip(el) })
+        }}
+        onBlur={() => setTip(null)}
+        onScroll={() => setTip(null)}
+      >
+        <div className="side-glass side-brand">
+          <ShopBrand shop={shop} shopName={shopName} logoUrl={shopLogoUrl} />
+        </div>
         <button
           type="button"
-          onClick={logout}
-          disabled={loggingOut}
-          className="nav-item w-full text-red-700 disabled:opacity-50 disabled:cursor-not-allowed"
+          className="side-toggle"
+          onClick={() => resize(!mini)}
+          aria-label={mini ? 'ขยายเมนู' : 'ย่อเมนู'}
+          aria-expanded={!mini}
+          data-tip="ขยายเมนู"
         >
-          <LogOut {...ICON} />
-          {loggingOut ? 'กำลังออกจากระบบ...' : 'ออกจากระบบ'}
+          <ChevronLeft {...ICON_SM} />
         </button>
+
+        <div className="side-glass side-main">
+          <NavSearch query={query} setQuery={setQuery} inputRef={search} hint="Ctrl K" onOpen={mini ? openSearch : undefined} />
+          <nav aria-label="เมนูหลัก" className="side-scroll" onScroll={() => setTip(null)}>
+            {/* เลือกเมนูแล้วล้างคำค้นเสมอ (เลือกหน้าที่เปิดอยู่แล้ว ที่อยู่เว็บไม่เปลี่ยน เมนูอื่นจะไม่กลับมาเอง) */}
+            <NavLinks items={found} pathname={pathname} badges={badges} onNavigate={() => setQuery('')} />
+          </nav>
+        </div>
+
+        {/* ผู้ใช้ + เปลี่ยนร้าน + ออกจากระบบ */}
+        <div className="side-glass side-foot">
+          <UserPill fullName={fullName} login={login} role={role} />
+          <NavGlide>
+            {showSwitchShop({ canSwitchShop, role, permissions }) && <SwitchShopLink />}
+            <LogoutButton loggingOut={loggingOut} onClick={logout} />
+          </NavGlide>
+        </div>
       </div>
+      {/* อยู่นอก .side-panel: จอเตี้ยแผงนั้นเลื่อนได้และตัดของที่ยื่นออกไป */}
+      {mini && tip && (
+        <div className="nav-tip" aria-hidden="true" style={{ transform: `translateY(${tip.y}px)` }}>
+          {tip.text}
+          {tip.count && <b>{tip.count}</b>}
+        </div>
+      )}
     </aside>
   )
 }

@@ -20,7 +20,7 @@ export default function Toast({ toast, onClose }: { toast: ToastMsg; onClose(): 
     <div
       role={toast.ok ? 'status' : 'alert'}
       aria-live="polite"
-      className="pointer-events-none fixed inset-x-4 z-40 flex justify-center bottom-[calc(1rem_+_env(safe-area-inset-bottom))] md:left-[calc(15rem_+_1rem)] lg:bottom-6"
+      className="pointer-events-none fixed inset-x-4 z-40 flex justify-center bottom-[calc(1rem_+_env(safe-area-inset-bottom))] md:left-[calc(var(--nav-w)_+_1rem)] lg:bottom-6"
     >
       <div className={clsx(toast.ok ? 'toast-ok' : 'toast-err', 'pointer-events-auto')}>
         <span className="toast-icon">

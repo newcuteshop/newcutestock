@@ -140,7 +140,7 @@ export default function ProductCsvButtons({
       {msg && (
         <div
           role={msg.ok ? 'status' : 'alert'}
-          className="pointer-events-none fixed inset-x-4 z-40 !mt-0 flex justify-center bottom-[calc(1rem_+_env(safe-area-inset-bottom))] md:left-[calc(15rem_+_1rem)] lg:bottom-6"
+          className="pointer-events-none fixed inset-x-4 z-40 !mt-0 flex justify-center bottom-[calc(1rem_+_env(safe-area-inset-bottom))] md:left-[calc(var(--nav-w)_+_1rem)] lg:bottom-6"
         >
           <div className={`${msg.ok ? 'toast-ok' : 'toast-err'} pointer-events-auto`}>
             <span className="toast-icon">

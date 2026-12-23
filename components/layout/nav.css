@@ -1,0 +1,387 @@
+/*
+  บาร์เมนูแบบแก้วใส — บอสสั่ง 23/12/2569 ตามคลิปตัวอย่าง ("แก้วใสๆ โทนสว่างๆ การชี้เมาส์หรือการกดให้เป็นไปตามคลิป ทุกร้านในระบบ")
+  ใช้ทั้งเมนูข้าง (Sidebar.tsx) และลิ้นชักมือถือ (MobileNav.tsx) ของทุกร้าน · สีมาจากตัวแปรของร้าน (--c-brand-* / --c-side-*)
+  - แผ่นแก้ว 3 แผ่นลอยแยกกัน: โลโก้ร้าน / ค้นหา+เมนู / ผู้ใช้ — วางบนฉากสีของร้าน (.side-scene) จึงเห็นว่าใส
+  - เมนูที่เลือก = แผ่นขาว (.nav-pick) เลื่อนไปหาเมนูที่กด · ชี้เมาส์ = แผ่นใส (.nav-glow) เลื่อนตามเมาส์ + ไอคอนเอียง
+  - ย่อเหลือไอคอนได้ (<html data-nav="mini"> — lib/navMini.ts): ชี้แล้วมีป้ายชื่อเข้ม (.nav-tip) เลื่อนตาม · ตัวเลขรอดำเนินการกลายเป็นจุด
+  - ห้ามใส่ opacity / filter ค้างไว้ที่กล่องแม่ของ .side-glass (เบราว์เซอร์จะเลิกเบลอพื้นหลังแผ่นแก้ว)
+*/
+
+/* ---------- โครงเมนูข้าง ---------- */
+.side-rail {
+  position: relative;
+  width: var(--nav-w);
+  height: 100%;
+  color: rgb(var(--c-side-ink));
+}
+/* ฉากหลังสีของร้าน: ไล่สีอ่อน + ลูกแก้ว 3 ลูก ค่อยๆ จางหายเข้าหาเนื้อหาทางขวา (ภาพนิ่ง ไม่กินเครื่อง) */
+.side-scene {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: calc(var(--nav-w) + 1.5rem);
+  pointer-events: none;
+  background:
+    radial-gradient(circle 66px at calc(var(--nav-w) - 62px) 12%, rgb(255 255 255 / 0.9), rgb(var(--c-brand-300) / 0.9) 60%, rgb(var(--c-brand-400) / 0.75) 97%, transparent),
+    radial-gradient(circle 118px at 8px 47%, rgb(255 255 255 / 0.85), rgb(var(--c-brand-300) / 0.85) 58%, rgb(var(--c-brand-400) / 0.7) 98%, transparent),
+    radial-gradient(circle 86px at calc(var(--nav-w) - 70px) 84%, rgb(255 255 255 / 0.9), rgb(var(--c-brand-300) / 0.85) 60%, rgb(var(--c-brand-400) / 0.7) 98%, transparent),
+    linear-gradient(175deg, #fff, rgb(var(--c-brand-100)) 22%, rgb(var(--c-brand-200)) 62%, rgb(var(--c-brand-100)));
+  -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 2.25rem), transparent);
+  mask-image: linear-gradient(90deg, #000 calc(100% - 2.25rem), transparent);
+}
+.side-panel {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: calc(var(--nav-w) - 2px);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: max(10px, env(safe-area-inset-top)) 0 max(10px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left));
+  transition: width 0.32s cubic-bezier(0.3, 0.9, 0.3, 1);
+}
+/* ระหว่างย่อ/ขยาย: เนื้อหาขยับทีเดียว แผ่นเมนูค่อยๆ หุบทับอยู่ด้านบน (ไม่ต้องจัดหน้าใหม่ทุกเฟรม — ตารางใหญ่ไม่กระตุก) */
+html[data-nav='mini'] .side-rail { animation: side-on-top 0.34s; }
+@keyframes side-on-top { from, to { z-index: 25; } }
+
+/* ---------- แผ่นแก้ว ---------- */
+.side-glass {
+  position: relative;
+  flex: none;
+  border-radius: 22px;
+  border: 1px solid rgb(255 255 255 / 0.95);
+  background: linear-gradient(155deg, rgb(255 255 255 / 0.62), rgb(255 255 255 / 0.3) 46%, rgb(255 255 255 / 0.46));
+  box-shadow: inset 0 1px 0 #fff, 0 12px 28px -16px rgb(var(--c-brand-800) / 0.42);
+  /* autoprefixer: ignore next */
+  -webkit-backdrop-filter: blur(12px) saturate(150%);
+  backdrop-filter: blur(12px) saturate(150%);
+}
+.side-brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 62px;
+  padding: 10px;
+  overflow: hidden;
+}
+.side-main { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+.side-foot { padding: 6px; }
+
+/* ปุ่มย่อ/ขยาย: วงกลมแก้วคร่อมขอบขวาของแผ่นโลโก้ */
+.side-toggle {
+  position: absolute;
+  z-index: 12;
+  top: calc(max(10px, env(safe-area-inset-top)) + 17px);
+  right: -13px;
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  border: 1px solid #fff;
+  color: rgb(var(--c-brand-700));
+  background: rgb(255 255 255 / 0.92);
+  box-shadow: 0 4px 12px -4px rgb(var(--c-brand-800) / 0.45);
+  transition: transform 0.2s ease, background-color 0.15s ease;
+}
+.side-toggle::before { content: ''; position: absolute; inset: -8px; border-radius: 50%; }
+.side-toggle svg { transition: transform 0.32s cubic-bezier(0.3, 1.3, 0.4, 1); }
+@media (hover: hover) { .side-toggle:hover { transform: scale(1.12); } }
+.side-toggle:active { transform: scale(0.94); }
+html[data-nav='mini'] .side-toggle svg { transform: rotate(180deg); }
+
+/* ---------- ค้นหาเมนู ---------- */
+.side-search { position: relative; flex: none; margin: 6px 6px 2px; }
+.side-search > svg {
+  position: absolute;
+  left: 14px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: rgb(var(--c-side-muted));
+  pointer-events: none;
+}
+.side-search input {
+  width: 100%;
+  height: 40px;
+  padding: 0 12px 0 46px;
+  border-radius: 14px;
+  border: 1px solid rgb(255 255 255 / 0.8);
+  background: rgb(255 255 255 / 0.5);
+  color: rgb(var(--c-side-ink));
+  font-size: 14.5px;
+  text-overflow: ellipsis;
+  -webkit-appearance: none;
+  appearance: none;
+  transition: background-color 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+}
+.side-search input::placeholder { color: rgb(var(--c-side-muted)); opacity: 1; }
+.side-search input::-webkit-search-cancel-button { display: none; }
+.side-search input:focus {
+  outline: none;
+  background: rgb(255 255 255 / 0.92);
+  border-color: rgb(var(--c-brand-600));
+  box-shadow: 0 0 0 3px rgb(var(--c-brand-300) / 0.7);
+}
+.side-search kbd {
+  position: absolute;
+  right: 9px;
+  top: 50%;
+  transform: translateY(-50%);
+  padding: 1px 6px;
+  border-radius: 6px;
+  border: 1px solid rgb(var(--c-side-muted) / 0.35);
+  font-family: inherit;
+  font-size: 11px;
+  line-height: 16px;
+  color: rgb(var(--c-side-muted));
+  pointer-events: none;
+}
+.side-search input:focus ~ kbd, .side-search input:not(:placeholder-shown) ~ kbd { display: none; }
+/* จอสัมผัส: ไม่โชว์ปุ่มลัด · ตัวอักษร 16px (iPhone แนวนอนไม่ซูมหน้าเองตอนแตะ) */
+@media (hover: none) {
+  .side-search kbd { display: none; }
+  .side-rail .side-search input { font-size: 16px; }
+}
+/* แบบย่อ: ปุ่มใสทับช่อง กดแล้วขยายเมนู + พร้อมพิมพ์ */
+.side-search-open { position: absolute; inset: 0; border-radius: 14px; display: none; }
+
+/* ---------- รายการเมนู ---------- */
+.side-scroll {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  scrollbar-width: thin;
+  padding: 0 6px 16px;
+  /* ขอบล่างจางลง = บอกว่ามีเมนูต่อ (จอเตี้ย) */
+  -webkit-mask-image: linear-gradient(#000 calc(100% - 16px), transparent);
+  mask-image: linear-gradient(#000 calc(100% - 16px), transparent);
+}
+.side-kicker {
+  position: relative;
+  height: 31px;
+  padding: 7px 12px 0;
+  font-size: 12px;
+  line-height: 18px;
+  font-weight: 600;
+  white-space: nowrap;
+  color: rgb(var(--c-side-muted));
+}
+.side-kicker span { transition: opacity 0.2s ease; }
+.side-kicker::after {
+  content: '';
+  position: absolute;
+  left: 14px;
+  right: 14px;
+  top: 16px;
+  height: 1px;
+  background: rgb(var(--c-side-muted) / 0.35);
+  opacity: 0;
+  transition: opacity 0.2s ease;
+}
+.side-empty { padding: 10px 12px; font-size: 14px; color: rgb(var(--c-side-muted)); }
+
+.nav-glide { position: relative; }
+.nav-pick, .nav-glow {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  border-radius: 14px;
+  pointer-events: none;
+}
+/* แผ่นขาวของเมนูที่เลือก: เลื่อนไปหาเมนูที่กด (เด้งนิดๆ ตอนถึง) */
+.nav-pick {
+  background: rgb(255 255 255 / 0.94);
+  box-shadow: inset 0 1px 0 #fff, 0 6px 16px -8px rgb(var(--c-brand-800) / 0.5);
+  transition: transform 0.42s cubic-bezier(0.3, 1.22, 0.4, 1), height 0.2s ease;
+}
+/* แผ่นใสตามเมาส์ */
+.nav-glow {
+  background: rgb(255 255 255 / 0.5);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.75);
+  transition: transform 0.26s cubic-bezier(0.3, 1.1, 0.4, 1), height 0.2s ease;
+  animation: nav-glow-in 0.18s ease;
+}
+@keyframes nav-glow-in { from { opacity: 0; } }
+
+.nav-item {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 44px;
+  padding: 0 12px 0 14px;
+  border-radius: 14px;
+  overflow: hidden;
+  font-size: 14.5px;
+  font-weight: 500;
+  line-height: 1.3;
+  text-align: left;
+  color: rgb(var(--c-side-nav));
+  transition: color 0.15s ease;
+}
+/* เมาส์: แถวเตี้ยลงนิดแบบในคลิป เห็นเมนูครบขึ้นบนจอโน้ตบุ๊ก · นิ้ว: 44px เท่าเดิม */
+@media (hover: hover) and (pointer: fine) { .side-rail .nav-item { min-height: 40px; } }
+.nav-ico { position: relative; flex: none; display: grid; transition: transform 0.3s cubic-bezier(0.3, 1.8, 0.5, 1), color 0.15s ease; }
+.nav-label { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; transition: opacity 0.2s ease; }
+.nav-count {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  min-width: 24px;
+  height: 22px;
+  margin-left: auto;
+  padding: 0 7px;
+  border-radius: 11px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #fff;
+  background: rgb(var(--c-side-badge));
+  transition: opacity 0.2s ease;
+}
+.nav-dot {
+  position: absolute;
+  top: -3px;
+  right: -4px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  border: 1.5px solid #fff;
+  background: rgb(var(--c-side-badge));
+  opacity: 0;
+  transform: scale(0);
+  transition: opacity 0.2s ease, transform 0.25s ease;
+}
+@media (hover: hover) {
+  .nav-item:hover { color: rgb(var(--c-side-ink)); }
+  /* ชี้: ไอคอนเอียงและโตขึ้นนิด */
+  .nav-item:hover .nav-ico { transform: rotate(-9deg) scale(1.16); }
+}
+.nav-item:active .nav-ico { transform: scale(0.88); }
+.nav-item[data-picked] { font-weight: 600; color: rgb(var(--c-side-ink)); }
+.nav-item[data-picked] .nav-ico { color: rgb(var(--c-brand-600)); }
+/* ก่อน JS วัดตำแหน่งแผ่นขาวเสร็จ (เฟรมแรก) เมนูที่เลือกมีพื้นขาวของตัวเอง */
+.nav-glide:not([data-ready]) .nav-item[data-picked] { background: rgb(255 255 255 / 0.94); }
+.nav-item:focus-visible { outline: 2px solid rgb(var(--c-brand-600)); outline-offset: -2px; }
+/* ออกจากระบบ: แดงเสมอ */
+.nav-item.nav-danger { color: #A12222; }
+.nav-item:disabled { opacity: 0.5; cursor: not-allowed; }
+
+/* ผู้ใช้ */
+.side-user { display: flex; align-items: center; gap: 10px; min-height: 46px; padding: 4px 8px; overflow: hidden; white-space: nowrap; }
+.side-user-text { min-width: 0; flex: 1; line-height: 1.35; transition: opacity 0.2s ease; }
+.side-avatar {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  margin-left: -1px;
+  border-radius: 50%;
+  border: 1px solid #fff;
+  background: rgb(var(--c-side-avatar));
+  font-size: 14px;
+  font-weight: 600;
+  color: rgb(var(--c-side-ink));
+}
+
+/* ---------- แบบย่อ (เฉพาะเมนูข้าง) ---------- */
+html[data-nav='mini'] .side-rail .nav-label,
+html[data-nav='mini'] .side-rail .nav-count,
+html[data-nav='mini'] .side-rail .side-user-text,
+html[data-nav='mini'] .side-rail .side-kicker span,
+html[data-nav='mini'] .side-rail .side-search input,
+html[data-nav='mini'] .side-rail .side-search kbd { opacity: 0; }
+html[data-nav='mini'] .side-rail .side-kicker::after { opacity: 1; }
+html[data-nav='mini'] .side-rail .nav-dot { opacity: 1; transform: none; }
+html[data-nav='mini'] .side-rail .side-search-open { display: block; }
+html[data-nav='mini'] .side-rail .side-search { border-radius: 14px; background: rgb(255 255 255 / 0.5); }
+html[data-nav='mini'] .side-rail .side-scroll { scrollbar-width: none; }
+html[data-nav='mini'] .side-rail .side-scroll::-webkit-scrollbar { display: none; }
+/* แผ่นโลโก้: เหลือแต่โลโก้ ไม่กันที่ให้ชื่อร้าน · โลโก้ที่ร้านอัปโหลด (b.oncloud / ผังงานแต่ง) ย่อทั้งรูปและกล่องที่จองไว้ */
+html[data-nav='mini'] .side-rail .brand-text { display: none; }
+html[data-nav='mini'] .side-rail .side-brand img { max-width: 40px; max-height: 40px; }
+html[data-nav='mini'] .side-rail .side-brand > span:not(.brand-text) > span:first-child { height: 40px; padding: 0; }
+
+/* ป้ายชื่อตอนย่อ: เข้มแบบในคลิป เลื่อนขึ้นลงตามเมนูที่ชี้ (อยู่ใต้ป็อปอัปทุกแบบ z-40 ขึ้นไป) */
+.nav-tip {
+  position: absolute;
+  z-index: 35;
+  top: 0;
+  left: calc(100% + 10px);
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 32px;
+  margin-top: -16px;
+  padding: 0 11px;
+  border-radius: 10px;
+  white-space: nowrap;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: #fff;
+  background: rgb(var(--c-gray-800) / 0.96);
+  box-shadow: 0 8px 20px -8px rgb(var(--c-ink) / 0.55);
+  pointer-events: none;
+  transition: transform 0.26s cubic-bezier(0.3, 1.15, 0.4, 1);
+  animation: nav-glow-in 0.16s ease;
+}
+.nav-tip b { min-width: 20px; padding: 0 6px; border-radius: 10px; font-size: 12px; line-height: 19px; text-align: center; color: rgb(var(--c-gray-900)); background: #fff; }
+
+/* ---------- มือถือ: แถบบน + ลิ้นชัก ---------- */
+/* แถบบน: ขาวต่อจากแถบเบราว์เซอร์ แล้วอมสีร้านลงด้านล่าง · ปุ่มเมนูเป็นแก้วกลม */
+.side-topbar.surface-topbar {
+  border-bottom-color: rgb(var(--c-brand-200));
+  background: linear-gradient(180deg, #fff, rgb(var(--c-brand-50)) 45%, rgb(var(--c-brand-100)));
+}
+.side-menu-btn.btn-icon {
+  border: 1px solid #fff;
+  border-radius: 14px;
+  color: rgb(var(--c-brand-700));
+  background: rgb(255 255 255 / 0.75);
+  box-shadow: 0 4px 12px -6px rgb(var(--c-brand-800) / 0.45);
+}
+.side-scrim { background: rgb(var(--c-brand-900) / 0.3); }
+.side-drawer {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 19rem;
+  max-width: 88vw;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: max(10px, env(safe-area-inset-top)) 0 max(10px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left));
+  color: rgb(var(--c-side-ink));
+}
+/* ลิ้นชักทับหน้างานจริง (ตัวหนังสือ/ตาราง) → แก้วขุ่นกว่าเมนูข้าง ให้อ่านเมนูออกเสมอ */
+.side-drawer .side-glass {
+  background: linear-gradient(155deg, rgb(255 255 255 / 0.86), rgb(var(--c-brand-50) / 0.74) 46%, rgb(255 255 255 / 0.82));
+  /* autoprefixer: ignore next */
+  -webkit-backdrop-filter: blur(20px) saturate(160%);
+  backdrop-filter: blur(20px) saturate(160%);
+}
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .side-drawer .side-glass { background: rgb(255 255 255 / 0.97); }
+}
+.side-drawer .side-brand { justify-content: space-between; padding: 8px 6px 8px 10px; }
+.side-drawer .nav-item { font-size: 16px; }
+/* 16px ขึ้นไป: iPhone ไม่ซูมหน้าเองตอนแตะช่องค้นหา */
+.side-drawer .side-search input { height: 44px; font-size: 16px; }
+
+/* จอเตี้ยมาก (มือถือแนวนอน / โน้ตบุ๊กที่ตั้งขยายจอ): เลื่อนได้ทั้งแผง แทนที่จะบีบรายการเมนูจนเหลือแถวเดียว
+   แผงกว้างกว่าแผ่นแก้ว 13px ให้ปุ่มย่อคร่อมขอบแผ่นได้เหมือนจอปกติ ไม่ทับชื่อร้าน */
+@media (max-height: 560px) {
+  .side-panel, .side-drawer { overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; }
+  .side-panel::-webkit-scrollbar, .side-drawer::-webkit-scrollbar { display: none; }
+  .side-main, .side-scroll { flex: none; }
+  .side-panel { width: calc(var(--nav-w) + 13px); padding-right: 15px; }
+  .side-toggle { right: 2px; }
+}

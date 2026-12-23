@@ -1403,7 +1403,7 @@ export default function SalesClient({
 
       {/* ===== แถบชำระเงินด้านล่าง (มือถือ/แท็บเล็ต) — พื้นขาว เส้นบนบาง ===== */}
       {!payButtonVisible && !success && (
-        <div className="lg:hidden fixed inset-x-0 md:left-60 bottom-0 z-30 bottom-bar pb-[env(safe-area-inset-bottom)] pl-safe pr-safe md:pl-0">
+        <div className="lg:hidden fixed inset-x-0 md:left-[var(--nav-w)] bottom-0 z-30 bottom-bar pb-[env(safe-area-inset-bottom)] pl-safe pr-safe md:pl-0">
           <div className="flex items-center gap-3 px-4 py-2.5">
             <span className="icon-bubble icon-bubble-sm"><ShoppingCart {...ICON_SM} /></span>
             <div className="flex-1 min-w-0">

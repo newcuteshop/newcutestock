@@ -155,7 +155,7 @@ export default function ExportMovementsButton({ className = '' }: { className?: 
       {toast && (
         <div
           role="status"
-          className="pointer-events-none fixed inset-x-4 z-40 !mt-0 flex justify-center bottom-[calc(1rem_+_env(safe-area-inset-bottom))] md:left-[calc(15rem_+_1rem)] lg:bottom-6"
+          className="pointer-events-none fixed inset-x-4 z-40 !mt-0 flex justify-center bottom-[calc(1rem_+_env(safe-area-inset-bottom))] md:left-[calc(var(--nav-w)_+_1rem)] lg:bottom-6"
         >
           <div className="toast-ok pointer-events-auto">
             <span className="toast-icon"><Check size={18} strokeWidth={2.4} aria-hidden="true" /></span>
