@@ -108,7 +108,7 @@ export default async function (t) {
       for (const p of ['/agenda', '/agenda/connect', '/agenda?d=2026-12-23&remember=1', '/dashboard', '/select', '/days', '/daily', '/seating']) {
         r = await go(p, `nc_day=${DEV}`)
         // หน้าตารางงาน (/agenda) เข้าสู่ระบบแล้วกลับมาที่เดิม ; หน้าอื่นไม่ส่ง next
-        const back = /^\/agenda(\?|$)/.test(p) ? `?next=${encodeURIComponent(p)}` : ''
+        const back = /^\/agenda(\/connect)?(\?|$)/.test(p) ? `?next=${encodeURIComponent(p)}` : ''
         t.eq(r.headers.get('location'), `${ORIGIN}/login${back}`, `${p} ยังต้องเข้าสู่ระบบ`)
       }
 
@@ -125,9 +125,9 @@ export default async function (t) {
 
   // -------------------------------------------------------------------------
   t.test('?next= ของหน้าเข้าสู่ระบบ: รับเฉพาะหน้าตารางงาน', () => {
-    for (const ok of ['/agenda', '/agenda?d=2026-12-23', '/agenda?d=2026-12-23&remember=1&add=1']) t.eq(A.safeAgendaNext(ok), ok, `รับ ${ok}`)
+    for (const ok of ['/agenda', '/agenda/connect', '/agenda?d=2026-12-23', '/agenda?d=2026-12-23&remember=1&add=1']) t.eq(A.safeAgendaNext(ok), ok, `รับ ${ok}`)
     for (const bad of [
-      null, undefined, '', '/', '/select', '/dashboard', '/agendas', '/agenda/connect', '/agenda/../dashboard', '//evil.com', '//agenda',
+      null, undefined, '', '/', '/select', '/dashboard', '/agendas', '/agenda/share', '/agenda/connect/x', '/agenda/connect?x=1', '/agenda/../dashboard', '//evil.com', '//agenda',
       'https://evil.com/agenda', 'javascript:alert(1)', '/agenda?u=https://evil.com', '/agenda#x', '/agenda?d=1\n', ' /agenda', '/agenda?' + 'a'.repeat(300), ['/agenda'],
     ]) t.eq(A.safeAgendaNext(bad), null, `ไม่รับ ${String(bad).slice(0, 40)}`)
     for (const [day, add, want] of [['2026-12-23', false, '/agenda?d=2026-12-23&remember=1'], ['2026-12-23', true, '/agenda?d=2026-12-23&remember=1&add=1']]) {

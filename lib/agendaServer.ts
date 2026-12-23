@@ -1,4 +1,4 @@
-// ===== ตารางงานของฉัน: ฝั่งเซิร์ฟเวอร์ของเครื่องที่จำไว้ (/day, /api/day) และลิงก์เชื่อม widget (/api/mcp/agenda/<โทเคน>) =====
+// ===== ตารางงานของฉัน: ฝั่งเซิร์ฟเวอร์ของเครื่องที่จำไว้ (/day, /api/day) และ widget (/api/day/widget, /api/mcp/agenda/<โทเคน>) =====
 // ⚠️ SERVER-ONLY — เรียกฐานข้อมูลด้วย service role + โทเคนของเครื่อง/ลิงก์ (ห้าม import ในไฟล์ 'use client')
 // - ฐานข้อมูลเป็นคนตัดสินว่าโทเคนใช้ได้ไหมและเป็นงานของใคร (agd__owner ใน supabase-fix-34-agenda.sql) — ที่นี่ตรวจแค่รูปแบบ
 // - ตัวจัดการรับ "ตัวเรียกฐานข้อมูล" (AgendaDb) จากผู้เรียก → ชุดทดสอบใส่ของปลอมได้ (tools/seat-tests/agenda-entry.test.mjs)
@@ -7,6 +7,7 @@ import { adminOrNull } from '@/components/seating/guest/pubCore'
 import { isRateLimited, type RateRule } from '@/app/api/book/_lib/rateLimit'
 import { DAY_COOKIE, dayCookieOptions } from '@/lib/auth/entry-gate'
 import { addDaysToKey, bangkokTodayKey, daysBetweenKeys, isDayKey } from '@/lib/format'
+import { monthGridRange, monthOfDay } from '@/components/rental/calendar/dates'
 import {
   AGENDA_COLORS, AGENDA_DAYS_MAX, AGENDA_NOTE_MAX, AGENDA_PLACE_MAX, AGENDA_RANGE_MAX, AGENDA_TITLE_MAX,
   DEVICE_TOKEN_RE, WIDGET_TOKEN_RE, compareJobs, isAgendaDay, isAgendaTime,
@@ -65,6 +66,8 @@ const limiter = (gate: string, rules: readonly RateRule[]): Limiter => async req
 // เครื่องที่จำไว้: พิมพ์/เลื่อนดูงานปกติไม่มีทางถึง · ลิงก์เชื่อม: คำขอมาจากเครื่องของแอป Claude (หลายคนใช้ IP เดียวกันได้) จึงเผื่อไว้กว้างกว่า
 export const dayLimiter = limiter('agenda-day', [{ tag: 'm', limit: 600, windowSeconds: 600 }])
 export const mcpLimiter = limiter('agenda-mcp', [{ tag: 'm', limit: 1500, windowSeconds: 600 }])
+// widget บนไอโฟน: ไอโฟนขอเองราว 15 นาทีต่อครั้งต่อ widget (เน็ตมือถือหลายเครื่องใช้ IP เดียวกันได้)
+export const widgetLimiter = limiter('agenda-widget', [{ tag: 'm', limit: 600, windowSeconds: 600 }])
 const MSG_RATE = 'ส่งคำสั่งถี่เกินไป — รอสักครู่แล้วลองใหม่'
 
 // ---------------------------------------------------------------------------
@@ -148,7 +151,11 @@ function parseWas(v: unknown): AgendaWas | null {
   if (typeof w.title !== 'string' || typeof w.note !== 'string' || typeof w.place !== 'string') return null
   if (typeof w.color !== 'number' || !Number.isInteger(w.color) || w.color < 0 || w.color >= AGENDA_COLORS.length) return null
   if (!minute(w.start_min) || !minute(w.end_min)) return null
-  return { title: w.title, note: w.note, place: w.place, color: w.color, start_min: w.start_min, end_min: w.end_min }
+  if (w.day !== undefined && !isAgendaDay(w.day)) return null
+  return {
+    title: w.title, note: w.note, place: w.place, color: w.color, start_min: w.start_min, end_min: w.end_min,
+    ...(w.day === undefined ? {} : { day: w.day }),
+  }
 }
 
 function parseDraft(v: unknown): Parsed<AgendaDraft> {
@@ -308,6 +315,46 @@ export async function handleDayRequest(req: Request, db: AgendaDb, limited: Limi
     return json(401, result, { 'Set-Cookie': `${DAY_COOKIE}=; Path=${o.path}; Max-Age=0; HttpOnly; SameSite=Lax${o.secure ? '; Secure' : ''}` })
   }
   return json(status, result)
+}
+
+// ---------------------------------------------------------------------------
+// GET /api/day/widget — งานให้ widget ของแอป Scriptable บนไอโฟน (public/widget/agenda.js)
+// กุญแจ = Authorization: Bearer w_… (ไม่อยู่ในที่อยู่เว็บ จึงไม่ติดไปกับประวัติ/log) ; อ่านอย่างเดียว ไม่ส่งรายละเอียดงาน
+// ---------------------------------------------------------------------------
+export const WIDGET_JOBS_MAX = 300
+const WIDGET_AHEAD = 30
+const MSG_WIDGET_OFF = 'โค้ดของ widget นี้ถูกยกเลิกแล้ว — สร้างโค้ดใหม่ที่หน้าเชื่อม widget ไอโฟน'
+
+export type WidgetJob = Pick<AgendaJob, 'id' | 'day' | 'start' | 'end' | 'title' | 'place' | 'color' | 'done' | 'by'>
+
+/** ช่วงที่ widget ใช้: ทั้งตารางของเดือนนี้ (เริ่มวันอาทิตย์) และอย่างน้อยอีก 30 วัน — ยาวสุด 67 วัน */
+export function widgetRange(today: string): { from: string; to: string } {
+  const grid = monthGridRange(monthOfDay(today))
+  const ahead = addDaysToKey(today, WIDGET_AHEAD)
+  return { from: grid.from, to: ahead > grid.to ? ahead : grid.to }
+}
+
+/**
+ * สถานะ HTTP บอก widget ว่าเกิดอะไร: 401 = กุญแจถูกยกเลิก (เลิกโชว์งาน) · 403 = บัญชีไม่มีสิทธิ์แล้ว
+ * · 429/502/503 = ชั่วคราว (widget โชว์งานชุดล่าสุดที่จำไว้) — ฐานข้อมูลเป็นคนตัดสิน 401/403 เหมือนทางอื่น
+ */
+export async function handleWidgetRequest(req: Request, db: AgendaDb, limited: Limiter, today: string = bangkokTodayKey()): Promise<Response> {
+  const fail = (status: number, message: string, extra?: Record<string, string>) => json(status, { ok: false, message }, extra)
+  const token = /^Bearer +(\S+)$/i.exec(req.headers.get('authorization') ?? '')?.[1] ?? ''
+  if (!WIDGET_TOKEN_RE.test(token)) return fail(401, MSG_WIDGET_OFF)
+  if (await limited(req)) return fail(429, MSG_RATE, { 'Retry-After': '60' })
+  const range = widgetRange(today)
+  const { result, status } = await askDb(db, { op: 'list', ...range }, token)
+  if (!result.ok) return fail(status, status === 401 ? MSG_WIDGET_OFF : result.message)
+
+  const all = [...result.jobs].sort(compareJobs)
+  // เกินเพดาน: ตัดวันที่ผ่านไปแล้วทิ้งก่อน (widget ใช้วันนี้เป็นต้นไปเป็นหลัก)
+  const now = all.findIndex(j => j.day >= today)
+  const start = Math.min(now < 0 ? all.length : now, Math.max(0, all.length - WIDGET_JOBS_MAX))
+  const jobs = all.slice(start, start + WIDGET_JOBS_MAX).map((j): WidgetJob => ({
+    id: j.id, day: j.day, start: j.start, end: j.end, title: j.title, place: j.place, color: j.color, done: j.done, by: j.by,
+  }))
+  return json(200, { ok: true, today, ...range, jobs, ...(all.length > jobs.length ? { more: true } : {}) })
 }
 
 // ---------------------------------------------------------------------------

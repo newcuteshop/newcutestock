@@ -335,6 +335,15 @@ export async function updateUserAction(input: {
 // =========================================
 // ลบผู้ใช้
 // =========================================
+const SHARED_AGENDA_MSG =
+  'ลบผู้ใช้นี้ยังไม่ได้ เพราะใช้ตารางงานร่วมกับคนอื่นอยู่ — ให้แอดมินที่ใช้ตารางร่วมกันเอาคนนี้ออกก่อน (หรือคนนี้กดเลิกเอง) ที่ร้าน "ตารางงานของฉัน" เมนู "ใช้ร่วมกัน" แล้วค่อยลบ และถ้าลบบัญชี งานในตารางที่คนนี้ลงไว้จะถูกลบไปด้วย'
+
+/** ใช้ตารางงานร่วมกับคนอื่นอยู่ไหม (ฐานข้อมูลไม่ยอมลบบัญชี — supabase-fix-35) ; ยังไม่มีตารางนี้/อ่านไม่ได้ = ไม่ใช่เหตุนี้ */
+async function inSharedAgenda(admin: AdminClient, id: string): Promise<boolean> {
+  const { data, error } = await admin.from('agd_team').select('user_id').eq('user_id', id).maybeSingle()
+  return !error && data !== null
+}
+
 export async function deleteUserAction(id: string): Promise<ActionResult> {
   try {
     const caller = await loadCaller()
@@ -354,6 +363,7 @@ export async function deleteUserAction(id: string): Promise<ActionResult> {
 
     const { error } = await admin.auth.admin.deleteUser(target.id)
     if (error) {
+      if (await inSharedAgenda(admin, target.id)) return { error: SHARED_AGENDA_MSG }
       if (/database error/i.test(error.message ?? '')) {
         // Admin: trigger keep_last_admin ไม่ยอม (มีคนลด/ลบ Admin อีกคนไปพร้อมกัน)
         if (target.role === 'admin') {

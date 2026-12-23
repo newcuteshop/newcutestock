@@ -58,6 +58,7 @@ export const MIGRATIONS = [
   'supabase-fix-32-integrations2.sql',
   'supabase-fix-33-seating-plan.sql',
   'supabase-fix-34-agenda.sql',
+  'supabase-fix-35-agenda-team.sql',
   'supabase-fix-27-grants.sql',
 ];
 

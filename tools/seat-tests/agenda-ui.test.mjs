@@ -119,7 +119,7 @@ export default async function (t) {
     t.eq([M.draftOf(f, 'x').id, M.draftOf(f, 'x').scope, M.draftOf(f, 'x', 'group').scope], ['x', 'one', 'group'])
     const old = job('2026-12-24', '22:00', { end: '01:00', note: 'ก', place: 'ข', color: 5 })
     t.eq(M.draftOf(M.formOf(old, '2026-12-01')), { title: old.title, start: '22:00', end: '01:00', note: 'ก', place: 'ข', color: 5 }, 'เปิดแล้วบันทึกเลย = ข้อมูลเดิม')
-    t.eq(M.wasOf(M.formOf(old, '2026-12-01')), { title: old.title, note: 'ก', place: 'ข', color: 5, start_min: 1320, end_min: 60 }, 'ค่าก่อนแก้ส่งไปเทียบ (นาทีของวัน)')
+    t.eq(M.wasOf(M.formOf(old, '2026-12-01')), { title: old.title, note: 'ก', place: 'ข', color: 5, start_min: 1320, end_min: 60, day: '2026-12-24' }, 'ค่าก่อนแก้ส่งไปเทียบ (นาทีของวัน)')
     t.eq(M.formOf(old, '2026-12-01').days, ['2026-12-24'])
   })
 

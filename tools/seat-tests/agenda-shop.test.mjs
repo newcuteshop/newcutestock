@@ -41,7 +41,7 @@ export default async function (t) {
     for (const [name, o] of [['DEFAULT', T.DEFAULT_PERMISSIONS], ['ADMIN', T.ADMIN_PERMISSIONS], ['LABELS', T.PERMISSION_LABELS]]) t.eq(Object.keys(o).sort(), keys, `คีย์ครบ: ${name}`)
     t.eq(T.PERMISSION_GROUPS.flatMap(g => g.keys).sort(), keys, 'ทุกคีย์อยู่ในกลุ่มสวิตช์พอดี 1 ครั้ง')
     t.eq(T.PERMISSION_GROUPS.find(g => g.keys.includes('agenda')), { title: 'ตารางงานประจำตัว', keys: ['agenda'] }, 'กลุ่มตารางงานประจำตัว')
-    t.eq(T.PERMISSION_LABELS.agenda, 'ตารางงานประจำตัว (เห็นเฉพาะงานของตัวเอง)', 'ชื่อสิทธิ์')
+    t.eq(T.PERMISSION_LABELS.agenda, 'ตารางงานประจำตัว (เห็นเฉพาะงานของตัวเองและตารางที่ใช้ร่วมกัน)', 'ชื่อสิทธิ์')
     t.eq(Object.keys(T.SHOP_PERMISSION_KEYS), SHOPS, 'ร้านทั้ง 5')
     t.eq(T.SHOP_PERMISSION_KEYS.agenda, ['agenda'], 'คีย์ของร้านตารางงาน')
   })

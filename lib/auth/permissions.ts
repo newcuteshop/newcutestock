@@ -134,7 +134,7 @@ export function isSeatingManager(s: PermSource | null | undefined): boolean {
   return s.role === 'admin' || s.permissions.seating_manage === true
 }
 
-/** ผู้ใช้ตารางงานประจำตัว (เห็น/แก้เฉพาะงานของตัวเอง) — admin หรือ agenda */
+/** ผู้ใช้ตารางงานประจำตัว (เห็น/แก้เฉพาะงานของตัวเอง + ของคนที่ใช้ตารางร่วมกัน) — admin หรือ agenda */
 export function isAgendaStaff(s: PermSource | null | undefined): boolean {
   if (!s) return false
   return s.role === 'admin' || s.permissions.agenda === true

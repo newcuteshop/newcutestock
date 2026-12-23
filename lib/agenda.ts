@@ -1,6 +1,7 @@
 // ===== ร้านที่ 5 "ตารางงานของฉัน" — ชนิดข้อมูล + ฟังก์ชันล้วน (23/12/2569) =====
 // บอสสั่ง: ระบบตารางงานประจำตัวในหลังบ้าน + กด widget บนไอโฟนแล้วเด้งเข้ามาพิมพ์รายละเอียดงานได้ทันที
 // - ตารางงานเป็น "ของแต่ละคน": เห็น/แก้ได้เฉพาะงานของตัวเอง (แอดมินก็ไม่เห็นของคนอื่น) — บังคับที่ฐานข้อมูล (supabase-fix-34-agenda.sql)
+// - ใช้ร่วมกัน (24/12/2569): คนที่แอดมินจับกลุ่มไว้ที่ /agenda/share เห็นและแก้งานกันได้ทุกงาน มีชื่อคนลงงาน (supabase-fix-35-agenda-team.sql)
 // - ทางเข้า 3 ทาง ใช้ฟังก์ชันฐานข้อมูลชุดเดียวกัน:
 //     /agenda  = ในระบบ (เข้าสู่ระบบ + สิทธิ์ agenda)
 //     /day     = เครื่องที่กด "จำเครื่องนี้" (คุกกี้ HttpOnly) — widget เปิดหน้านี้ ไม่ต้องใส่รหัสทุกครั้ง เห็นเฉพาะตารางงาน
@@ -10,6 +11,7 @@
 export const AGENDA_SHOP_NAME = 'ตารางงานของฉัน'
 export const AGENDA_SHOP_KIND = 'ตารางงานประจำตัว'
 export const AGENDA_SQL_FILE = 'supabase-fix-34-agenda.sql'
+export const AGENDA_TEAM_SQL_FILE = 'supabase-fix-35-agenda-team.sql'
 
 /** สีของงาน 6 สี (เก็บเป็นเลข 0–5) — ชุดเดียวกับ widget บนไอโฟน */
 export const AGENDA_COLORS = [
@@ -42,6 +44,7 @@ export type AgendaJob = {
   group: string | null   // งานที่เพิ่มพร้อมกันหลายวัน = group เดียวกัน
   group_size: number     // จำนวนวันที่ยังเหลือใน group (งานเดี่ยว = 1)
   updated_at: string
+  by: string | null      // ชื่อคนลงงาน ; null = ไม่ได้ใช้ร่วมกับใคร (หรือยังไม่ได้รัน fix-35)
 }
 
 export type AgendaDraft = {
@@ -57,7 +60,11 @@ export type AgendaDraft = {
 }
 
 /** ค่าก่อนแก้ (นาทีของวัน) — กันทับช่องที่แก้จากอีกเครื่อง หรือรายละเอียดของวันอื่นในชุด */
-export type AgendaWas = Pick<AgendaJob, 'title' | 'note' | 'place' | 'color'> & { start_min: number | null; end_min: number | null }
+export type AgendaWas = Pick<AgendaJob, 'title' | 'note' | 'place' | 'color'> & {
+  start_min: number | null
+  end_min: number | null
+  day?: string // วันที่เห็นตอนเปิดแก้: ไม่ได้ย้ายวันเอง = ไม่ดึงงานที่อีกคนย้ายแล้วกลับวันเดิม
+}
 
 /**
  * คำสั่งของหน้าจอ (ทั้ง /agenda และ /day ใช้ชุดเดียวกัน)
@@ -86,6 +93,13 @@ export type AgendaLink = {
   label: string
   created_at: string
   last_used_at: string | null
+}
+
+/** ผลของ agd_team_get — members ว่าง = ยังไม่ได้ใช้ร่วมกับใคร ; choices = คนที่เพิ่มได้ (แอดมินเท่านั้น คนอื่นได้ว่าง) */
+export type AgendaTeam = {
+  admin: boolean
+  members: { id: string; name: string; me: boolean }[]
+  choices: { id: string; name: string; login: string }[]
 }
 
 /** โทเคนของเครื่องที่จำไว้ (d_…) / ลิงก์เชื่อม widget (w_…) */
@@ -142,5 +156,5 @@ export function timeLabel(j: Pick<AgendaJob, 'start' | 'end'>): string {
 /** ที่อยู่หลังเข้าสู่ระบบที่อนุญาต (?next=) — เฉพาะหน้าตารางงานในระบบ กันพาไปเว็บอื่น ; ไม่ถูกต้อง → null */
 export function safeAgendaNext(v: unknown): string | null {
   if (typeof v !== 'string' || v.length > 200) return null
-  return /^\/agenda(?:\?[A-Za-z0-9=&_-]*)?$/.test(v) ? v : null
+  return /^\/agenda(?:\/connect|\?[A-Za-z0-9=&_-]*)?$/.test(v) ? v : null
 }

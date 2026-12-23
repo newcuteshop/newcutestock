@@ -16,6 +16,7 @@ export const ENTRY_FLAG_KEY = 'newcute-entered'
 //   (หลังร้าน '/seating', '/seating/...', '/seats', '/seatx' ยังถูกล็อก)
 // + ตารางงานของเครื่องที่กด "จำเครื่องนี้" (widget ไอโฟนเปิด): '/day' หรือขึ้นต้น '/day/' และ API '/api/day', '/api/mcp/...' (23/12/2569)
 //   หน้านี้ตรวจคุกกี้ของเครื่องเอง (nc_day) เปิดได้แค่ตารางงาน — ในระบบ '/agenda', '/agenda/...' และ '/days', '/daily' ยังถูกล็อกเหมือนทุกร้าน
+// + ไฟล์โค้ดของ widget ไอโฟน '/widget/...' (public/widget — ไฟล์ static ไม่มีหน้าเว็บ ไม่มีข้อมูล) (24/12/2569)
 // ต้องตรงกับ isPublicPath ด้านล่าง และ matcher ใน middleware.ts
 // + ชื่อเว็บเฉพาะงานของร้านผังงานแต่ง (publicHosts = Object.keys(SEAT_HOST_EVENTS) — app/layout.tsx ส่งมา)
 //   เช่น maxbewwedding.vercel.app ทุก path เป็นหน้าแขก (middleware rewrite "/" → /seat/<slug>) แต่ที่อยู่บนจอยังเป็น "/" "/t/<id>"
@@ -24,7 +25,7 @@ export const ENTRY_FLAG_KEY = 'newcute-entered'
 // ไฟล์นี้ห้าม import ของจริง (tools/seat-tests โหลดตรง) → รับรายชื่อเว็บเป็นพารามิเตอร์
 export function entryGateBootScript(publicHosts: readonly string[] = []): string {
   const hosts = JSON.stringify(publicHosts.map(h => String(h).trim().toLowerCase()).filter(h => /^[a-z0-9.-]+$/.test(h)))
-  return `(function(){var p=location.pathname,h=String(location.hostname||'').toLowerCase(),ok=false;if(${hosts}.indexOf(h)>=0)return;if(p==='/login'||p.indexOf('/login/')===0||p==='/book'||p.indexOf('/book/')===0||p==='/wedding-status'||p.indexOf('/wedding-status/')===0||p==='/seat'||p.indexOf('/seat/')===0||p.indexOf('/api/seat/')===0||p==='/day'||p.indexOf('/day/')===0||p==='/api/day'||p.indexOf('/api/day/')===0||p.indexOf('/api/mcp/')===0)return;try{ok=window.sessionStorage.getItem('${ENTRY_FLAG_KEY}')==='1'}catch(e){}if(!ok)document.documentElement.setAttribute('data-gate','locked')})()`
+  return `(function(){var p=location.pathname,h=String(location.hostname||'').toLowerCase(),ok=false;if(${hosts}.indexOf(h)>=0)return;if(p==='/login'||p.indexOf('/login/')===0||p==='/book'||p.indexOf('/book/')===0||p==='/wedding-status'||p.indexOf('/wedding-status/')===0||p==='/seat'||p.indexOf('/seat/')===0||p.indexOf('/api/seat/')===0||p==='/day'||p.indexOf('/day/')===0||p==='/api/day'||p.indexOf('/api/day/')===0||p.indexOf('/api/mcp/')===0||p.indexOf('/widget/')===0)return;try{ok=window.sessionStorage.getItem('${ENTRY_FLAG_KEY}')==='1'}catch(e){}if(!ok)document.documentElement.setAttribute('data-gate','locked')})()`
 }
 
 // เบราว์เซอร์ปิด JavaScript = สคริปต์ประตูเข้าระบบไม่ทำงาน (ไม่ล็อกหน้าจอ ไม่พาไปหน้าเข้าสู่ระบบ)
@@ -47,6 +48,7 @@ export const NOSCRIPT_LOCK_HTML =
  * + ตารางงานของเครื่องที่จำไว้ (ร้านตารางงานของฉัน): '/day', '/day/...' และ API '/api/day', '/api/day/...', '/api/mcp/...'
  *   "สาธารณะ" ในที่นี้ = ไม่ต้องเข้าสู่ระบบ แต่ทุกทางตรวจโทเคนเอง (คุกกี้ nc_day / โทเคนในลิงก์เชื่อม) — ไม่มีโทเคน = ไม่เห็นอะไร
  *   ('/agenda', '/agenda/...', '/days', '/daily', '/dayx', '/api/days', '/api/mcp' ไม่ใช่สาธารณะ)
+ * + ไฟล์ static ของ widget ไอโฟน '/widget/...' ('/widget', '/widgets' ไม่ใช่)
  * ใช้ได้ทั้ง middleware (edge), server และ client (ไม่มีโค้ดเบราว์เซอร์)
  */
 export function isPublicPath(pathname: string | null | undefined): boolean {
@@ -55,7 +57,8 @@ export function isPublicPath(pathname: string | null | undefined): boolean {
     pathname === '/book' || pathname.startsWith('/book/') || pathname.startsWith('/api/book/') ||
     pathname === '/wedding-status' || pathname.startsWith('/wedding-status/') ||
     pathname === '/seat' || pathname.startsWith('/seat/') || pathname.startsWith('/api/seat/') ||
-    isDayPath(pathname) || pathname === '/api/day' || pathname.startsWith('/api/day/') || pathname.startsWith('/api/mcp/')
+    isDayPath(pathname) || pathname === '/api/day' || pathname.startsWith('/api/day/') || pathname.startsWith('/api/mcp/') ||
+    pathname.startsWith('/widget/')
   )
 }
 

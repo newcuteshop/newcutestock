@@ -96,9 +96,9 @@ export default function AgendaApp({ mode, today: today0, initialDay, initialAdd,
   initial: AgendaResult
   banner?: ReactNode
 }) {
-  const ag = useAgenda({ mode, today: today0, initialDay, range, initial })
-  const { today, day, month, problem, jobsOf, goDay, goMonth } = ag
   const [sheet, setSheet] = useState<{ job: AgendaJob | null; day: string } | null>(null)
+  const ag = useAgenda({ mode, today: today0, initialDay, range, initial, sheetOpen: sheet !== null })
+  const { today, day, month, problem, jobsOf, goDay, goMonth } = ag
   const [searching, setSearching] = useState(false)
   const [toast, setToast] = useState<Toast | null>(null)
   // แถบ "จำเครื่องนี้" มากับหน้าแรกเท่านั้น (ตัด ?remember ออกจาก URL แล้วต้องไม่หาย)

@@ -45,7 +45,7 @@ export async function middleware(request: NextRequest) {
     return res
   }
 
-  // หน้าสาธารณะ (/book, /book/..., /api/book/..., /wedding-status/..., /seat/..., /api/seat/..., /api/day, /api/mcp/...) ไม่ต้อง login — matcher ด้านล่างข้ามอยู่แล้ว
+  // หน้าสาธารณะ (/book, /book/..., /api/book/..., /wedding-status/..., /seat/..., /api/seat/..., /api/day, /api/mcp/..., /widget/...) ไม่ต้อง login — matcher ด้านล่างข้ามอยู่แล้ว
   // กันไว้อีกชั้นเผื่อ matcher ถูกแก้ภายหลัง: ไม่แตะ session ไม่ redirect
   if (isPublicPath(path)) return NextResponse.next()
 
@@ -126,7 +126,8 @@ export const config = {
   //   ('/seating', '/seats', '/seatx' ยังผ่าน middleware = ต้องเข้าสู่ระบบ) — API ใช้ service role + จำกัดความถี่เอง
   // ตารางงาน: api/day(?:/|$) = API ของเครื่องที่จำไว้ (ตรวจคุกกี้ nc_day เอง) และ api/mcp/ = ลิงก์เชื่อม widget (ตรวจโทเคนในลิงก์เอง)
   //   หน้า '/day' ตั้งใจให้ผ่าน middleware (ไม่อยู่ในรายการข้าม) เพื่อต่ออายุคุกกี้ — โค้ดด้านบนปล่อยผ่านโดยไม่ตรวจ login
+  //   widget/ = ไฟล์ static ของ widget ไอโฟน (public/widget/agenda.js — โค้ดวาดหน้าตาล้วน ไม่มีข้อมูลหรือกุญแจ) แอป Scriptable โหลดโดยไม่มีคุกกี้
   matcher: [
-    '/((?!_next/static|_next/image|favicon.ico|manifest.webmanifest|icons/|api/cron|api/integrations/|api/feed/|api/book/|book(?:/|$)|wedding-status(?:/|$)|api/seat/|seat(?:/|$)|api/day(?:/|$)|api/mcp/|.*\\.(?:svg|png|jpg|jpeg|gif|ico|webp|webmanifest)$).*)',
+    '/((?!_next/static|_next/image|favicon.ico|manifest.webmanifest|icons/|widget/|api/cron|api/integrations/|api/feed/|api/book/|book(?:/|$)|wedding-status(?:/|$)|api/seat/|seat(?:/|$)|api/day(?:/|$)|api/mcp/|.*\\.(?:svg|png|jpg|jpeg|gif|ico|webp|webmanifest)$).*)',
   ],
 }

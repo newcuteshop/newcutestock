@@ -1,0 +1,499 @@
+// ===== widget "ตารางงาน" บนไอโฟน (แอป Scriptable) — โค้ดวาดหน้าตาและดึงงาน (24/12/2569) =====
+// - ในไอโฟนมีแค่ตัวโหลดสั้นๆ (lib/agendaWidgetCode.ts) มันมาดึงไฟล์นี้ไปรันเอง → แก้ไฟล์นี้แล้ว deploy ทุกเครื่องได้ของใหม่ ไม่ต้องวางโค้ดซ้ำ
+// - ทั้งไฟล์ต้องเป็นฟังก์ชันเดียว async (KEY, BASE) => widget : ห้าม import · โยน error = ตัวโหลดใช้ชุดเก่าที่เคยใช้ได้แทน
+// - ไฟล์นี้ใครก็เปิดอ่านได้: ห้ามใส่กุญแจหรือข้อมูลจริง
+// - ใช้เฉพาะคำสั่งที่มีในคู่มือ Scriptable (ตัวจำลองแบบเข้ม + ชุดทดสอบ: tools/scriptable-mock, tools/seat-tests/agenda-scriptable.test.mjs)
+(async (KEY, BASE) => {
+  // ---------- วันที่ (เวลาไทยเสมอ — ไอโฟนอาจตั้งเวลาประเทศอื่น จึงอ่านด้วย getUTC* หลังบวก 7 ชม. เท่านั้น) ----------
+  const DAY = 86400000
+  const TH = 7 * 3600000
+  const DAYS = ['อาทิตย์', 'จันทร์', 'อังคาร', 'พุธ', 'พฤหัสบดี', 'ศุกร์', 'เสาร์']
+  const DAYS2 = ['อา', 'จ', 'อ', 'พ', 'พฤ', 'ศ', 'ส']
+  const MONTHS = ['มกราคม', 'กุมภาพันธ์', 'มีนาคม', 'เมษายน', 'พฤษภาคม', 'มิถุนายน', 'กรกฎาคม', 'สิงหาคม', 'กันยายน', 'ตุลาคม', 'พฤศจิกายน', 'ธันวาคม']
+  const MONTHS2 = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.']
+  const now = Date.now()
+  const keyOf = ms => new Date(ms).toISOString().slice(0, 10)
+  const msOf = day => Date.UTC(+day.slice(0, 4), +day.slice(5, 7) - 1, +day.slice(8, 10))
+  const addDays = (day, n) => keyOf(msOf(day) + n * DAY)
+  const weekday = day => new Date(msOf(day)).getUTCDay()
+  const dateOf = day => +day.slice(8, 10)
+  const short = day => `${dateOf(day)} ${MONTHS2[+day.slice(5, 7) - 1]}`
+  const clock = ms => new Date(ms + TH).toISOString().slice(11, 16)
+  const minutes = t => (t ? +t.slice(0, 2) * 60 + +t.slice(3, 5) : null)
+  const today = keyOf(now + TH)
+  const nowMin = minutes(clock(now))
+  const nextMidnight = (Math.floor((now + TH) / DAY) + 1) * DAY - TH
+  /** 'พรุ่งนี้ พฤ. 24 ธ.ค.' */
+  const dayLabel = day => {
+    const near = day === today ? 'วันนี้ ' : day === addDays(today, 1) ? 'พรุ่งนี้ ' : ''
+    return `${near}${DAYS2[weekday(day)]}. ${short(day)}`
+  }
+
+  // ---------- ดึงงาน + จำคำตอบล่าสุดไว้ในเครื่อง (เน็ตหลุดก็ยังเห็นงาน) ----------
+  const fm = FileManager.local()
+  const file = fm.joinPath(fm.libraryDirectory(), `newcute-agenda-jobs-${KEY.slice(-8)}.json`)
+  const clean = v => String(v == null ? '' : v).replace(/\s+/g, ' ').trim()
+  const jobOf = v => {
+    if (!v || typeof v !== 'object' || !/^\d{4}-\d{2}-\d{2}$/.test(v.day)) return null
+    const time = t => (/^\d{2}:\d{2}$/.test(t) ? t : null)
+    return {
+      day: v.day, start: time(v.start), end: time(v.start) && time(v.end), title: clean(v.title), place: clean(v.place),
+      color: v.color >= 0 && v.color <= 5 ? Math.floor(v.color) : 0, done: v.done === true, by: clean(v.by) || null,
+    }
+  }
+  const parse = s => { try { return JSON.parse(s) } catch (e) { return null } }
+
+  // ok = ล่าสุด · old = งานชุดที่จำไว้ (ต่อเซิร์ฟเวอร์ไม่ได้) · off = โค้ดถูกยกเลิก · denied = บัญชีไม่มีสิทธิ์แล้ว · down = ต่อไม่ได้และไม่มีชุดที่จำไว้
+  let state = 'down'
+  let data = null
+  try {
+    const r = new Request(`${BASE}/api/day/widget`)
+    r.headers = { Authorization: `Bearer ${KEY}` }
+    r.timeoutInterval = 10
+    const j = parse(await r.loadString())
+    const status = r.response.statusCode
+    // เชื่อเฉพาะคำตอบของระบบเรา: หน้า error ของโฮสต์ (401/403 ที่ไม่ใช่ JSON ของเรา) = ต่อไม่ได้ ไม่ใช่ถูกยกเลิก
+    if (j && status === 200 && j.ok === true && Array.isArray(j.jobs)) {
+      data = { at: now, from: String(j.from), to: String(j.to), jobs: j.jobs.map(jobOf).filter(Boolean) }
+      state = 'ok'
+    } else if (j && j.ok === false && (status === 401 || status === 403)) {
+      state = status === 401 ? 'off' : 'denied'
+    }
+  } catch (e) { /* ไม่มีเน็ต / เซิร์ฟเวอร์ล่ม */ }
+  try {
+    if (state === 'ok') fm.writeString(file, JSON.stringify(data))
+    else if (state !== 'down') { if (fm.fileExists(file)) fm.remove(file) } // ถูกยกเลิก: ไม่เก็บงานไว้ในเครื่องอีก
+    else if (fm.fileExists(file)) {
+      const c = parse(fm.readString(file))
+      if (c && c.at > 0 && Array.isArray(c.jobs) && c.from <= today && today <= c.to) { data = c; state = 'old' }
+    }
+  } catch (e) { /* อ่าน/เขียนไฟล์ในเครื่องไม่ได้ = แค่ไม่มีชุดสำรอง */ }
+
+  const jobs = data ? data.jobs : []
+  const byDay = new Map()
+  for (const j of jobs) byDay.set(j.day, (byDay.get(j.day) || []).concat(j))
+  const openOf = day => (byDay.get(day) || []).filter(j => !j.done)
+  /** เลิกไปแล้ว (ไม่มีเวลาเลิก = นับ 1 ชม.) — งานของวันนี้เท่านั้น ; ข้ามเที่ยงคืน = ยังไม่เลิก */
+  const past = j => {
+    if (j.day !== today || !j.start) return false
+    const a = minutes(j.start)
+    const b = j.end ? minutes(j.end) : a + 60
+    return b > a && b <= nowMin
+  }
+  /** เลือก n งานที่ควรเห็น: ที่ยังไม่เลิกก่อน แล้วค่อยที่เพิ่งเลิก — เรียงตามเวลาเหมือนเดิม */
+  const pick = (list, n) => {
+    const best = list.filter(j => !past(j)).concat(list.filter(past).reverse()).slice(0, n)
+    return list.filter(j => best.includes(j))
+  }
+  const openToday = openOf(today)
+  const nextDays = [...byDay.keys()].filter(d => d > today && openOf(d).length > 0).sort()
+  const noneToday = (byDay.get(today) || []).length > 0 ? 'วันนี้เสร็จครบแล้ว' : 'วันนี้ไม่มีงาน'
+  const oldAt = data && state === 'old' ? data.at : null
+  const oldText = withTime => {
+    if (!oldAt) return ''
+    const day = keyOf(oldAt + TH)
+    return `ข้อมูลเมื่อ ${day === today ? clock(oldAt) : withTime ? `${short(day)} ${clock(oldAt)}` : short(day)}`
+  }
+
+  // ---------- สี (สว่าง/มืดตามไอโฟน) + ตัวช่วยวาด ----------
+  const two = (light, dark, a = 1, b = a) => Color.dynamic(new Color(light, a), new Color(dark, b))
+  const INK = two('#1C2230', '#F1F8FF')
+  const GRAY = two('#3F4C63', '#D0DEEC')
+  const BLUE = two('#084A8E', '#BCE4FF')
+  const RED = two('#B3372A', '#FFB3A6')
+  // พื้นทุกแผ่นต้องบาง (ไม่เกิน ~1 ใน 3): ถ้าตั้งไอคอนเป็นแบบ "ใส"/"ย้อมสี" ไอโฟนจะเอาพื้นหลังออก ใส่กระจกจริงแทน แล้วลงสีขาวให้ทุกอย่าง
+  // เหลือแค่ความทึบ — แผ่นที่ทึบจะขาวทับตัวหนังสือขาวจนอ่านไม่ออก (ปุ่มและช่องวันนี้จึงเป็นแผ่นบาง + ขอบ ไม่ใช่สีทึบ)
+  const GLASS = two('#FFFFFF', '#FFFFFF', 0.3, 0.1)
+  const PRESS = two('#0A5FB4', '#8AD0FF', 0.1, 0.14)
+  const EDGE = two('#0A5FB4', '#8AD0FF', 0.6, 0.7)
+  const RIM = two('#FFFFFF', '#FFFFFF', 0.92, 0.26)
+  // 6 สีเดียวกับในระบบ (AGENDA_COLORS): dot = จุดและขีดหน้าแถว (แบบบาง = พื้นแถวงาน) · deep = ตัวเลขเวลา
+  const HUES = [
+    ['#2F9BF2', '#4FB0FF', '#0E4F8C', '#D3EAFF'],
+    ['#FF6B4A', '#FF9478', '#8A2C15', '#FFDDD3'],
+    ['#18BFA6', '#3FD9C2', '#08594F', '#C6F8EF'],
+    ['#FFAE1F', '#FFC65C', '#6B4300', '#FFE7B0'],
+    ['#4DC35C', '#74DD80', '#1C5827', '#C9F7C8'],
+    ['#7B7BF5', '#A3A2FF', '#3F3D9E', '#E4E3FF'],
+  ].map(h => ({ tint: (light, dark) => two(h[0], h[1], light, dark), dot: two(h[0], h[1]), fade: two(h[0], h[1], 0.38), deep: two(h[2], h[3]) }))
+
+  const F = {
+    plain: n => Font.mediumRoundedSystemFont(n),
+    semi: n => Font.semiboldRoundedSystemFont(n),
+    bold: n => Font.boldRoundedSystemFont(n),
+  }
+  const slope = (colors, x, y) => {
+    const g = new LinearGradient()
+    g.colors = colors
+    g.locations = colors.map((c, i) => i / (colors.length - 1))
+    g.startPoint = new Point(0, 0)
+    g.endPoint = new Point(x, y)
+    return g
+  }
+  const say = (box, s, font, color) => {
+    const t = box.addText(s)
+    t.font = font
+    t.lineLimit = 1
+    if (color) t.textColor = color
+    return t
+  }
+  /** กล่องแนวนอน/แนวตั้ง ขนาด 0 = ตามเนื้อหา — ไม่ใส่ระยะขอบกับกล่องที่กำหนดขนาด (ลำดับการคิดไม่มีในคู่มือ) */
+  const box = (parent, w, h, vertical) => {
+    const s = parent.addStack()
+    s.size = new Size(w, h)
+    if (vertical) s.layoutVertically()
+    else { s.layoutHorizontally(); s.centerAlignContent() }
+    return s
+  }
+  const skin = (s, radius, fill, edge) => {
+    s.backgroundColor = fill || GLASS
+    s.cornerRadius = radius
+    s.borderColor = edge || RIM
+    s.borderWidth = 1
+  }
+  /** แผ่นสีทึบขนาดตายตัว (จุด/ขีด) — กล่องต้องมีของข้างในจึงใส่ช่องว่าง 1 */
+  const chip = (parent, w, h, color) => {
+    const s = box(parent, w, h)
+    s.backgroundColor = color
+    s.cornerRadius = Math.min(w, h) / 2
+    s.addSpacer(1)
+  }
+  /** บรรทัดเดียวสูง h ชิดซ้าย */
+  const line = (parent, h, s, font, color) => {
+    const b = box(parent, 0, h)
+    say(b, s, font, color)
+    b.addSpacer()
+    return b
+  }
+  /** ชื่อคนลงงานแบบสั้น (ไม่ตัดกลางสระ/วรรณยุกต์) */
+  const name = (by, max) => {
+    const a = Array.from(by)
+    let n = max
+    while (n < a.length && /[ัิ-ฺ็-๎]/.test(a[n])) n++
+    return a.length > n ? `${a.slice(0, n).join('')}…` : by
+  }
+
+  const page = (day, add) => `${BASE}/day?d=${day}${add ? '&add=1' : ''}`
+  const family = String(config.widgetFamily || 'medium')
+  const lock = family.startsWith('accessory')
+
+  const w = new ListWidget()
+  w.url = state === 'off' ? `${BASE}/agenda/connect` : page(today)
+  // ไอโฟนเป็นคนตัดสินเวลาจริง: ขอใหม่อย่างเร็ว 15 นาที (ต่อไม่ได้เลย 5 นาที) และหลังเที่ยงคืนไทยทันที เพื่อให้วันที่ไม่ค้าง
+  w.refreshAfterDate = new Date(Math.min(now + (state === 'down' ? 5 : 15) * 60000, nextMidnight + 20000))
+
+  // ข้อความเมื่อไม่มีงานให้แสดง — แยกจาก "ไม่มีงาน" เสมอ
+  const TROUBLE = {
+    off: ['โค้ดถูกยกเลิก', 'แตะเพื่อสร้างโค้ดใหม่ มาวางแทนโค้ดเดิม', 'ยกเลิกแล้ว'],
+    denied: ['ไม่มีสิทธิ์ใช้', 'ให้แอดมินเปิดสิทธิ์ให้บัญชีนี้ แล้วรอสักครู่', 'ไม่มีสิทธิ์'],
+    down: ['ดึงงานไม่ได้', 'ตรวจอินเทอร์เน็ต แล้วแตะเพื่อเปิดตารางงาน', 'ต่อไม่ได้'],
+  }[state]
+
+  // ---------- หน้าจอล็อก (ไอโฟนลงสีให้เอง จึงไม่ตั้งสี) ----------
+  if (lock) {
+    const live = openToday.filter(j => !past(j))
+    const next = live[0] || (nextDays.length ? openOf(nextDays[0])[0] : openToday[0])
+    const when = j => `${j.day === today ? '' : j.day === addDays(today, 1) ? 'พรุ่งนี้ ' : `${short(j.day)} `}${j.start || 'ทั้งวัน'}`
+    if (family === 'accessoryInline') {
+      say(w, TROUBLE ? `ตารางงาน ${TROUBLE[2]}` : next ? `${when(next)} ${next.title}` : 'ยังไม่มีงาน', F.semi(14))
+      return w
+    }
+    w.setPadding(0, 0, 0, 0)
+    if (family === 'accessoryCircular') {
+      w.addAccessoryWidgetBackground = true
+      for (const [s, font, h] of [[TROUBLE ? '!' : String(openToday.length), F.bold(24), 29], [TROUBLE ? 'ตาราง' : 'งาน', F.semi(11), 15]]) {
+        const b = box(w, 0, h)
+        b.addSpacer()
+        say(b, s, font)
+        b.addSpacer()
+      }
+      return w
+    }
+    const rest = live.filter(j => j !== next).length
+    const lines = TROUBLE ? ['ตารางงาน', TROUBLE[0], 'แตะเพื่อเปิด']
+      : !next ? ['ตารางงาน', noneToday, oldText(true)]
+        : [when(next), next.title, oldText(true) || [next.by && name(next.by, 12), rest > 0 && `อีก ${rest} งานวันนี้`].filter(Boolean).join(' · ') || next.place]
+    line(w, 17, lines[0], F.semi(12))
+    line(w, 22, lines[1], F.bold(15))
+    if (lines[2]) line(w, 16, lines[2], F.plain(11))
+    return w
+  }
+
+  // ---------- หน้าจอโฮม ----------
+  // ความสูงของ widget ในแต่ละรุ่น [ด้านยาวของจอ, เล็ก/กลาง, ใหญ่] — ไม่รู้จัก/ถามไม่ได้ = ใช้ค่าเล็กของรุ่นใกล้เคียง (เหลือที่ว่าง ดีกว่าล้น)
+  const heights = (() => {
+    let size = null
+    try { size = Device.screenSize() } catch (e) { /* ใช้ค่ากลางด้านล่าง */ }
+    const long = size ? Math.max(size.width, size.height) : 812
+    const wide = size ? Math.min(size.width, size.height) : 375
+    if (wide >= 700) return [141, 305] // iPad
+    if (wide < 350) return [141, 311]
+    const row = [[926, 170, 382], [896, 169, 379], [844, 158, 354], [780, 155, 345], [736, 157, 357]].find(r => long >= r[0])
+    return row ? [row[1], row[2]] : [148, 324]
+  })()
+  const big = family.startsWith('large') || family.startsWith('extraLarge')
+  const PAD = big ? 10 : 11
+  const room = heights[big ? 1 : 0] - 2 * PAD
+  w.setPadding(PAD, 12, PAD, 12)
+  w.backgroundGradient = slope([two('#9BDAFC', '#0B3650'), two('#D4F6F3', '#0B4147'), two('#D5E8FF', '#16294E'), two('#FFD8C6', '#4A2C3B')], 1, 1)
+
+  if (TROUBLE) {
+    const p = box(w, 0, 0, true)
+    const tight = family === 'small'
+    const pad = tight ? 9 : 12
+    p.setPadding(pad, pad, pad, pad)
+    skin(p, 18)
+    line(p, 20, 'ตารางงาน', F.bold(13), BLUE)
+    p.addSpacer(2)
+    line(p, 22, TROUBLE[0], F.bold(tight ? 14 : 15), INK)
+    p.addSpacer(2)
+    const t = say(p, TROUBLE[1], F.plain(12), GRAY)
+    t.lineLimit = 3
+    return w
+  }
+
+  /** ปุ่ม + เพิ่มงาน */
+  const addButton = (parent, width, h) => {
+    const b = box(parent, width, h)
+    skin(b, h / 2, PRESS, EDGE)
+    b.url = page(today, true)
+    if (width) b.addSpacer()
+    else b.addSpacer(13)
+    say(b, '+ เพิ่มงาน', F.bold(13), BLUE)
+    if (width) b.addSpacer()
+    else b.addSpacer(13)
+  }
+
+  /** แถวงาน 1 งาน: big = บรรทัดเดียว (widget ใหญ่) · อื่นๆ = เวลา+คนลงงาน อยู่บนชื่องาน */
+  const jobRow = (parent, j, h, tap) => {
+    const c = HUES[j.color]
+    const gone = past(j)
+    const b = box(parent, 0, h)
+    skin(b, big ? 9 : 11)
+    // ซ้าย = สีของงาน แล้วจางเป็นแก้วไปทางขวา
+    b.backgroundGradient = slope([gone ? c.tint(0.16, 0.12) : c.tint(0.34, 0.3), two('#FFFFFF', '#FFFFFF', 0.3, 0.1)], 1, 0)
+    if (tap) b.url = page(j.day)
+    b.addSpacer(6)
+    chip(b, 4, h - 10, gone ? c.fade : c.dot)
+    b.addSpacer(7)
+    const from = j.start || 'ทั้งวัน'
+    const by = j.by ? name(j.by, big ? 12 : tap && heights[0] > 141 ? 9 : 7) : ''
+    const dim = t => { if (gone) t.textOpacity = 0.62 }
+    if (big) {
+      const t = box(b, 42, h)
+      dim(say(t, from, F.bold(13), c.deep))
+      dim(say(b, j.title || 'งาน', F.semi(14), INK))
+      b.addSpacer()
+      if (by) dim(say(b, by, F.plain(11), GRAY))
+    } else {
+      const v = box(b, 0, 0, true)
+      const top = box(v, 0, tap ? 16 : 15)
+      dim(say(top, tap && j.end ? `${from}–${j.end}` : from, F.bold(tap ? 12 : 11), c.deep))
+      top.addSpacer()
+      if (by) dim(say(top, by, F.plain(11), GRAY))
+      const bottom = box(v, 0, 19)
+      dim(say(bottom, j.title || 'งาน', F.semi(14), INK))
+      bottom.addSpacer()
+    }
+    b.addSpacer(8)
+  }
+
+  /**
+   * จัดงานลงที่ว่างสูง space: groups = [{ label, day, jobs }] ทีละวันจนเต็ม (หัววันต้องมีงานตามอย่างน้อย 1)
+   * วันที่ลงไม่ครบ: มีหัววัน = บอกจำนวนที่หัววัน ('… มี 5 งาน') · ไม่มีหัววัน = บรรทัดท้าย "อีก n งาน"
+   * คืน { rows, more, foot, height } — height ไม่รวมบรรทัดท้าย
+   */
+  const LABEL = 16
+  const FOOT = 16
+  const GAP = 3
+  const plan = (groups, space, rowH, foot) => {
+    const fit = limit => {
+      const rows = []
+      let used = 0
+      for (const g of groups) {
+        const head = g.label ? LABEL + (used ? GAP : 0) : 0
+        const n = Math.min(g.jobs.length, Math.floor((limit - used - head + (used || head ? 0 : GAP)) / (rowH + GAP)))
+        if (g.jobs.length > 0 && n < 1) break
+        const cut = n < g.jobs.length
+        if (g.label) { rows.push({ label: cut ? `${g.brief || g.label} มี ${g.jobs.length} งาน` : g.label, day: g.day }); used += head }
+        for (const job of pick(g.jobs, n)) { used += rowH + (used ? GAP : 0); rows.push({ job }) }
+        if (cut) return { rows, more: g.label ? 0 : g.jobs.length - n, height: used }
+      }
+      return { rows, more: 0, height: used }
+    }
+    const all = fit(space)
+    return foot || all.more ? { ...fit(space - FOOT - GAP), foot: true } : { ...all, foot: false }
+  }
+  const nextGroups = nextDays.map(d => ({ label: dayLabel(d), day: d, jobs: openOf(d) }))
+  // งานวันนี้เลิกหมดแล้วแต่ไม่ได้กดเสร็จ → ให้ที่กับวันถัดไป (ไม่งั้นทุกเย็นจะเห็นแต่งานที่ผ่านไปแล้ว)
+  const over = openToday.length > 0 && openToday.every(past) && nextGroups.length > 0
+  const showToday = over ? [] : openToday
+  const noneText = over ? 'วันนี้หมดงานแล้ว' : noneToday
+  const EMPTY = { label: big ? 'ยังไม่มีงานใน 30 วันข้างหน้า' : 'ยังไม่มีงานข้างหน้า', day: null, jobs: [] }
+
+  const drawPlan = (parent, p, rowH, tap, footText) => {
+    let first = true
+    for (const r of p.rows) {
+      if (!first) parent.addSpacer(GAP)
+      first = false
+      if (r.job) jobRow(parent, r.job, rowH, tap)
+      else {
+        const b = line(parent, LABEL, r.label, F.bold(12), r.day === today ? BLUE : GRAY)
+        if (tap && r.day) b.url = page(r.day)
+      }
+    }
+    if (p.foot) {
+      parent.addSpacer(GAP)
+      const b = box(parent, 0, FOOT)
+      if (p.more) say(b, `อีก ${p.more} งาน`, F.bold(12), BLUE)
+      b.addSpacer()
+      if (footText) say(b, footText, F.plain(11), GRAY)
+    }
+  }
+
+  /** วาดงานลงพื้นที่สูง space พอดี: ที่เหลือแบ่งให้แถวงานสูงขึ้นนิดหน่อย แล้วค่อยเว้นท้าย */
+  const fill = (parent, p, space, rowH, tap, footText) => {
+    const spare = space - p.height - (p.foot ? FOOT + GAP : 0)
+    const n = p.rows.filter(r => r.job).length
+    const add = n ? Math.min(6, Math.floor(spare / n)) : 0
+    drawPlan(parent, p, rowH + add, tap, footText)
+    if (spare - n * add > 0) parent.addSpacer(spare - n * add)
+  }
+
+  // ----- ใหญ่: ปฏิทินทั้งเดือน + งานถัดไป (iPad แบบกว้างพิเศษ = วางซ้าย/ขวา) -----
+  if (big) {
+    const wideBox = family === 'extraLarge'
+    const HEAD = 28
+    const SPACE = 8
+    const month = today.slice(0, 7)
+    const first = addDays(`${month}-01`, -weekday(`${month}-01`))
+    const last = new Date(Date.UTC(+month.slice(0, 4), +month.slice(5, 7), 0)).getUTCDate()
+    const weeks = Math.ceil((weekday(`${month}-01`) + last) / 7)
+    const CAL = 27 // หัวตาราง 15 + ขอบบนล่าง 12
+    const MIN = 23
+
+    const groups = [
+      showToday.length ? { label: dayLabel(today), day: today, jobs: showToday } : { label: noneText, day: today, jobs: [] },
+      ...(nextGroups.length || openToday.length ? nextGroups : [EMPTY]),
+    ]
+    const calMin = CAL + weeks * MIN
+    const p = plan(groups, wideBox ? room : room - HEAD - SPACE - calMin - SPACE, 24, false)
+    // งานน้อย = ช่องวันสูงขึ้น ใช้ที่ว่างให้คุ้ม
+    const cell = Math.min(wideBox ? 48 : 38, Math.max(MIN, Math.floor((room - HEAD - SPACE - CAL - (wideBox ? 0 : p.height + SPACE)) / weeks)))
+
+    const outer = wideBox ? box(w, 0, room) : w
+    const left = wideBox ? box(outer, 0, 0, true) : w
+
+    const head = box(left, 0, HEAD)
+    say(head, `${MONTHS[+month.slice(5, 7) - 1]} ${+month.slice(0, 4) + 543}`, F.bold(17), INK)
+    head.addSpacer()
+    if (oldAt) { say(head, oldText(false), F.plain(11), GRAY); head.addSpacer(8) }
+    addButton(head, 0, HEAD)
+    left.addSpacer(SPACE)
+
+    const cal = box(left, 0, 0, true)
+    cal.setPadding(6, 5, 6, 5)
+    skin(cal, 16)
+    const names = box(cal, 0, 15)
+    DAYS2.forEach((s, i) => {
+      const b = box(names, 0, 15)
+      b.addSpacer()
+      say(b, s, F.semi(11), i === 0 ? RED : GRAY)
+      b.addSpacer()
+    })
+    const roomy = cell >= 28
+    const numH = roomy ? 19 : 16
+    const dot = roomy ? 6 : 5
+    for (let i = 0; i < weeks; i++) {
+      const row = box(cal, 0, cell)
+      for (let k = 0; k < 7; k++) {
+        const day = addDays(first, i * 7 + k)
+        const inMonth = day.slice(0, 7) === month
+        const list = byDay.get(day) || []
+        const c = box(row, 0, cell, true)
+        c.url = page(day)
+        if (day === today) skin(c, 9, PRESS, EDGE)
+        const free = cell - numH - 1 - dot
+        if (free > 1) c.addSpacer(Math.floor(free / 2))
+        const top = box(c, 0, numH)
+        top.addSpacer()
+        const t = say(top, String(dateOf(day)), F.bold(roomy ? 14 : 12), day === today ? BLUE : k === 0 ? RED : INK)
+        if (!inMonth) t.textOpacity = 0.42
+        top.addSpacer()
+        c.addSpacer(1)
+        const dots = box(c, 0, dot)
+        dots.addSpacer()
+        list.slice(0, 3).forEach((j, x) => {
+          if (x) dots.addSpacer(2)
+          chip(dots, dot, dot, j.done || !inMonth ? HUES[j.color].fade : HUES[j.color].dot)
+        })
+        dots.addSpacer()
+        if (free > 0) c.addSpacer(free - (free > 1 ? Math.floor(free / 2) : 0))
+      }
+    }
+
+    const used = HEAD + SPACE + CAL + weeks * cell
+    if (wideBox) {
+      if (room > used) left.addSpacer(room - used)
+      outer.addSpacer(14)
+      const right = box(outer, 0, 0, true)
+      drawPlan(right, p, 24, true, '')
+      if (room > p.height) right.addSpacer(room - p.height)
+      return w
+    }
+    w.addSpacer(SPACE)
+    drawPlan(w, p, 24, true, '')
+    if (room > used + SPACE + p.height) w.addSpacer(room - used - SPACE - p.height)
+    return w
+  }
+
+  // ----- กลาง: ซ้าย = วันนี้ + ปุ่มเพิ่มงาน · ขวา = งานวันนี้ แล้วต่อด้วยวันถัดไป -----
+  if (family === 'medium') {
+    const outer = box(w, 0, room)
+    const left = box(outer, 98, room, true)
+    skin(left, 18)
+    const free = room - 18 - 44 - 17 - 28 - 8 // วัน 18 · เลขวันที่ 44 · เดือน 17 · ปุ่ม 28 · ขอบล่าง 8
+    const side = Math.max(0, Math.floor(free / 2))
+    left.addSpacer(side)
+    for (const [s, font, color, h] of [
+      [`วัน${DAYS[weekday(today)]}`, F.bold(13), weekday(today) === 0 ? RED : BLUE, 18],
+      [String(dateOf(today)), F.bold(36), INK, 44],
+      [`${MONTHS2[+today.slice(5, 7) - 1]} ${+today.slice(0, 4) + 543}`, F.semi(12), GRAY, 17],
+    ]) {
+      const b = box(left, 98, h)
+      b.addSpacer()
+      say(b, s, font, color)
+      b.addSpacer()
+    }
+    left.addSpacer(Math.max(0, free - side))
+    const foot = box(left, 98, 28)
+    foot.addSpacer(8)
+    addButton(foot, 82, 28)
+    foot.addSpacer(8)
+    left.addSpacer(8)
+
+    outer.addSpacer(10)
+    const right = box(outer, 0, room, true)
+    const groups = showToday.length ? [{ label: '', day: today, jobs: showToday }, ...nextGroups]
+      : [{ label: noneText, day: today, jobs: [] }, ...(nextGroups.length ? nextGroups : [EMPTY])]
+    const p = plan(groups, room, 36, !!oldAt)
+    fill(right, p, room, 36, true, oldText(true))
+    return w
+  }
+
+  // ----- เล็ก: วันนี้ + 2 งาน (แตะตรงไหนก็เปิดวันนี้) -----
+  const HEAD = 34
+  const head = box(w, 0, HEAD)
+  say(head, String(dateOf(today)), F.bold(28), INK)
+  head.addSpacer(7)
+  const side = box(head, 0, 0, true)
+  line(side, 18, `วัน${DAYS[weekday(today)].replace('บดี', '')}`, /* จอเล็ก: 'วันพฤหัส' */ F.bold(13), weekday(today) === 0 ? RED : BLUE)
+  line(side, 15, `${MONTHS2[+today.slice(5, 7) - 1]} ${+today.slice(0, 4) + 543}`, F.plain(11), GRAY)
+  const soon = nextGroups.slice(0, 1).map(g => (g.day === addDays(today, 1) ? { ...g, brief: 'พรุ่งนี้' } : g)) // จอแคบ: 'พรุ่งนี้ มี 3 งาน'
+  const groups = showToday.length ? [{ label: '', day: today, jobs: showToday }, ...(showToday.length === 1 ? soon : [])]
+    : [{ label: noneText, day: today, jobs: [] }, ...(soon.length ? soon : [EMPTY])]
+  const space = room - HEAD - 6
+  w.addSpacer(6)
+  fill(w, plan(groups, space, 34, !!oldAt), space, 34, false, oldText(false))
+  return w
+})

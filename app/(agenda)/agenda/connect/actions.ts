@@ -12,6 +12,8 @@ import { DAY_ID_COOKIE, UUID_RE, deviceLabel, parseAgendaLinks } from '@/lib/age
 // ส่วนโทเคนของลิงก์เชื่อมต้องแสดงให้เจ้าของคัดลอก 1 ครั้ง (ฐานข้อมูลเก็บแค่ sha256 เปิดดูซ้ำไม่ได้)
 
 type Fail = { ok: false; message: string }
+/** แอปที่จะใช้กุญแจ: scriptable = โค้ดของแอป Scriptable · claude = ลิงก์เชื่อมของแอป Claude */
+export type WidgetApp = 'scriptable' | 'claude'
 const fail = (message: string): Fail => ({ ok: false, message })
 
 async function notAllowed(): Promise<Fail | null> {
@@ -52,12 +54,19 @@ export async function rememberDeviceAction(touch?: boolean): Promise<{ ok: true 
   }
 }
 
-/** สร้างลิงก์เชื่อม widget — คืนโทเคนให้แสดงครั้งเดียว (หน้าจอต่อเป็นลิงก์เต็มจากชื่อเว็บที่เปิดอยู่) */
-export async function createWidgetLinkAction(): Promise<{ ok: true; token: string } | Fail> {
+/** ชื่อในรายการ: 'widget Scriptable · ไอโฟน' (สร้างจากคอม = ไม่บอกเครื่อง เพราะยังไม่รู้ว่าจะไปวางเครื่องไหน) */
+function widgetLabel(app: WidgetApp | undefined, touch: boolean): string {
+  if (app !== 'scriptable') return 'แอป Claude (widget)'
+  const device = deviceLabel(headers().get('user-agent'), touch).split(' · ')[0]
+  return device === 'ไอโฟน' || device === 'ไอแพด' ? `widget Scriptable · ${device}` : 'widget Scriptable'
+}
+
+/** สร้างกุญแจของ widget — คืนโทเคนให้แสดงครั้งเดียว (หน้าจอต่อเป็นโค้ด/ลิงก์เต็มจากชื่อเว็บที่เปิดอยู่) */
+export async function createWidgetLinkAction(app?: WidgetApp, touch?: boolean): Promise<{ ok: true; token: string } | Fail> {
   try {
     const denied = await notAllowed()
     if (denied) return denied
-    const { data: token, error } = await createClient().rpc('agd_link_new', { p_kind: 'widget', p_label: 'แอป Claude (widget)' })
+    const { data: token, error } = await createClient().rpc('agd_link_new', { p_kind: 'widget', p_label: widgetLabel(app, touch === true) })
     if (error) return fail(agendaFail(error).message)
     return typeof token === 'string' && WIDGET_TOKEN_RE.test(token) ? { ok: true, token } : fail(AGENDA_GENERIC_MSG)
   } catch (err) {

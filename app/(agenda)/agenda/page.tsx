@@ -13,7 +13,7 @@ export const metadata: Metadata = { title: { absolute: AGENDA_SHOP_NAME } }
 
 type Search = { d?: string | string[]; add?: string | string[]; remember?: string | string[] }
 
-// /agenda?d=YYYY-MM-DD[&add=1][&remember=1] — ตารางงานของผู้ที่เข้าสู่ระบบ (ฐานข้อมูลให้เฉพาะงานของตัวเอง)
+// /agenda?d=YYYY-MM-DD[&add=1][&remember=1] — ตารางงานของผู้ที่เข้าสู่ระบบ (ฐานข้อมูลให้เฉพาะงานของตัวเอง + ของคนที่ใช้ตารางร่วมกัน)
 // - add=1 = เปิดแผ่นเพิ่มงานทันที · remember=1 = มาจาก widget บนเครื่องที่ยังไม่ได้จำ → การ์ด "จำเครื่องนี้ไว้"
 //   มาพร้อมกัน: พิมพ์งานก่อน ปิดแผ่นแล้วค่อยเห็นการ์ด (การ์ดจึงไม่ต้องเปิดแผ่นเพิ่มงานซ้ำ — add={false})
 // - ยังไม่ได้รัน SQL / อ่านไม่ได้ → ส่งผลที่ผิดพลาดให้ AgendaApp บอกวิธีแก้ ไม่พังทั้งหน้า

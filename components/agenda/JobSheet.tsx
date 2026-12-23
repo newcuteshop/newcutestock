@@ -3,12 +3,12 @@
 // - ข้อความที่พิมพ์ไม่หาย: แตะนอกแผ่น/Esc ถามก่อน · บันทึกไม่สำเร็จ = แผ่นเปิดค้าง กดซ้ำได้ (รหัสคำขอเดิม ไม่เพิ่มซ้ำ)
 // - งานที่เป็นชุดหลายวัน ถาม "เฉพาะวันนี้ / ทุกวันในชุด" ตอนบันทึกและตอนลบ
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
-import { AlertTriangle, Check, Loader2, MapPin, Trash2, X } from 'lucide-react'
+import { AlertTriangle, Check, Loader2, MapPin, Trash2, UserRound, X } from 'lucide-react'
 import {
   AGENDA_COLORS, AGENDA_NOTE_MAX, AGENDA_PLACE_MAX, AGENDA_TITLE_MAX, minutesOf,
   type AgendaDraft, type AgendaJob, type AgendaResult,
 } from '@/lib/agenda'
-import { ICON, ICON_SM } from '@/components/theme/icons'
+import { ICON, ICON_SM, ICON_XS } from '@/components/theme/icons'
 import { weekdayDayLabel } from '@/components/rental/calendar/dates'
 import DayPicker from './DayPicker'
 import { colorVars, draftOf, formError, formOf, isDirty, reqFor, saveDays, wasOf, type JobForm, type ReqSlot } from './model'
@@ -256,14 +256,17 @@ export default function JobSheet({ job, day, color, today, taken, signinHref, on
           ref={sheetRef}
           role="dialog"
           aria-modal="true"
-          aria-label={job ? 'แก้ไขงาน' : 'เพิ่มงาน'}
+          aria-label={job ? `แก้ไขงาน${job.by ? ` ลงโดย ${job.by}` : ''}` : 'เพิ่มงาน'}
           aria-hidden={ask !== null || undefined}
           tabIndex={-1}
           className="agd-sheet"
           style={colorVars(form.color)}
         >
           <div className="agd-sheet-head">
-            <h2>{job ? 'แก้ไขงาน' : 'เพิ่มงาน'}</h2>
+            <div>
+              <h2>{job ? 'แก้ไขงาน' : 'เพิ่มงาน'}</h2>
+              {job?.by && <p className="agd-by"><UserRound {...ICON_XS} /><span>ลงโดย {job.by}</span></p>}
+            </div>
             <button type="button" className="agd-round" aria-label="ปิด" onClick={requestClose} disabled={busy !== null}><X {...ICON} /></button>
           </div>
 
@@ -395,7 +398,7 @@ export default function JobSheet({ job, day, color, today, taken, signinHref, on
               )}
               {ask !== 'close' && job && (
                 <>
-                  <p>{job.title} · {weekdayDayLabel(job.day)}</p>
+                  <p>{job.title} · {weekdayDayLabel(job.day)}{job.by && ` · ลงโดย ${job.by}`}</p>
                   {ask === 'save' && (
                     <>
                       <button type="button" className="agd-btn agd-btn-main" onClick={() => void submit('one')}>{`เฉพาะ ${weekdayDayLabel(job.day)}`}</button>

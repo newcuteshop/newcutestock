@@ -1,7 +1,8 @@
 'use client'
 // รายการงานของวัน (และของผลค้นหา): เวลาใหญ่ชัด · ชื่องาน · สถานที่ · รายละเอียดย่อ 3 บรรทัด · ปุ่มกลม = เสร็จแล้ว · แตะที่งาน = เปิดแก้ไข
+// ตารางที่ใช้ร่วมกัน (job.by) มีชื่อคนลงงานทุกงาน
 import clsx from 'clsx'
-import { Check, Layers, MapPin, Plus } from 'lucide-react'
+import { Check, Layers, MapPin, Plus, UserRound } from 'lucide-react'
 import { minutesOf, timeLabel, type AgendaJob } from '@/lib/agenda'
 import { ICON, ICON_XS } from '@/components/theme/icons'
 import { colorVars, groupLabel } from './model'
@@ -11,7 +12,7 @@ export function JobRow({ job, onOpen, onTick }: { job: AgendaJob; onOpen(job: Ag
   const overnight = job.end !== null && (minutesOf(job.end) ?? 0) <= (minutesOf(job.start) ?? 0)
   return (
     <li className={clsx('agd-job', job.done && 'agd-done')} style={colorVars(job.color)} data-job={job.id}>
-      <button type="button" className="agd-job-open" onClick={() => onOpen(job)} aria-label={`${timeLabel(job)} ${job.title}${job.done ? ' เสร็จแล้ว' : ''} แตะเพื่อเปิด`}>
+      <button type="button" className="agd-job-open" onClick={() => onOpen(job)} aria-label={`${timeLabel(job)} ${job.title}${job.by ? ` ลงโดย ${job.by}` : ''}${job.done ? ' เสร็จแล้ว' : ''} แตะเพื่อเปิด`}>
         <span className="agd-time">
           {job.start ? <b>{job.start}</b> : <b className="agd-allday">ทั้งวัน</b>}
           {job.end && <span>ถึง {job.end}{overnight && ' วันถัดไป'}</span>}
@@ -19,7 +20,12 @@ export function JobRow({ job, onOpen, onTick }: { job: AgendaJob; onOpen(job: Ag
         <span className="agd-title">{job.title}</span>
         {job.place && <span className="agd-place"><MapPin {...ICON_XS} /><span>{job.place}</span></span>}
         {job.note && <span className="agd-note">{job.note}</span>}
-        {group && <span className="agd-tag"><Layers {...ICON_XS} />{group}</span>}
+        {(group || job.by) && (
+          <span className="agd-tags">
+            {group && <span className="agd-tag"><Layers {...ICON_XS} />{group}</span>}
+            {job.by && <span className="agd-tag agd-by"><UserRound {...ICON_XS} /><span>{job.by}</span></span>}
+          </span>
+        )}
       </button>
       {onTick && (
         <button type="button" role="checkbox" aria-checked={job.done} aria-label={`เสร็จแล้ว: ${job.title}`} className="agd-tick" onClick={() => onTick(job, !job.done)}>

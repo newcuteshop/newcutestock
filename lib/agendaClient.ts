@@ -6,12 +6,16 @@
 import { thaiError } from '@/lib/format'
 import { isMigrationMissing } from '@/lib/migration'
 import { createClient } from '@/lib/supabase/client'
-import { AGENDA_SQL_FILE, type AgendaJob, type AgendaOp, type AgendaResult } from '@/lib/agenda'
+import {
+  AGENDA_SQL_FILE, AGENDA_TEAM_SQL_FILE, type AgendaJob, type AgendaOp, type AgendaResult, type AgendaTeam,
+} from '@/lib/agenda'
 
 export type AgendaMode = 'staff' | 'device'
 
 export const AGENDA_MISSING_MSG =
   `ฐานข้อมูลยังไม่มีระบบตารางงาน — รันไฟล์ ${AGENDA_SQL_FILE} ใน Supabase SQL Editor ก่อน แล้วโหลดหน้านี้ใหม่`
+export const AGENDA_TEAM_MISSING_MSG =
+  `ฐานข้อมูลยังใช้ตารางร่วมกันไม่ได้ — รันไฟล์ ${AGENDA_TEAM_SQL_FILE} ใน Supabase SQL Editor ก่อน แล้วโหลดหน้านี้ใหม่ (ตารางงานเดิมใช้ได้ตามปกติ)`
 export const AGENDA_OFFLINE_MSG = 'ตอนนี้ไม่มีอินเทอร์เน็ต — ต่อเน็ตแล้วลองอีกครั้ง'
 export const AGENDA_SLOW_MSG = 'เซิร์ฟเวอร์ตอบช้าเกินไป — ลองอีกครั้ง'
 export const AGENDA_SIGNIN_MSG = 'หมดเวลาเข้าสู่ระบบ — เข้าสู่ระบบใหม่'
@@ -61,6 +65,7 @@ function parseJob(v: unknown): AgendaJob | null {
     group: text(r.group) || null,
     group_size: Number.isInteger(size) && size > 0 ? size : 1,
     updated_at: text(r.updated_at),
+    by: text(r.by) || null,
   }
 }
 
@@ -74,6 +79,22 @@ export function parseAgendaJobs(data: unknown): AgendaJob[] | null {
     out.push(job)
   }
   return out
+}
+
+/** ผลของ agd_team_get (หน้า /agenda/share) ; รูปแบบไม่ใช่ที่ตกลงกันไว้ → null */
+export function parseAgendaTeam(data: unknown): AgendaTeam | null {
+  const r = data && typeof data === 'object' ? (data as Record<string, unknown>) : null
+  const people = (v: unknown) =>
+    Array.isArray(v) && v.every(p => p && typeof p === 'object' && text(p.id)) ? (v as Record<string, unknown>[]) : null
+  const members = people(r?.members)
+  const choices = people(r?.choices)
+  if (!r || !members || !choices) return null
+  const who = (p: Record<string, unknown>) => ({ id: text(p.id), name: text(p.name) || 'ไม่มีชื่อ' })
+  return {
+    admin: r.admin === true,
+    members: members.map(p => ({ ...who(p), me: p.me === true })),
+    choices: choices.map(p => ({ ...who(p), login: text(p.login) })),
+  }
 }
 
 /** ฐานข้อมูลตอบสำเร็จ → AgendaResult (อ่านไม่ออก = ไม่บอกว่าสำเร็จ) */
@@ -110,6 +131,12 @@ export function agendaFail(err: unknown, who: 'staff' | 'token' = 'staff'): Extr
   if (/abort|timed? ?out/i.test(`${text(e?.name)} ${message}`)) return { ok: false, message: AGENDA_SLOW_MSG }
   const said = thaiError(err)
   return { ok: false, message: THAI_RE.test(said) ? said : AGENDA_GENERIC_MSG }
+}
+
+/** agendaFail ของหน้า "ใช้ร่วมกัน": ไม่มีฟังก์ชัน agd_team_* = ยังไม่ได้รัน fix-35 (คนละไฟล์กับตารางงาน) */
+export function agendaTeamFail(err: unknown): Extract<AgendaResult, { ok: false }> {
+  const r = agendaFail(err)
+  return r.missing ? { ...r, message: AGENDA_TEAM_MISSING_MSG } : r
 }
 
 /** คำตอบของ /api/day → AgendaResult (ไม่เชื่อรูปแบบ: คำตอบอาจเป็นหน้า error ของโฮสต์) */

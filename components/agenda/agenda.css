@@ -241,7 +241,12 @@
 .agd-place { display: flex; gap: 5px; font-size: 15px; color: rgb(var(--c-gray-700)); }
 .agd-place svg { flex: none; margin-top: 3px; color: var(--agd-deep); }
 .agd-note { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 3; white-space: pre-line; font-size: 15px; line-height: 1.5; color: rgb(var(--c-gray-600)); }
-.agd-tag { justify-self: start; margin-top: 3px; display: inline-flex; align-items: center; gap: 4px; padding: 0 9px 0 7px; border-radius: 11px; font-size: 13px; font-weight: 500; line-height: 22px; color: var(--agd-deep); background: rgb(255 255 255 / 0.8); }
+.agd-tags { display: flex; flex-wrap: wrap; gap: 4px 6px; min-width: 0; margin-top: 3px; }
+.agd-tag { display: inline-flex; align-items: center; gap: 4px; padding: 0 9px 0 7px; border-radius: 11px; font-size: 13px; font-weight: 500; line-height: 22px; color: var(--agd-deep); background: rgb(255 255 255 / 0.8); }
+/* ชื่อคนลงงาน (ตารางที่ใช้ร่วมกัน): ชื่อยาวตัดด้วยจุด ไม่ดันแถวให้กว้างขึ้น */
+.agd-by { display: flex; align-items: center; gap: 4px; min-width: 0; max-width: 100%; color: rgb(var(--c-gray-700)); }
+.agd-by svg { flex: none; color: var(--agd-deep); }
+.agd-by span { overflow: hidden; min-width: 0; white-space: nowrap; text-overflow: ellipsis; }
 .agd-tick { flex: none; display: grid; place-items: center; width: 56px; min-height: 56px; }
 .agd-tick:focus-visible { outline-offset: -4px; border-radius: 18px; }
 .agd-tick span { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; border: 2px solid var(--agd-deep); color: transparent; background: rgb(255 255 255 / 0.75); transition: background-color 0.15s ease; }
@@ -366,7 +371,9 @@
   animation: agd-up 0.22s cubic-bezier(0.2, 0.8, 0.3, 1);
 }
 .agd-sheet-head { flex: none; display: flex; align-items: center; justify-content: space-between; padding: 12px 14px 6px 20px; }
+.agd-sheet-head > div { flex: 1 1 0; min-width: 0; padding-right: 10px; }
 .agd-sheet-head h2 { font-size: 21px; font-weight: 700; }
+.agd-sheet-head .agd-by { font-size: 15px; line-height: 1.5; }
 .agd-sheet-body { flex: 1 1 auto; min-height: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; padding: 4px 16px 16px; display: grid; gap: 14px; }
 .agd-sec { min-width: 0; display: grid; align-content: start; gap: 14px; }
 .agd-field { display: grid; gap: 6px; min-width: 0; }

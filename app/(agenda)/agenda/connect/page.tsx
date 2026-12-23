@@ -12,7 +12,7 @@ import ConnectClient from './ConnectClient'
 export const dynamic = 'force-dynamic'
 
 const TITLE = 'เชื่อม widget ไอโฟน'
-const SUBTITLE = 'กด widget แล้วเข้าตารางงานได้ทันที และให้ widget แสดงงานจากระบบนี้'
+const SUBTITLE = 'ดูงานบนหน้าจอไอโฟน แตะแล้วเข้าตารางงานได้ทันที แต่ละคนตั้งค่าจากชื่อผู้ใช้ของตัวเอง'
 
 export const metadata: Metadata = { title: { absolute: `${TITLE} · ${AGENDA_SHOP_NAME}` } }
 

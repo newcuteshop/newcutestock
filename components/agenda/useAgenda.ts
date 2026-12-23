@@ -3,25 +3,28 @@
 // - เก็บงานรายวันไว้ในหน้า: เปลี่ยนเดือนกลับมาเห็นทันที แล้วโหลดใหม่เบื้องหลังเมื่อเก่าเกิน 1 นาที
 // - คำตอบของคำขอเก่าที่มาช้า ไม่ทับข้อมูลใหม่กว่า (ลำดับ seq — ดู applyList ใน model.ts)
 // - กลับมาที่หน้า / ข้ามเที่ยงคืน → เลื่อน "วันนี้" + โหลดใหม่
+// - ใช้ตารางร่วมกับคนอื่น → โหลดเดือนที่ดูอยู่ใหม่เบื้องหลังทุก 1 นาที (pollDue ใน model.ts)
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { isAgendaDay, type AgendaDraft, type AgendaJob, type AgendaResult } from '@/lib/agenda'
+import { isAgendaDay, type AgendaDraft, type AgendaJob, type AgendaOp, type AgendaResult } from '@/lib/agenda'
 import { runAgenda, type AgendaMode } from '@/lib/agendaClient'
 import { bangkokTodayKey } from '@/lib/format'
 import { isMonthKey, monthGridRange, monthOfDay } from '@/components/rental/calendar/dates'
 import {
-  EMPTY_STORE, applyJobs, applyList, dayForMonth, markStale, msToNextDay, rangeAge, removeJobs, type AgendaStore,
+  EMPTY_STORE, applyJobs, applyList, dayForMonth, isShared, markStale, msToNextDay, pollDue, rangeAge, removeJobs, type AgendaStore,
 } from './model'
 
 export type AgendaFail = Extract<AgendaResult, { ok: false }>
 const FRESH_MS = 60_000
 const NO_JOBS: readonly AgendaJob[] = []
 
-export function useAgenda({ mode, today: today0, initialDay, range, initial }: {
+export function useAgenda({ mode, today: today0, initialDay, range, initial, sheetOpen }: {
   mode: AgendaMode
   today: string
   initialDay: string
   range: { from: string; to: string }
   initial: AgendaResult
+  /** เปิดแผ่นเพิ่ม/แก้งานอยู่ = ไม่โหลดเบื้องหลัง */
+  sheetOpen: boolean
 }) {
   const [today, setToday] = useState(today0)
   const [day, setDay] = useState(initialDay)
@@ -38,8 +41,12 @@ export function useAgenda({ mode, today: today0, initialDay, range, initial }: {
   const seqRef = useRef(0)
   const listRef = useRef(0) // คำขอ list ล่าสุด
   const wantRef = useRef(new Map<string, boolean>())
-  const viewRef = useRef({ day, month, today })
-  viewRef.current = { day, month, today }
+  const writesRef = useRef(0) // คำสั่งแก้ข้อมูลที่ยังไม่ได้คำตอบ
+  const polledRef = useRef(0) // เวลาที่โหลดเบื้องหลังครั้งล่าสุด
+  const missedRef = useRef(0) // โหลดเบื้องหลังไม่สำเร็จติดกันกี่ครั้ง
+  const loading = pending > 0
+  const viewRef = useRef({ day, month, today, loading, sheetOpen })
+  viewRef.current = { day, month, today, loading, sheetOpen }
   const alive = useRef(true)
   useEffect(() => {
     alive.current = true
@@ -58,22 +65,26 @@ export function useAgenda({ mode, today: today0, initialDay, range, initial }: {
     commit(EMPTY_STORE)
   }, [commit])
 
-  const load = useCallback(async (from: string, to: string): Promise<void> => {
+  const load = useCallback(async (from: string, to: string, quiet = false): Promise<void> => {
     const n = ++seqRef.current
     listRef.current = n
-    setPending(p => p + 1)
+    if (!quiet) setPending(p => p + 1)
     const r = await runAgenda(mode, { op: 'list', from, to })
     if (!alive.current) return
-    setPending(p => p - 1)
+    if (!quiet) setPending(p => p - 1)
     if (!r.ok) {
+      // เบื้องหลัง: ของเดิมยังโชว์อยู่ เน็ตสะดุดครั้งสองครั้งไม่ต้องบอก ; พลาดติดกัน 3 ครั้ง = บอก (จอที่เปิดค้างต้องไม่ดูเหมือนเป็นปัจจุบัน)
+      // ระหว่างนั้นเพิ่งเปิดแผ่นงานขึ้นมา = ยังไม่บอก (ข้อความเต็มจอจะทำให้ที่พิมพ์อยู่หาย)
+      if (quiet && (++missedRef.current < 3 || viewRef.current.sheetOpen)) return
       if (r.signin || r.missing) block(r)
       else if (listRef.current === n) setProblem(r)
       return
     }
+    missedRef.current = 0
     if (listRef.current === n) setProblem(null)
     const res = applyList(storeRef.current, n, from, to, r.jobs, Date.now())
     commit(res.store)
-    if (res.retry) void load(from, to)
+    if (res.retry) void load(from, to, quiet)
   }, [mode, block, commit])
 
   const refresh = useCallback(() => {
@@ -134,6 +145,33 @@ export function useAgenda({ mode, today: today0, initialDay, range, initial }: {
     }
   }, [goDay, refresh])
 
+  // ใช้ตารางร่วมกัน: จอที่เปิดค้างเห็นงานที่อีกคนเพิ่งลง (ดูทุก 5 วินาทีว่าถึงรอบหรือยัง — ถูกข้ามไปก็ได้รอบถัดไปทันที)
+  const shared = useMemo(() => isShared(store), [store])
+  useEffect(() => {
+    if (!shared) return
+    const t = window.setInterval(() => {
+      const v = viewRef.current
+      const r = monthGridRange(v.month)
+      const due = pollDue({
+        visible: document.visibilityState === 'visible',
+        sheetOpen: v.sheetOpen,
+        busy: v.loading || writesRef.current > 0,
+        lastMs: Math.max(polledRef.current, rangeAge(storeRef.current, r.from, r.to)),
+        nowMs: Date.now(),
+      })
+      if (!due) return
+      polledRef.current = Date.now()
+      void load(r.from, r.to, true)
+    }, 5_000)
+    return () => window.clearInterval(t)
+  }, [shared, load])
+
+  /** ส่งคำสั่งแก้ข้อมูล — ระหว่างรอคำตอบไม่โหลดเบื้องหลัง */
+  const write = useCallback(async (op: AgendaOp): Promise<AgendaResult> => {
+    writesRef.current++
+    try { return await runAgenda(mode, op) } finally { writesRef.current-- }
+  }, [mode])
+
   /** ติ๊ก/เอาติ๊กออก — โชว์ทันที ; ไม่สำเร็จ = กลับเป็นเดิม + คืนข้อความ */
   const tick = useCallback(async (id: string, done: boolean): Promise<AgendaFail | null> => {
     const want = wantRef.current
@@ -145,7 +183,7 @@ export function useAgenda({ mode, today: today0, initialDay, range, initial }: {
     for (;;) {
       const sent = want.get(id) === true
       const at = seqRef.current
-      const r = await runAgenda(mode, { op: 'done', id, done: sent })
+      const r = await write({ op: 'done', id, done: sent })
       if (!alive.current) return null
       if (!r.ok) { fail = r; break }
       commit(applyJobs(storeRef.current, ++seqRef.current, r.jobs))
@@ -159,7 +197,7 @@ export function useAgenda({ mode, today: today0, initialDay, range, initial }: {
       if (!fail.signin && !fail.missing) void refresh() // ไม่รู้ผลแน่ (เน็ตหลุด) → อ่านของจริง
     }
     return fail
-  }, [mode, block, commit, refresh])
+  }, [write, block, commit, refresh])
 
   /** หลังเพิ่ม/ลบ/กู้คืน: "ชุด N วัน" ของวันอื่นเปลี่ยนตาม → ทุกวันโหลดใหม่เมื่อเปิดดู */
   const settle = useCallback((next: AgendaStore) => {
@@ -174,28 +212,28 @@ export function useAgenda({ mode, today: today0, initialDay, range, initial }: {
   }, [block, refresh])
 
   const save = useCallback(async (req: string, job: AgendaDraft, days: string[]): Promise<AgendaResult> => {
-    const r = await runAgenda(mode, { op: 'save', req, job, days })
+    const r = await write({ op: 'save', req, job, days })
     if (!alive.current) return r
     if (r.ok) settle(applyJobs(storeRef.current, ++seqRef.current, r.jobs))
     else reread(r)
     return r
-  }, [mode, settle, reread])
+  }, [write, settle, reread])
 
   const remove = useCallback(async (id: string, scope: 'one' | 'group'): Promise<AgendaResult> => {
-    const r = await runAgenda(mode, { op: 'delete', id, scope })
+    const r = await write({ op: 'delete', id, scope })
     if (!alive.current) return r
     if (r.ok) settle(removeJobs(storeRef.current, ++seqRef.current, r.ids))
     else reread(r)
     return r
-  }, [mode, settle, reread])
+  }, [write, settle, reread])
 
   const restore = useCallback(async (ids: string[]): Promise<AgendaResult> => {
-    const r = await runAgenda(mode, { op: 'restore', ids })
+    const r = await write({ op: 'restore', ids })
     if (!alive.current) return r
     if (r.ok) settle(applyJobs(storeRef.current, ++seqRef.current, r.jobs))
     else reread(r)
     return r
-  }, [mode, settle, reread])
+  }, [write, settle, reread])
 
   /** งานของวัน ; ยังไม่โหลด = null (ห้ามบอกว่า "ไม่มีงาน") */
   const jobsOf = useMemo(() => (d: string): readonly AgendaJob[] | null => {
@@ -215,5 +253,5 @@ export function useAgenda({ mode, today: today0, initialDay, range, initial }: {
     return out
   }, [])
 
-  return { today, day, month, problem, loading: pending > 0, jobsOf, groupDays, goDay, goMonth, refresh, tick, save, remove, restore }
+  return { today, day, month, problem, loading, jobsOf, groupDays, goDay, goMonth, refresh, tick, save, remove, restore }
 }

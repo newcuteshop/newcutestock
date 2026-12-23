@@ -3,42 +3,43 @@
 //   สิทธิ์: แอดมิน/พนักงานที่มีสิทธิ์ agenda เท่านั้น · ทุกคนเห็นเฉพาะงานตัวเอง (แอดมิน 2 คนก็ไม่เห็นของกัน) · anon ไม่ได้เลย
 //   งาน: เพิ่มวันเดียว/หลายวัน · แก้/ย้าย/สำเนา/ทั้งชุด · ส่งซ้ำ-กดพร้อมกันไม่ซ้ำ · ลบ/กู้คืน · ค้นหา % _ \ · ข้ามคืน · เพดาน
 //   โทเคน (เครื่องที่จำไว้/widget): เซิร์ฟเวอร์เท่านั้น · ยกเลิกแล้วใช้ไม่ได้ · เจ้าของหมดสิทธิ์ = ใช้ไม่ได้
+// ฐานข้อมูลของไฟล์นี้หยุดที่ fix-34 (ยังไม่มี fix-35 ตารางร่วมกัน = ระบบจริงก่อนรัน fix-35) ; registerCommon = ข้อที่ต้องได้ผลเดิมหลัง fix-35 ด้วย (121-agenda-team.mjs เรียกซ้ำ)
 // ชื่อทั้งหมดในไฟล์นี้แต่งขึ้น
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { createDb, loadSqlFile, eq, ok, expectErr, uuid, REPO } from '../run.mjs';
 
-export const dbOptions = { preparedTransactions: 4 };
-
 const SQL_DIR = process.env.SQL_DIR ? path.resolve(process.env.SQL_DIR) : REPO;
-const FIX34 = 'supabase-fix-34-agenda.sql';
-const FIX27 = 'supabase-fix-27-grants.sql';
-const EARLIER = [
+export const FIX34 = 'supabase-fix-34-agenda.sql';
+export const FIX27 = 'supabase-fix-27-grants.sql';
+export const EARLIER = [
   'supabase-fix-12-seating.sql',
   'supabase-fix-20-seating-merge-tables.sql',
   'supabase-fix-21-seating-search.sql',
   'supabase-fix-28-seating-post.sql',
   'supabase-fix-33-seating-plan.sql',
 ];
+export const dbOptions = { preparedTransactions: 4, upTo: FIX34 };
+
 const TABLES = ['agd_jobs', 'agd_links'];
-const PUBLIC_FNS = ['agd_delete', 'agd_done', 'agd_link_new', 'agd_link_off', 'agd_links', 'agd_list', 'agd_ping', 'agd_restore', 'agd_save', 'agd_search'];
-const HELPERS = ['agd__cap', 'agd__get', 'agd__json', 'agd__owner', 'agd__pick'];
+export const PUBLIC_FNS = ['agd_delete', 'agd_done', 'agd_link_new', 'agd_link_off', 'agd_links', 'agd_list', 'agd_ping', 'agd_restore', 'agd_save', 'agd_search'];
+export const HELPERS = ['agd__cap', 'agd__get', 'agd__json', 'agd__owner', 'agd__pick'];
 const JOB_KEYS = ['color', 'day', 'done', 'end', 'group', 'group_size', 'id', 'note', 'place', 'start', 'title', 'updated_at'];
-const NOT_FOUND = 'ไม่พบงานนี้ (อาจถูกลบไปแล้ว)';
-const NO_PERM = 'ไม่มีสิทธิ์ใช้ตารางงาน';
+export const NOT_FOUND = 'ไม่พบงานนี้ (อาจถูกลบไปแล้ว)';
+export const NO_PERM = 'ไม่มีสิทธิ์ใช้ตารางงาน';
 const BAD_TOKEN = 'การเชื่อมนี้ใช้ไม่ได้แล้ว';
 
-const checkRows = (res) => res.at(-1).rows.map((r) => ('ผล' in r ? [r['ลำดับ'], r['ผล']] : [r['รายการ'], r['ค่า']]));
-const allOk = (rows) => rows.length > 0 && rows.every(([, v]) => typeof v === 'string' && v.startsWith('ถูกต้อง'));
-const sqlText = async (file) => (await readFile(path.join(SQL_DIR, file), 'utf8')).replace(/\r\n/g, '\n');
-const selfCheckSql = async (file) => {
+export const checkRows = (res) => res.at(-1).rows.map((r) => ('ผล' in r ? [r['ลำดับ'], r['ผล']] : [r['รายการ'], r['ค่า']]));
+export const allOk = (rows) => rows.length > 0 && rows.every(([, v]) => typeof v === 'string' && v.startsWith('ถูกต้อง'));
+export const sqlText = async (file) => (await readFile(path.join(SQL_DIR, file), 'utf8')).replace(/\r\n/g, '\n');
+export const selfCheckSql = async (file) => {
   const t = await sqlText(file);
   return t.slice(t.lastIndexOf('\ncommit;\n') + '\ncommit;\n'.length);
 };
 
 // ชนิดของพารามิเตอร์ (PostgREST แปลงให้เองจากลายเซ็นฟังก์ชัน — ที่นี่ต้องระบุ)
 const TYPES = { p_req: 'uuid', p_job: 'jsonb', p_days: 'date[]', p_ids: 'uuid[]', p_id: 'uuid', p_from: 'date', p_to: 'date',
-  p_q: 'text', p_done: 'boolean', p_scope: 'text', p_kind: 'text', p_label: 'text', p_token: 'text' };
+  p_q: 'text', p_done: 'boolean', p_scope: 'text', p_kind: 'text', p_label: 'text', p_token: 'text', p_user: 'uuid' };
 function bind(fn, args) {
   const keys = Object.keys(args);
   return {
@@ -46,26 +47,26 @@ function bind(fn, args) {
     vals: keys.map((k) => (k === 'p_job' && args[k] !== null ? JSON.stringify(args[k]) : args[k])),
   };
 }
-const call = async (s, fn, args = {}) => {
+export const call = async (s, fn, args = {}) => {
   const { sql, vals } = bind(fn, args);
   return (await s.query(sql, vals))[0].r;
 };
 
-const draft = (x = {}) => ({ title: 'งานทดสอบ', start: null, end: null, note: '', place: '', color: 0, ...x });
-const save = (s, job, days, extra = {}) => call(s, 'agd_save', { p_req: uuid(), p_job: draft(job), p_days: days, ...extra });
-const list = (s, from = '2027-01-01', to = '2027-03-31', extra = {}) => call(s, 'agd_list', { p_from: from, p_to: to, ...extra });
-const search = (s, q, extra = {}) => call(s, 'agd_search', { p_q: q, ...extra });
-const titles = (jobs) => jobs.map((j) => j.title);
-const days = (jobs) => jobs.map((j) => j.day);
+export const draft = (x = {}) => ({ title: 'งานทดสอบ', start: null, end: null, note: '', place: '', color: 0, ...x });
+export const save = (s, job, days, extra = {}) => call(s, 'agd_save', { p_req: uuid(), p_job: draft(job), p_days: days, ...extra });
+export const list = (s, from = '2027-01-01', to = '2027-03-31', extra = {}) => call(s, 'agd_list', { p_from: from, p_to: to, ...extra });
+export const search = (s, q, extra = {}) => call(s, 'agd_search', { p_q: q, ...extra });
+export const titles = (jobs) => jobs.map((j) => j.title);
+export const days = (jobs) => jobs.map((j) => j.day);
 const addDays = (d, n) => new Date(Date.parse(`${d}T00:00:00Z`) + n * 864e5).toISOString().slice(0, 10);
-const newUser = (ctx, perms = { agenda: true }, role = 'staff', name = 'ผู้ใช้สมมุติ') => ctx.makeUser({ name, role, perms });
-const rowsOf = (ctx, s) => ctx.pg.all('select * from public.agd_jobs where owner = $1 order by day, id', [s.uid]);
-const bulk = (ctx, s, n, day = '2026-01-01') => ctx.pg.query(
+export const newUser = (ctx, perms = { agenda: true }, role = 'staff', name = 'ผู้ใช้สมมุติ') => ctx.makeUser({ name, role, perms });
+export const rowsOf = (ctx, s) => ctx.pg.all('select * from public.agd_jobs where owner = $1 order by day, id', [s.uid]);
+export const bulk = (ctx, s, n, day = '2026-01-01') => ctx.pg.query(
   `insert into public.agd_jobs (owner, day, title, req_id, req_day)
    select $1, $2::date, 'งานจำนวนมาก', gen_random_uuid(), $2::date from generate_series(1, $3::int)`, [s.uid, day, n]);
 
 // อีกเครื่องที่ยังไม่ commit (ถือคิวของคนนั้นอยู่) — แบบเดียวกับ 114-plan-concurrency
-async function hold(ctx, s, fn, args, name) {
+export async function hold(ctx, s, fn, args, name) {
   const db = ctx.db;
   const { sql, vals } = bind(fn, args);
   await db.exec('begin');
@@ -136,7 +137,7 @@ export function register(test) {
   });
 
   test('Supabase แบบไม่ให้สิทธิ์ตารางอัตโนมัติ: ตารางตรวจผลถูกต้อง ใช้งานได้ อ่านตารางตรงไม่ได้ service_role ได้', async () => {
-    const c = await createDb({ tableGrants: 'none' });
+    const c = await createDb({ tableGrants: 'none', upTo: FIX34 });
     try {
       ok(allOk(checkRows(c.loadResults[FIX34])), JSON.stringify(checkRows(c.loadResults[FIX34])));
       const u = await newUser(c);
@@ -192,6 +193,13 @@ export function register(test) {
     eq((await st.a.one('select public.is_member() as m')).m, false);
     eq((await st.a.all('select id from public.sales')).length, 0);
   });
+
+  registerCommon(test);
+}
+
+/** พฤติกรรมของคนที่ไม่ได้ใช้ร่วมกับใคร — ต้องเหมือนกันทั้งก่อนและหลัง fix-35 (ต่างแค่มีช่อง by = null เพิ่ม) */
+export function registerCommon(test, { by = false } = {}) {
+  const jobKeys = by ? [...JOB_KEYS, 'by'].sort() : JOB_KEYS;
 
   // ----- สิทธิ์ + แยกของใครของมัน -----
   test('สิทธิ์: พนักงานที่ไม่มี agenda / anon / ผู้ใช้ไม่มีโปรไฟล์ / เซิร์ฟเวอร์ไม่มีโทเคน ใช้ไม่ได้ทุกฟังก์ชัน ; แอดมินใช้ได้ ; "true" แบบข้อความไม่นับ', async (ctx, st) => {
@@ -266,10 +274,10 @@ export function register(test) {
     const r = await save(u, { title: '  ประชุม   ทีม \n', start: '09:05', end: '10:30', note: ' บรรทัด 1\n\n  บรรทัด 2 \n', place: ' ห้องสมมุติ ', color: 5 }, ['2027-01-15']);
     eq(r.length, 1);
     const [j] = r;
-    eq(Object.keys(j).sort(), JOB_KEYS);
+    eq(Object.keys(j).sort(), jobKeys);
     eq({ ...j, id: 0, updated_at: 0 }, {
       id: 0, day: '2027-01-15', start: '09:05', end: '10:30', title: 'ประชุม   ทีม', note: ' บรรทัด 1\n\n  บรรทัด 2 \n', place: 'ห้องสมมุติ',
-      color: 5, done: false, group: null, group_size: 1, updated_at: 0,
+      color: 5, done: false, group: null, group_size: 1, updated_at: 0, ...(by ? { by: null } : {}),
     });
     ok(!Number.isNaN(Date.parse(j.updated_at)), j.updated_at);
     eq(await list(u), [j]);
@@ -488,7 +496,7 @@ export function register(test) {
     const u = await newUser(ctx);
     const [j, k] = await save(u, {}, ['2027-01-01', '2027-01-02']);
     const r = await call(u, 'agd_done', { p_id: j.id, p_done: true });
-    eq([Array.isArray(r), Object.keys(r).sort(), r.id, r.done, r.group_size], [false, JOB_KEYS, j.id, true, 2]);
+    eq([Array.isArray(r), Object.keys(r).sort(), r.id, r.done, r.group_size], [false, jobKeys, j.id, true, 2]);
     const at = (await rowsOf(ctx, u))[0].done_at;
     await call(u, 'agd_done', { p_id: j.id, p_done: true });
     eq((await rowsOf(ctx, u)).map((x) => x.done_at), [at, null]);

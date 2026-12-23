@@ -139,6 +139,7 @@ export const SEATING_NAV_ITEMS: NavItem[] = [
 // เมนูตารางงานประจำตัว — layout /agenda (app/(agenda)/agenda/layout.tsx) กันคนไม่มีสิทธิ์ออกไปแล้ว → perm null
 export const AGENDA_NAV_ITEMS: NavItem[] = [
   { href: '/agenda',         label: 'ตารางงาน',            icon: CalendarDays, perm: null },
+  { href: '/agenda/share',   label: 'ใช้ร่วมกัน',          icon: Users,        perm: null },
   { href: '/agenda/connect', label: 'เชื่อม widget ไอโฟน', icon: Smartphone,   perm: null },
 ]
 

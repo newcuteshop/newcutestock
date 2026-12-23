@@ -150,7 +150,7 @@ export function draftOf(f: JobForm, id?: string, scope?: 'one' | 'group'): Agend
 /** ค่าก่อนแก้ของฟอร์ม (AgendaDraft.was) */
 export function wasOf(first: JobForm): AgendaWas {
   const d = draftOf(first)
-  return { title: d.title, note: d.note, place: d.place, color: d.color, start_min: minutesOf(d.start), end_min: minutesOf(d.end) }
+  return { title: d.title, note: d.note, place: d.place, color: d.color, start_min: minutesOf(d.start), end_min: minutesOf(d.end), day: first.days[0] }
 }
 
 /** มีอะไรที่จะหายถ้าปิดฟอร์มไหม (งานใหม่ที่ยังไม่พิมพ์ข้อความ = ปิดได้เลย) */
@@ -299,4 +299,20 @@ export function markStale(s: AgendaStore): AgendaStore {
 /** เวลาที่เก่าสุดของช่วง ; มีวันที่ยังไม่โหลด/ต้องโหลดใหม่ = 0 */
 export function rangeAge(s: AgendaStore, from: string, to: string): number {
   return dayRange(from, to).reduce((min, day) => Math.min(min, s.at.get(day) ?? 0), Infinity)
+}
+
+// ---------------------------------------------------------------------------
+// ตารางที่ใช้ร่วมกัน: โหลดเดือนที่ดูอยู่ใหม่เบื้องหลัง ให้จอที่เปิดค้างเห็นงานที่อีกคนเพิ่งลง
+// ---------------------------------------------------------------------------
+
+export const POLL_MS = 60_000
+
+/** มีชื่อคนลงงานในงานที่โหลดไว้ = ใช้ตารางร่วมกับคนอื่นอยู่ (ไม่ได้ใช้ร่วมกัน ฐานข้อมูลไม่ส่งชื่อมา) */
+export function isShared(s: AgendaStore): boolean {
+  return Array.from(s.jobs.values()).some(list => list.some(j => j.by !== null))
+}
+
+/** โหลดเบื้องหลังตอนนี้ได้ไหม: หน้าจอเปิดดูอยู่ · ไม่ได้เปิดแผ่นงานค้าง · ไม่มีคำสั่งอื่นกำลังวิ่ง · โหลดล่าสุดเกิน 1 นาที */
+export function pollDue(o: { visible: boolean; sheetOpen: boolean; busy: boolean; lastMs: number; nowMs: number }): boolean {
+  return o.visible && !o.sheetOpen && !o.busy && o.nowMs - o.lastMs >= POLL_MS
 }

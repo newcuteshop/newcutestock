@@ -226,7 +226,7 @@ export default function UsersClient({
 
   async function handleDelete(u: UserProfile) {
     if (deletingId) return
-    if (!confirm(`ลบผู้ใช้ ${displayLogin(u.email) || u.full_name || ''}?\n\nผู้ใช้นี้จะเข้าสู่ระบบไม่ได้อีก`)) return
+    if (!confirm(`ลบผู้ใช้ ${displayLogin(u.email) || u.full_name || ''}?\n\nผู้ใช้นี้จะเข้าสู่ระบบไม่ได้อีก และงานที่คนนี้ลงไว้ในตารางงานจะถูกลบด้วย`)) return
     setDeletingId(u.id)
     setPageMsg(null)
     try {

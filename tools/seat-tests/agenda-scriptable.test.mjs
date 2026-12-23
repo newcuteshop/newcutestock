@@ -1,0 +1,496 @@
+// ===== widget "ตารางงาน" บนไอโฟน (แอป Scriptable) (24/12/2569) =====
+// รันโค้ดที่ลูกค้าวางจริง (scriptableLoader) + public/widget/agenda.js ในไอโฟนจำลองแบบเข้ม (tools/scriptable-mock)
+// ทุกขนาด ทุกรุ่นจอ สว่าง/มืด · เน็ตหลุด / ถูกยกเลิก / โค้ดชุดใหม่พัง / เที่ยงคืนไทย · GET /api/day/widget · หน้า /agenda/connect
+// ดูหน้าตา: node tools/scriptable-mock/demo.mjs <โฟลเดอร์นอก repo>
+import fs from 'node:fs'
+import path from 'node:path'
+import vm from 'node:vm'
+import { createRequire, registerHooks } from 'node:module'
+import { installTsxHooks } from './lib/tsx-hooks.mjs'
+import { createPhone, raw } from '../scriptable-mock/mock.mjs'
+import { ACCESSORY, PADS, PHONES, layoutWidget } from '../scriptable-mock/layout.mjs'
+import { renderWidget, rgba } from '../scriptable-mock/render.mjs'
+
+const KEY = 'w_' + 'c3'.repeat(32)
+const BASE = 'https://shop.test'
+const ID = '11111111-1111-4111-8111-111111111111'
+const DEV_ID = '22222222-2222-4222-8222-222222222222'
+const NOW = Date.UTC(2026, 11, 23, 3, 40) // พ. 23 ธ.ค. 2569 10:40 เวลาไทย
+const HOUR = 3600000
+const HOME = ['small', 'medium', 'large']
+
+const J = (day, start, end, title, color = 0, by = 'มะลิ', over = {}) => ({ id: ID, day, start, end, title, place: '', color, done: false, by, ...over })
+const D = '2026-12-23'
+const NEXT = '2026-12-24'
+const MANY = [
+  J('2026-12-02', '09:00', null, 'ประชุมทีม', 0, 'มะลิ', { done: true }), J('2026-12-18', '18:00', null, 'ทานข้าวกับที่บ้าน', 4, 'ต้นกล้า'),
+  J(D, null, null, 'จัดหน้าร้าน', 3), J(D, '08:00', '09:00', 'คุยงานตกแต่งร้าน', 0, 'ต้นกล้า'), J(D, '13:30', '15:00', 'ถ่ายคลิปรีวิวชุดใหม่', 5), J(D, '16:00', null, 'รับของที่โกดัง', 1, 'ต้นกล้า'),
+  J(D, '19:00', '21:00', 'ทานข้าวเย็น', 4), J(D, '21:30', null, 'ตอบลูกค้า', 2, 'ต้นกล้า'), J(D, '06:00', '07:00', 'งานที่ทำแล้ว', 2, 'มะลิ', { done: true }),
+  J(NEXT, null, null, 'แต่งร้านปีใหม่', 3), J(NEXT, '20:00', '01:00', 'งานเลี้ยงคริสต์มาส', 1, 'ต้นกล้า'), J('2026-12-31', '18:00', null, 'เคานต์ดาวน์', 5), J('2027-01-10', '10:00', null, 'เปิดร้าน', 0),
+]
+const LONG = 'ประสานงานผู้จัดงานแต่งงานเรื่องดอกไม้หน้าเวทีและซุ้มถ่ายรูปทั้งหมดของวันงานจริง'
+const STATES = {
+  'งานเยอะ': MANY,
+  'ไม่มีงาน': [],
+  'วันนี้เสร็จครบ': MANY.map(j => (j.day === D ? { ...j, done: true } : j)),
+  'วันนี้เสร็จครบ ไม่มีงานต่อ': [J(D, '09:00', null, 'ส่งของ', 0, 'มะลิ', { done: true })],
+  'ชื่อยาว + ข้ามคืน': [J(D, '22:00', '01:30', LONG, 2, 'คุณชื่อยาวมากจริงๆ นามสกุลก็ยาว'), J(D, null, null, 'Quarterly meeting with the wedding venue supplier', 0, null), J(NEXT, '09:00', '10:30', LONG, 1, 'ต้นกล้า')],
+  'วันนี้ 1 งาน': [J(D, '13:30', null, 'ถ่ายคลิป', 5), J(NEXT, '09:00', null, 'ส่งของ', 1), J(NEXT, '10:00', null, 'ประชุม', 1), J(NEXT, '11:00', null, 'รับของ', 1)],
+  'ไม่มีชื่อคน (ยังไม่รัน fix-35)': MANY.map(({ by, ...j }) => ({ ...j, by: null })),
+}
+
+export default async function (t) {
+  installTsxHooks()
+  const { scriptableLoader, SCRIPTABLE_SCRIPT_NAME, SCRIPTABLE_ADD_URL } = await t.load('lib/agendaWidgetCode.ts')
+  const S = await t.load('lib/agendaServer.ts')
+  const CODE = t.readText('public/widget/agenda.js')
+  const LOADER = scriptableLoader(BASE, KEY)
+
+  const ok = (jobs, over = {}) => ({ status: 200, body: JSON.stringify({ ok: true, today: D, from: '2026-11-29', to: '2027-01-22', jobs, ...over }) })
+  const deny = status => ({ status, body: JSON.stringify({ ok: false, message: 'x' }) })
+  const HTML = status => ({ status, body: '<!doctype html><title>x</title>' })
+  const offline = () => { throw new Error('The Internet connection appears to be offline.') }
+  const server = (jobs, code = () => ({ status: 200, body: CODE })) => async url => (url === `${BASE}/widget/agenda.js` ? code() : url === `${BASE}/api/day/widget` ? jobs() : { status: 404, body: '' })
+  const phoneWith = (jobs, o = {}) => createPhone({ now: NOW, screen: { width: 393, height: 852 }, ...o, server: server(jobs, o.code) })
+
+  const texts = tree => { const out = []; const walk = n => { if (n.kind === 'WidgetText') out.push(n.text); n.children?.forEach(walk) }; walk(tree); return out }
+  const nodes = tree => { const out = []; const walk = n => { out.push(n); n.children?.forEach(walk) }; walk(tree); return out }
+  const childUrls = tree => nodes(tree).slice(1).filter(n => n.url).map(n => n.url)
+  /** รันแล้วต้องไม่มี error / ไม่ใช้คำสั่งนอกคู่มือ / จบด้วย Script.complete */
+  async function run(phone, family, why, code = LOADER) {
+    const r = await phone.run(code, family)
+    t.eq([r.error && String(r.error), r.violations, r.completed, !!r.widget], [null, [], true, true], `${why} [${family}] รันผ่าน`)
+    return r
+  }
+
+  // -------------------------------------------------------------------------
+  t.test('ตัวโหลด: สั้น · ไม่มีกุญแจอื่น · ใส่ค่าแปลกแล้วยังเป็น JavaScript ที่ถูก', () => {
+    t.ok(LOADER.split('\n').length <= 60, `ไม่เกิน 60 บรรทัด (${LOADER.split('\n').length})`)
+    t.ok(/^\/\/ Variables used by Scriptable\.\n\/\/ These must be at the very top of the file\. Do not edit\.\n\/\/ icon-color: /.test(LOADER), 'หัวไฟล์ตามแบบของ Scriptable')
+    t.eq(LOADER.split(KEY).length - 1, 1, 'กุญแจอยู่ที่เดียว')
+    t.ok(LOADER.includes(`const BASE = "${BASE}"`) && scriptableLoader(BASE + '//', KEY) === LOADER, 'ที่อยู่เว็บไม่มี / ท้าย')
+    t.ok(!/\?[^'"\n]*KEY|\/'\s*\+\s*KEY/.test(LOADER + CODE) && !/\$\{KEY\}(?!`\s*\})/.test(CODE.replace(/KEY\.slice\(-8\)/, '')), 'กุญแจไม่ไปอยู่ในที่อยู่เว็บ')
+    for (const token of [KEY, `w_"\`\${1}\\`]) new vm.Script(`(async()=>{${scriptableLoader('https://a.test/"', token)}\n})`)
+    t.eq([SCRIPTABLE_SCRIPT_NAME, SCRIPTABLE_ADD_URL], ['ตารางงาน', 'scriptable:///add'], 'ชื่อสคริปต์/ลิงก์เปิดแอป')
+  })
+
+  t.test('ไฟล์ widget: ฟังก์ชันเดียว ไม่ import ไม่มีกุญแจ', () => {
+    t.eq(typeof vm.runInNewContext(CODE), 'function', 'ทั้งไฟล์เป็นฟังก์ชันเดียว')
+    t.ok(!/\bimport\b\s*[({'"*\w]|\brequire\(|importModule|\bfetch\(/.test(CODE.replace(/^\s*\/\/.*$/gm, '')), 'ไม่ใช้โมดูลอื่น')
+    t.ok(!/[wd]_[0-9a-f]{16}|supabase|vercel\.app/i.test(CODE), 'ไม่มีกุญแจหรือที่อยู่จริง')
+    t.ok(fs.statSync(path.join(t.repo, 'public/widget/agenda.js')).size < 60000, 'ไม่ใหญ่เกิน (เน็ตมือถือ)')
+  })
+
+  // -------------------------------------------------------------------------
+  t.test('ทุกสถานะ × ทุกขนาด × ทุกรุ่นจอ: ลงพอดี ไม่ล้น ไม่ทับ ตัวหนังสือไม่ต่ำกว่า 11', async () => {
+    const cases = []
+    for (const [key, sizes] of Object.entries(PHONES)) {
+      const [width, height] = key.split('x').map(Number)
+      HOME.forEach((f, i) => cases.push([f, sizes[i], { width, height }]))
+      cases.push(['large', sizes[2], { width: height, height: width }]) // ถือแนวนอน
+    }
+    for (const [key, sizes] of Object.entries(PADS)) {
+      const [width, height] = key.split('x').map(Number)
+      ;[...HOME, 'extraLarge'].forEach((f, i) => cases.push([f, sizes[i], { width, height }]))
+    }
+    HOME.forEach((f, i) => cases.push([f, [[158, 158], [338, 158], [338, 354]][i], null])) // ถามขนาดจอไม่ได้
+    for (const f of Object.keys(ACCESSORY)) cases.push([f, ACCESSORY[f], null])
+
+    const replies = { ...Object.fromEntries(Object.entries(STATES).map(([k, jobs]) => [k, () => ok(jobs)])), 'ถูกยกเลิก': () => deny(401), 'ไม่มีสิทธิ์': () => deny(403), 'ต่อไม่ได้': offline }
+    const maySplit = new Set(Object.values(STATES).flat().flatMap(j => [j.title, j.by]))
+    for (const [name, reply] of Object.entries(replies)) {
+      for (const [family, [w, h], screen] of cases) {
+        const r = await phoneWith(reply, { screen }).run(LOADER, family)
+        const why = `${name} ${family} ${w}×${h}`
+        if (r.error || r.violations.length || !r.widget) { t.ok(false, `${why}: ${r.error} ${r.violations}`); continue }
+        const { issues, cut } = layoutWidget(r.widget, w, h)
+        t.eq(issues, [], why)
+        // ถูกตัดได้เฉพาะชื่องาน (และชื่อคนที่ต่อท้ายบนหน้าจอล็อก) — วันที่/เวลา/ปุ่ม/ข้อความระบบต้องอ่านครบ
+        t.eq(cut.filter(s => !maySplit.has(s) && !family.startsWith('accessory')), [], `${why} ข้อความถูกตัด`)
+        const small = nodes(r.widget).filter(n => n.kind === 'WidgetText' && raw(n.font).size < 11)
+        t.eq(small.length, 0, `${why} ตัวหนังสือเล็กเกิน`)
+        const links = childUrls(r.widget)
+        if (family === 'small' || family.startsWith('accessory')) t.eq(links, [], `${why} แตะได้ที่เดียว (ไอโฟนไม่รองรับลิงก์ย่อย)`)
+        for (const u of [r.url, ...links]) t.ok(/^https:\/\/shop\.test\/(day\?d=\d{4}-\d{2}-\d{2}(&add=1)?|agenda\/connect)$/.test(u), `${why} ลิงก์ ${u}`)
+      }
+    }
+  })
+
+  t.test('วันพฤหัสบดี (ชื่อวันยาวสุด) · ค่ำที่งานวันนี้เลิกหมดแล้วแต่ไม่ได้กดเสร็จ = เห็นวันถัดไป', async () => {
+    const thu = Date.UTC(2026, 11, 24, 3, 40)
+    const night = Date.UTC(2026, 11, 23, 14, 30) // 21:30 เวลาไทย
+    const DAY3 = [J(D, '08:00', '09:00', 'งานเช้า'), J(D, '10:00', null, 'งานสาย'), J(D, '13:00', '14:00', 'งานบ่าย'), J(NEXT, '09:00', null, 'ไปสนามบิน', 1, 'ต้นกล้า')]
+    for (const [key, sizes] of Object.entries(PHONES)) {
+      const [width, height] = key.split('x').map(Number)
+      for (const [i, family] of HOME.entries()) {
+        for (const [now, jobs, why] of [[thu, MANY, 'พฤหัส'], [night, DAY3, 'ค่ำ']]) {
+          const r = await phoneWith(() => ok(jobs), { now, screen: { width, height } }).run(LOADER, family)
+          const { issues, cut } = layoutWidget(r.widget, ...sizes[i])
+          t.eq([issues, cut.filter(s => !jobs.some(j => j.title === s || j.by === s))], [[], []], `${why} ${family} ${key}`)
+          if (why === 'ค่ำ') t.ok(texts(r.widget).includes('ไปสนามบิน'), `${why} ${family} ${key} เห็นงานพรุ่งนี้`)
+        }
+      }
+    }
+    const small = await phoneWith(() => ok(DAY3), { now: night }).run(LOADER, 'small')
+    t.ok(texts(small.widget).includes('วันนี้หมดงานแล้ว') && !texts(small.widget).includes('งานบ่าย'), 'บอกว่าวันนี้หมดงานแล้ว')
+    const only = await phoneWith(() => ok(DAY3.slice(0, 3)), { now: night }).run(LOADER, 'small')
+    t.ok(texts(only.widget).includes('งานบ่าย'), 'ไม่มีงานวันถัดไป = ยังโชว์งานของวันนี้')
+    const lock = await phoneWith(() => ok(DAY3), { now: night }).run(LOADER, 'accessoryRectangular')
+    t.eq(texts(lock.widget), ['พรุ่งนี้ 09:00', 'ไปสนามบิน', 'ต้นกล้า'], 'หน้าจอล็อกไม่นับงานที่เลิกแล้ว')
+  })
+
+  // -------------------------------------------------------------------------
+  t.test('ตัวหนังสืออ่านออก: เทียบสีกับพื้นหลังจริงทั้งโหมดสว่าง มืด และไอคอนแบบใส', async () => {
+    const mix = (a, b, k) => a.map((v, i) => v + (b[i] - v) * k)
+    const at = (g, dark, k) => {
+      const { colors, locations } = raw(g)
+      const i = Math.max(1, locations.findIndex(x => x >= k))
+      return mix(rgba(colors[i - 1], dark), rgba(colors[i], dark), (k - locations[i - 1]) / (locations[i] - locations[i - 1]))
+    }
+    const over = (base, c) => mix(base, c.slice(0, 3), c[3])
+    const lum = c => { const [r, g, b] = c.map(v => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4 }); return 0.2126 * r + 0.7152 * g + 0.0722 * b }
+    const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((m, n) => n - m); return (x + 0.05) / (y + 0.05) }
+    for (const [name, reply] of [['งานเยอะ', () => ok(MANY)], ['ไม่มีงาน', () => ok([])], ['ถูกยกเลิก', () => deny(401)], ...[0, 1, 2, 3, 4, 5].map(c => [`สี ${c}`, () => ok([J(D, '13:00', '14:00', 'งานทดสอบ', c), J(D, null, null, 'งานทดสอบ', c), J(NEXT, '13:00', null, 'งานทดสอบ', c)])])]) {
+      for (const [i, family] of HOME.entries()) {
+        const [w, h] = PHONES['393x852'][i]
+        const r = await phoneWith(reply).run(LOADER, family)
+        const { boxes } = layoutWidget(r.widget, w, h)
+        for (const dark of [false, true, 'clear']) {
+          let worst = [99, '']
+          boxes.forEach((b, k) => {
+            if (b.node.kind !== 'WidgetText' || b.node.textOpacity < 1) return // จางตั้งใจ: งานที่เลิกแล้ว / วันนอกเดือน
+            for (const x of [b.x, b.x + b.w]) {
+              const y = b.y + b.h / 2
+              // แบบใส: พื้นหลังเป็นกระจกของไอโฟนบนภาพพื้นหลังของผู้ใช้ (สมมติสีกลางๆ ค่อนเข้ม)
+              let bg = dark === 'clear' ? [62, 76, 98] : at(r.widget.backgroundGradient, dark, Math.min(1, (x / w + y / h) / 2)).slice(0, 3)
+              for (const p of boxes.slice(1, k)) {
+                if (x < p.x || x > p.x + p.w || y < p.y || y > p.y + p.h) continue
+                if (p.node.backgroundGradient) bg = over(bg, at(p.node.backgroundGradient, dark, (x - p.x) / p.w))
+                else if (p.node.backgroundColor) bg = over(bg, rgba(p.node.backgroundColor, dark))
+              }
+              const c = ratio(over(bg, rgba(b.node.textColor, dark)), bg)
+              if (c < worst[0]) worst = [c, b.node.text]
+            }
+          })
+          t.ok(worst[0] >= (dark === 'clear' ? 3.5 : 4.5), `${name} ${family} ${dark === 'clear' ? 'แบบใส' : dark ? 'มืด' : 'สว่าง'}: "${worst[1]}" คมชัดแค่ ${worst[0].toFixed(2)}`)
+        }
+      }
+    }
+  })
+
+  // -------------------------------------------------------------------------
+  t.test('เนื้อหา: วันนี้ก่อน · ที่ทำแล้วไม่นับ · ชื่อคนลงงาน · ปีไทย · ลิงก์', async () => {
+    const open = async (family, jobs, o) => { const r = await run(phoneWith(() => ok(jobs), o), family, 'เนื้อหา'); return { ...r, T: texts(r.widget) } }
+    let r = await open('small', MANY)
+    t.eq(r.T.slice(0, 3), ['23', 'วันพุธ', 'ธ.ค. 2569'], 'เล็ก: วันที่แบบไทย')
+    t.ok(!r.T.includes('งานที่ทำแล้ว') && !r.T.includes('คุยงานตกแต่งร้าน'), 'เล็ก: ไม่เอางานที่เสร็จ/เลิกไปแล้วมาบังงานที่เหลือ')
+    t.eq(r.T.filter(s => /^อีก \d+ งาน$/.test(s)), ['อีก 4 งาน'], 'เล็ก: ที่เหลือของวันนี้ (6 งานเปิด โชว์ 2)')
+    t.eq(r.url, `${BASE}/day?d=${D}`, 'แตะ = วันนี้')
+
+    r = await open('medium', MANY)
+    t.ok(r.T.includes('13:30–15:00') && r.T.includes('ถ่ายคลิปรีวิวชุดใหม่') && r.T.includes('มะลิ') && r.T.includes('ต้นกล้า'), 'กลาง: เวลา ชื่องาน ชื่อคนทั้งสอง')
+    t.ok(childUrls(r.widget).includes(`${BASE}/day?d=${D}&add=1`), 'กลาง: ปุ่มเพิ่มงาน')
+    r = await open('medium', STATES['วันนี้เสร็จครบ'])
+    t.ok(r.T.includes('วันนี้เสร็จครบแล้ว') && r.T.includes('พรุ่งนี้ พฤ. 24 ธ.ค.') && r.T.includes('20:00–01:00'), 'กลาง: เสร็จครบ → บอก แล้วโชว์วันถัดไป')
+    t.ok(childUrls(r.widget).includes(`${BASE}/day?d=${NEXT}`), 'กลาง: แตะงานพรุ่งนี้ = เปิดวันนั้น')
+    r = await open('medium', [])
+    t.ok(r.T.includes('วันนี้ไม่มีงาน') && r.T.includes('ยังไม่มีงานข้างหน้า'), 'กลาง: ไม่มีงาน')
+    r = await open('medium', STATES['ไม่มีชื่อคน (ยังไม่รัน fix-35)'])
+    t.ok(!r.T.some(s => /null|undefined|มะลิ/.test(s)), 'ไม่มีชื่อคน = ไม่โชว์อะไรแทน')
+    r = await open('small', STATES['วันนี้ 1 งาน'])
+    t.ok(r.T.includes('พรุ่งนี้ มี 3 งาน'), 'เล็ก: วันนี้งานเดียว → ต่อด้วยพรุ่งนี้พร้อมจำนวน')
+
+    r = await open('large', MANY)
+    t.ok(r.T.includes('ธันวาคม 2569') && r.T.includes('วันนี้ พ. 23 ธ.ค. มี 6 งาน'), 'ใหญ่: หัวเดือน + จำนวนงานที่ลงไม่หมด')
+    const days = childUrls(r.widget).filter(u => !u.includes('add=1')).map(u => u.slice(-10))
+    t.eq([days.slice(0, 35)[0], days[34], new Set(days.slice(0, 35)).size], ['2026-11-29', '2027-01-02', 35], 'ใหญ่: แตะได้ทุกวันในตาราง 5 สัปดาห์ เริ่มวันอาทิตย์')
+    const cell = nodes(r.widget).find(n => n.kind === 'WidgetStack' && n.url === `${BASE}/day?d=${D}` && n.axis === 'v')
+    t.eq(rgba(cell.backgroundColor, false).slice(0, 3), [10, 95, 180], 'ใหญ่: วันนี้ถูกทาสี')
+    const dots = u => nodes(nodes(r.widget).find(n => n.kind === 'WidgetStack' && n.url === `${BASE}/day?d=${u}` && n.axis === 'v')).filter(n => n.children?.length === 1 && n.cornerRadius).length
+    t.eq([dots(D), dots(NEXT), dots('2026-12-31'), dots('2026-12-30')], [3, 2, 1, 0], 'ใหญ่: จุดสี (สูงสุด 3)')
+
+    // เดือน 6 สัปดาห์
+    r = await open('large', [J('2026-08-03', '10:00', null, 'นัดลูกค้า')], { now: Date.UTC(2026, 7, 3, 1) })
+    t.eq(childUrls(r.widget).filter(u => !u.includes('add=1')).slice(0, 42).map(u => u.slice(-10)).at(-1), '2026-09-05', 'สิงหาคม 2569 = 6 แถว')
+
+    // หน้าจอล็อก
+    t.eq((await open('accessoryInline', MANY)).T, ['ทั้งวัน จัดหน้าร้าน'], 'บรรทัดเดียว')
+    t.eq((await open('accessoryInline', [J(NEXT, '09:00', null, 'ส่งของ')])).T, ['พรุ่งนี้ 09:00 ส่งของ'], 'บรรทัดเดียว: งานพรุ่งนี้')
+    t.eq((await open('accessoryCircular', MANY)).T, ['6', 'งาน'], 'วงกลม: งานที่เหลือวันนี้')
+    t.eq((await open('accessoryRectangular', MANY.filter(j => j.start))).T, ['13:30', 'ถ่ายคลิปรีวิวชุดใหม่', 'มะลิ · อีก 3 งานวันนี้'], 'สี่เหลี่ยม: งานถัดไป')
+
+    // ข้อมูลเพี้ยนจากเซิร์ฟเวอร์ไม่ทำให้พัง
+    r = await open('medium', [null, 5, { day: 'x' }, J(D, '12:00', '13:00', 'ปกติ'), { day: D, title: null, color: 99, start: 5 }, J(D, '14:00', null, '  a\n b ', 2)])
+    t.ok(r.T.includes('ปกติ') && r.T.includes('a b'), 'ข้ามแถวเพี้ยน + ตัดขึ้นบรรทัดใหม่')
+
+    // กดรันในแอป: เห็นตัวอย่าง ใช้ข้อมูลจริง
+    r = await open(null, MANY)
+    t.eq([r.presented, r.T.includes('ถ่ายคลิปรีวิวชุดใหม่')], ['medium', true], 'รันในแอป = ตัวอย่างขนาดกลาง')
+  })
+
+  // -------------------------------------------------------------------------
+  t.test('คำขอ: กุญแจอยู่ในหัว Authorization เท่านั้น ไม่ออกหน้าจอ', async () => {
+    for (const family of HOME) {
+      const r = await run(phoneWith(() => ok(MANY)), family, 'คำขอ')
+      t.eq(r.requests.map(q => [q.method, q.url, q.headers]), [['GET', `${BASE}/widget/agenda.js`, {}], ['GET', `${BASE}/api/day/widget`, { Authorization: `Bearer ${KEY}` }]], 'ขอ 2 อย่าง กุญแจไปกับงานเท่านั้น')
+      t.ok(r.requests.every(q => q.timeout <= 10), 'รอไม่เกิน 10 วินาที')
+      t.ok(!JSON.stringify([texts(r.widget), r.url, childUrls(r.widget)]).includes(KEY.slice(2, 20)), 'กุญแจไม่อยู่บนจอหรือในลิงก์')
+    }
+    const phone = phoneWith(() => ok(MANY))
+    await run(phone, 'small', 'ไฟล์')
+    t.ok(![...phone.files].flat().join('').includes(KEY), 'กุญแจไม่ถูกเขียนลงไฟล์')
+  })
+
+  t.test('เน็ตหลุด: โชว์งานชุดล่าสุดพร้อมบอกเวลา · ไม่เคยได้งาน = บอกว่าดึงไม่ได้ (ไม่ใช่ "ไม่มีงาน")', async () => {
+    for (const [down, why] of [[offline, 'ไม่มีเน็ต'], [() => deny(503), '503'], [() => HTML(502), '502'], [() => HTML(200), 'หน้าเว็บอื่น 200'], [() => HTML(401), '401 ของโฮสต์'], [() => HTML(403), '403 ของโฮสต์'], [() => deny(429), '429'], [() => ({ status: 200, body: '{"ok":true}' }), 'ตอบไม่ครบ']]) {
+      const phone = phoneWith(() => ok(MANY))
+      await run(phone, 'medium', why)
+      phone.now = NOW + 2 * HOUR
+      phone.server = server(down)
+      let r = await run(phone, 'medium', why)
+      let T = texts(r.widget)
+      t.ok(T.includes('ถ่ายคลิปรีวิวชุดใหม่') && T.includes('ข้อมูลเมื่อ 10:40'), `${why}: ยังเห็นงาน + เวลาของข้อมูล`)
+      for (const f of HOME) t.ok(texts((await run(phone, f, why)).widget).some(s => s.startsWith('ข้อมูลเมื่อ ')), `${why} ${f}: บอกเวลาของข้อมูล`)
+      phone.now = NOW + 26 * HOUR // ข้ามวัน: ใช้ชุดเดิมต่อ แต่เป็นงานของวันใหม่ + บอกวันที่ของข้อมูล
+      T = texts((await run(phone, 'medium', why)).widget)
+      t.ok(T.includes('งานเลี้ยงคริสต์มาส') && T.includes('ข้อมูลเมื่อ 23 ธ.ค. 10:40') && !T.includes('ถ่ายคลิปรีวิวชุดใหม่'), `${why}: วันถัดมา`)
+      phone.now = NOW + 60 * 24 * HOUR // เกินช่วงที่จำไว้
+      T = texts((await run(phone, 'medium', why)).widget)
+      t.ok(T.includes('ดึงงานไม่ได้') && !T.some(s => /ไม่มีงาน/.test(s)), `${why}: ชุดที่จำไว้เก่าเกิน = ไม่บอกว่าไม่มีงาน`)
+
+      r = await run(phoneWith(down), 'small', why)
+      T = texts(r.widget)
+      t.ok(T.includes('ดึงงานไม่ได้') && !T.some(s => /ไม่มีงาน|ถูกยกเลิก/.test(s)), `${why}: ไม่เคยได้งาน`)
+    }
+    const phone = phoneWith(() => ok(MANY))
+    await run(phone, 'medium', 'ไฟล์เสีย')
+    for (const k of phone.files.keys()) if (k.includes('jobs')) phone.files.set(k, '{"at":')
+    phone.server = server(offline)
+    t.ok(texts((await run(phone, 'medium', 'ไฟล์เสีย')).widget).includes('ดึงงานไม่ได้'), 'ไฟล์ที่จำไว้เสีย')
+    const full = phoneWith(() => ok(MANY)); full.readOnly = true
+    t.ok(texts((await run(full, 'medium', 'เครื่องเต็ม')).widget).includes('ถ่ายคลิปรีวิวชุดใหม่'), 'เขียนไฟล์ไม่ได้ก็ยังเห็นงาน')
+  })
+
+  t.test('ถูกยกเลิก/หมดสิทธิ์: เลิกโชว์งาน ลบชุดที่จำไว้ · แตะแล้วไปหน้าสร้างโค้ดใหม่', async () => {
+    for (const [status, title, url] of [[401, 'โค้ดถูกยกเลิก', `${BASE}/agenda/connect`], [403, 'ไม่มีสิทธิ์ใช้', `${BASE}/day?d=${D}`]]) {
+      const phone = phoneWith(() => ok(MANY))
+      await run(phone, 'medium', String(status))
+      phone.server = server(() => deny(status))
+      for (const f of HOME) {
+        const r = await run(phone, f, String(status))
+        t.ok(texts(r.widget).includes(title) && !texts(r.widget).some(s => MANY.some(j => j.title === s)), `${status} ${f}: บอกเหตุ ไม่เหลืองาน`)
+        t.eq([r.url, childUrls(r.widget)], [url, []], `${status} ${f}: ลิงก์`)
+      }
+      t.eq([...phone.files.keys()].filter(k => k.includes('jobs')), [], `${status}: ลบงานที่จำไว้`)
+      phone.server = server(offline)
+      t.ok(texts((await run(phone, 'medium', 'หลังยกเลิก')).widget).includes('ดึงงานไม่ได้'), `${status}: เน็ตหลุดต่อก็ไม่โชว์งานเก่า`)
+    }
+  })
+
+  // -------------------------------------------------------------------------
+  t.test('เที่ยงคืนไทย: วันเปลี่ยนตามเวลาไทยไม่ว่าไอโฟนตั้งเวลาไหน · ขอวาดใหม่หลังเที่ยงคืน', async () => {
+    // ตัวจำลองห้ามอ่านเวลาตามเครื่องทั้งหมดอยู่แล้ว (violations) → เหลือแค่เวลาไทยถูกไหม
+    const before = Date.UTC(2026, 11, 23, 16, 59, 30) // 23:59:30
+    const after = Date.UTC(2026, 11, 23, 17, 0, 30) // 00:00:30 ของวันที่ 24
+    for (const family of HOME) {
+      let r = await run(phoneWith(() => ok(MANY), { now: before }), family, 'ก่อนเที่ยงคืน')
+      t.eq([r.url, r.widget.refreshAfterDate.getTime()], [`${BASE}/day?d=${D}`, Date.UTC(2026, 11, 23, 17, 0, 20)], `${family} ก่อนเที่ยงคืน: วาดใหม่ทันทีที่ขึ้นวันใหม่`)
+      r = await run(phoneWith(() => ok(MANY), { now: after }), family, 'หลังเที่ยงคืน')
+      t.eq([r.url, r.widget.refreshAfterDate.getTime()], [`${BASE}/day?d=${NEXT}`, after + 15 * 60000], `${family} หลังเที่ยงคืน: วันใหม่ แล้วทุก 15 นาที`)
+      if (family !== 'large') t.eq(texts(r.widget).includes('24'), true, `${family} เลขวันที่ใหม่`)
+    }
+    const r = await run(phoneWith(offline), 'small', 'ต่อไม่ได้')
+    t.eq(r.widget.refreshAfterDate.getTime(), NOW + 5 * 60000, 'ต่อไม่ได้: ลองใหม่เร็วขึ้น')
+    const ny = await run(phoneWith(() => ok([]), { now: Date.UTC(2026, 11, 31, 17, 5) }), 'medium', 'ปีใหม่')
+    t.ok(texts(ny.widget).includes('ม.ค. 2570') && texts(ny.widget).includes('วันศุกร์'), 'ขึ้นปีใหม่ไทย')
+  })
+
+  // -------------------------------------------------------------------------
+  t.test('ตัวโหลด: เก็บโค้ดไว้ 1 ชม. · โค้ดใหม่พัง/โหลดไม่ได้ = ใช้ชุดเดิม · ไม่มีอะไรเลย = บอกวิธีแก้', async () => {
+    let asked = 0
+    let code = () => { asked++; return { status: 200, body: CODE } }
+    const phone = createPhone({ now: NOW, server: (u, q) => server(() => ok(MANY), () => code())(u, q) })
+    const good = r => texts(r.widget).includes('ถ่ายคลิปรีวิวชุดใหม่')
+    await run(phone, 'medium', 'ครั้งแรก')
+    phone.now = NOW + 0.9 * HOUR
+    await run(phone, 'medium', 'ใน 1 ชม.')
+    t.eq(asked, 1, 'ใน 1 ชม. ไม่โหลดโค้ดซ้ำ')
+    phone.now = NOW + 1.1 * HOUR
+    await run(phone, 'medium', 'เกิน 1 ชม.')
+    t.eq(asked, 2, 'เกิน 1 ชม. โหลดใหม่')
+    await run(phone, null, 'ในแอป'); await run(phone, null, 'ในแอป')
+    t.eq(asked, 4, 'กดรันในแอป = โหลดใหม่เสมอ')
+    phone.now = NOW - 48 * HOUR // นาฬิกาเครื่องถอยหลัง
+    await run(phone, 'medium', 'นาฬิกาถอย')
+    t.eq(asked, 5, 'นาฬิกาถอยหลัง = โหลดใหม่ ไม่ค้างชุดเก่า')
+
+    phone.now = NOW + 2 * HOUR // เวลาในชุดนี้ต้องอยู่ก่อน 13:30 จึงยังเห็นงานที่ใช้ตรวจ
+    for (const [body, why, status = 200] of [
+      ['(async (KEY, BASE) => { throw new Error("พัง") })', 'โยน error'], ['(async () => {', 'ไวยากรณ์พัง'], ['<!doctype html><p>x', 'ได้หน้าเว็บแทน'], ['', 'ว่าง'], ['(async () => null)', 'ไม่คืน widget'],
+      ['(async () => { new ListWidget().addButton("x") })', 'ใช้คำสั่งที่ไม่มีจริง'], [CODE, 'เซิร์ฟเวอร์ 500', 500],
+    ]) {
+      phone.now += 7 * 24 * HOUR
+      phone.server = server(() => ok(MANY.map(j => ({ ...j, day: new Date(phone.now + 7 * HOUR).toISOString().slice(0, 10), start: '23:00', end: null }))), () => ({ status, body }))
+      const r = await phone.run(LOADER, 'medium')
+      t.eq([r.error, r.completed, texts(r.widget).includes('พ.') || texts(r.widget).some(s => s.startsWith('วัน'))], [null, true, true], `${why} → ใช้โค้ดชุดเดิม`)
+      t.ok(texts(r.widget).includes('จัดหน้าร้าน'), `${why} → เห็นงาน`)
+    }
+    phone.server = offline
+    phone.now = NOW
+    t.ok(texts((await run(phone, 'medium', 'ไม่มีเน็ตเลย')).widget).includes('วันพุธ'), 'ไม่มีเน็ต: ยังวาดจากชุดที่จำไว้')
+
+    // เครื่องใหม่ที่โหลดอะไรไม่ได้เลย
+    for (const family of [...HOME, 'accessoryRectangular', null]) {
+      const r = await run(createPhone({ now: NOW, server: offline }), family, 'เครื่องใหม่ไม่มีเน็ต')
+      t.ok(texts(r.widget)[1]?.includes('ตรวจอินเทอร์เน็ต') && r.url === `${BASE}/day`, 'บอกวิธีแก้')
+      t.eq([r.widget.refreshAfterDate.getTime(), texts(r.widget).length], [NOW + 5 * 60000, family === null ? 3 : 2], 'ลองใหม่เอง · รายละเอียดทางเทคนิคเฉพาะในแอป')
+      if (HOME.includes(family)) t.eq(layoutWidget({ ...r.widget, padding: [16, 16, 16, 16] }, ...PHONES['320x568'][HOME.indexOf(family)]).issues, [], 'อ่านได้ครบ')
+    }
+    t.ok(good(await run(phoneWith(() => ok(MANY)), 'medium', 'ปกติ')), 'เครื่องปกติ')
+    // ขนาดหนึ่งพัง ไม่ลากอีกขนาดพังไปด้วย
+    const p2 = phoneWith(() => ok(MANY))
+    await run(p2, 'small', 'แยกขนาด'); await run(p2, 'large', 'แยกขนาด')
+    t.eq([...p2.files.keys()].filter(k => k.includes('code')).length, 2, 'จำโค้ดแยกตามขนาด')
+  })
+
+  t.test('ตัวจำลองเข้มจริง: ของที่ไม่มีในคู่มือ/ชนิดผิด/เวลาเครื่อง ต้องถูกจับ', async () => {
+    for (const [src, why] of [
+      ['new ListWidget().addButton("x")', 'คำสั่งไม่มีจริง'], ['new ListWidget().padding = 3', 'ช่องไม่มีจริง'], ['ListWidget()', 'ลืม new'], ['new ListWidget().addText(5)', 'ชนิดผิด'],
+      ['new Color("red")', 'สีผิดแบบ'], ['new Date().getHours()', 'เวลาตามเครื่อง'], ['new Date(2026, 1, 1)', 'เวลาตามเครื่อง'], ['new Request("x").response = 1', 'ช่องอ่านอย่างเดียว'], ['Font.fancyFont(3)', 'ฟอนต์ไม่มีจริง'],
+      ['Device.isUsingDarkAppearance()', 'ใช้ใน widget ไม่ได้'],
+    ]) {
+      const r = await createPhone({ now: NOW, screen: { width: 1, height: 1 } }).run(`try{${src}}catch(e){}`, 'small')
+      t.eq(r.violations.length, 1, why)
+    }
+    t.ok((await createPhone({ now: NOW }).run('fetch("x")', 'small')).error, 'ไม่มี fetch')
+    const v = renderWidget((await phoneWith(() => ok([J(D, '12:00', null, '<b>&"x')])).run(LOADER, 'medium')).widget, 338, 158)
+    t.ok(v.html.includes('&lt;b&gt;&amp;&quot;x') && !v.html.includes('<b>'), 'หน้าตัวอย่าง escape ชื่องาน')
+  })
+
+  // -------------------------------------------------------------------------
+  const row = (day, over = {}) => ({ id: ID, day, start: '10:00', end: null, title: 'งาน', note: 'ความลับ', place: 'ร้าน', color: 2, done: false, group: null, group_size: 1, updated_at: '2026-12-23T03:00:00+00:00', ...over })
+  const call = async (reply, { auth = `Bearer ${KEY}`, today = D, limited = false } = {}) => {
+    const calls = []
+    const db = async (fn, args) => { calls.push([fn, args]); const r = typeof reply === 'function' ? reply() : reply; return r?.error ? { data: null, error: r.error } : { data: r, error: null } }
+    const res = await S.handleWidgetRequest(new Request(`${BASE}/api/day/widget`, { headers: auth === null ? {} : { authorization: auth } }), db, async () => limited, today)
+    return { status: res.status, body: await res.json(), calls, headers: res.headers }
+  }
+  t.test('GET /api/day/widget: กุญแจ · สถานะ · ช่วงวัน · ไม่ส่งรายละเอียดงาน/กุญแจ · ไม่แคช', async () => {
+    for (const auth of [null, '', KEY, `Basic ${KEY}`, 'Bearer ', 'Bearer x', `Bearer d_${'c3'.repeat(32)}`, `Bearer ${KEY}0`, `Bearer ${KEY} x`, `Bearer ${KEY.toUpperCase()}`]) {
+      const r = await call([], { auth })
+      t.eq([r.status, r.body.ok, r.calls.length, /[฀-๿]/.test(r.body.message)], [401, false, 0, true], `กุญแจผิด "${String(auth).slice(0, 12)}" → 401 ไม่ถามฐานข้อมูล`)
+    }
+    let r = await call([row(D, { by: 'มะลิ', start: '15:00' }), row(NEXT), row(D, { start: null }), row('2026-12-01', { done: true, by: 'ต้นกล้า' })])
+    t.eq(r.calls, [['agd_list', { p_from: '2026-11-29', p_to: '2027-01-22', p_token: KEY }]], 'ถามครั้งเดียว ตั้งแต่ต้นตารางเดือนถึงอีก 30 วัน')
+    t.eq([r.status, r.body.ok, r.body.today, r.body.from, r.body.to, 'more' in r.body], [200, true, D, '2026-11-29', '2027-01-22', false], 'หัวคำตอบ')
+    t.eq(r.body.jobs.map(j => [j.day, j.start, j.by]), [['2026-12-01', '10:00', 'ต้นกล้า'], [D, null, null], [D, '15:00', 'มะลิ'], [NEXT, '10:00', null]], 'เรียงวัน/เวลา · ไม่มี by (ยังไม่รัน fix-35) = null')
+    t.eq(Object.keys(r.body.jobs[0]), ['id', 'day', 'start', 'end', 'title', 'place', 'color', 'done', 'by'], 'เฉพาะช่องที่ widget ใช้')
+    t.ok(!/ความลับ|w_c3|updated_at/.test(JSON.stringify(r.body)), 'ไม่มีรายละเอียดงานและกุญแจ')
+    t.ok(/no-store/.test(r.headers.get('cache-control')) && /application\/json/.test(r.headers.get('content-type')), 'no-store + JSON')
+
+    for (const [error, status, why] of [
+      [{ code: '28000', message: 'ใช้ไม่ได้แล้ว' }, 401, 'ถูกยกเลิก'], [{ code: '42501', message: 'ไม่มีสิทธิ์ใช้ตารางงาน' }, 403, 'ไม่มีสิทธิ์'],
+      [{ message: 'TypeError: fetch failed' }, 503, 'ฐานข้อมูลล่ม'], [{ code: '57014', message: 'canceling statement due to statement timeout' }, 503, 'หมดเวลา'],
+      [{ code: '42501', message: 'permission denied for function agd_list' }, 503, 'ยังไม่ให้สิทธิ์ service_role'], [{ code: 'PGRST202', message: 'Could not find the function public.agd_list' }, 503, 'ยังไม่รัน SQL'],
+    ]) {
+      r = await call({ error })
+      t.eq([r.status, r.body.ok, 'jobs' in r.body, /[฀-๿]/.test(r.body.message), /no-store/.test(r.headers.get('cache-control'))], [status, false, false, true, true], `${why} → ${status}`)
+    }
+    r = await call([], { limited: true })
+    t.eq([r.status, r.calls.length, r.headers.get('retry-after')], [429, 0, '60'], 'ถี่เกิน → 429')
+
+    r = await call(() => 'แปลก')
+    t.ok(r.status >= 500 && r.body.ok === false, 'ฐานข้อมูลตอบแปลก = ไม่บอกว่าไม่มีงาน')
+    const lots = [...Array.from({ length: 200 }, () => row('2026-12-01')), ...Array.from({ length: 250 }, () => row(NEXT))]
+    r = await call(lots)
+    t.eq([r.body.jobs.length, r.body.more, r.body.jobs.filter(j => j.day === NEXT).length], [300, true, 250], 'เกิน 300: ตัดวันที่ผ่านมาก่อน')
+
+    let longest = 0
+    for (let d = Date.UTC(2026, 0, 1); d < Date.UTC(2029, 0, 1); d += 24 * HOUR) {
+      const today = new Date(d).toISOString().slice(0, 10)
+      const { from, to } = S.widgetRange(today)
+      const n = (Date.parse(to) - Date.parse(from)) / (24 * HOUR)
+      longest = Math.max(longest, n)
+      if (new Date(from).getUTCDay() !== 0 || from > today.slice(0, 8) + '01' || (Date.parse(to) - d) / (24 * HOUR) < 30) t.ok(false, `ช่วงผิด ${today}`)
+    }
+    t.ok(longest <= 100, `ช่วงยาวสุด ${longest} วัน`)
+
+    const route = t.readText('app/api/day/widget/route.ts')
+    t.ok(/dynamic = 'force-dynamic'/.test(route) && /export function GET/.test(route) && !/POST|PUT|DELETE/.test(route), 'อ่านอย่างเดียว ไม่แคช')
+    t.ok(!/console\./.test(t.readText('lib/agendaServer.ts').split('export async function handleWidgetRequest')[1].split('\n}\n')[0]), 'ไม่ log ชื่องานหรือกุญแจ')
+  })
+
+  t.test('widget จริงคุยกับ API จริง (ต่อกันได้พอดี)', async () => {
+    const db = async () => ({ data: [row(D, { title: 'จากฐานข้อมูล', start: '13:00', by: 'ต้นกล้า' })], error: null })
+    const phone = createPhone({ now: NOW, server: async (u, q) => {
+      if (u.endsWith('.js')) return { status: 200, body: CODE }
+      const res = await S.handleWidgetRequest(new Request(u, { headers: q.headers }), db, async () => false, D)
+      return { status: res.status, body: await res.text() }
+    } })
+    const T = texts((await run(phone, 'medium', 'ของจริงทั้งคู่')).widget)
+    t.ok(T.includes('จากฐานข้อมูล') && T.includes('ต้นกล้า') && T.includes('13:00'), 'เห็นงานและชื่อคนลง')
+  })
+
+  // -------------------------------------------------------------------------
+  t.test('หน้า /agenda/connect: ป้ายชื่อกุญแจ · Scriptable เป็นหลัก Claude พับไว้ · โค้ดไม่โผล่ก่อนกด', async () => {
+    const fake = (globalThis.__agendaScriptableFake = {})
+    const STUBS = {
+      'next/headers': 'const f=globalThis.__agendaScriptableFake;export const cookies=()=>f.cookies;export const headers=()=>f.headers',
+      '@/lib/supabase/server': 'export const createClient=()=>globalThis.__agendaScriptableFake.supabase',
+      '@/lib/auth/permissions': 'export const getSession=async()=>({can:true});export const isAgendaStaff=()=>true',
+    }
+    const data = s => ({ url: 'data:text/javascript,' + encodeURIComponent(s), format: 'module', shortCircuit: true })
+    registerHooks({
+      resolve(specifier, context, next) {
+        const from = context.parentURL ?? ''
+        if (specifier.endsWith('/connect/actions.ts?widget')) return { url: specifier, format: 'module', shortCircuit: true }
+        if (from.endsWith('/connect/actions.ts?widget') && specifier in STUBS) return data(STUBS[specifier])
+        if (from.endsWith('/connect/ConnectClient.tsx') && specifier === 'next/navigation') return data('export const useRouter=()=>({refresh(){}})')
+        if (from.endsWith('/connect/ConnectClient.tsx') && specifier === './actions') return data('export const createWidgetLinkAction=0,forgetLinkAction=0,rememberDeviceAction=0')
+        return next(specifier, context)
+      },
+    })
+    const { createWidgetLinkAction } = await import(new URL('../../app/(agenda)/agenda/connect/actions.ts?widget', import.meta.url).href)
+    const label = async (ua, ...args) => {
+      let sent = null
+      fake.headers = new Headers({ 'user-agent': ua })
+      fake.supabase = { rpc: async (fn, a) => { sent = [fn, a.p_kind, a.p_label]; return { data: KEY, error: null } } }
+      t.eq(await createWidgetLinkAction(...args), { ok: true, token: KEY }, 'ได้กุญแจ')
+      return sent
+    }
+    const IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Version/18.0 Mobile/15E148 Safari/604.1'
+    const MAC = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 Version/18.0 Safari/605.1.15'
+    t.eq(await label(IPHONE, 'scriptable', true), ['agd_link_new', 'widget', 'widget Scriptable · ไอโฟน'], 'ไอโฟน')
+    t.eq(await label(MAC, 'scriptable', true), ['agd_link_new', 'widget', 'widget Scriptable · ไอแพด'], 'ไอแพด')
+    t.eq(await label(MAC, 'scriptable', false), ['agd_link_new', 'widget', 'widget Scriptable'], 'สร้างจากคอม = ไม่เดาเครื่อง')
+    t.eq(await label(IPHONE, 'claude', true), ['agd_link_new', 'widget', 'แอป Claude (widget)'], 'แอป Claude ชื่อเดิม')
+    t.eq(await label(IPHONE, { x: 1 }), ['agd_link_new', 'widget', 'แอป Claude (widget)'], 'ค่าแปลก = แบบเดิม')
+
+    const require = createRequire(path.join(t.repo, 'package.json'))
+    const { renderToStaticMarkup } = require('react-dom/server')
+    const { createElement } = require('react')
+    const { default: ConnectClient } = await t.load('app/(agenda)/agenda/connect/ConnectClient.tsx')
+    const { default: ScriptableSetup } = await t.load('app/(agenda)/agenda/connect/ScriptableSetup.tsx')
+    const link = (id, kind, name) => ({ id, kind, label: name, created_at: '2026-12-23T00:00:00Z', last_used_at: null })
+    const page = props => renderToStaticMarkup(createElement(ConnectClient, { links: [link(DEV_ID, 'device', 'ไอโฟน · Safari'), link(ID, 'widget', 'widget Scriptable · ไอโฟน'), link('3', 'widget', 'แอป Claude (widget)')], problem: '', thisId: '', ...props }))
+
+    let html = page()
+    const order = ['เครื่องที่จำไว้', 'widget บน iPhone (แอป Scriptable)', 'สร้างโค้ด widget', 'scriptable:///add', 'แก้ไขวิดเจ็ต', 'widget ที่ใช้อยู่', 'widget Scriptable · ไอโฟน', 'แอป Claude (widget)', '<details', 'ใช้กับ widget ของแอป Claude แทน', 'สร้างลิงก์เชื่อม']
+    t.eq(order.map(s => html.indexOf(s)).every((n, i, a) => n > (a[i - 1] ?? -1)), true, `ลำดับในหน้า ${order.map(s => html.indexOf(s))}`)
+    t.ok(!/<details[^>]*\bopen\b/.test(html), 'ของแอป Claude พับไว้')
+    t.ok(html.includes('สร้างโค้ดของตัวเอง') && html.includes('ช้าไปหลายนาที'), 'บอกว่าแต่ละคนสร้างเอง + widget อัปเดตช้าได้')
+    t.ok(!html.includes('<textarea') && !/w_[0-9a-f]/.test(html), 'ยังไม่กด = ไม่มีโค้ด')
+    html = page({ links: [], problem: '' })
+    t.ok(html.includes('ยังไม่มี widget ที่เชื่อมไว้') && html.includes('ยังไม่มีเครื่องที่จำไว้'), 'ว่าง')
+    html = page({ links: null, problem: 'ต่อไม่ได้' })
+    t.ok(html.includes('role="alert"') && html.includes('โหลดใหม่') && !html.includes('ยังไม่มี'), 'โหลดไม่ได้ = ปุ่มลองใหม่ ไม่ใช่ "ไม่มี"')
+
+    html = renderToStaticMarkup(createElement(ScriptableSetup, { code: LOADER, creating: false, disabled: false, onCreate() {}, onHide() {}, note: null }))
+    const area = /<textarea([^>]*)>([\s\S]*?)<\/textarea>/.exec(html)
+    t.ok(/readOnly|readonly/.test(area[1]) && area[2].replace(/&quot;/g, '"').replace(/&#x27;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&').trim() === LOADER.trim(), 'โค้ดในช่องตรงกับที่ต้องวาง')
+    t.ok(html.includes('คัดลอกโค้ด') && html.includes('เหมือนกุญแจ') && html.includes('แสดงครั้งเดียว'), 'ปุ่มคัดลอก + คำเตือน')
+    // Safari: ต้องสั่งคัดลอกก่อน await ใดๆ ในการแตะ
+    const box = t.readText('app/(agenda)/agenda/connect/CodeBox.tsx')
+    t.ok(!/async function copy|await /.test(box.split('function copy()')[1].split('\n  }\n')[0]) && box.includes("execCommand('copy')"), 'คัดลอกในจังหวะแตะ + ทางสำรอง')
+  })
+}

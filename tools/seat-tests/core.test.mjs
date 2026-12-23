@@ -382,6 +382,11 @@ export default async function core(t) {
       ['/api/daily', false, true, 'newcute'],
       ['/api/mcp', false, true, 'newcute'],
       ['/api/mcpx/agenda', false, true, 'newcute'],
+      // widget ไอโฟนของแอป Scriptable (24/12/2569): API ตรวจกุญแจเอง · ไฟล์โค้ดใน public/widget
+      ['/api/day/widget', true, false, 'newcute'],
+      ['/widget/agenda.js', true, false, 'newcute'],
+      ['/widget', false, true, 'newcute'],
+      ['/widgets/x', false, true, 'newcute'],
     ]
     for (const [p, pub, viaMw, theme] of cases) {
       t.eq(EG.isPublicPath(p), pub, `isPublicPath(${p})`)
