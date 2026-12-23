@@ -110,6 +110,8 @@ export interface Permissions {
   // ----- ผังงานแต่ง (supabase-fix-12-seating.sql) — seating_manage ครอบ seating เสมอ -----
   seating: boolean          // งาน / จัดผัง / แขก / ตอบรับ / เช็คอินหน้างาน / พิมพ์ / รับซอง (เห็นเฉพาะซองที่ตัวเองบันทึก)
   seating_manage: boolean   // ผังสถานที่ / ตั้งค่าร้าน / เก็บถาวร-ลบงาน / เปลี่ยนลิงก์ / ลบข้อมูลส่วนตัว / ยอดซองทั้งหมด
+  // ----- ตารางงานประจำตัว (supabase-fix-34-agenda.sql) — คีย์เดียว ไม่มีระดับผู้จัดการ: ทุกคนเห็นเฉพาะงานของตัวเอง -----
+  agenda: boolean           // ตารางงานของฉัน + เชื่อม widget ไอโฟน
 }
 
 export const DEFAULT_PERMISSIONS: Permissions = {
@@ -129,6 +131,8 @@ export const DEFAULT_PERMISSIONS: Permissions = {
   // ร้านผังงานแต่งเป็นอีกร้าน — ผู้ใช้ใหม่ยังไม่เห็นร้านนี้จนกว่าจะเปิดสิทธิ์ให้เอง
   seating: false,
   seating_manage: false,
+  // ตารางงานประจำตัวเป็นอีกร้าน — ผู้ใช้ใหม่ยังไม่เห็นจนกว่าจะเปิดสิทธิ์ให้เอง
+  agenda: false,
 }
 
 export const ADMIN_PERMISSIONS: Permissions = {
@@ -145,6 +149,7 @@ export const ADMIN_PERMISSIONS: Permissions = {
   wedding_manage: true,
   seating: true,
   seating_manage: true,
+  agenda: true,
 }
 
 // ไม่มีสิทธิ์อะไรเลย — ใช้เป็นค่าเริ่มต้นแบบ fail-closed (หาโปรไฟล์ไม่เจอ / อ่านไม่ได้)
@@ -162,6 +167,7 @@ export const NO_PERMISSIONS: Permissions = {
   wedding_manage: false,
   seating: false,
   seating_manage: false,
+  agenda: false,
 }
 
 export const PERMISSION_LABELS: Record<keyof Permissions, string> = {
@@ -178,21 +184,23 @@ export const PERMISSION_LABELS: Record<keyof Permissions, string> = {
   wedding_manage: 'b.oncloud: แพ็กเกจ/ทีม/ตั้งค่า/รายงาน',
   seating: 'ผังงานแต่ง: จัดผัง/แขก/เช็คอิน/รับซอง',
   seating_manage: 'ผังงานแต่ง: ผังสถานที่/ตั้งค่า/ลบงาน/ดูยอดซองทั้งหมด',
+  agenda: 'ตารางงานประจำตัว (เห็นเฉพาะงานของตัวเอง)',
 }
 
 // กลุ่มสวิตช์สิทธิ์ในหน้าจัดการผู้ใช้ (แยกตามร้าน) — ทุกคีย์ของ Permissions ต้องอยู่ในกลุ่มใดกลุ่มหนึ่งพอดี 1 ครั้ง
 // คีย์สิทธิ์ที่นับว่า "เข้าร้านนั้นได้" (ใช้ทั้ง lib/auth/permissions.ts shopAccess และเมนูฝั่งเบราว์เซอร์ — ที่เดียว ห้ามเขียนซ้ำ)
 // NEWCUTE รวม users (จัดการผู้ใช้อยู่ในหน้าระบบของ NEWCUTE) · admin เข้าได้ทุกร้านเสมอ (ไม่ต้องดูคีย์)
-export const SHOP_PERMISSION_KEYS: Readonly<Record<'newcute' | 'rental' | 'wedding' | 'seating', readonly (keyof Permissions)[]>> = {
+export const SHOP_PERMISSION_KEYS: Readonly<Record<'newcute' | 'rental' | 'wedding' | 'seating' | 'agenda', readonly (keyof Permissions)[]>> = {
   newcute: ['products', 'stock', 'sales', 'refunds', 'labels', 'reports', 'users'],
   rental: ['rental', 'rental_manage'],
   wedding: ['wedding', 'wedding_manage'],
   seating: ['seating', 'seating_manage'],
+  agenda: ['agenda'],
 }
 
-/** จำนวนร้านที่บทบาท/สิทธิ์ชุดนี้เข้าได้ (0–4) — ฟังก์ชันล้วน ใช้ได้ทั้ง server และ client */
+/** จำนวนร้านที่บทบาท/สิทธิ์ชุดนี้เข้าได้ (0–5) — ฟังก์ชันล้วน ใช้ได้ทั้ง server และ client */
 export function countAccessibleShops(role: 'admin' | 'staff' | null | undefined, permissions: Partial<Permissions> | null | undefined): number {
-  if (role === 'admin') return 4
+  if (role === 'admin') return 5
   const p = permissions ?? {}
   return (Object.keys(SHOP_PERMISSION_KEYS) as (keyof typeof SHOP_PERMISSION_KEYS)[])
     .filter(shop => SHOP_PERMISSION_KEYS[shop].some(k => p[k] === true)).length
@@ -203,6 +211,7 @@ export const PERMISSION_GROUPS: readonly { title: string; keys: readonly (keyof 
   { title: 'ร้านเช่าชุด', keys: ['rental', 'rental_manage'] },
   { title: 'b.oncloud (คอนเทนต์งานแต่ง)', keys: ['wedding', 'wedding_manage'] },
   { title: 'ผังงานแต่ง (หาโต๊ะด้วย QR)', keys: ['seating', 'seating_manage'] },
+  { title: 'ตารางงานประจำตัว', keys: ['agenda'] },
   { title: 'ระบบ', keys: ['users'] },
 ]
 

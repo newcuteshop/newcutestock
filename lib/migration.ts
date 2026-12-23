@@ -31,6 +31,6 @@ export function isMigrationMissing(err: unknown): boolean {
   }
   if (MISSING_CODES.has(code)) return true
   // ข้อความภาษาไทยจาก RPC ของเราเอง (P0001) / สิทธิ์ไม่พอ (42501) ไม่ใช่ "ยังไม่ได้รันไฟล์" แม้ข้อความจะบังเอิญคล้าย
-  if (code === 'P0001' || code === '42501') return false
+  if (code === 'P0001' || code === '42501' || code === 'PGRST002') return false // PGRST002 = ฐานข้อมูลล่มชั่วคราว ไม่ใช่ยังไม่รัน SQL
   return MISSING_RE.test(message)
 }

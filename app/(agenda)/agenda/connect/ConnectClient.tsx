@@ -1,0 +1,214 @@
+'use client'
+import { useRef, useState, useTransition } from 'react'
+import { useRouter } from 'next/navigation'
+import { AlertCircle, AlertTriangle, CheckCircle2, Link2, Loader2, RefreshCw, Smartphone } from 'lucide-react'
+import CopyField from '@/components/integrations/CopyField'
+import { ICON_SM } from '@/components/theme/icons'
+import { formatThaiDateTime } from '@/lib/format'
+import type { AgendaLink } from '@/lib/agenda'
+import { createWidgetLinkAction, forgetLinkAction, rememberDeviceAction } from './actions'
+
+// ชื่อตัวเชื่อมที่ widget มองหา — ต้องพิมพ์ในแอป Claude ให้ตรงตัว
+const CONNECTOR_NAME = 'Newcute Agenda'
+const NET_MSG = 'เชื่อมต่อไม่ได้ — ตรวจอินเทอร์เน็ตแล้วลองอีกครั้ง'
+
+type Part = 'device' | 'widget'
+type Note = { part: Part; ok: boolean; text: string }
+
+/** หน้า /agenda/connect : ส่วนที่ 1 เครื่องที่จำไว้ · ส่วนที่ 2 ลิงก์เชื่อมให้ widget แสดงงาน */
+export default function ConnectClient({ links, problem, thisId }: { links: AgendaLink[] | null; problem: string; thisId: string }) {
+  const router = useRouter()
+  const [refreshing, startRefresh] = useTransition()
+  const [busy, setBusy] = useState('') // 'remember' | 'create' | id ที่กำลังยกเลิก
+  const busyRef = useRef(false)
+  const [asking, setAsking] = useState('') // id ที่กดยกเลิกแล้วรอยืนยัน
+  const [note, setNote] = useState<Note | null>(null)
+  const [made, setMade] = useState('') // ลิงก์ที่เพิ่งสร้าง — มีอยู่แค่ในหน้านี้ ปิด/โหลดใหม่ = หาย
+
+  const refresh = () => startRefresh(() => router.refresh())
+
+  if (!links) {
+    return (
+      <div role="alert" className="alert-err">
+        <AlertCircle {...ICON_SM} />
+        <div className="min-w-0 space-y-2">
+          <p className="break-words">{problem}</p>
+          <button type="button" onClick={refresh} disabled={refreshing} className="btn-secondary">
+            <RefreshCw {...ICON_SM} className={refreshing ? 'animate-spin' : undefined} />
+            โหลดใหม่
+          </button>
+        </div>
+      </div>
+    )
+  }
+
+  const devices = links.filter(l => l.kind === 'device')
+  const widgets = links.filter(l => l.kind === 'widget')
+
+  /** กดได้ทีละอย่าง ; สำเร็จ = โหลดรายการใหม่ */
+  async function run<T extends { ok: true }>(key: string, part: Part, call: () => Promise<T | { ok: false; message: string }>): Promise<T | null> {
+    if (busyRef.current) return null
+    busyRef.current = true
+    setBusy(key)
+    setNote(null)
+    try {
+      const r = await call()
+      if (!r.ok) {
+        setNote({ part, ok: false, text: r.message })
+        return null
+      }
+      refresh()
+      return r
+    } catch {
+      setNote({ part, ok: false, text: NET_MSG })
+      return null
+    } finally {
+      busyRef.current = false
+      setBusy('')
+    }
+  }
+
+  async function remember() {
+    const r = await run('remember', 'device', () => rememberDeviceAction(navigator.maxTouchPoints > 1))
+    if (r) setNote({ part: 'device', ok: true, text: 'จำเครื่องนี้แล้ว ครั้งต่อไปกด widget เข้าตารางงานได้เลย' })
+  }
+
+  async function create() {
+    const r = await run('create', 'widget', createWidgetLinkAction)
+    if (r) setMade(`${window.location.origin}/api/mcp/agenda/${r.token}`)
+  }
+
+  async function forget(l: AgendaLink) {
+    const r = await run(l.id, l.kind, () => forgetLinkAction(l.id))
+    if (!r) return
+    setAsking('')
+    setNote({ part: l.kind, ok: true, text: l.kind === 'device' ? 'ยกเลิกเครื่องนั้นแล้ว' : 'ยกเลิกลิงก์นั้นแล้ว' })
+    // รายการเรียงใหม่สุดก่อน → อันแรกคือลิงก์ที่เพิ่งสร้างและยังโชว์อยู่ด้านบน
+    if (l.id === widgets[0]?.id) setMade('')
+  }
+
+  const noteOf = (part: Part) => note?.part === part && (
+    <div role={note.ok ? 'status' : 'alert'} className={note.ok ? 'alert-ok' : 'alert-err'}>
+      {note.ok ? <CheckCircle2 {...ICON_SM} /> : <AlertCircle {...ICON_SM} />}
+      <span className="min-w-0 break-words">{note.text}</span>
+    </div>
+  )
+
+  const rows = (list: AgendaLink[], empty: string) => list.length === 0
+    ? <p className="text-sm text-gray-500">{empty}</p>
+    : (
+      <ul className="divide-y divide-gray-200 border-y border-gray-200">
+        {list.map(l => (
+          <li key={l.id} className="py-3">
+            <div className="flex items-center gap-3">
+              <div className="min-w-0 flex-1">
+                <p className="flex flex-wrap items-center gap-x-2 gap-y-1 font-medium text-gray-900">
+                  <span className="min-w-0 break-words">{l.label || (l.kind === 'device' ? 'เครื่อง' : 'ลิงก์เชื่อม')}</span>
+                  {l.id === thisId && <span className="chip">เครื่องนี้</span>}
+                </p>
+                <p className="mt-0.5 text-[13px] text-gray-500">
+                  {l.last_used_at ? `ใช้ล่าสุด ${formatThaiDateTime(l.last_used_at)}` : 'ยังไม่เคยใช้'}
+                  {' · '}เพิ่มเมื่อ {formatThaiDateTime(l.created_at)}
+                </p>
+              </div>
+              {asking !== l.id && (
+                <button
+                  type="button"
+                  onClick={() => { setAsking(l.id); setNote(null) }}
+                  disabled={busy !== ''}
+                  aria-label={`ยกเลิก ${l.label}`}
+                  className="btn-secondary shrink-0"
+                >
+                  ยกเลิก
+                </button>
+              )}
+            </div>
+            {asking === l.id && (
+              <div className="panel mt-3 space-y-3 p-3">
+                <p className="text-sm text-gray-700">
+                  {l.kind === 'device'
+                    ? 'เครื่องที่เลือกจะเปิดตารางงานไม่ได้จนกว่าจะเข้าสู่ระบบใหม่ งานในตารางยังอยู่ครบ'
+                    : 'widget ที่ใช้ลิงก์นี้จะไม่แสดงงานจากระบบอีก งานในตารางยังอยู่ครบ'}
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  <button type="button" autoFocus onClick={() => void forget(l)} disabled={busy !== ''} className="btn-danger">
+                    {busy === l.id && <Loader2 {...ICON_SM} className="animate-spin" />}
+                    ยืนยันยกเลิก
+                  </button>
+                  <button type="button" onClick={() => setAsking('')} disabled={busy !== ''} className="btn-secondary">เก็บไว้</button>
+                </div>
+              </div>
+            )}
+          </li>
+        ))}
+      </ul>
+    )
+
+  return (
+    <>
+      <section aria-labelledby="agd-devices" className="card space-y-4 p-4 sm:p-5">
+        <div>
+          <h2 id="agd-devices" className="section-title"><Smartphone {...ICON_SM} />เครื่องที่จำไว้</h2>
+          <p className="mt-1 text-sm leading-relaxed text-gray-600">
+            เครื่องในรายการนี้กด widget แล้วเข้าตารางงานได้เลย ไม่ต้องใส่รหัส และเปิดได้เฉพาะตารางงาน
+            ถ้าเครื่องหายหรือเลิกใช้ ให้กดยกเลิก
+          </p>
+        </div>
+        {noteOf('device')}
+        {rows(devices, 'ยังไม่มีเครื่องที่จำไว้')}
+        {!thisId && (
+          <button type="button" onClick={() => void remember()} disabled={busy !== ''} className="btn-primary w-full sm:w-auto">
+            {busy === 'remember' && <Loader2 {...ICON_SM} className="animate-spin" />}
+            จำเครื่องนี้
+          </button>
+        )}
+        <p className="text-[13px] leading-relaxed text-gray-500">
+          กด widget แล้วยังถามรหัสอยู่ ให้เข้าสู่ระบบจากหน้าที่เด้งขึ้นมา แล้วกด &ldquo;จำเครื่องนี้ไว้&rdquo; ในหน้านั้นอีกครั้ง
+        </p>
+      </section>
+
+      <section aria-labelledby="agd-widget" className="card space-y-4 p-4 sm:p-5">
+        <div>
+          <h2 id="agd-widget" className="section-title"><Link2 {...ICON_SM} />ให้ widget แสดงงานจากระบบ</h2>
+          <p className="mt-1 text-sm leading-relaxed text-gray-600">
+            สร้างลิงก์เชื่อม แล้วนำไปใส่ในแอป Claude ครั้งเดียว widget บนไอโฟนจะแสดงงานในตารางนี้
+          </p>
+        </div>
+        {noteOf('widget')}
+
+        {made ? (
+          <div className="space-y-4">
+            <div className="alert-warn">
+              <AlertTriangle {...ICON_SM} />
+              <p className="min-w-0">
+                ลิงก์นี้เหมือนกุญแจ ใครมีก็เห็นและเพิ่มงานของคุณได้ ห้ามส่งให้ใคร และจะแสดงครั้งเดียว
+                ปิดหน้านี้แล้วเปิดดูอีกไม่ได้ ถ้าหายให้สร้างใหม่
+              </p>
+            </div>
+            <CopyField label="ลิงก์เชื่อม" value={made} help="กดปุ่มด้านขวาเพื่อคัดลอก" />
+            <ol className="list-decimal space-y-3 pl-5 text-sm leading-relaxed text-gray-800">
+              <li>เปิดเว็บ claude.ai บนคอมพิวเตอร์ หรือแอป Claude บนไอโฟน (บัญชีเดียวกับที่ใช้ widget)</li>
+              <li>เข้า <b>Settings</b> &gt; <b>Connectors</b> &gt; <b>Add custom connector</b></li>
+              <li>
+                ช่องชื่อ (Name) ใส่ชื่อนี้ให้ตรงทุกตัว
+                <div className="mt-2 max-w-sm"><CopyField label="ชื่อตัวเชื่อม" value={CONNECTOR_NAME} /></div>
+              </li>
+              <li>ช่องลิงก์ (URL) วางลิงก์เชื่อมที่คัดลอกไว้ แล้วกด <b>Add</b></li>
+            </ol>
+            <button type="button" onClick={() => setMade('')} className="btn-secondary w-full sm:w-auto">เสร็จแล้ว ซ่อนลิงก์</button>
+          </div>
+        ) : (
+          <button type="button" onClick={() => void create()} disabled={busy !== ''} className="btn-primary w-full sm:w-auto">
+            {busy === 'create' && <Loader2 {...ICON_SM} className="animate-spin" />}
+            สร้างลิงก์เชื่อม
+          </button>
+        )}
+
+        <div className="space-y-2">
+          <h3 className="section-kicker">ลิงก์ที่ใช้อยู่</h3>
+          {rows(widgets, 'ยังไม่มีลิงก์เชื่อม')}
+        </div>
+      </section>
+    </>
+  )
+}

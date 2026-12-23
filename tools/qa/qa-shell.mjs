@@ -56,7 +56,8 @@ export async function bootQa({ apps, mockPort = MOCK_PORT, out = OUT, chromeDir 
 const keyForeign = (shop) => { const f = foreignPalette(undefined, shop); return Object.keys(f).filter((k) => /brand-(300|400|500|600|700)/.test(f[k])); };
 const KEY_FOREIGN = keyForeign('wedding');
 const KEY_FOREIGN_SEATING = keyForeign('seating');
-// หน้าร้านผังงานแต่ง (data-shop='seating') ตรวจสีของ 3 ร้านอื่น ; หน้าอื่นตรวจแบบเดิม (สีของ NEWCUTE + ร้านเช่า)
+const KEY_FOREIGN_AGENDA = keyForeign('agenda');
+// หน้าร้านผังงานแต่ง (data-shop='seating') ตรวจสีของ 3 ร้านอื่น ; ตารางงาน (data-shop='agenda') ตรวจสีของ 4 ร้านอื่น ; หน้าอื่นตรวจแบบเดิม (สีของ NEWCUTE + ร้านเช่า)
 const shopOf = (page) => page.eval(`document.documentElement.getAttribute('data-shop')`);
 
 export async function login(page, base, user = 'boss') {
@@ -116,9 +117,9 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     async idle() { return cur.idle(); },
     async media(c) { await cur.emulateMedia(c.media); return true; },
     async upload(c) { await cur.uploadFile(c.selector, c.file); return true; },
-    async shot(c) { const f = path.join(qa.out, `${c.name}.png`); const shop = await shopOf(cur); await cur.screenshot(f, { fullPage: c.full !== false }); return { file: f, foreignPixels: pixelScan(f, shop === 'seating' ? KEY_FOREIGN_SEATING : KEY_FOREIGN) }; },
+    async shot(c) { const f = path.join(qa.out, `${c.name}.png`); const shop = await shopOf(cur); await cur.screenshot(f, { fullPage: c.full !== false }); return { file: f, foreignPixels: pixelScan(f, shop === 'seating' ? KEY_FOREIGN_SEATING : shop === 'agenda' ? KEY_FOREIGN_AGENDA : KEY_FOREIGN) }; },
     // checks.mjs โหลดใหม่ทุกครั้ง (แก้ตัวตรวจได้โดยไม่ต้องเปิดชุด QA ใหม่)
-    async check() { const m = await import('./checks.mjs?t=' + Date.now()); const shop = await shopOf(cur); return m.pageChecks(cur, { foreign: m.foreignPalette(undefined, shop === 'seating' ? 'seating' : 'wedding') }); },
+    async check() { const m = await import('./checks.mjs?t=' + Date.now()); const shop = await shopOf(cur); return m.pageChecks(cur, { foreign: m.foreignPalette(undefined, shop === 'seating' || shop === 'agenda' ? shop : 'wedding') }); },
     async issues(c) { const i = cur.issues.slice(); if (c.clear) cur.issues.length = 0; return i; },
     async mockErrors(c) { const e = qa.mock.stats.errors.slice(); if (c.clear) qa.mock.stats.errors.length = 0; return e; },
     async downloads() { return qa.browser.downloads; },

@@ -6,6 +6,7 @@
 //   boss   แอดมิน (เห็นทุกร้าน)          wmgr  ผู้จัดการ b.oncloud (wedding_manage)
 //   wstaff พนักงาน b.oncloud (wedding)    ncute พนักงาน NEWCUTE            rent  พนักงานร้านเช่า
 //   smgr   ผู้จัดการผังงานแต่ง (seating_manage)   sstaff พนักงานผังงานแต่ง/โต๊ะลงทะเบียน (seating)
+//   agd    ตารางงานประจำตัวอย่างเดียว (agenda) → เข้าสู่ระบบแล้วไป /agenda ทันที
 // ผังงานแต่ง (seedSeating): งาน "ปลา & ต้น" จากผังร้านในวันสุข เผยแพร่แล้ว วันนี้ + 7, แขก 150 กลุ่ม (นุ่น 2 คนต่างฝ่าย/กลุ่ม,
 //   มีเด็ก 10, ไม่ทานหมู 12, VIP 5, ตอบรับแบบเปิดรอตรวจ 3), 6 กลุ่ม, จัดโต๊ะแล้ว 120 (โต๊ะเกิน 1 โต๊ะแบบบังคับ), เช็คอินแล้ว 20 + งานที่ผ่านไปแล้ว (ปิด)
 // b.oncloud: ตั้งค่าร้าน + พร้อมเพย์ + บัญชี 2 บัญชี, แพ็กเกจ 3, บริการเสริม 4, ทีมงาน 6, ลูกค้า 8,
@@ -41,6 +42,7 @@ export async function seedAll(mock) {
     rent: await mock.createUser({ email: 'rent@newcute.com', password: 'newcute:rent', name: 'พนักงานร้านเช่า', perms: { rental: true, rental_manage: true } }),
     smgr: await mock.createUser({ email: 'smgr@newcute.com', password: 'newcute:smgr', name: 'ผู้จัดการผังงาน', perms: { seating_manage: true } }),
     sstaff: await mock.createUser({ email: 'sstaff@newcute.com', password: 'newcute:sstaff', name: 'โต๊ะลงทะเบียน 1', perms: { seating: true } }),
+    agd: await mock.createUser({ email: 'agd@newcute.com', password: 'newcute:agd', name: 'พนักงานตารางงาน', perms: { agenda: true } }),
   };
   const today = (await mock.asOwnerQuery(`select public.pos_bkk_today()::text as d`))[0].d;
   const T = (n) => addDays(today, n);

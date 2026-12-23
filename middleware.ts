@@ -1,7 +1,8 @@
 import { createServerClient, type CookieOptions } from '@supabase/ssr'
 import { NextResponse, type NextRequest } from 'next/server'
 import { sessionCookieOptions } from '@/lib/supabase/cookies'
-import { isPublicPath } from '@/lib/auth/entry-gate'
+import { DAY_COOKIE, dayCookieOptions, isDayPath, isPublicPath } from '@/lib/auth/entry-gate'
+import { DEVICE_TOKEN_RE, safeAgendaNext } from '@/lib/agenda'
 import { seatEventForHost, seatHostRewrite } from '@/lib/seating'
 
 type PendingCookie = { name: string; value: string; options: CookieOptions }
@@ -23,9 +24,30 @@ export async function middleware(request: NextRequest) {
     return NextResponse.redirect(url)
   }
 
-  // หน้าสาธารณะ (/book, /book/..., /api/book/..., /wedding-status/..., /seat/..., /api/seat/...) ไม่ต้อง login — matcher ด้านล่างข้ามอยู่แล้ว
+  const path = request.nextUrl.pathname
+
+  // /.well-known/* : ระบบนี้ไม่มีไฟล์พวกนี้ — ตอบ 404 ตรงๆ (เดิมพาไป /login = 307)
+  // ตัวเชื่อมของแอป Claude (MCP) ถามที่นี่ก่อนว่าต้องล็อกอินแบบ OAuth ไหม ; ได้หน้าเข้าสู่ระบบกลับไป = เข้าใจผิดแล้วต่อไม่ติด
+  if (path === '/.well-known' || path.startsWith('/.well-known/')) {
+    return new NextResponse('not found', {
+      status: 404,
+      headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' },
+    })
+  }
+
+  // ตารางงานของเครื่องที่จำไว้ (/day — ไม่ต้อง login ตัวหน้าตรวจโทเคนเอง): ต่ออายุคุกกี้ nc_day อีก 400 วันทุกครั้งที่เปิด
+  // ต้องทำที่นี่ เพราะหน้า (server component) ของ Next 14 ตั้งคุกกี้ไม่ได้ → /day จึงผ่าน matcher ต่างจากหน้าสาธารณะอื่น
+  // ไม่ถามฐานข้อมูล: โทเคนที่ถูกยกเลิกไปแล้วต่ออายุคุกกี้ไปก็เปิดอะไรไม่ได้ · ไม่แตะ session ของพนักงาน
+  if (isDayPath(path)) {
+    const res = NextResponse.next()
+    const token = request.cookies.get(DAY_COOKIE)?.value
+    if (token && DEVICE_TOKEN_RE.test(token)) res.cookies.set({ name: DAY_COOKIE, value: token, ...dayCookieOptions() })
+    return res
+  }
+
+  // หน้าสาธารณะ (/book, /book/..., /api/book/..., /wedding-status/..., /seat/..., /api/seat/..., /api/day, /api/mcp/...) ไม่ต้อง login — matcher ด้านล่างข้ามอยู่แล้ว
   // กันไว้อีกชั้นเผื่อ matcher ถูกแก้ภายหลัง: ไม่แตะ session ไม่ redirect
-  if (isPublicPath(request.nextUrl.pathname)) return NextResponse.next()
+  if (isPublicPath(path)) return NextResponse.next()
 
   // เก็บทุก cookie ที่ Supabase ตั้ง/ลบระหว่าง request นี้
   // session ถูกแบ่งเป็นหลายชิ้น (sb-xxx-auth-token.0, .1, ...) — ถ้าไม่เก็บไว้ครบ
@@ -75,13 +97,15 @@ export async function middleware(request: NextRequest) {
     isLoggedIn = false
   }
 
-  const isLoginPage = request.nextUrl.pathname.startsWith('/login')
+  const isLoginPage = path.startsWith('/login')
 
   // ถ้ายังไม่ login และพยายามเข้าหน้าอื่น → redirect ไป login
   if (!isLoggedIn && !isLoginPage) {
     const url = request.nextUrl.clone()
+    // หน้าตารางงาน: จำไว้ว่าจะไปวันไหน แล้วกลับมาหลังเข้าสู่ระบบ (รับเฉพาะ /agenda — safeAgendaNext) ; หน้าอื่นไม่ส่งต่อ
+    const next = safeAgendaNext(path + request.nextUrl.search)
     url.pathname = '/login'
-    url.search = ''
+    url.search = next ? `?next=${encodeURIComponent(next)}` : ''
     return applyPending(NextResponse.redirect(url))
   }
 
@@ -100,7 +124,9 @@ export const config = {
   //   ('/wedding', '/wedding/...', '/wedding-statusx' ยังผ่าน middleware = ต้องเข้าสู่ระบบ) — หน้านั้นอ่านข้อมูลผ่าน RPC โทเคนสาธารณะ
   // หน้าแขกหาโต๊ะ (ร้านผังงานแต่ง): seat(?:/|$) = '/seat' หรือ '/seat/...' เท่านั้น และ api/seat/ = API ค้นหา/ตอบรับของแขก
   //   ('/seating', '/seats', '/seatx' ยังผ่าน middleware = ต้องเข้าสู่ระบบ) — API ใช้ service role + จำกัดความถี่เอง
+  // ตารางงาน: api/day(?:/|$) = API ของเครื่องที่จำไว้ (ตรวจคุกกี้ nc_day เอง) และ api/mcp/ = ลิงก์เชื่อม widget (ตรวจโทเคนในลิงก์เอง)
+  //   หน้า '/day' ตั้งใจให้ผ่าน middleware (ไม่อยู่ในรายการข้าม) เพื่อต่ออายุคุกกี้ — โค้ดด้านบนปล่อยผ่านโดยไม่ตรวจ login
   matcher: [
-    '/((?!_next/static|_next/image|favicon.ico|manifest.webmanifest|icons/|api/cron|api/integrations/|api/feed/|api/book/|book(?:/|$)|wedding-status(?:/|$)|api/seat/|seat(?:/|$)|.*\\.(?:svg|png|jpg|jpeg|gif|ico|webp|webmanifest)$).*)',
+    '/((?!_next/static|_next/image|favicon.ico|manifest.webmanifest|icons/|api/cron|api/integrations/|api/feed/|api/book/|book(?:/|$)|wedding-status(?:/|$)|api/seat/|seat(?:/|$)|api/day(?:/|$)|api/mcp/|.*\\.(?:svg|png|jpg|jpeg|gif|ico|webp|webmanifest)$).*)',
   ],
 }

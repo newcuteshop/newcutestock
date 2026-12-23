@@ -369,6 +369,19 @@ export default async function core(t) {
       ['/wedding', false, true, 'wedding'],
       ['/wedding-status/x', true, false, 'wedding'],
       ['/dashboard', false, true, 'newcute'],
+      // ร้านตารางงาน (23/12/2569): เครื่องที่จำไว้เปิด /day ได้โดยไม่เข้าสู่ระบบ — /day ผ่าน middleware เพื่อต่ออายุคุกกี้ (ไม่ตรวจ login: agenda-entry.test.mjs)
+      ['/day', true, true, 'agenda'],
+      ['/day/x', true, true, 'agenda'],
+      ['/api/day', true, false, 'newcute'],
+      ['/api/mcp/agenda/w_0123', true, false, 'newcute'],
+      ['/agenda', false, true, 'agenda'],
+      ['/agenda/connect', false, true, 'agenda'],
+      ['/days', false, true, 'newcute'],
+      ['/daily', false, true, 'newcute'],
+      ['/api/days', false, true, 'newcute'],
+      ['/api/daily', false, true, 'newcute'],
+      ['/api/mcp', false, true, 'newcute'],
+      ['/api/mcpx/agenda', false, true, 'newcute'],
     ]
     for (const [p, pub, viaMw, theme] of cases) {
       t.eq(EG.isPublicPath(p), pub, `isPublicPath(${p})`)

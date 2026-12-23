@@ -248,6 +248,66 @@
   --c-off-line: 189 189 189; /* #BDBDBD */
   --c-select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24' fill='none' stroke='%23625649' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
 }
+/*
+  ตารางงานของฉัน (ในระบบ /agenda/*, หน้าที่ widget ไอโฟนเปิด /day) = ธีม "คราม–ไอริส (Iris)" (23/12/2569)
+  - ชุดสีออกแบบใหม่ ไม่ซ้ำร้านอื่น: ครามอมม่วง (คนละโทนกับฟ้าใสของร้านเช่าชุด) + เทาเย็นอมครามจางๆ
+  - ตัวแปรครบชุดเดียวกับร้านอื่น (43 ตัว) — บล็อกของร้านอื่นด้านบนไม่แตะ
+  - brand-400 #A9B4F4 = พื้นปุ่มหลัก (ตัวอักษรเข้ม on-primary #171B3F) · 600 #4A55B8 = ไอคอน/วงโฟกัส · 700 #39439A = ลิงก์/ตัวอักษรเน้น
+  - คอนทราสต์ (ตรวจด้วยสคริปต์ 23/12/2569 คู่เดียวกับหัวบล็อกร้านอื่น):
+    หมึก/พื้น 15.9 · gray-400 บนขาว 5.3 / บนพื้นหน้า 5.0 · gray-500 บนขาว 6.4 · brand-700 บนขาว 8.6 / บน brand-100 7.5
+    on-primary บน brand-400 8.3 / บน brand-500 6.7 · ขาวบน brand-600 6.4 · วงโฟกัส brand-600 บนปุ่มหลัก brand-400 3.2
+    ตัวอักษรเมนูบนแถบเมนู 9.2 · เมนูที่เลือก 6.5 · ตัวอักษรรองในเมนู 5.6
+    gray-500 บนพื้นตัวเลือกที่เลือก (brand-400) 3.2 ไม่ถึง → กฎเดียวกับร้านเช่า/b.oncloud: gray-700 (5.3) (ใน @layer components)
+*/
+[data-shop='agenda'] {
+  /* brand */
+  --c-brand-50: 246 247 254; /* #F6F7FE */
+  --c-brand-100: 236 238 253; /* #ECEEFD */
+  --c-brand-200: 218 222 251; /* #DADEFB */
+  --c-brand-300: 195 202 248; /* #C3CAF8 */
+  --c-brand-400: 169 180 244; /* #A9B4F4 */
+  --c-brand-500: 146 159 238; /* #929FEE */
+  --c-brand-600: 74 85 184; /* #4A55B8 */
+  --c-brand-700: 57 67 154; /* #39439A */
+  --c-brand-800: 45 53 123; /* #2D357B */
+  --c-brand-900: 31 37 83; /* #1F2553 */
+  --c-brand-950: 20 24 55; /* #141837 */
+  /* gray (เทาเย็นอมคราม) + พื้น/หมึก */
+  --c-gray-50: 250 250 252; /* #FAFAFC */
+  --c-gray-100: 244 245 249; /* #F4F5F9 */
+  --c-gray-150: 236 237 244; /* #ECEDF4 */
+  --c-gray-200: 225 227 237; /* #E1E3ED */
+  --c-gray-300: 204 207 220; /* #CCCFDC */
+  --c-gray-350: 177 181 198; /* #B1B5C6 */
+  --c-gray-400: 102 107 128; /* #666B80 */
+  --c-gray-500: 89 94 115; /* #595E73 */
+  --c-gray-600: 75 79 99; /* #4B4F63 */
+  --c-gray-700: 58 62 80; /* #3A3E50 */
+  --c-gray-800: 40 43 58; /* #282B3A */
+  --c-gray-900: 27 29 42; /* #1B1D2A */
+  --c-gray-950: 14 15 23; /* #0E0F17 */
+  --c-canvas: 248 249 253; /* #F8F9FD */
+  --c-ink: 27 29 42; /* #1B1D2A */
+  /* แถบเมนู: แก้วใสโทนสว่างแบบเดียวกับทุกร้าน */
+  --c-side: 236 238 253; /* #ECEEFD */
+  --c-side-ink: 27 29 42; /* #1B1D2A */
+  --c-side-nav: 58 62 80; /* #3A3E50 */
+  --c-side-muted: 89 94 115; /* #595E73 */
+  --c-side-hover: 227 230 252; /* #E3E6FC */
+  --c-side-press: 218 222 251; /* #DADEFB */
+  --c-side-active: 218 222 251; /* #DADEFB */
+  --c-side-active-ink: 57 67 154; /* #39439A */
+  --c-side-line: 225 227 237; /* #E1E3ED */
+  --c-side-sep: 225 227 237; /* #E1E3ED */
+  --c-side-pill: 246 247 254; /* #F6F7FE */
+  --c-side-avatar: 218 222 251; /* #DADEFB */
+  --c-side-badge: 191 43 43; /* #BF2B2B แดง แบบเดียวกับร้านอื่น · ตัวอักษรขาว 5.8:1 */
+  --c-on-primary: 23 27 63; /* #171B3F · บน brand-400 8.3:1 */
+  /* เทากลางไม่อมสี (สถานะหยุด/จบแล้ว) — ค่าเดียวกับร้านเช่า/b.oncloud/ผังงานแต่ง */
+  --c-off: 227 227 227; /* #E3E3E3 */
+  --c-off-line: 189 189 189; /* #BDBDBD */
+  --c-select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24' fill='none' stroke='%23595E73' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+}
 /* ================= บาร์เมนู (หน้าตาอยู่ใน components/layout/nav.css) ================= */
 /* พื้นที่ที่เมนูข้างกิน (md ขึ้นไป) — ของที่ลอยติดจอ (แถบล่าง/โทสต์) อ้างตัวแปรนี้ จะได้ไม่ซ้อนใต้เมนูทั้งแบบเต็มและแบบย่อ */
 /* จอมีรอยบาก (iPhone แนวนอน): เผื่อที่ให้รอยบากเพิ่ม แผ่นเมนูจึงกว้างเท่าเดิม */
@@ -686,33 +746,6 @@ html[data-nav='mini'] { --nav-w: calc(4.75rem + max(0px, env(safe-area-inset-lef
     }
   }
 
-  /* ================= การ์ดเลือกร้าน (/select) ================= */
-  /* การ์ดใหญ่เกือบเต็มจอ (บอสสั่ง 24/11/2569) — ทั้งการ์ดเป็นลิงก์เดียว · สีทั้งหมดจากตัวแปรของร้านที่ครอบการ์ด (<li data-shop>)
-     แถบสีร้านด้านบน 6px (brand-400 วาดเป็นพื้นหลังชั้นบน เพราะ ::before/::after เป็นของ .lift-hover) + ปุ่ม "เข้าสู่ร้าน" พื้นสีร้าน
-     (เหมือนการ์ดในหน้ารวมแอปกลุ่ม) · ไม่ใช้ overflow: hidden (จะตัดขอบรับเมาส์ของ .lift-hover) — พื้นหลังโค้งตามมุมการ์ดเองอยู่แล้ว
-     ห้ามใส่ container-type ที่การ์ด (ทำให้ subgrid ของจอใหญ่ใช้ไม่ได้) — ขนาดชื่อร้านอิงความกว้าง <ul> แทน (app/select/page.tsx) */
-  .shop-card {
-    @apply relative flex w-full flex-col rounded-4xl;
-    background:
-      linear-gradient(rgb(var(--c-brand-400)), rgb(var(--c-brand-400))) 0 0 / 100% 6px no-repeat padding-box,
-      #FFFFFF;
-    border: 1px solid rgb(var(--c-gray-200));
-  }
-  /* ปุ่มในการ์ด (ตกแต่ง — ทั้งการ์ดเป็นลิงก์อยู่แล้ว): พื้น brand-400 + ตัวอักษร on-primary แบบ .btn-primary ของร้านนั้น */
-  .shop-card-cta {
-    @apply inline-flex items-center justify-center gap-2 rounded-xl font-semibold leading-snug text-center;
-    color: rgb(var(--c-on-primary));
-    background-color: rgb(var(--c-brand-400));
-    border: 1px solid rgb(var(--c-brand-400));
-    transition: background-color 0.15s ease, border-color 0.15s ease;
-  }
-  @media (hover: hover) {
-    .shop-card:hover { border-color: rgb(var(--c-gray-300)); }
-    .shop-card:hover .shop-card-cta { background-color: rgb(var(--c-brand-500)); border-color: rgb(var(--c-brand-500)); }
-  }
-  .shop-card:active { background-color: rgb(var(--c-gray-50)); }
-  .shop-card:active .shop-card-cta { background-color: rgb(var(--c-brand-500)); border-color: rgb(var(--c-brand-600)); }
-
   /* ================= ตัวเลือก / ชิป / ป้าย ================= */
 
   /* ปุ่มตัวเลือกในกลุ่ม (วิธีชำระเงิน, ประเภทสต๊อก, บทบาท) — ใช้คู่ aria-pressed="true" (หรือ aria-checked) */
@@ -799,6 +832,10 @@ html[data-nav='mini'] { --nav-w: calc(4.75rem + max(0px, env(safe-area-inset-lef
   /* ร้านผังงานแต่ง (ไม้สักกับทองเหลือง): gray-500 บนทองเหลือง brand-400 = 2.8:1, gray-700 = 4.6 (เฉียดเกณฑ์) → gray-900 (6.6:1) · แยกกฎ ไม่แตะร้านอื่น */
   [data-shop='seating'] :is(.choice, .chip-toggle):is([aria-pressed='true'], [aria-checked='true']) :is(.text-gray-500, .text-gray-400) {
     color: rgb(var(--c-gray-900));
+  }
+  /* ตารางงานของฉัน (คราม–ไอริส): gray-500 บน brand-400 = 3.2:1 → gray-700 (5.3:1) · แยกกฎ ไม่แตะร้านอื่น */
+  [data-shop='agenda'] :is(.choice, .chip-toggle):is([aria-pressed='true'], [aria-checked='true']) :is(.text-gray-500, .text-gray-400) {
+    color: rgb(var(--c-gray-700));
   }
 
   /* ================= แถบแท็บในหน้า ลอยตอนชี้เมาส์ (.lift-tab / .lift-seg) =================

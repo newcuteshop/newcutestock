@@ -2,20 +2,22 @@
 // ร้าน NEWCUTE ต้องคงโรสโกลด์ทางการแบบเดิมทุกจุด ห้ามเปลี่ยน
 // ร้านที่ 3 b.oncloud (คอนเทนต์งานแต่ง /wedding/*, หน้าติดตามงานคู่บ่าวสาว /wedding-status/*) = ธีม #13 "ทองแชมเปญ (Champagne)" (23/11/2569)
 // ร้านที่ 4 ผังงานแต่ง (หลังร้าน /seating/*, หน้าแขกหาโต๊ะ /seat/*) = ธีม "ไม้สักกับทองเหลือง (Teak & Brass)" (06/12/2569)
+// ร้านที่ 5 ตารางงานของฉัน (ในระบบ /agenda/*, หน้าที่ widget ไอโฟนเปิด /day) = ธีม "คราม–ไอริส (Iris)" (23/12/2569)
 // - สีทั้งหมดของ brand/gray/canvas/ink อยู่ในตัวแปร CSS (app/globals.css) ที่สลับตาม data-shop
 //   ':root, [data-shop="newcute"]' = โรสโกลด์ · '[data-shop="rental"]' = ฟ้าใส · '[data-shop="wedding"]' = ทองแชมเปญ
-//   · '[data-shop="seating"]' = ไม้สักกับทองเหลือง
+//   · '[data-shop="seating"]' = ไม้สักกับทองเหลือง · '[data-shop="agenda"]' = คราม–ไอริส
 // - <html data-shop> ตั้งจาก shopThemeBootScript ใน <head> ก่อนวาดหน้าแรก (โหลดหน้าเต็ม / F5)
 //   และจาก components/theme/ShopThemeSync.tsx ตอนเปลี่ยนหน้าในแอป (soft navigation ไม่รันสคริปต์ใน <head> ซ้ำ)
 // ไฟล์นี้ไม่มี 'use client' เพราะ app/layout.tsx (server) ใช้ shopThemeBootScript — ฟังก์ชัน cssColor เรียกได้ทั้งสองฝั่ง
 
-export type ShopTheme = 'newcute' | 'rental' | 'wedding' | 'seating'
+export type ShopTheme = 'newcute' | 'rental' | 'wedding' | 'seating' | 'agenda'
 
 /**
  * ร้านของ path นี้ — '/rental', '/rental/...', '/book', '/book/...' = ร้านเช่าชุด
  * '/wedding', '/wedding/...', '/wedding-status', '/wedding-status/...' = ร้าน b.oncloud
- * '/seating', '/seating/...', '/seat', '/seat/...' = ร้านผังงานแต่ง ; อื่นๆ = NEWCUTE
- * เทียบทั้งท่อน: '/rentals', '/booking', '/weddingx', '/wedding-statusx', '/seats', '/seatx' ยังเป็น NEWCUTE (ต้องตรงกับ shopThemeBootScript ด้านล่าง)
+ * '/seating', '/seating/...', '/seat', '/seat/...' = ร้านผังงานแต่ง
+ * '/agenda', '/agenda/...', '/day', '/day/...' = ตารางงานของฉัน ; อื่นๆ = NEWCUTE
+ * เทียบทั้งท่อน: '/rentals', '/booking', '/weddingx', '/wedding-statusx', '/seats', '/seatx', '/agendas', '/days' ยังเป็น NEWCUTE (ต้องตรงกับ shopThemeBootScript ด้านล่าง)
  */
 export function shopThemeForPath(pathname: string | null | undefined): ShopTheme {
   if (typeof pathname !== 'string') return 'newcute'
@@ -23,6 +25,7 @@ export function shopThemeForPath(pathname: string | null | undefined): ShopTheme
   if (under('/rental') || under('/book')) return 'rental'
   if (under('/wedding') || under('/wedding-status')) return 'wedding'
   if (under('/seating') || under('/seat')) return 'seating'
+  if (under('/agenda') || under('/day')) return 'agenda'
   return 'newcute'
 }
 
@@ -32,7 +35,7 @@ export function shopThemeForPath(pathname: string | null | undefined): ShopTheme
 //   (ที่อยู่บนจอเป็น "/" "/t/<id>" ไม่มี /seat — ดู entryGateBootScript ใน lib/auth/entry-gate.ts) ; ไฟล์นี้ห้าม import ของจริง
 export function shopThemeBootScript(seatHosts: readonly string[] = []): string {
   const hosts = JSON.stringify(seatHosts.map(h => String(h).trim().toLowerCase()).filter(h => /^[a-z0-9.-]+$/.test(h)))
-  return `(function(){try{var p=location.pathname,h=String(location.hostname||'').toLowerCase(),r=function(b){return p===b||p.indexOf(b+'/')===0};document.documentElement.setAttribute('data-shop',${hosts}.indexOf(h)>=0?'seating':r('/rental')||r('/book')?'rental':r('/wedding')||r('/wedding-status')?'wedding':r('/seating')||r('/seat')?'seating':'newcute')}catch(e){}})()`
+  return `(function(){try{var p=location.pathname,h=String(location.hostname||'').toLowerCase(),r=function(b){return p===b||p.indexOf(b+'/')===0};document.documentElement.setAttribute('data-shop',${hosts}.indexOf(h)>=0?'seating':r('/rental')||r('/book')?'rental':r('/wedding')||r('/wedding-status')?'wedding':r('/seating')||r('/seat')?'seating':r('/agenda')||r('/day')?'agenda':'newcute')}catch(e){}})()`
 }
 
 /**

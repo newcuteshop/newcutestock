@@ -85,11 +85,12 @@ export async function getAdminSessionOrError(): Promise<AppSession | null> {
   }
 }
 
-// ===== ร้านเช่าชุด + ร้าน b.oncloud + ร้านผังงานแต่ง + ตัวเลือกร้าน (/select) =====
-// ระบบมี 4 ร้านในฐานข้อมูล/ผู้ใช้ชุดเดียวกัน — สิทธิ์แยกตามร้าน (types/index.ts PERMISSION_GROUPS)
+// ===== ร้านเช่าชุด + ร้าน b.oncloud + ร้านผังงานแต่ง + ตารางงานประจำตัว + ตัวเลือกร้าน (/select) =====
+// ระบบมี 5 ร้านในฐานข้อมูล/ผู้ใช้ชุดเดียวกัน — สิทธิ์แยกตามร้าน (types/index.ts PERMISSION_GROUPS)
 // rental_manage ครอบ rental เสมอ (ตรงกับ rental_staff() ในฐานข้อมูล = has_perm('rental') หรือ has_perm('rental_manage'))
 // wedding_manage ครอบ wedding เสมอ (ตรงกับ wed_staff() ในฐานข้อมูล = has_perm('wedding') หรือ has_perm('wedding_manage'))
 // seating_manage ครอบ seating เสมอ (ตรงกับ seat_staff() ในฐานข้อมูล = has_perm('seating') หรือ has_perm('seating_manage'))
+// agenda มีคีย์เดียว (ตรงกับ has_perm('agenda') ในฟังก์ชัน agd_*) — แอดมินเข้าได้ แต่เห็นเฉพาะตารางงานของตัวเองเหมือนทุกคน
 
 type PermSource = Pick<AppSession, 'role' | 'permissions'>
 
@@ -133,24 +134,31 @@ export function isSeatingManager(s: PermSource | null | undefined): boolean {
   return s.role === 'admin' || s.permissions.seating_manage === true
 }
 
+/** ผู้ใช้ตารางงานประจำตัว (เห็น/แก้เฉพาะงานของตัวเอง) — admin หรือ agenda */
+export function isAgendaStaff(s: PermSource | null | undefined): boolean {
+  if (!s) return false
+  return s.role === 'admin' || s.permissions.agenda === true
+}
+
 /** ร้านที่ผู้ใช้เข้าได้ (ผลของ shopAccess) */
-export type ShopAccess = { newcute: boolean; rental: boolean; wedding: boolean; seating: boolean }
+export type ShopAccess = { newcute: boolean; rental: boolean; wedding: boolean; seating: boolean; agenda: boolean }
 
 /** ผู้ใช้นี้เข้าร้านไหนได้บ้าง — ใช้ตัดสินใจหน้า /select และการแสดงลิงก์ "เปลี่ยนร้าน" */
 export function shopAccess(s: PermSource | null | undefined): ShopAccess {
-  if (!s) return { newcute: false, rental: false, wedding: false, seating: false }
+  if (!s) return { newcute: false, rental: false, wedding: false, seating: false, agenda: false }
   const admin = s.role === 'admin'
   return {
     newcute: admin || NEWCUTE_KEYS.some(k => s.permissions[k] === true),
     rental: isRentalStaff(s),
     wedding: isWeddingStaff(s),
     seating: isSeatingStaff(s),
+    agenda: isAgendaStaff(s),
   }
 }
 
-/** จำนวนร้านที่เข้าได้ (0–4) */
+/** จำนวนร้านที่เข้าได้ (0–5) */
 export function shopCount(access: ShopAccess): number {
-  return (access.newcute ? 1 : 0) + (access.rental ? 1 : 0) + (access.wedding ? 1 : 0) + (access.seating ? 1 : 0)
+  return (access.newcute ? 1 : 0) + (access.rental ? 1 : 0) + (access.wedding ? 1 : 0) + (access.seating ? 1 : 0) + (access.agenda ? 1 : 0)
 }
 
 /** แสดงลิงก์ "เปลี่ยนร้าน" (/select) ในเมนูไหม — เข้าได้ตั้งแต่ 2 ร้านขึ้นไป */
@@ -159,15 +167,16 @@ export function canSwitchShop(access: ShopAccess): boolean {
 }
 
 /**
- * หน้าแรกของร้านเดียวที่เข้าได้ ('/dashboard' | '/rental' | '/wedding' | '/seating') — เข้าได้ 0 หรือหลายร้าน → null
+ * หน้าแรกของร้านเดียวที่เข้าได้ ('/dashboard' | '/rental' | '/wedding' | '/seating' | '/agenda') — เข้าได้ 0 หรือหลายร้าน → null
  * ใช้ในหน้า /select (ร้านเดียว = พาเข้าร้านนั้นทันที) และ layout ของร้านที่ผู้ใช้ไม่มีสิทธิ์ (พาไปร้านที่เป็นของเขา)
  */
-export function singleShopHome(access: ShopAccess): '/dashboard' | '/rental' | '/wedding' | '/seating' | null {
+export function singleShopHome(access: ShopAccess): '/dashboard' | '/rental' | '/wedding' | '/seating' | '/agenda' | null {
   if (shopCount(access) !== 1) return null
   if (access.newcute) return '/dashboard'
   if (access.rental) return '/rental'
   if (access.wedding) return '/wedding'
-  return '/seating'
+  if (access.seating) return '/seating'
+  return '/agenda'
 }
 
 // ใช้บนหน้า server component ของร้านเช่าชุด: ไม่ได้ login → /login, ไม่มีสิทธิ์ร้านเช่าชุด → /select
@@ -215,5 +224,14 @@ export async function requireSeating(): Promise<AppSession> {
 export async function requireSeatingManager(): Promise<AppSession> {
   const session = await requireSeating()
   if (!isSeatingManager(session)) redirect('/seating')
+  return session
+}
+
+// ใช้บนหน้า server component ของตารางงานประจำตัว: ไม่ได้ login → /login, ไม่มีสิทธิ์ตารางงาน → /select
+// (หน้า /day ของเครื่องที่จำไว้ไม่ใช้ตัวนี้ — ตรวจด้วยโทเคนในคุกกี้แทน)
+export async function requireAgenda(): Promise<AppSession> {
+  const session = await getSession()
+  if (!session) redirect('/login')
+  if (!isAgendaStaff(session)) redirect('/select')
   return session
 }

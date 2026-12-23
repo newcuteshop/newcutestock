@@ -4,6 +4,7 @@ import { AlertCircle, ArrowRight, Check, Eye, EyeOff, Loader2, Lock, UserRound }
 import { loginAction } from './actions'
 import { thaiError } from '@/lib/format'
 import { loginToEmail } from '@/lib/auth/credentials'
+import { safeAgendaNext } from '@/lib/agenda'
 import { signOutAction } from '@/lib/auth/sign-out-action'
 import {
   clearEnteredThisWindow,
@@ -150,7 +151,11 @@ export default function LoginPage() {
         markEnteredThisWindow()
         // โหลดหน้าใหม่ทั้งหน้า เพื่อให้ cookie session ใหม่ถูกใช้ทันที
         // ไปหน้าเลือกร้านก่อน (/select) — มีสิทธิ์ร้านเดียว หน้านั้นพาเข้าร้านนั้นให้เองทันที
-        const enter = () => { window.location.href = '/select' }
+        // ยกเว้นมาจาก widget ตารางงาน (?next=/agenda?... — app/day/page.tsx ส่งมา): เข้าตารางงานเลย
+        //   รับเฉพาะที่อยู่ของหน้าตารางงาน (safeAgendaNext) อย่างอื่น/ไม่มี = /select ตามเดิม
+        const enter = () => {
+          window.location.href = safeAgendaNext(new URLSearchParams(window.location.search).get('next')) ?? '/select'
+        }
         if (reducedMotion()) return enter()
         setDone(true)
         launchTimer.current = window.setTimeout(enter, LAUNCH_MS)

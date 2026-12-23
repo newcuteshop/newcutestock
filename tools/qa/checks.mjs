@@ -3,7 +3,7 @@
 //
 //   const r = await pageChecks(page, { foreign })   → { overflowX, wide:[…], clipped:[…], foreignColors:[…], smallTargets:[…], dialogs:[…] }
 //   foreignPalette(css?, shop?)                      → สีของร้านอื่นที่ "ไม่มี" ในธีมของร้าน shop (ค่าเริ่มต้น 'wedding' = NEWCUTE + ร้านเช่า ;
-//                                                     'seating' = NEWCUTE + ร้านเช่า + b.oncloud) (อ่านจาก app/globals.css)
+//                                                     'seating' = NEWCUTE + ร้านเช่า + b.oncloud ; 'agenda' = ทั้ง 4 ร้านอื่น) (อ่านจาก app/globals.css)
 //   pixelScan(pngPath, colors)                       → จำนวนพิกเซลที่ตรงสีต้องห้ามในภาพ (จับกราฟ Chart.js/รูปใน canvas)
 // =========================================================================
 import { readFileSync } from 'node:fs';
@@ -24,14 +24,16 @@ function blockColors(css, selector) {
   return out;
 }
 
-/** สีของร้านอื่นที่ห้ามโผล่ในหน้าร้าน shop: { 'r,g,b': 'newcute brand-400' } — wedding (เดิม) เทียบกับ NEWCUTE + ร้านเช่า ; seating เทียบกับ 3 ร้าน */
+/** สีของร้านอื่นที่ห้ามโผล่ในหน้าร้าน shop: { 'r,g,b': 'newcute brand-400' } — wedding (เดิม) เทียบกับ NEWCUTE + ร้านเช่า ; seating เทียบกับ 3 ร้าน ; agenda เทียบกับ 4 ร้าน */
 export function foreignPalette(cssFile = path.join(REPO, 'app', 'globals.css'), shop = 'wedding') {
   const css = readFileSync(cssFile, 'utf8');
   const nc = blockColors(css, "[data-shop='newcute']");
   const rt = blockColors(css, "[data-shop='rental']");
   const wd = blockColors(css, "[data-shop='wedding']");
-  const own = shop === 'seating' ? blockColors(css, "[data-shop='seating']") : wd;
-  const others = shop === 'seating' ? [['newcute', nc], ['rental', rt], ['wedding', wd]] : [['newcute', nc], ['rental', rt]];
+  const st = blockColors(css, "[data-shop='seating']");
+  const own = shop === 'agenda' ? blockColors(css, "[data-shop='agenda']") : shop === 'seating' ? st : wd;
+  const others = shop === 'agenda' ? [['newcute', nc], ['rental', rt], ['wedding', wd], ['seating', st]]
+    : shop === 'seating' ? [['newcute', nc], ['rental', rt], ['wedding', wd]] : [['newcute', nc], ['rental', rt]];
   const ownSet = new Set(own.values());
   const out = {};
   for (const [name, m] of others) {

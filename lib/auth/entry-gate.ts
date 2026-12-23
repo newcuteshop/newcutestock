@@ -14,6 +14,8 @@ export const ENTRY_FLAG_KEY = 'newcute-entered'
 //   (หลังร้าน '/wedding', '/wedding/...' และ '/wedding-statusx' ยังถูกล็อก)
 // + หน้าแขกหาโต๊ะ ร้านผังงานแต่ง: '/seat' หรือขึ้นต้น '/seat/' และ API '/api/seat/...'
 //   (หลังร้าน '/seating', '/seating/...', '/seats', '/seatx' ยังถูกล็อก)
+// + ตารางงานของเครื่องที่กด "จำเครื่องนี้" (widget ไอโฟนเปิด): '/day' หรือขึ้นต้น '/day/' และ API '/api/day', '/api/mcp/...' (23/12/2569)
+//   หน้านี้ตรวจคุกกี้ของเครื่องเอง (nc_day) เปิดได้แค่ตารางงาน — ในระบบ '/agenda', '/agenda/...' และ '/days', '/daily' ยังถูกล็อกเหมือนทุกร้าน
 // ต้องตรงกับ isPublicPath ด้านล่าง และ matcher ใน middleware.ts
 // + ชื่อเว็บเฉพาะงานของร้านผังงานแต่ง (publicHosts = Object.keys(SEAT_HOST_EVENTS) — app/layout.tsx ส่งมา)
 //   เช่น maxbewwedding.vercel.app ทุก path เป็นหน้าแขก (middleware rewrite "/" → /seat/<slug>) แต่ที่อยู่บนจอยังเป็น "/" "/t/<id>"
@@ -22,7 +24,7 @@ export const ENTRY_FLAG_KEY = 'newcute-entered'
 // ไฟล์นี้ห้าม import ของจริง (tools/seat-tests โหลดตรง) → รับรายชื่อเว็บเป็นพารามิเตอร์
 export function entryGateBootScript(publicHosts: readonly string[] = []): string {
   const hosts = JSON.stringify(publicHosts.map(h => String(h).trim().toLowerCase()).filter(h => /^[a-z0-9.-]+$/.test(h)))
-  return `(function(){var p=location.pathname,h=String(location.hostname||'').toLowerCase(),ok=false;if(${hosts}.indexOf(h)>=0)return;if(p==='/login'||p.indexOf('/login/')===0||p==='/book'||p.indexOf('/book/')===0||p==='/wedding-status'||p.indexOf('/wedding-status/')===0||p==='/seat'||p.indexOf('/seat/')===0||p.indexOf('/api/seat/')===0)return;try{ok=window.sessionStorage.getItem('${ENTRY_FLAG_KEY}')==='1'}catch(e){}if(!ok)document.documentElement.setAttribute('data-gate','locked')})()`
+  return `(function(){var p=location.pathname,h=String(location.hostname||'').toLowerCase(),ok=false;if(${hosts}.indexOf(h)>=0)return;if(p==='/login'||p.indexOf('/login/')===0||p==='/book'||p.indexOf('/book/')===0||p==='/wedding-status'||p.indexOf('/wedding-status/')===0||p==='/seat'||p.indexOf('/seat/')===0||p.indexOf('/api/seat/')===0||p==='/day'||p.indexOf('/day/')===0||p==='/api/day'||p.indexOf('/api/day/')===0||p.indexOf('/api/mcp/')===0)return;try{ok=window.sessionStorage.getItem('${ENTRY_FLAG_KEY}')==='1'}catch(e){}if(!ok)document.documentElement.setAttribute('data-gate','locked')})()`
 }
 
 // เบราว์เซอร์ปิด JavaScript = สคริปต์ประตูเข้าระบบไม่ทำงาน (ไม่ล็อกหน้าจอ ไม่พาไปหน้าเข้าสู่ระบบ)
@@ -42,6 +44,9 @@ export const NOSCRIPT_LOCK_HTML =
  *   ('/wedding', '/wedding/...', '/wedding-statusx' ไม่ใช่สาธารณะ — หลังร้านต้องเข้าสู่ระบบเสมอ)
  * + หน้าแขกหาโต๊ะ (ร้านผังงานแต่ง): '/seat', '/seat/...' และ API '/api/seat/...'
  *   ('/seating', '/seating/...', '/seats', '/seatx', '/api/seat' ไม่ใช่สาธารณะ)
+ * + ตารางงานของเครื่องที่จำไว้ (ร้านตารางงานของฉัน): '/day', '/day/...' และ API '/api/day', '/api/day/...', '/api/mcp/...'
+ *   "สาธารณะ" ในที่นี้ = ไม่ต้องเข้าสู่ระบบ แต่ทุกทางตรวจโทเคนเอง (คุกกี้ nc_day / โทเคนในลิงก์เชื่อม) — ไม่มีโทเคน = ไม่เห็นอะไร
+ *   ('/agenda', '/agenda/...', '/days', '/daily', '/dayx', '/api/days', '/api/mcp' ไม่ใช่สาธารณะ)
  * ใช้ได้ทั้ง middleware (edge), server และ client (ไม่มีโค้ดเบราว์เซอร์)
  */
 export function isPublicPath(pathname: string | null | undefined): boolean {
@@ -49,8 +54,35 @@ export function isPublicPath(pathname: string | null | undefined): boolean {
   return (
     pathname === '/book' || pathname.startsWith('/book/') || pathname.startsWith('/api/book/') ||
     pathname === '/wedding-status' || pathname.startsWith('/wedding-status/') ||
-    pathname === '/seat' || pathname.startsWith('/seat/') || pathname.startsWith('/api/seat/')
+    pathname === '/seat' || pathname.startsWith('/seat/') || pathname.startsWith('/api/seat/') ||
+    isDayPath(pathname) || pathname === '/api/day' || pathname.startsWith('/api/day/') || pathname.startsWith('/api/mcp/')
   )
+}
+
+// ----- "จำเครื่องนี้" ของตารางงาน (23/12/2569) -----
+// บอสสั่ง: กด widget บนไอโฟนแล้วเด้งเข้าตารางงานได้ทันที — แต่กติกา "เปิดหน้าต่างใหม่ต้องเข้าสู่ระบบทุกครั้ง" ของทุกร้านยังอยู่ครบ
+// → เครื่องที่เจ้าของกด "จำเครื่องนี้" ได้คุกกี้โทเคนของตัวเอง เปิดได้เฉพาะ /day (ไม่ใช่ session ไม่ปลดประตูของหน้าอื่น)
+
+/** ชื่อคุกกี้โทเคนของเครื่องที่จำไว้ (ค่า = d_ + 64 ตัว — DEVICE_TOKEN_RE ใน lib/agenda.ts) */
+export const DAY_COOKIE = 'nc_day'
+
+/** อายุคุกกี้ 400 วัน (เพดานของเบราว์เซอร์) — middleware ต่ออายุทุกครั้งที่เปิด /day */
+export const DAY_COOKIE_MAX_AGE = 400 * 24 * 60 * 60
+
+/** ค่าตั้งของคุกกี้ nc_day — JavaScript อ่านไม่ได้ · ส่งเฉพาะ https (เครื่องพัฒนาเป็น http จึงปิด) · เว็บอื่นยิงมาไม่แนบ */
+export function dayCookieOptions(maxAge: number = DAY_COOKIE_MAX_AGE) {
+  return {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === 'production',
+    sameSite: 'lax' as const,
+    path: '/',
+    maxAge,
+  }
+}
+
+/** หน้าตารางงานของเครื่องที่จำไว้: '/day' หรือ '/day/...' (ทั้งท่อน — '/days', '/daily' ไม่ใช่) */
+export function isDayPath(pathname: string): boolean {
+  return pathname === '/day' || pathname.startsWith('/day/')
 }
 
 /** หน้า 404 รากแสดงให้ใคร (notFoundAudience) */

@@ -2,6 +2,7 @@
 import { useEffect } from 'react'
 import { signOutAction } from '@/lib/auth/sign-out-action'
 import { hasEnteredThisWindow, lockEntryGate, unlockEntryGate } from '@/lib/auth/entry-gate'
+import { safeAgendaNext } from '@/lib/agenda'
 
 // ประตูเข้าระบบของหน้าในระบบ (วางใน app/(dashboard)/layout.tsx — อยู่ใน layout จึงไม่ mount ใหม่ตอนเปลี่ยนหน้าในแอป)
 // - หน้าต่างนี้เข้าสู่ระบบเองแล้ว (มีธงใน sessionStorage) → เปิดหน้าจอ ใช้งานต่อได้ (รวมถึงกด F5)
@@ -19,7 +20,9 @@ function leaveToLogin() {
     if (left) return
     left = true
     // replace = ไม่ทิ้งหน้านี้ไว้ในประวัติให้กด Back กลับมา
-    window.location.replace('/login')
+    // หน้าตารางงาน (เช่นกด "เปิดระบบเต็ม" จาก widget): เข้าสู่ระบบแล้วกลับมาวันเดิม ; หน้าอื่น = /login ตามเดิม
+    const next = safeAgendaNext(window.location.pathname + window.location.search)
+    window.location.replace(next ? `/login?next=${encodeURIComponent(next)}` : '/login')
   }
   const timer = window.setTimeout(go, SIGN_OUT_WAIT_MS)
   signOutAction()

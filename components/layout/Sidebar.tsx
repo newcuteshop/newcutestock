@@ -27,6 +27,7 @@ import {
   Search,
   Settings,
   Shirt,
+  Smartphone,
   Store,
   UserRound,
   Users,
@@ -40,11 +41,13 @@ import { clearEnteredThisWindow } from '@/lib/auth/entry-gate'
 import { DEFAULT_RENTAL_SHOP_NAME } from '@/lib/rental'
 import { DEFAULT_WEDDING_SHOP_NAME } from '@/lib/wedding'
 import { DEFAULT_SEATING_SHOP_NAME } from '@/lib/seating'
+import { AGENDA_SHOP_KIND, AGENDA_SHOP_NAME } from '@/lib/agenda'
 import BrandMark from '@/components/theme/BrandMark'
 import RentalMark from '@/components/theme/RentalMark'
 import WeddingMark from '@/components/theme/WeddingMark'
 import WeddingLogo from '@/components/theme/WeddingLogo'
 import SeatingMark from '@/components/seating/SeatingMark'
+import AgendaMark from '@/components/agenda/AgendaMark'
 import { ICON, ICON_SM } from '@/components/theme/icons'
 import { isNavMini, setNavMini } from '@/lib/navMini'
 import './nav.css'
@@ -52,8 +55,8 @@ import './nav.css'
 const useIsoLayoutEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect
 
 // ร้านที่เมนูชุดนี้เป็นของ — NEWCUTE (ขายเสื้อผ้า), ร้านเช่าชุด (/rental/*), ร้าน b.oncloud คอนเทนต์งานแต่ง (/wedding/*)
-// หรือร้านผังงานแต่ง (/seating/*)
-export type ShopKey = 'newcute' | 'rental' | 'wedding' | 'seating'
+// ร้านผังงานแต่ง (/seating/*) หรือตารางงานประจำตัว (/agenda/*)
+export type ShopKey = 'newcute' | 'rental' | 'wedding' | 'seating' | 'agenda'
 
 // ตัวเลขแจ้งเตือนบนเมนู — ไม่มี/0 = ไม่แสดง
 // ร้านเช่า: จาก rental_badges() ที่ layout ร้านเช่าโหลด
@@ -133,6 +136,28 @@ export const SEATING_NAV_ITEMS: NavItem[] = [
   { href: '/seating/settings',   label: 'ตั้งค่าร้าน',  icon: Settings,      perm: 'seating_manage', group: 'settings' },
 ]
 
+// เมนูตารางงานประจำตัว — layout /agenda (app/(agenda)/agenda/layout.tsx) กันคนไม่มีสิทธิ์ออกไปแล้ว → perm null
+export const AGENDA_NAV_ITEMS: NavItem[] = [
+  { href: '/agenda',         label: 'ตารางงาน',            icon: CalendarDays, perm: null },
+  { href: '/agenda/connect', label: 'เชื่อม widget ไอโฟน', icon: Smartphone,   perm: null },
+]
+
+// เมนูของแต่ละร้าน / หน้าแรกของแต่ละร้าน — ที่เดียว (เพิ่มร้านใหม่แล้วลืมใส่ = TypeScript เตือน)
+const SHOP_NAV: Readonly<Record<ShopKey, NavItem[]>> = {
+  newcute: NAV_ITEMS,
+  rental: RENTAL_NAV_ITEMS,
+  wedding: WEDDING_NAV_ITEMS,
+  seating: SEATING_NAV_ITEMS,
+  agenda: AGENDA_NAV_ITEMS,
+}
+const SHOP_HOME: Readonly<Record<ShopKey, string>> = {
+  newcute: '/dashboard',
+  rental: '/rental',
+  wedding: '/wedding',
+  seating: '/seating',
+  agenda: '/agenda',
+}
+
 // props ที่ layout ส่งให้ทั้งเมนูเดสก์ท็อป (Sidebar) และมือถือ (MobileNav)
 export type NavProps = {
   email: string // อีเมลใน Auth — แสดงผลผ่าน displayLogin() (max@newcute.com → max)
@@ -149,13 +174,12 @@ export type NavProps = {
 
 // role ไม่ส่งมา = ถือเป็นพนักงาน (ซ่อนเมนูแอดมิน — fail closed) ; shop ไม่ส่งมา = เมนู NEWCUTE
 export function visibleNavItems(permissions: Permissions, role: NavProps['role'] = 'staff', shop: ShopKey = 'newcute'): NavItem[] {
-  const list = shop === 'rental' ? RENTAL_NAV_ITEMS : shop === 'wedding' ? WEDDING_NAV_ITEMS : shop === 'seating' ? SEATING_NAV_ITEMS : NAV_ITEMS
-  return list.filter(item => (!item.adminOnly || role === 'admin') && (!item.perm || permissions[item.perm]))
+  return SHOP_NAV[shop].filter(item => (!item.adminOnly || role === 'admin') && (!item.perm || permissions[item.perm]))
 }
 
 // หน้าแรกของแต่ละร้าน (ลิงก์โลโก้บนแถบมือถือ)
 export function shopHomeHref(shop: ShopKey = 'newcute'): string {
-  return shop === 'rental' ? '/rental' : shop === 'wedding' ? '/wedding' : shop === 'seating' ? '/seating' : '/dashboard'
+  return SHOP_HOME[shop]
 }
 
 // ตัวเลขแจ้งเตือนที่ใช้ได้ (จำนวนเต็มบวก) — อื่นๆ = ไม่แสดง
@@ -379,6 +403,18 @@ export function ShopBrand({
   drawer?: boolean
 }) {
   const title = compact ? 'text-base' : 'text-lg'
+  if (shop === 'agenda') {
+    // ตารางงานประจำตัว: ชื่อคงที่ (ไม่มีหน้าตั้งค่าร้าน/โลโก้) — "ตารางงานของฉัน" ยาวพอดีบรรทัดเดียวที่ text-lg
+    return (
+      <>
+        <AgendaMark size={compact ? 'sm' : 'md'} />
+        <span className="brand-text block min-w-0">
+          <span className={`block truncate ${title} font-extrabold leading-tight text-side-ink`}>{AGENDA_SHOP_NAME}</span>
+          <span className="block truncate text-xs text-side-muted">{AGENDA_SHOP_KIND}</span>
+        </span>
+      </>
+    )
+  }
   if (shop === 'seating') {
     // ร้านผังงานแต่ง: เมนูข้าง/ลิ้นชักใช้สีชุดเมนูของร้าน (text-side-*) · แถบบนมือถือ (compact) พื้นขาว → ใช้หมึกปกติ
     // โลโก้ที่อัปโหลด: วางบนแผ่น brand-50 มุมมน (โลโก้พื้นโปร่งใสมองเห็นชัดบนแผ่นแก้ว) ; ไม่มี/โหลดไม่ได้ = SeatingMark
