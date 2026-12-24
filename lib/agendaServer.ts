@@ -10,7 +10,7 @@ import { addDaysToKey, bangkokTodayKey, daysBetweenKeys, isDayKey } from '@/lib/
 import { monthGridRange, monthOfDay } from '@/components/rental/calendar/dates'
 import {
   AGENDA_COLORS, AGENDA_DAYS_MAX, AGENDA_NOTE_MAX, AGENDA_PLACE_MAX, AGENDA_RANGE_MAX, AGENDA_TITLE_MAX,
-  DEVICE_TOKEN_RE, WIDGET_TOKEN_RE, compareJobs, isAgendaDay, isAgendaTime,
+  DAY_TOKEN_RE, WIDGET_TOKEN_RE, compareJobs, isAgendaDay, isAgendaTime,
   type AgendaDraft, type AgendaJob, type AgendaLink, type AgendaOp, type AgendaResult, type AgendaWas,
 } from '@/lib/agenda'
 import { AGENDA_GENERIC_MSG, AGENDA_SIGNIN_MSG, agendaCall, agendaFail, agendaResult } from '@/lib/agendaClient'
@@ -300,7 +300,7 @@ export async function handleDayRequest(req: Request, db: AgendaDb, limited: Limi
   if (!isSameOrigin(req)) return fail(403, 'คำขอนี้ไม่ได้มาจากหน้าตารางงาน')
   if (!(req.headers.get('content-type') ?? '').toLowerCase().startsWith('application/json')) return fail(415, MSG_BAD)
   const token = readCookie(req, DAY_COOKIE)
-  if (!DEVICE_TOKEN_RE.test(token)) return json(401, { ok: false, message: AGENDA_SIGNIN_MSG, signin: true } satisfies AgendaResult)
+  if (!DAY_TOKEN_RE.test(token)) return json(401, { ok: false, message: AGENDA_SIGNIN_MSG, signin: true } satisfies AgendaResult)
   const raw = await readText(req, DAY_BODY_MAX)
   if (raw === null) return fail(413, 'ข้อมูลที่ส่งมายาวเกินไป')
   let body: unknown
@@ -310,11 +310,30 @@ export async function handleDayRequest(req: Request, db: AgendaDb, limited: Limi
   if (await limited(req)) return fail(429, MSG_RATE)
   const { result, status } = await askDb(db, op.value, token)
   // โทเคนถูกยกเลิกแล้วแน่นอน (28000) → ลบคุกกี้ทิ้งเลย ครั้งหน้า /day พาไปหน้าเข้าสู่ระบบโดยไม่ต้องถามฐานข้อมูล
-  if (!result.ok && result.signin) {
-    const o = dayCookieOptions(0)
-    return json(401, result, { 'Set-Cookie': `${DAY_COOKIE}=; Path=${o.path}; Max-Age=0; HttpOnly; SameSite=Lax${o.secure ? '; Secure' : ''}` })
-  }
+  if (!result.ok && result.signin) return json(401, result, { 'Set-Cookie': dayCookie('', 0) })
   return json(status, result)
+}
+
+function dayCookie(value: string, maxAge?: number): string {
+  const o = dayCookieOptions(maxAge)
+  return `${DAY_COOKIE}=${value}; Path=${o.path}; Max-Age=${o.maxAge}; HttpOnly; SameSite=Lax${o.secure ? '; Secure' : ''}`
+}
+
+/**
+ * POST /api/day/open { key: 'w_…' } — แตะ widget แล้วเข้าตารางงานเลย: แลกกุญแจของ widget เป็นคุกกี้ของเครื่องนี้ (components/agenda/DayDoor.tsx)
+ * ไม่ได้เปิดสิทธิ์เพิ่ม: กุญแจนี้อ่าน/แก้ตารางงานของเจ้าของได้อยู่แล้ว และคุกกี้เปิดได้แค่ /day ; ยกเลิก widget ที่ /agenda/connect = เข้าไม่ได้ทันที
+ */
+export async function handleDayOpen(req: Request, db: AgendaDb, limited: Limiter): Promise<Response> {
+  const fail = (status: number, message: string) => json(status, { ok: false, message } satisfies AgendaResult)
+  if (!isSameOrigin(req)) return fail(403, 'คำขอนี้ไม่ได้มาจากหน้าตารางงาน')
+  if (!(req.headers.get('content-type') ?? '').toLowerCase().startsWith('application/json')) return fail(415, MSG_BAD)
+  let body: unknown
+  try { body = JSON.parse((await readText(req, 1024)) ?? '') } catch { return fail(400, MSG_BAD) }
+  const key = body && typeof body === 'object' ? (body as { key?: unknown }).key : null
+  if (typeof key !== 'string' || !WIDGET_TOKEN_RE.test(key)) return fail(400, MSG_BAD)
+  if (await limited(req)) return fail(429, MSG_RATE)
+  const { result, status } = await askDb(db, { op: 'list', from: bangkokTodayKey(), to: bangkokTodayKey() }, key)
+  return result.ok ? json(200, { ok: true }, { 'Set-Cookie': dayCookie(key) }) : json(status, result)
 }
 
 // ---------------------------------------------------------------------------

@@ -2,7 +2,7 @@ import { createServerClient, type CookieOptions } from '@supabase/ssr'
 import { NextResponse, type NextRequest } from 'next/server'
 import { sessionCookieOptions } from '@/lib/supabase/cookies'
 import { DAY_COOKIE, dayCookieOptions, isDayPath, isPublicPath } from '@/lib/auth/entry-gate'
-import { DEVICE_TOKEN_RE, safeAgendaNext } from '@/lib/agenda'
+import { DAY_TOKEN_RE, safeAgendaNext } from '@/lib/agenda'
 import { seatEventForHost, seatHostRewrite } from '@/lib/seating'
 
 type PendingCookie = { name: string; value: string; options: CookieOptions }
@@ -41,7 +41,7 @@ export async function middleware(request: NextRequest) {
   if (isDayPath(path)) {
     const res = NextResponse.next()
     const token = request.cookies.get(DAY_COOKIE)?.value
-    if (token && DEVICE_TOKEN_RE.test(token)) res.cookies.set({ name: DAY_COOKIE, value: token, ...dayCookieOptions() })
+    if (token && DAY_TOKEN_RE.test(token)) res.cookies.set({ name: DAY_COOKIE, value: token, ...dayCookieOptions() })
     return res
   }
 

@@ -5,6 +5,7 @@ import path from 'node:path'
 import { registerHooks } from 'node:module'
 import { pathToFileURL } from 'node:url'
 import { installTsxHooks } from './lib/tsx-hooks.mjs'
+import { installHookHarness, mountHook, withDom } from './lib/hook-harness.mjs'
 
 const DEV = 'd_' + 'a1'.repeat(32)
 const DEV2 = 'd_' + 'b2'.repeat(32)
@@ -40,19 +41,24 @@ const free = async () => false
 const fake = (globalThis.__agendaEntryFake = {})
 const STUBS = {
   'next/headers': 'const f=globalThis.__agendaEntryFake;export const cookies=()=>f.cookies;export const headers=()=>f.headers',
-  'next/navigation': 'export function redirect(u){const e=new Error("REDIRECT");e.url=u;throw e}',
   '@/components/agenda/AgendaApp': 'export default function AgendaApp(){return null}',
+  '@/components/agenda/DayDoor': 'export default function DayDoor(){return null}',
   '@/lib/supabase/server': 'export const createClient=()=>globalThis.__agendaEntryFake.supabase',
   '@/lib/auth/permissions': 'export const getSession=async()=>globalThis.__agendaEntryFake.session;export const isAgendaStaff=s=>!!s&&s.can===true',
 }
 
 export default async function (t) {
   installTsxHooks()
+  installHookHarness()
   registerHooks({
     resolve(specifier, context, next) {
       const from = context.parentURL ?? ''
       if (specifier in STUBS && (from.endsWith('/app/day/page.tsx') || from.endsWith('/connect/actions.ts'))) {
         return { url: 'data:text/javascript,' + encodeURIComponent(STUBS[specifier]), format: 'module', shortCircuit: true }
+      }
+      if (specifier.endsWith('.css') && from.includes('/DayDoor.tsx')) return { url: 'data:text/javascript,', format: 'module', shortCircuit: true }
+      if (specifier === '@/lib/agendaClient' && from.endsWith('/DayDoor.tsx?harness')) {
+        return { url: 'data:text/javascript,' + encodeURIComponent('export const openDay=k=>globalThis.__agendaEntryFake.open(k)'), format: 'module', shortCircuit: true }
       }
       if (specifier === 'next/server') return next(pathToFileURL(path.join(t.repo, 'node_modules/next/server.js')).href, context)
       return next(specifier, context)
@@ -94,7 +100,9 @@ export default async function (t) {
       t.ok(set.startsWith(`nc_day=${DEV};`), 'ต่ออายุคุกกี้เดิม')
       for (const part of ['Path=/', 'Max-Age=34560000', 'HttpOnly', 'SameSite=lax']) t.ok(set.toLowerCase().includes(part.toLowerCase()), `คุกกี้มี ${part}`)
 
-      for (const [cookie, why] of [[null, 'ไม่มีคุกกี้'], ['nc_day=junk', 'คุกกี้ผิดรูปแบบ'], [`nc_day=${WID}`, 'โทเคนของลิงก์เชื่อม']]) {
+      r = await go('/day', `nc_day=${WID}`)
+      t.ok((r.headers.get('set-cookie') ?? '').startsWith(`nc_day=${WID};`), 'เครื่องที่เข้าจาก widget: ต่ออายุเหมือนกัน')
+      for (const [cookie, why] of [[null, 'ไม่มีคุกกี้'], ['nc_day=junk', 'คุกกี้ผิดรูปแบบ'], [`nc_day=x${WID}`, 'ค่าเกือบถูก']]) {
         r = await go('/day', cookie)
         t.eq([r.headers.get('location'), r.headers.get('set-cookie')], [null, null], `/day ${why} = ปล่อยผ่าน ไม่ตั้งคุกกี้ (หน้าตัดสินเอง)`)
       }
@@ -106,7 +114,7 @@ export default async function (t) {
 
       // มีคุกกี้เครื่องที่จำไว้ก็เข้าหน้าอื่นไม่ได้
       for (const p of ['/agenda', '/agenda/connect', '/agenda?d=2026-12-23&remember=1', '/dashboard', '/select', '/days', '/daily', '/seating']) {
-        r = await go(p, `nc_day=${DEV}`)
+        for (const c of [WID, DEV]) r = await go(p, `nc_day=${c}`)
         // หน้าตารางงาน (/agenda) เข้าสู่ระบบแล้วกลับมาที่เดิม ; หน้าอื่นไม่ส่ง next
         const back = /^\/agenda(\/connect)?(\?|$)/.test(p) ? `?next=${encodeURIComponent(p)}` : ''
         t.eq(r.headers.get('location'), `${ORIGIN}/login${back}`, `${p} ยังต้องเข้าสู่ระบบ`)
@@ -139,7 +147,7 @@ export default async function (t) {
   })
 
   // -------------------------------------------------------------------------
-  t.test('หน้า /day: คุกกี้ไม่มี/ถูกยกเลิก → login · ฐานข้อมูลล่ม/ยังไม่รัน SQL ≠ โทเคนผิด', async () => {
+  t.test('หน้า /day: คุกกี้ไม่มี/ถูกยกเลิก → ประตู (DayDoor) · ฐานข้อมูลล่ม/ยังไม่รัน SQL ≠ โทเคนผิด', async () => {
     const { default: DayPage } = await t.load('app/day/page.tsx')
     const open = async (cookie, search, reply) => {
       const sent = []
@@ -148,16 +156,15 @@ export default async function (t) {
         sent.push([String(url), JSON.parse(init.body), init.headers instanceof Headers ? init.headers.get('authorization') : init.headers?.Authorization, init.cache])
         return reply()
       }, async () => {
-        try { return { props: (await DayPage({ searchParams: search })).props, sent } } catch (e) {
-          if (e.message !== 'REDIRECT') throw e
-          return { to: e.url, sent }
-        }
+        const el = await DayPage({ searchParams: search })
+        return el.type.name === 'DayDoor' ? { door: el.props, to: el.props.loginUrl, sent } : { props: el.props, sent }
       })
     }
     const pg = (status, body) => () => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
 
     let r = await open(null, { d: '2026-12-31', add: '1' }, pg(200, []))
-    t.eq([r.to, r.sent.length], ['/login?next=%2Fagenda%3Fd%3D2026-12-31%26remember%3D1%26add%3D1', 0], 'ไม่มีคุกกี้ → login โดยไม่ถามฐานข้อมูล')
+    t.eq([r.to, r.sent.length], ['/login?next=%2Fagenda%3Fd%3D2026-12-31%26remember%3D1%26add%3D1', 0], 'ไม่มีคุกกี้ → ประตู โดยไม่ถามฐานข้อมูล')
+    t.eq([r.door.day, r.door.add], ['2026-12-31', true], 'ประตูรู้วันและเพิ่มงาน')
     r = await open('junk', { d: 'x' }, pg(200, []))
     t.ok(/^\/login\?next=%2Fagenda%3Fd%3D\d{4}-\d{2}-\d{2}%26remember%3D1$/.test(r.to), 'คุกกี้มั่ว + วันมั่ว → login วันนี้')
     r = await open(DEV, { d: '2026-12-23' }, pg(403, BAD_TOKEN))
@@ -171,6 +178,11 @@ export default async function (t) {
     t.eq(r.sent[0][1], { p_from: '2026-11-29', p_to: '2027-01-02', p_token: DEV }, 'ส่งโทเคนของเครื่อง')
     t.eq([r.sent[0][2], r.sent[0][3]], ['Bearer fake-service', 'no-store'], 'เรียกด้วย service role และไม่แคช')
     t.ok(!JSON.stringify(r.props).includes(DEV), 'โทเคนไม่หลุดไปหน้าเว็บ')
+
+    r = await open(WID, { d: '2026-12-23' }, pg(200, [job()]))
+    t.eq([r.to, r.props.mode, r.sent[0][1].p_token], [undefined, 'device', WID], 'เครื่องที่เข้าจาก widget: เห็นตารางงานเลย')
+    r = await open(WID, { d: '2026-12-23' }, pg(403, BAD_TOKEN))
+    t.ok(r.door && !r.props, 'widget ถูกยกเลิก → ประตู ไม่เห็นงาน')
 
     r = await open(DEV, {}, pg(404, MISSING))
     t.eq([r.to, r.props?.initial.missing], [undefined, true], 'ยังไม่รัน SQL → ให้หน้าบอกไฟล์ที่ต้องรัน')
@@ -256,7 +268,9 @@ export default async function (t) {
       t.eq(r.status, want, `${why} = ${want}`)
       if (want !== 200) t.eq(r.calls.length, 0, `${why} ไม่แตะฐานข้อมูล`)
     }
-    for (const cookie of [null, 'nc_day=x', `nc_day=${WID}`, `xnc_day=${DEV}`]) {
+    r = await call(list, { cookie: `nc_day=${WID}`, replies: { agd_list: [job()] } })
+    t.eq([r.status, r.calls[0][1].p_token], [200, WID], 'เครื่องที่เข้าจาก widget ใช้หน้านี้ได้เหมือนกัน')
+    for (const cookie of [null, 'nc_day=x', `nc_day=${WID}0`, `xnc_day=${DEV}`]) {
       r = await call(list, { cookie })
       t.eq([r.status, r.body.signin, r.calls.length], [401, true, 0], 'ไม่มีคุกกี้ของเครื่อง = 401')
     }
@@ -280,6 +294,105 @@ export default async function (t) {
     }
     r = await call(list, { replies: { agd_list: 'แปลก' } })
     t.eq([r.status, r.body.ok], [502, false], 'ฐานข้อมูลตอบรูปแบบแปลก = ไม่บอกว่าสำเร็จ')
+  })
+
+  // -------------------------------------------------------------------------
+  t.test('POST /api/day/open: แลกกุญแจของ widget เป็นคุกกี้ — เฉพาะหน้าเราเอง · ใช้ได้เฉพาะกุญแจที่ฐานข้อมูลรับ', async () => {
+    const call = async (body, { headers = {}, replies = {}, limited = free } = {}) => {
+      const f = fakeDb(replies)
+      const h = { 'content-type': 'application/json', host: 'newcutestock.vercel.app', 'sec-fetch-site': 'same-origin', ...headers }
+      for (const k of Object.keys(h)) if (h[k] === null) delete h[k]
+      const res = await S.handleDayOpen(new Request(`${ORIGIN}/api/day/open`, { method: 'POST', headers: h, body: typeof body === 'string' ? body : JSON.stringify(body) }), f.db, limited)
+      const text = await res.text()
+      t.ok(!text.includes(WID), 'คำตอบไม่มีกุญแจ')
+      t.eq(res.headers.get('cache-control'), 'no-store', 'ไม่แคช')
+      return { status: res.status, body: JSON.parse(text), set: res.headers.get('set-cookie'), calls: f.calls }
+    }
+    let r = await call({ key: WID }, { replies: { agd_list: [job()] } })
+    t.eq([r.status, r.body], [200, { ok: true }], 'ใช้ได้ — ไม่ส่งงานกลับมา')
+    t.eq(r.calls.map(c => [c[0], c[1].p_token]), [['agd_list', WID]], 'ให้ฐานข้อมูลตัดสินกุญแจ')
+    t.eq(r.set, `nc_day=${WID}; Path=/; Max-Age=34560000; HttpOnly; SameSite=Lax`, 'คุกกี้เหมือนเครื่องที่จำไว้')
+    const env = process.env.NODE_ENV
+    process.env.NODE_ENV = 'production'
+    try { t.ok((await call({ key: WID })).set.endsWith('; Secure'), 'ของจริงส่งเฉพาะ https') } finally { if (env === undefined) delete process.env.NODE_ENV; else process.env.NODE_ENV = env }
+
+    for (const [headers, want, why] of [
+      [{ 'sec-fetch-site': 'cross-site' }, 403, 'เว็บอื่น'], [{ 'sec-fetch-site': 'none' }, 403, 'พิมพ์ที่อยู่เอง'], [{ 'sec-fetch-site': null }, 403, 'ไม่มีหัวบอกที่มา'],
+      [{ 'sec-fetch-site': null, origin: 'null' }, 403, 'Origin null'], [{ 'sec-fetch-site': null, origin: ORIGIN }, 200, 'iOS เก่า Origin ตรง'], [{ 'content-type': 'text/plain' }, 415, 'ไม่ใช่ JSON'],
+    ]) {
+      r = await call({ key: WID }, { headers })
+      t.eq([r.status, r.set !== null], [want, want === 200], `${why} = ${want}`)
+      if (want !== 200) t.eq(r.calls.length, 0, `${why} ไม่แตะฐานข้อมูล`)
+    }
+    for (const bad of [{}, null, [], { key: 5 }, { key: '' }, { key: DEV }, { key: WID + '0' }, { key: `${WID}\n` }, '{bad', '', { key: WID, x: 'ก'.repeat(1000) }]) {
+      r = await call(bad)
+      t.eq([r.status, r.set, r.calls.length], [400, null, 0], `ไม่รับ ${JSON.stringify(bad).slice(0, 30)}`)
+    }
+    r = await call({ key: WID }, { limited: async () => true })
+    t.eq([r.status, r.set, r.calls.length], [429, null, 0], 'ถี่เกิน = 429')
+    for (const [error, status, signin, why] of [[BAD_TOKEN, 401, true, 'ถูกยกเลิก'], [NO_PERM, 403, undefined, 'หมดสิทธิ์'], [DOWN, 503, undefined, 'เน็ตหลุด'], [MISSING, 503, undefined, 'ยังไม่รัน SQL']]) {
+      r = await call({ key: WID }, { replies: { agd_list: { error } } })
+      t.eq([r.status, r.body.signin, r.set], [status, signin, null], `${why} = ${status} ไม่ได้คุกกี้`)
+      t.ok(/[฀-๿]/.test(r.body.message), `${why} ข้อความไทย`)
+    }
+    t.ok(t.readText('app/api/day/open/route.ts').includes('handleDayOpen(req, agendaDb, dayLimiter)'), 'route ใช้ตัวนี้')
+    t.eq([EG.isPublicPath('/api/day/open'), EG.isPublicPath('/api/days/open')], [true, false], 'ไม่ต้องเข้าสู่ระบบ เฉพาะเส้นทางนี้')
+  })
+
+  t.test('กุญแจหลัง # (dayKeyOf) · openDay', async () => {
+    t.eq(['#k=' + WID, 'k=' + WID, '#x=1&k=' + WID].map(A.dayKeyOf), [WID, WID, WID], 'อ่านได้')
+    t.eq(['', '#', '#k=', '#' + WID, '#k=' + DEV, '#k=' + WID + '0', '#K=' + WID].map(A.dayKeyOf), Array(7).fill(''), 'ไม่ใช่กุญแจของ widget')
+    const run = reply => {
+      const sent = []
+      return withFetch(async (url, init) => { sent.push([String(url), init]); return reply() }, async () => ({ r: await C.openDay(WID), sent }))
+    }
+    const json = (status, body) => new Response(typeof body === 'string' ? body : JSON.stringify(body), { status })
+    let x = await run(() => json(200, { ok: true }))
+    t.eq([x.r.ok, x.sent[0][0], x.sent[0][1].method, x.sent[0][1].referrerPolicy, JSON.parse(x.sent[0][1].body)], [true, '/api/day/open', 'POST', 'same-origin', { key: WID }], 'ส่งกุญแจในตัวคำขอ ไม่ใช่ในที่อยู่')
+    x = await run(() => json(401, { ok: false, message: BAD_TOKEN.message, signin: true }))
+    t.eq(x.r.signin, true, 'ถูกยกเลิก = signin')
+    for (const reply of [() => json(500, '<html>'), () => json(200, 'ok'), () => json(200, {}), () => json(503, { ok: false, message: 'ระบบไม่พร้อม' }), () => { throw new TypeError('Failed to fetch') }]) {
+      x = await run(reply)
+      t.ok(x.r.ok === false && !x.r.signin && /[฀-๿]/.test(x.r.message), `ผิดปกติ → ${x.r.message}`)
+    }
+  })
+
+  t.test('ประตูของ /day (DayDoor): มีกุญแจ = เข้าตารางงานเลย · ไม่มี/ถูกยกเลิก = หน้าเข้าสู่ระบบ · เน็ตหลุด = ลองใหม่ได้', async () => {
+    const Door = (await import(pathToFileURL(path.join(t.repo, 'components/agenda/DayDoor.tsx')).href + '?harness')).default
+    const props = { day: '2026-12-23', add: true, loginUrl: '/login?next=x' }
+    const words = el => (Array.isArray(el) ? el.map(words).join('') : el && typeof el === 'object' ? words(el.props?.children) : typeof el === 'string' ? el : '')
+    const find = (el, hit) => (Array.isArray(el) ? el.reduce((a, c) => a ?? find(c, hit), undefined) : el && typeof el === 'object' ? (hit(el) ? el : find(el.props?.children, hit)) : undefined)
+    const wait = async api => { for (let i = 0; i < 6; i++) { await Promise.resolve(); api.flush() } }
+    const enter = (hash, replies, then) => withDom(async () => {
+      const log = []
+      window.location = { hash, pathname: '/day', search: '?d=2026-12-23&add=1', replace: u => log.push(['ไป', u]) }
+      window.history = { replaceState: (_s, _t, u) => { log.push(['ที่อยู่', u]); window.location.hash = '' } }
+      fake.open = async k => { log.push(['แลก', k]); return replies.shift() }
+      const api = mountHook(Door, props)
+      t.ok(words(api.result).includes('กำลังเปิดตารางงาน'), 'ระหว่างรอ')
+      await wait(api)
+      if (then) await then(api, log)
+      api.unmount()
+      return { log, text: words(api.result) }
+    })
+    const HERE = '/day?d=2026-12-23&add=1'
+    let r = await enter('#k=' + WID, [{ ok: true }])
+    t.eq(r.log, [['ที่อยู่', HERE], ['แลก', WID], ['ไป', HERE]], 'เอากุญแจออกจากที่อยู่ก่อน แล้วค่อยแลก แล้วเปิดวันเดิม')
+    r = await enter('', [])
+    t.eq(r.log, [['ไป', '/login?next=x']], 'ไม่ได้มาจาก widget → หน้าเข้าสู่ระบบ ไม่ถามเซิร์ฟเวอร์')
+    r = await enter('#k=junk', [])
+    t.eq(r.log, [['ที่อยู่', HERE], ['ไป', '/login?next=x']], 'กุญแจมั่ว → หน้าเข้าสู่ระบบ')
+    r = await enter('#k=' + WID, [{ ok: false, message: 'x', signin: true }])
+    t.eq(r.log.at(-1), ['ไป', '/login?next=x'], 'กุญแจถูกยกเลิก → หน้าเข้าสู่ระบบ')
+    r = await enter('#k=' + WID, [{ ok: false, message: 'เชื่อมต่อไม่ได้' }, { ok: true }], async (api, log) => {
+      t.ok(words(api.result).includes('เชื่อมต่อไม่ได้') && !log.some(l => l[0] === 'ไป'), 'เน็ตหลุด → บอก ไม่พาไปหน้าเข้าสู่ระบบ')
+      t.eq(find(api.result, e => e.type === 'a').props.href, '/login?next=x', 'ยังเลือกเข้าสู่ระบบเองได้')
+      find(api.result, e => e.type === 'button').props.onClick()
+      api.flush()
+      t.ok(words(api.result).includes('กำลังเปิดตารางงาน'), 'กดลองใหม่ = กลับไปรอ')
+      await wait(api)
+    })
+    t.eq(r.log.slice(-2), [['แลก', WID], ['ไป', HERE]], 'ลองใหม่ด้วยกุญแจเดิมได้ แม้ที่อยู่ไม่มีแล้ว')
   })
 
   // -------------------------------------------------------------------------

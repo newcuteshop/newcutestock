@@ -127,6 +127,7 @@ export default function AgendaApp({ mode, today: today0, initialDay, initialAdd,
       const url = new URL(window.location.href)
       url.searchParams.delete('add')
       url.searchParams.delete('remember')
+      url.hash = '' // กุญแจที่ widget แนบมา (#k=…) — เครื่องนี้เข้าได้อยู่แล้ว ไม่ให้ค้างในที่อยู่
       if (day === today) url.searchParams.delete('d')
       else url.searchParams.set('d', day)
       if (url.href !== window.location.href) window.history.replaceState((window.history.state as { agdSheet?: number } | null)?.agdSheet ? { agdSheet: 1 } : null, '', url.pathname + url.search) // Next เติมค่าของมันเอง คงไว้แต่ธงของ JobSheet

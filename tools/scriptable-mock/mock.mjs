@@ -162,6 +162,7 @@ async function runScript(phone, code, family) {
     libraryDirectory: dir('libraryDirectory'), documentsDirectory: dir('documentsDirectory'), cacheDirectory: dir('cacheDirectory'), temporaryDirectory: dir('temporaryDirectory'),
     joinPath: method('joinPath', [text, text], (a, b) => `${a}/${b}`),
     fileExists: method('fileExists', [text], p => phone.files.has(p)),
+    listContents: method('listContents', [text], p => [...phone.files.keys()].filter(f => f.startsWith(`${p}/`)).map(f => f.slice(p.length + 1))),
     readString: method('readString', [text], p => { if (!phone.files.has(p)) throw missing(p); return phone.files.get(p) }),
     writeString: method('writeString', [text, str], (p, s) => { if (phone.readOnly) throw new Error('disk full'); phone.files.set(p, s) }),
     remove: method('remove', [text], p => { if (!phone.files.delete(p)) throw missing(p) }),

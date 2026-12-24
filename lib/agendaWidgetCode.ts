@@ -47,7 +47,7 @@ async function makeWidget() {
   }
   // ไม่มีอะไรใช้ได้เลย: บอกว่าต้องทำอะไร (ลองใหม่เองทุก 5 นาที)
   const w = new ListWidget()
-  w.url = BASE + '/day'
+  w.url = BASE + '/day#k=' + KEY
   w.refreshAfterDate = new Date(Date.now() + 5 * 60 * 1000)
   w.addText('ตารางงาน').font = Font.boldSystemFont(15)
   w.addText('ยังโหลดไม่ได้ ตรวจอินเทอร์เน็ต แล้วเปิดแอป Scriptable กด ${SCRIPTABLE_SCRIPT_NAME} 1 ครั้ง').font = Font.systemFont(12)

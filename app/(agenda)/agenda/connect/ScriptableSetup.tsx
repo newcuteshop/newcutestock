@@ -108,7 +108,7 @@ export default function ScriptableSetup({ code, creating, disabled, onCreate, on
         </Step>
 
         <Step n={7} title={<>แตะค้างที่ widget เลือก <b>แก้ไขวิดเจ็ต</b> แล้วเลือกช่อง Script เป็น <b>{SCRIPTABLE_SCRIPT_NAME}</b></>}>
-          <p className={hint}>เสร็จแล้ว แตะ widget เพื่อเปิดตารางงาน</p>
+          <p className={hint}>เสร็จแล้ว แตะ widget เข้าตารางงานได้เลย ไม่ต้องใส่รหัส</p>
         </Step>
       </ol>
 

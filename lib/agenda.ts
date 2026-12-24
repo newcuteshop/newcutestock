@@ -105,6 +105,13 @@ export type AgendaTeam = {
 /** โทเคนของเครื่องที่จำไว้ (d_…) / ลิงก์เชื่อม widget (w_…) */
 export const DEVICE_TOKEN_RE = /^d_[0-9a-f]{64}$/
 export const WIDGET_TOKEN_RE = /^w_[0-9a-f]{64}$/
+/** ค่าของคุกกี้ nc_day ที่เปิด /day ได้: เครื่องที่กดจำไว้ (d_…) หรือเครื่องที่มี widget ของ Scriptable (w_… — เข้าจากการแตะ widget) */
+export const DAY_TOKEN_RE = /^[dw]_[0-9a-f]{64}$/
+/** กุญแจที่ widget แนบมาหลัง # ของ /day (ส่วนนี้เบราว์เซอร์ไม่ส่งให้เซิร์ฟเวอร์ จึงไม่ติด log) ; ไม่มี/ผิดรูปแบบ → '' */
+export function dayKeyOf(hash: string): string {
+  const key = new URLSearchParams(hash.replace(/^#/, '')).get('k') ?? ''
+  return WIDGET_TOKEN_RE.test(key) ? key : ''
+}
 
 const DAY_RE = /^(\d{4})-(\d{2})-(\d{2})$/
 const TIME_RE = /^([01]\d|2[0-3]):([0-5]\d)$/

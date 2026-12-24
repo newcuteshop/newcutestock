@@ -69,6 +69,18 @@
     }
   } catch (e) { /* อ่าน/เขียนไฟล์ในเครื่องไม่ได้ = แค่ไม่มีชุดสำรอง */ }
 
+  // กดรันในแอป = ให้ widget ทุกขนาดมาเอาโค้ดชุดใหม่ในรอบถัดไป ไม่ต้องรอครบ 1 ชม. (ชุดเดิมยังเก็บไว้เป็นตัวสำรอง — ดู lib/agendaWidgetCode.ts)
+  if (config.runsInApp) {
+    try {
+      const dir = fm.libraryDirectory()
+      for (const name of fm.listContents(dir)) {
+        if (!name.startsWith('newcute-agenda-code-')) continue
+        const kept = parse(fm.readString(fm.joinPath(dir, name)))
+        if (kept && kept.code) fm.writeString(fm.joinPath(dir, name), JSON.stringify({ at: 0, code: kept.code }))
+      }
+    } catch (e) { /* แค่ต้องรอครบชั่วโมงเหมือนเดิม */ }
+  }
+
   const jobs = data ? data.jobs : []
   const byDay = new Map()
   for (const j of jobs) byDay.set(j.day, (byDay.get(j.day) || []).concat(j))
@@ -173,7 +185,8 @@
     return a.length > n ? `${a.slice(0, n).join('')}…` : by
   }
 
-  const page = (day, add) => `${BASE}/day?d=${day}${add ? '&add=1' : ''}`
+  // กุญแจอยู่หลัง # : แตะแล้วเข้าตารางงานเลยไม่ต้องใส่รหัส (หน้าเว็บอ่านแล้วลบออกจากที่อยู่ทันที ส่วนหลัง # ไม่ถูกส่งไปกับคำขอ จึงไม่ติด log)
+  const page = (day, add) => `${BASE}/day?d=${day}${add ? '&add=1' : ''}#k=${KEY}`
   const family = String(config.widgetFamily || 'medium')
   const lock = family.startsWith('accessory')
 

@@ -6,7 +6,7 @@ import CopyField from '@/components/integrations/CopyField'
 import { ICON_SM } from '@/components/theme/icons'
 import { formatThaiDateTime } from '@/lib/format'
 import type { AgendaLink } from '@/lib/agenda'
-import { scriptableLoader } from '@/lib/agendaWidgetCode'
+import { SCRIPTABLE_SCRIPT_NAME, scriptableLoader } from '@/lib/agendaWidgetCode'
 import { createWidgetLinkAction, forgetLinkAction, rememberDeviceAction, type WidgetApp } from './actions'
 import ScriptableSetup from './ScriptableSetup'
 
@@ -74,7 +74,7 @@ export default function ConnectClient({ links, problem, thisId }: { links: Agend
 
   async function remember() {
     const r = await run('remember', 'device', () => rememberDeviceAction(navigator.maxTouchPoints > 1))
-    if (r) setNote({ part: 'device', ok: true, text: 'จำเครื่องนี้แล้ว ครั้งต่อไปกด widget เข้าตารางงานได้เลย' })
+    if (r) setNote({ part: 'device', ok: true, text: 'จำเครื่องนี้แล้ว ครั้งต่อไปเปิดตารางงานได้เลย ไม่ต้องใส่รหัส' })
   }
 
   async function create(app: WidgetApp) {
@@ -136,7 +136,7 @@ export default function ConnectClient({ links, problem, thisId }: { links: Agend
                 <p className="text-sm text-gray-700">
                   {l.kind === 'device'
                     ? 'เครื่องที่เลือกจะเปิดตารางงานไม่ได้จนกว่าจะเข้าสู่ระบบใหม่ งานในตารางยังอยู่ครบ'
-                    : 'widget ที่ใช้โค้ดหรือลิงก์นี้จะไม่แสดงงานอีก งานในตารางยังอยู่ครบ'}
+                    : 'widget ที่ใช้โค้ดหรือลิงก์นี้จะไม่แสดงงานอีก และแตะแล้วต้องเข้าสู่ระบบ งานในตารางยังอยู่ครบ'}
                 </p>
                 <div className="flex flex-wrap gap-2">
                   <button type="button" autoFocus onClick={() => void forget(l)} disabled={busy !== ''} className="btn-danger">
@@ -158,8 +158,9 @@ export default function ConnectClient({ links, problem, thisId }: { links: Agend
         <div>
           <h2 id="agd-devices" className="section-title"><Smartphone {...ICON_SM} />เครื่องที่จำไว้</h2>
           <p className="mt-1 text-sm leading-relaxed text-gray-600">
-            เครื่องในรายการนี้กด widget แล้วเข้าตารางงานได้เลย ไม่ต้องใส่รหัส และเปิดได้เฉพาะตารางงาน
-            ถ้าเครื่องหายหรือเลิกใช้ ให้กดยกเลิก
+            เครื่องในรายการนี้เปิดตารางงานได้เลย ไม่ต้องใส่รหัส และเปิดได้เฉพาะตารางงาน
+            ถ้าเครื่องหายหรือเลิกใช้ ให้กดยกเลิก ส่วน iPhone ที่มี widget ของ Scriptable
+            แตะแล้วเข้าได้เลย ไม่ต้องกดจำเครื่อง
           </p>
         </div>
         {noteOf('device')}
@@ -171,7 +172,9 @@ export default function ConnectClient({ links, problem, thisId }: { links: Agend
           </button>
         )}
         <p className="text-[13px] leading-relaxed text-gray-500">
-          กด widget แล้วยังถามรหัสอยู่ ให้เข้าสู่ระบบจากหน้าที่เด้งขึ้นมา แล้วกด &ldquo;จำเครื่องนี้ไว้&rdquo; ในหน้านั้นอีกครั้ง
+          แตะ widget แล้วยังถามรหัสอยู่ ให้เปิดแอป Scriptable กด {SCRIPTABLE_SCRIPT_NAME} 1 ครั้ง แล้วรอ widget อัปเดต
+          ถ้ายังถามอีก แปลว่าโค้ดถูกยกเลิกแล้ว ให้สร้างโค้ดใหม่ด้านล่าง
+          (Safari โหมดส่วนตัวจำเครื่องไม่ได้ แต่แตะจาก widget เข้าได้ตามปกติ)
         </p>
       </section>
 

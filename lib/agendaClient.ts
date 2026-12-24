@@ -155,11 +155,11 @@ async function runStaff(op: AgendaOp, signal: AbortSignal): Promise<AgendaResult
   return error ? agendaFail(error) : agendaResult(op.op, data)
 }
 
-async function runDevice(op: AgendaOp, signal: AbortSignal): Promise<AgendaResult> {
-  const res = await fetch('/api/day', {
+async function postDay(path: string, data: unknown, signal: AbortSignal): Promise<{ status: number; body: unknown }> {
+  const res = await fetch(path, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(op),
+    body: JSON.stringify(data),
     credentials: 'same-origin',
     cache: 'no-store',
     // หน้า /day ตั้ง referrer เป็น no-referrer — Safari จะส่ง Origin: null ไปด้วย แล้วเซิร์ฟเวอร์จะนึกว่ามาจากเว็บอื่น
@@ -168,16 +168,35 @@ async function runDevice(op: AgendaOp, signal: AbortSignal): Promise<AgendaResul
   })
   let body: unknown = null
   try { body = await res.json() } catch { /* ไม่ใช่ JSON → ข้อความกลางตามสถานะ */ }
-  return readDayReply(op.op, res.status, body)
+  return { status: res.status, body }
 }
 
-/** ส่งคำสั่งของหน้าจอ — ไม่ throw เด็ดขาด ; หมดเวลา 20 วินาที */
-export async function runAgenda(mode: AgendaMode, op: AgendaOp): Promise<AgendaResult> {
+async function runDevice(op: AgendaOp, signal: AbortSignal): Promise<AgendaResult> {
+  const { status, body } = await postDay('/api/day', op, signal)
+  return readDayReply(op.op, status, body)
+}
+
+/** แลกกุญแจของ widget เป็นคุกกี้ของเครื่องนี้ (DayDoor) — สำเร็จ = โหลด /day ใหม่แล้วเห็นงาน ; signin = กุญแจถูกยกเลิกแล้ว */
+export function openDay(key: string): Promise<AgendaResult> {
+  return guarded(async signal => {
+    const { status, body } = await postDay('/api/day/open', { key }, signal)
+    const r = body && typeof body === 'object' ? (body as Record<string, unknown>) : null
+    return status === 200 && r?.ok === true ? { ok: true, jobs: [], ids: [] } : readDayReply('list', status === 200 ? 502 : status, body)
+  })
+}
+
+/** ส่งคำสั่งของหน้าจอ */
+export function runAgenda(mode: AgendaMode, op: AgendaOp): Promise<AgendaResult> {
+  return guarded(signal => (mode === 'device' ? runDevice(op, signal) : runStaff(op, signal)))
+}
+
+/** ไม่ throw เด็ดขาด ; หมดเวลา 20 วินาที */
+async function guarded(run: (signal: AbortSignal) => Promise<AgendaResult>): Promise<AgendaResult> {
   if (typeof navigator !== 'undefined' && navigator.onLine === false) return { ok: false, message: AGENDA_OFFLINE_MSG }
   const ctl = new AbortController()
   const timer = setTimeout(() => ctl.abort(), TIMEOUT_MS)
   try {
-    return await (mode === 'device' ? runDevice(op, ctl.signal) : runStaff(op, ctl.signal))
+    return await run(ctl.signal)
   } catch (err) {
     return agendaFail(err)
   } finally {
