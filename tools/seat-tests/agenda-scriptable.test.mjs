@@ -229,7 +229,7 @@ export default async function (t) {
     t.eq([days.slice(0, 35)[0], days[34], new Set(days.slice(0, 35)).size], ['2026-11-29', '2027-01-02', 35], 'ใหญ่: แตะได้ทุกวันในตาราง 5 สัปดาห์ เริ่มวันอาทิตย์')
     const cell = nodes(r.widget).find(n => n.kind === 'WidgetStack' && n.url === `${BASE}/day?d=${D}${HASH}` && n.axis === 'v')
     t.eq(rgba(cell.backgroundColor, false).slice(0, 3), [10, 95, 180], 'ใหญ่: วันนี้ถูกทาสี')
-    const dots = u => nodes(nodes(r.widget).find(n => n.kind === 'WidgetStack' && n.url === `${BASE}/day?d=${u}${HASH}` && n.axis === 'v')).filter(n => n.children?.length === 1 && n.cornerRadius).length
+    const dots = u => nodes(nodes(r.widget).find(n => n.kind === 'WidgetStack' && n.url === `${BASE}/day?d=${u}${HASH}`)).filter(n => n.children?.length === 1 && n.cornerRadius).length
     t.eq([dots(D), dots(NEXT), dots('2026-12-31'), dots('2026-12-30')], [3, 2, 1, 0], 'ใหญ่: จุดสี (สูงสุด 3)')
 
     // สูงเต็มจอ: เนื้อหาเต็มพื้นที่ (เคยลอยอยู่กลางจอ หัวท้ายว่าง) · มีสถานที่ · ลิงก์ครบเหมือนขนาดใหญ่
@@ -248,6 +248,19 @@ export default async function (t) {
     r = await open(FULL, MANY.map(j => ({ ...j, place: 'ร้านดอกไม้' })))
     t.ok(r.T.includes('ร้านดอกไม้') && r.T.includes('13:30–15:00') && r.T.includes('มะลิ') && childUrls(r.widget).includes(`${BASE}/day?d=${D}&add=1${HASH}`), 'สูงเต็มจอ: เวลา สถานที่ คนลงงาน ปุ่มเพิ่มงาน')
     t.eq(new Set(childUrls(r.widget).filter(u => !u.includes('add=1')).slice(0, 35)).size, 35, 'สูงเต็มจอ: แตะได้ทุกวัน')
+
+    // หน่วยความจำของ widget มีจำกัด: ชิ้นส่วนต้องไม่บานปลาย (24/12/2569 ขนาดใหญ่พิเศษ 525 ชิ้น = ช่องว่างเปล่าบนเครื่องจริง)
+    const DAILY = Array.from({ length: 80 }, (_, i) => J(new Date(Date.UTC(2026, 10, 29) + (i % 55) * 86400000).toISOString().slice(0, 10), '05:30', null, LONG, i % 6, 'b.oncloud', { place: 'โรงแรมสมมุติ' }))
+    for (const [family, most] of [['small', 70], ['medium', 90], ['large', 440], [FULL, 440]]) {
+      for (let n = 0; n <= 80; n += 4) {
+        const x = await open(family, DAILY.slice(0, n).concat(DAILY.slice(0, 18), DAILY.slice(0, 18)))
+        const size = nodes(x.widget).length
+        t.ok(size <= most, `${family} งาน ${n + 36}: ${size} ชิ้น (ไม่เกิน ${most})`)
+      }
+    }
+    r = await open('large', DAILY)
+    const day28 = nodes(r.widget).find(n => n.kind === 'WidgetStack' && n.url === `${BASE}/day?d=2026-12-28${HASH}`)
+    t.ok(day28.axis !== 'v' && day28.backgroundColor && nodes(day28).length === 4, 'เดือนงานแน่น: พื้นสีแทนจุด')
 
     // เดือน 6 สัปดาห์
     for (const key of Object.keys(TALL)) {
@@ -371,6 +384,11 @@ export default async function (t) {
     await run(phone, 'medium', 'เกิน 1 ชม.')
     t.eq(asked, 3, 'เกิน 1 ชม. โหลดใหม่')
     asked = 2
+    const at = f => JSON.parse(phone.files.get([...phone.files.keys()].find(k => k.endsWith(`code-${f}.json`)))).at
+    await run(phone, 'small', 'อีกขนาด'); asked = 2
+    t.ok(at('small') > 0 && at('medium') > 0, 'เพิ่งโหลด')
+    await run(phone, 'medium', 'ใช้ชุดที่จำไว้')
+    t.ok(at('medium') === 0 && at('small') > 0, 'บน widget แตะเฉพาะไฟล์ของขนาดตัวเอง')
     await run(phone, null, 'ในแอป'); await run(phone, null, 'ในแอป')
     t.eq(asked, 4, 'กดรันในแอป = โหลดใหม่เสมอ')
     await run(phone, 'medium', 'หลังกดรันในแอป')

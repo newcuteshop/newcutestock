@@ -71,12 +71,14 @@
 
   // ทุกครั้งที่ทำงาน (ในแอปหรือบน widget) = ให้รอบถัดไปมาเอาโค้ดชุดใหม่ ไม่ต้องรอครบ 1 ชม. ของตัวโหลด (ชุดเดิมยังเก็บไว้เป็นตัวสำรอง — ดู lib/agendaWidgetCode.ts)
   // ห้ามทำเฉพาะตอนรันในแอป: คู่มือไม่รับรองว่าแอปกับ widget ใช้โฟลเดอร์เดียวกัน — 24/12/2569 เครื่องหนึ่งค้างโค้ดเก่าเป็นชั่วโมง แตะแล้วเจอหน้ารหัส
+  // ในแอป = ทุกขนาด · บน widget = ไฟล์ของขนาดตัวเองเท่านั้น (หน่วยความจำของ widget มีจำกัด)
   try {
     const dir = fm.libraryDirectory()
-    for (const name of fm.listContents(dir)) {
-      if (!name.startsWith('newcute-agenda-code-')) continue
-      const kept = parse(fm.readString(fm.joinPath(dir, name)))
-      if (kept && kept.code && kept.at) fm.writeString(fm.joinPath(dir, name), JSON.stringify({ at: 0, code: kept.code }))
+    for (const name of config.runsInApp ? fm.listContents(dir) : [`newcute-agenda-code-${config.widgetFamily}.json`]) {
+      const path = fm.joinPath(dir, name)
+      if (!name.startsWith('newcute-agenda-code-') || !fm.fileExists(path)) continue
+      const kept = parse(fm.readString(path))
+      if (kept && kept.code && kept.at) fm.writeString(path, JSON.stringify({ at: 0, code: kept.code }))
     }
   } catch (e) { /* แค่ต้องรอครบชั่วโมงเหมือนเดิม */ }
 
@@ -426,34 +428,44 @@
       say(b, s, F.semi(tall ? 13 : 11), i === 0 ? RED : GRAY)
       b.addSpacer()
     })
+    // หน่วยความจำของ widget มีจำกัด เกิน = ช่องว่างเปล่าไม่มีตัวหนังสือ (คู่มือ Scriptable ; เจอจริง 24/12/2569 ขนาดใหญ่พิเศษ) → ใช้ชิ้นส่วนต่อวันให้น้อยที่สุด
+    // วันไม่มีงาน = 4 ชิ้น (กล่อง ช่องว่าง เลข ช่องว่าง) วันมีจุดสี ~12 ชิ้น → เดือนที่งานแน่นเกิน 16 วัน ใช้พื้นสีของงานแทนจุด (4 ชิ้นเท่ากัน) ; เลขอยู่กลางช่องทุกวัน จุดสีอยู่ใต้เลข → ต้องได้ (cell - numH) / 2 >= dot
     const roomy = cell >= 28
-    const numH = tall ? 22 : roomy ? 19 : 16
-    const dot = tall ? 7 : roomy ? 6 : 5
+    const numH = tall ? 22 : roomy ? 17 : 15
+    const dot = tall ? 6 : roomy ? 5 : 4
+    const shown = Array.from({ length: weeks * 7 }, (_, i) => addDays(first, i))
+    const busy = shown.filter(day => byDay.has(day)).length > 16
     for (let i = 0; i < weeks; i++) {
       const row = box(cal, 0, cell)
       for (let k = 0; k < 7; k++) {
-        const day = addDays(first, i * 7 + k)
+        const day = shown[i * 7 + k]
         const inMonth = day.slice(0, 7) === month
         const list = byDay.get(day) || []
-        const c = box(row, 0, cell, true)
+        const marks = busy ? [] : list.slice(0, 3)
+        const c = box(row, 0, cell, marks.length > 0)
         c.url = page(day)
         if (day === today) skin(c, tall ? 12 : 9, PRESS, EDGE)
-        const free = cell - numH - 1 - dot
-        if (free > 1) c.addSpacer(Math.floor(free / 2))
-        const top = box(c, 0, numH)
+        if (busy && list.length) {
+          const j = list.find(x => !x.done) || list[0]
+          c.backgroundColor = j.done || !inMonth ? HUES[j.color].tint(0.14, 0.12) : HUES[j.color].tint(0.34, 0.3)
+          c.cornerRadius = tall ? 12 : 9
+        }
+        const above = Math.floor((cell - numH) / 2) - 1 // สูงกว่ากึ่งกลาง 1 ให้จุดไม่ชิดขอบล่าง
+        if (marks.length) c.addSpacer(above)
+        const top = marks.length ? box(c, 0, numH) : c
         top.addSpacer()
         const t = say(top, String(dateOf(day)), F.bold(tall ? (heights[1] > 311 ? 17 : 14) : roomy ? 14 : 12), day === today ? BLUE : k === 0 ? RED : INK)
         if (!inMonth) t.textOpacity = 0.42
         top.addSpacer()
-        c.addSpacer(1)
+        if (!marks.length) continue
         const dots = box(c, 0, dot)
         dots.addSpacer()
-        list.slice(0, 3).forEach((j, x) => {
+        marks.forEach((j, x) => {
           if (x) dots.addSpacer(2)
           chip(dots, dot, dot, j.done || !inMonth ? HUES[j.color].fade : HUES[j.color].dot)
         })
         dots.addSpacer()
-        if (free > 0) c.addSpacer(free - (free > 1 ? Math.floor(free / 2) : 0))
+        if (cell > above + numH + dot) c.addSpacer(cell - above - numH - dot)
       }
     }
 
