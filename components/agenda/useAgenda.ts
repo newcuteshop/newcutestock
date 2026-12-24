@@ -10,9 +10,11 @@ import { runAgenda, type AgendaMode } from '@/lib/agendaClient'
 import { bangkokTodayKey } from '@/lib/format'
 import { isMonthKey, monthGridRange, monthOfDay } from '@/components/rental/calendar/dates'
 import {
-  EMPTY_STORE, applyJobs, applyList, dayForMonth, isShared, liveJob, markStale, msToNextDay, pollDue, rangeAge, removeJobs, type AgendaStore,
+  EMPTY_STORE, applyJobs, applyList, dayForMonth, isShared, liveJob, markStale, msToNextDay, pollDue, rangeAge, removeJobs, savePart, type AgendaStore,
 } from './model'
 
+/** left = วันที่ยังไม่ได้บันทึก (ชุดยาวแบ่งส่งหลายส่วน แล้วเน็ตหลุดกลางทาง) */
+export type SaveResult = AgendaResult & { left?: number }
 export type AgendaFail = Extract<AgendaResult, { ok: false }>
 const FRESH_MS = 60_000
 const NO_JOBS: readonly AgendaJob[] = []
@@ -211,12 +213,29 @@ export function useAgenda({ mode, today: today0, initialDay, range, initial, she
     if (!r.signin && !r.missing) void refresh()
   }, [block, refresh])
 
-  const save = useCallback(async (req: string, job: AgendaDraft, days: string[]): Promise<AgendaResult> => {
-    const r = await write({ op: 'save', req, job, days })
-    if (!alive.current) return r
-    if (r.ok) settle(applyJobs(storeRef.current, ++seqRef.current, r.jobs))
-    else reread(r)
-    return r
+  const save = useCallback(async (req: string, job: AgendaDraft, days: string[]): Promise<SaveResult> => {
+    const got = new Map<string, AgendaJob>()
+    let sent = 0
+    for (let i = 0; ; i++) {
+      const part = savePart(req, job, days, i, Array.from(got.values()).find(j => j.day === days[0]) ?? null)
+      if (!part) break
+      let r = await write({ op: 'save', ...part })
+      // ส่วนแรกบันทึกไปแล้ว: เน็ตสะดุดส่วนถัดไป ลองซ้ำเองก่อน (รหัสคำขอเดิม ไม่เพิ่มซ้ำ)
+      for (let n = 1; i > 0 && !r.ok && !r.signin && n < 4; n++) {
+        await new Promise(done => window.setTimeout(done, n * 1000))
+        r = await write({ op: 'save', ...part })
+      }
+      if (!r.ok) {
+        if (i > 0) break
+        if (alive.current) reread(r)
+        return r
+      }
+      r.jobs.forEach(j => got.set(j.id, j))
+      sent += part.days.length - (i > 0 ? 1 : 0)
+    }
+    const jobs = Array.from(got.values())
+    if (alive.current) settle(applyJobs(storeRef.current, ++seqRef.current, jobs))
+    return { ok: true, jobs, ids: [], left: Math.max(0, days.length - sent) }
   }, [write, settle, reread])
 
   const remove = useCallback(async (id: string, scope: 'one' | 'group'): Promise<AgendaResult> => {

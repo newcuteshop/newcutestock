@@ -101,6 +101,7 @@ export default async function (t) {
     t.eq(M.saveDays(null, ['2026-12-25', '2026-12-23', '2026-12-25']), ['2026-12-23', '2026-12-25'])
     t.eq(M.saveDays('2026-12-25', ['2026-12-23', '2026-12-25', '2026-12-30']), ['2026-12-25', '2026-12-23', '2026-12-30'])
     t.eq(M.saveDays('2026-12-25', ['2026-12-28']), ['2026-12-28'], 'เปลี่ยนวัน = ย้าย')
+    t.eq(M.saveDays('2026-12-24', ['2026-12-26', '2026-12-27'], true), ['2026-12-24', '2026-12-26', '2026-12-27'], 'ทำประจำจากชุดเดิม = งานที่เปิดอยู่ไม่ย้าย')
   })
 
   t.test('ข้อความวันที่เลือก', () => {
@@ -108,12 +109,77 @@ export default async function (t) {
     t.ok(M.daysText(M.gridDays('2026-02').slice(0, 8)).endsWith('และอีก 4 วัน'))
   })
 
+  // ---------- ทำประจำ ----------
+  t.test('ทำประจำ: วันที่ได้ถูกทุกแบบ (สิ้นเดือน ปีอธิกสุรทิน วันหยุดสุดสัปดาห์)', () => {
+    const R = M.repeatDays
+    const D = '2026-12-24' // พฤหัส
+    t.eq(Object.values(M.REPEATS).map(r => r.name), ['ไม่ทำซ้ำ', 'ทุกวัน', 'วันธรรมดา', 'วันสุดสัปดาห์', 'ทุกสัปดาห์', 'ทุก 2 สัปดาห์', 'ทุกเดือน', 'ทุก 3 เดือน', 'ทุก 6 เดือน', 'ทุกปี'], 'เมนูเรียงตามแอปเตือนความจำ')
+    t.eq(R(D, 'none', 0), [D])
+    t.eq([R(D, 'day', 12).length, R(D, 'day', 12)[0], R(D, 'day', 12).at(-1)], [365, D, '2027-12-23'], '1 ปี = ถึงวันก่อนครบรอบ')
+    t.eq(R('2027-03-01', 'day', 12).length, 366, 'คร่อม 29 ก.พ. 2571')
+    t.eq(R(D, 'weekday', 1).slice(0, 4), ['2026-12-24', '2026-12-25', '2026-12-28', '2026-12-29'])
+    t.eq(R(D, 'weekend', 1).slice(0, 3), ['2026-12-26', '2026-12-27', '2027-01-02'], 'เริ่มวันพฤหัส = วันแรกที่ตรง')
+    t.eq(R(D, 'week', 1), ['2026-12-24', '2026-12-31', '2027-01-07', '2027-01-14', '2027-01-21'])
+    t.eq(R(D, 'week2', 1), ['2026-12-24', '2027-01-07', '2027-01-21'])
+    t.eq(R('2027-01-31', 'month', 6), ['2027-01-31', '2027-02-28', '2027-03-31', '2027-04-30', '2027-05-31', '2027-06-30'], 'ไม่มีวันที่ 31 = วันสุดท้าย และเดือนถัดไปกลับมา 31')
+    t.eq(R('2026-11-30', 'month3', 12), ['2026-11-30', '2027-02-28', '2027-05-30', '2027-08-30'])
+    t.eq(R('2026-08-31', 'month6', 24), ['2026-08-31', '2027-02-28', '2027-08-31', '2028-02-29'])
+    t.eq(R('2028-02-29', 'year', 60), ['2028-02-29', '2029-02-28', '2030-02-28', '2031-02-28', '2032-02-29'])
+    t.eq(R('2100-12-30', 'day', 12), ['2100-12-30', '2100-12-31'], 'ไม่เลยปีที่ระบบรับ')
+    for (const start of [D, '2027-01-31', '2028-02-29', '2026-12-27', '2027-12-31']) {
+      for (const [key, rule] of Object.entries(M.REPEATS)) {
+        if (key === 'none') { t.eq(M.spansOf(start, key), []); continue }
+        const spans = M.spansOf(start, key)
+        t.ok(spans.includes(rule.span), `${key} ${start}: ระยะปกติเลือกได้`)
+        for (const n of spans) {
+          const list = R(start, key, n)
+          t.ok(list.length >= 2 && list.length <= M.REPEAT_DAYS_MAX && new Set(list).size === list.length && [...list].sort().join() === list.join() && list[0] >= start && list.at(-1) <= M.repeatEnd(start, n), `${key} ${n} เดือน ${start}`)
+        }
+      }
+    }
+    t.eq([1, 6, 12, 120].map(M.spanName), ['1 เดือน', '6 เดือน', '1 ปี', '10 ปี'])
+    t.eq(M.repeatText(R(D, 'week', 12), D), 'เริ่ม พฤ. 24 ธ.ค. 2569 ครั้งสุดท้าย พฤ. 23 ธ.ค. 2570')
+    t.ok(M.repeatText(R('2027-01-31', 'month', 6), '2027-01-31').endsWith('เดือนที่ไม่มีวันที่ 31 ใช้วันสุดท้ายของเดือน'))
+    t.ok(!M.repeatText(R('2027-01-31', 'year', 60), '2027-01-31').includes('วันสุดท้าย'))
+  })
+
+  t.test('ทำประจำในฟอร์ม: เลือกหลายวันไว้ก่อน = เริ่มวันแรก กลับเป็นไม่ทำซ้ำได้ครบ ; ปฏิทินโชว์วันที่ทำซ้ำ', async () => {
+    const f = { ...M.formOf(null, '2026-12-24'), title: 'ก', days: ['2026-12-24', '2026-12-29'] }
+    const w = { ...f, repeat: 'week', span: 1 }
+    t.eq([M.formDays(f), M.formDays(w)], [['2026-12-24', '2026-12-29'], ['2026-12-24', '2026-12-31', '2027-01-07', '2027-01-14', '2027-01-21']])
+    t.eq([M.formDays({ ...w, days: [] }), M.formError({ ...w, days: [] }).field], [[], 'days'])
+    const ef = M.formOf(job('2026-12-24'), '')
+    t.ok(M.isDirty({ ...ef, repeat: 'week', span: 1 }, ef, false), 'เลือกทำประจำในงานเดิม = มีการแก้')
+    const DayPicker = (await t.load('components/agenda/DayPicker.tsx')).default
+    const h = renderToStaticMarkup(React.createElement(DayPicker, { days: w.days, repeat: M.formDays(w), today: '2026-12-23', editDay: '2026-12-24', taken: new Set(), onDays() {} }))
+    t.eq([(h.match(/aria-pressed="true"/g) ?? []).length, (h.match(/agd-again/g) ?? []).length], [1, 2], 'วันเริ่มเข้ม วันทำซ้ำอ่อน')
+    t.ok(h.includes('วันเริ่ม') && h.includes('รวม 5 วัน') && !h.includes('เพิ่มสำเนา') && h.includes('31 ธันวาคม 2569 ทำซ้ำ'), h.slice(0, 200))
+  })
+
+  t.test('ชุดยาวแบ่งส่งครั้งละไม่เกิน 62 วัน: ครบทุกวัน ไม่ซ้ำ รหัสคำขอคงเดิมเมื่อส่งซ้ำ', async () => {
+    const P = (await t.load('lib/agendaServer.ts')).parseAgendaOp
+    const req = 'a1b2c3d4-1111-4111-8111-111111111111'
+    const days = M.repeatDays('2026-12-24', 'day', 12)
+    const draft = M.draftOf({ ...M.formOf(null, days[0], 4), title: 'ออกกำลังกาย', start: '06:00' })
+    const anchor = { ...job(days[0], '06:00', { title: 'ออกกำลังกาย', color: 4 }), id: '99999999-1111-4111-8111-111111111111' }
+    const parts = []
+    for (let i = 0; ; i++) { const p = M.savePart(req, draft, days, i, anchor); if (!p) break; parts.push(p) }
+    t.eq(parts.map(p => p.days.length), [62, 62, 62, 62, 62, 60])
+    t.eq([parts[0].req, parts[0].job], [req, draft], 'ส่วนแรกส่งตามที่กรอก')
+    t.eq([...parts[0].days, ...parts.slice(1).flatMap(p => p.days.slice(1))], days, 'ครบทุกวันไม่ซ้ำ')
+    t.ok(parts.slice(1).every(p => p.days[0] === days[0] && p.job.id === anchor.id && p.job.scope === 'one' && p.job.was.title === p.job.title && p.job.was.day === days[0]), 'ส่วนถัดไปผูกกับงานวันแรก ไม่แก้อะไร')
+    t.eq(new Set(parts.map(p => p.req)).size, 6)
+    t.ok(parts.every(p => /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(p.req)), 'เป็น uuid')
+    for (const p of parts) t.ok(P({ op: 'save', req: p.req, job: p.job, days: p.days }).ok, 'หน้า /day (เข้าจากวิดเจ็ต) รับทุกส่วน')
+    t.eq(M.savePart(req, draft, days, 3, anchor).req, parts[3].req, 'ส่งซ้ำ = รหัสเดิม')
+    t.eq([M.savePart(req, draft, days, 1, null), M.savePart(req, draft, days.slice(0, 62), 1, anchor)], [null, null])
+  })
+
   // ---------- ฟอร์ม ----------
   t.test('ฟอร์ม → ข้อมูลที่ส่ง', () => {
     const f = { ...M.formOf(null, '2026-12-23', 2), title: '  นัดช่าง ', note: 'บรรทัด 1\n  บรรทัด 2\n\n', place: ' หน้าร้าน ', start: '10:00' }
     t.eq(M.draftOf(f), { title: 'นัดช่าง', start: '10:00', end: null, note: 'บรรทัด 1\n  บรรทัด 2', place: 'หน้าร้าน', color: 2 }, 'เวลาถึงไม่ใส่ = null ไม่เดาเอง')
-    t.eq(M.draftOf({ ...f, end: '11:00', allDay: true }).start, null)
-    t.eq(M.draftOf({ ...f, end: '11:00', allDay: true }).end, null, 'ทั้งวัน = ไม่ส่งเวลาที่ค้างในช่อง')
+    t.eq([M.draftOf({ ...f, start: '' }).start, M.draftOf({ ...f, start: '', end: '11:00' }).end], [null, null], 'ไม่ใส่เวลาเริ่ม = ทั้งวัน')
     t.ok(!('id' in M.draftOf(f)) && !('scope' in M.draftOf(f)), 'งานใหม่ไม่มี id/scope')
     t.eq([M.draftOf(f, 'x').id, M.draftOf(f, 'x').scope, M.draftOf(f, 'x', 'group').scope], ['x', 'one', 'group'])
     const old = job('2026-12-24', '22:00', { end: '01:00', note: 'ก', place: 'ข', color: 5 })
@@ -142,7 +208,6 @@ export default async function (t) {
     t.eq(at({ start: '22:00', end: '01:00' }), null, 'ข้ามคืนได้')
     t.eq(at({ end: '11:00' }), 'start')
     t.eq(at({ start: '10:00', end: '10:00' }), 'end')
-    t.eq(at({ start: '10:00', end: '10:00', allDay: true }), null, 'ทั้งวัน = ไม่ตรวจเวลาที่ซ่อนอยู่')
     t.eq(at({ days: [] }), 'days')
     t.eq(at({ note: 'ก'.repeat(C.AGENDA_NOTE_MAX + 1) }), 'note')
     t.eq(at({ note: 'ก'.repeat(C.AGENDA_NOTE_MAX) }), null)

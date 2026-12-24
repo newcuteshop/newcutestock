@@ -4,6 +4,7 @@
 //   นอกกลุ่ม/กลุ่มอื่น: ไม่เห็นอะไรเลย เดา id ก็ไม่ได้ · จัดกลุ่ม: แอดมินเท่านั้น คนอื่นออกเองได้ · อยู่ในกลุ่ม = ลบบัญชีไม่ได้
 //   คนที่ไม่ได้ใช้ร่วมกับใคร: ทุกข้อของ fix-34 ต้องได้ผลเดิม (registerCommon ของ 120-agenda.mjs)
 // ชื่อทั้งหมดในไฟล์นี้แต่งขึ้น
+import { installTsxHooks } from '../../seat-tests/lib/tsx-hooks.mjs';
 import { createDb, loadSqlFile, eq, ok, expectErr, uuid } from '../run.mjs';
 import {
   EARLIER, FIX27, FIX34, HELPERS, NOT_FOUND, NO_PERM, PUBLIC_FNS, registerCommon, setup as setup34,
@@ -364,6 +365,45 @@ export function register(test) {
     eq((await rowsOf(ctx, b)).length, 3);
     eq((await call(a, 'agd_save', args)).map((x) => [x.title, x.by]), [['ครั้งเดียว', 'บอสสมมุติ'], ['ครั้งเดียว', 'บอสสมมุติ']]);
     eq([(await rowsOf(ctx, a)).length, (await rowsOf(ctx, b)).length], [2, 3]);
+  });
+
+  test('ทำประจำทั้งปี (หน้าจอแบ่งส่งทีละ 62 วัน): ครบ 365 วันในชุดเดียว ส่งซ้ำไม่เพิ่ม งานเดิมเติมวันที่ขาดได้', async (ctx) => {
+    installTsxHooks();
+    const M = await import(new URL('../../../components/agenda/model.ts', import.meta.url).href);
+    const { a, b } = await pair(ctx);
+    const list365 = M.repeatDays('2027-03-01', 'day', 12).slice(0, 365);
+    const form = { ...M.formOf(null, list365[0], 2), title: 'ออกกำลังกาย', start: '06:00', end: '07:00', note: 'วิ่ง\n  ยืด', place: 'สวน' };
+    const run = async (s, req, job, list, stopAt = Infinity) => {
+      const got = new Map();
+      for (let i = 0; i < stopAt; i += 1) {
+        const p = M.savePart(req, job, list, i, [...got.values()].find((x) => x.day === list[0]) ?? null);
+        if (!p) break;
+        for (const x of await call(s, 'agd_save', { p_req: p.req, p_job: p.job, p_days: p.days })) got.set(x.id, x);
+      }
+      return [...got.values()];
+    };
+    const mine = () => ctx.pg.all(`select day::text as day, title, note, place, color, start_min, end_min, group_id from public.agd_jobs where owner = '${b.uid}' and deleted_at is null order by day`);
+    const req = uuid();
+    eq((await run(b, req, M.draftOf(form), list365, 3)).length, 184, 'เน็ตหลุดหลังส่วนที่ 3');
+    eq((await run(b, req, M.draftOf(form), list365)).length, 365, 'กดซ้ำ = ต่อจนครบ');
+    await run(b, req, M.draftOf(form), list365);
+    let all = await mine();
+    eq(all.map((x) => x.day), list365, 'ครบทุกวัน ไม่ซ้ำ');
+    eq(new Set(all.map((x) => JSON.stringify({ ...x, day: 0 }))).size, 1, 'ทุกวันเหมือนกัน อยู่ชุดเดียว');
+    eq([all[200].note, all[200].start_min, all[200].place, all[200].color], ['วิ่ง\n  ยืด', 360, 'สวน', 2]);
+
+    // เปิดงานในชุด (อีกคนก็ได้) แล้วเลือกทำประจำแบบเดิม = เติมเฉพาะวันที่ขาด
+    const [day1] = (await list(b, list365[0], list365[0])).filter((x) => x.title === 'ออกกำลังกาย');
+    const [gone] = (await list(b, list365[300], list365[300])).filter((x) => x.title === 'ออกกำลังกาย');
+    await call(b, 'agd_delete', { p_id: gone.id, p_scope: 'one' });
+    const f2 = M.formOf(day1, day1.day);
+    await run(a, uuid(), { ...M.draftOf(f2, day1.id), was: M.wasOf(f2) }, M.saveDays(day1.day, M.formDays({ ...f2, repeat: 'day', span: 12 })).slice(0, 365));
+    all = await mine();
+    eq([all.length, new Set(all.map((x) => x.day)).size, new Set(all.map((x) => x.group_id)).size], [365, 365, 1], 'กลับมาครบ ไม่มีวันซ้ำ');
+    // แบบที่ไม่ตรงกับวันของงานที่เปิด (วันจันทร์ → วันสุดสัปดาห์): งานเดิมไม่ย้าย ไม่มีวันซ้ำ
+    await run(b, uuid(), { ...M.draftOf(f2, day1.id), was: M.wasOf(f2) }, M.saveDays(day1.day, M.formDays({ ...f2, repeat: 'weekend', span: 6 }), true));
+    eq((await mine()).map((x) => x.day), all.map((x) => x.day), 'ชุดเดิมไม่เปลี่ยน');
+    eq((await call(a, 'agd_delete', { p_id: day1.id, p_scope: 'group' })).length, 365, 'ลบทั้งชุดครั้งเดียว');
   });
 
   test('คนนอกและกลุ่มอื่น: ไม่เห็น ไม่เจอ เดา id แล้วแก้/ติ๊ก/ลบ/กู้คืนไม่ได้ ทั้งแบบเข้าสู่ระบบและโทเคน ; แอดมินนอกกลุ่มก็ไม่ได้ ; การเชื่อมของกันในกลุ่มก็ไม่เห็น', async (ctx, st) => {

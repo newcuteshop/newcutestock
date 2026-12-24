@@ -147,7 +147,7 @@ export default function AgendaApp({ mode, today: today0, initialDay, initialAdd,
   // เปิดแผ่นงานอยู่ = ข้อความรอไว้ก่อน (ไม่บังปุ่มในแผ่น) ปิดแผ่นแล้วค่อยโชว์และนับเวลา
   useEffect(() => {
     if (!toast || sheet) return
-    const t = window.setTimeout(() => setToast(null), toast.undo ? 10_000 : 5_000)
+    const t = window.setTimeout(() => setToast(null), toast.undo || toast.err ? 10_000 : 5_000)
     return () => window.clearTimeout(t)
   }, [toast, sheet])
 
@@ -178,7 +178,8 @@ export default function AgendaApp({ mode, today: today0, initialDay, initialAdd,
     if (!draft.id) lastColor.current = draft.color // งานใหม่ครั้งถัดไปเริ่มที่สีล่าสุดที่ใช้
     setSheet(null)
     if (!days.includes(day)) goDay(days[0])
-    say(draft.id ? 'บันทึกแล้ว' : days.length > 1 ? `เพิ่มงาน ${days.length} วันแล้ว` : 'เพิ่มงานแล้ว')
+    if (r.left) say(`บันทึกได้ ${days.length - r.left} จาก ${days.length} วัน เน็ตสะดุด — เปิดงานนี้แล้วเลือกทำประจำแบบเดิมอีกครั้ง จะเพิ่มวันที่เหลือให้`, { err: true })
+    else say(draft.id ? 'บันทึกแล้ว' : days.length > 1 ? `เพิ่มงาน ${days.length} วันแล้ว` : 'เพิ่มงานแล้ว')
     return r
   }
 

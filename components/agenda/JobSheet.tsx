@@ -1,19 +1,23 @@
 'use client'
 // แผ่นเพิ่ม/แก้งาน: มือถือ = แผ่นล่าง (ยกหนีคีย์บอร์ด ปุ่มบันทึกเห็นเสมอ) · คอม = หน้าต่างกลางจอ 2 คอลัมน์
 // - ข้อความที่พิมพ์ไม่หาย: แตะนอกแผ่น/Esc ถามก่อน · บันทึกไม่สำเร็จ = แผ่นเปิดค้าง กดซ้ำได้ (รหัสคำขอเดิม ไม่เพิ่มซ้ำ)
+// - ทำประจำ (บอสสั่งแทนสวิตช์ "ทั้งวัน" 24/12/2569): เลือกจากเมนู ได้วันทั้งชุดในครั้งเดียว · ไม่ใส่เวลาเริ่ม = ทั้งวัน
 // - งานที่เป็นชุดหลายวัน ถาม "เฉพาะวันนี้ / ทุกวันในชุด" ตอนบันทึกและตอนลบ
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
-import { AlertTriangle, Check, Loader2, MapPin, Trash2, UserRound, X } from 'lucide-react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
+import { AlertTriangle, Check, ChevronsUpDown, Loader2, MapPin, Trash2, UserRound, X } from 'lucide-react'
 import {
   AGENDA_COLORS, AGENDA_NOTE_MAX, AGENDA_PLACE_MAX, AGENDA_TITLE_MAX, minutesOf,
   type AgendaDraft, type AgendaJob, type AgendaResult,
 } from '@/lib/agenda'
 import { ICON, ICON_SM, ICON_XS } from '@/components/theme/icons'
-import { weekdayDayLabel } from '@/components/rental/calendar/dates'
+import { shortDayLabel, weekdayDayLabel } from '@/components/rental/calendar/dates'
 import DayPicker from './DayPicker'
-import { colorVars, draftOf, formError, formOf, isDirty, reqFor, saveDays, wasOf, type JobForm, type ReqSlot } from './model'
+import {
+  REPEATS, colorVars, draftOf, formDays, formError, formOf, isDirty, repeatEnd, reqFor, saveDays, spanName, spansOf, wasOf,
+  type JobForm, type RepeatKey, type ReqSlot,
+} from './model'
 
-const FOCUSABLE = 'button:not([disabled]):not([tabindex="-1"]),input:not([disabled]),textarea:not([disabled]),a[href]'
+const FOCUSABLE = 'button:not([disabled]):not([tabindex="-1"]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),a[href]'
 
 function newReq(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') return crypto.randomUUID()
@@ -25,19 +29,34 @@ function newReq(): string {
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`
 }
 
-/** ช่องเวลาของเครื่อง + ปุ่มล้าง (ช่องว่างของไอโฟนไม่มีข้อความ → วางป้าย "ไม่ระบุ" ทับให้เอง) */
-function TimeField({ label, field, value, onChange }: { label: string; field: string; value: string; onChange(v: string): void }) {
+/** ช่องเวลาของเครื่อง + ปุ่มล้าง (ช่องว่างของไอโฟนไม่มีข้อความ → วางป้าย none ทับให้เอง) */
+function TimeField({ label, field, none, value, onChange }: { label: string; field: string; none: string; value: string; onChange(v: string): void }) {
   return (
     <div className="agd-timebox">
       <label>
         <span className="agd-label">{label}</span>
         <span className="agd-timein">
           <input type="time" data-field={field} className="agd-in" value={value} onChange={e => onChange(e.target.value.slice(0, 5))} />
-          {value === '' && <span className="agd-time-none" aria-hidden="true">ไม่ระบุ</span>}
+          {value === '' && <span className="agd-time-none" aria-hidden="true">{none}</span>}
         </span>
       </label>
       {value !== '' && <button type="button" className="agd-clear" aria-label={`ล้างเวลา${label}`} onClick={() => onChange('')}><X {...ICON_SM} /></button>}
     </div>
+  )
+}
+
+/** แถวเมนู: select ของเครื่องวางใสทับทั้งแถว → ไอโฟนเปิดเมนูแบบเดียวกับแอปเตือนความจำ */
+function MenuRow({ label, value, shown, options, disabled, onChange }: {
+  label: string; value: string; shown: string; options: readonly { value: string; text: string }[]; disabled: boolean; onChange(v: string): void
+}) {
+  return (
+    <label className="agd-menu">
+      <span>{label}</span>
+      <b aria-hidden="true">{shown}<ChevronsUpDown {...ICON_SM} /></b>
+      <select aria-label={label} value={value} disabled={disabled} onChange={e => onChange(e.target.value)}>
+        {options.map(o => <option key={o.value} value={o.value}>{o.text}</option>)}
+      </select>
+    </label>
   )
 }
 
@@ -71,12 +90,22 @@ export default function JobSheet({ job, day, color, today, taken, signinHref, on
 
   const dirty = isDirty(form, first, job === null)
   const inGroup = job !== null && job.group !== null && job.group_size > 1
-  const daysChanged = form.days.join() !== first.days.join()
-  const overnight = !form.allDay && form.start !== '' && form.end !== '' && (minutesOf(form.end) ?? 0) < (minutesOf(form.start) ?? 0)
+  const days = useMemo(() => formDays(form), [form])
+  const daysChanged = days.join() !== first.days.join()
+  const start = form.days[0] ?? day
+  const spans = useMemo(() => spansOf(start, form.repeat), [start, form.repeat])
+  const repeatName = (key: RepeatKey) => (key === 'none' && inGroup ? `ชุดเดิม ${job.group_size} วัน` : REPEATS[key].name)
+  const overnight = form.start !== '' && form.end !== '' && (minutesOf(form.end) ?? 0) < (minutesOf(form.start) ?? 0)
 
   function set(patch: Partial<JobForm>) {
     setForm(f => ({ ...f, ...patch }))
     setError(null)
+  }
+
+  function setRepeat(repeat: RepeatKey) {
+    const can = spansOf(start, repeat)
+    const usual = REPEATS[repeat].span
+    set({ repeat, span: can.includes(usual) ? usual : can[can.length - 1] ?? usual })
   }
 
   // เปิด: งานใหม่ = เคอร์เซอร์อยู่ที่ชื่องานพร้อมพิมพ์ (โฟกัสในจังหวะแตะ คีย์บอร์ดไอโฟนจึงขึ้น) ; ปิด: โฟกัสกลับที่เดิม
@@ -202,13 +231,13 @@ export default function JobSheet({ job, day, color, today, taken, signinHref, on
     // เปลี่ยนวันแล้ว = แก้ได้เฉพาะวันนี้ (ทุกวันในชุดไม่เปลี่ยนวันที่) → ไม่ต้องถาม
     if (inGroup && !daysChanged && !scope) { setAsk('save'); return }
     const draft: AgendaDraft = { ...draftOf(form, job?.id, scope), ...(job ? { was: wasOf(first) } : {}) }
-    const days = saveDays(job?.day ?? null, form.days)
-    const slot = reqFor(reqRef.current, draft, days, newReq)
+    const list = saveDays(job?.day ?? null, days, inGroup && form.repeat !== 'none')
+    const slot = reqFor(reqRef.current, draft, list, newReq)
     reqRef.current = slot
     setAsk(null)
     setError(null)
     setBusy('save')
-    const r = await onSave(slot.req, draft, days)
+    const r = await onSave(slot.req, draft, list)
     if (!alive.current) return
     setBusy(null)
     if (!r.ok) setError({ text: r.message, signin: r.signin })
@@ -245,7 +274,7 @@ export default function JobSheet({ job, day, color, today, taken, signinHref, on
     }
   }
 
-  const n = form.days.length
+  const n = days.length
   const saveText = n > 1 ? `บันทึก ${n} วัน` : 'บันทึก'
 
   return (
@@ -308,23 +337,36 @@ export default function JobSheet({ job, day, color, today, taken, signinHref, on
                 />
               </label>
               <div className="agd-field">
-                <button type="button" role="switch" aria-checked={form.allDay} className="agd-switch" onClick={() => set({ allDay: !form.allDay })}>
-                  <span>ทั้งวัน</span><i aria-hidden="true" />
-                </button>
-                {!form.allDay && (
-                  <>
-                    <div className="agd-times">
-                      <TimeField label="เริ่ม" field="start" value={form.start} onChange={start => set({ start })} />
-                      <TimeField label="ถึง" field="end" value={form.end} onChange={end => set({ end })} />
-                    </div>
-                    {overnight && <p className="agd-hint">ถึงเวลา {form.end} ของวันถัดไป</p>}
-                  </>
-                )}
+                <div className="agd-menus">
+                  <MenuRow
+                    label="ทำประจำ"
+                    value={form.repeat}
+                    shown={repeatName(form.repeat)}
+                    options={(Object.keys(REPEATS) as RepeatKey[]).map(key => ({ value: key, text: repeatName(key) }))}
+                    disabled={busy !== null}
+                    onChange={v => setRepeat(v as RepeatKey)}
+                  />
+                  {form.repeat !== 'none' && (
+                    <MenuRow
+                      label="ทำซ้ำนาน"
+                      value={String(form.span)}
+                      shown={spanName(form.span)}
+                      options={spans.map(m => { const end = repeatEnd(start, m); return { value: String(m), text: `${spanName(m)} (ถึง ${shortDayLabel(end)} ${Number(end.slice(0, 4)) + 543})` } })}
+                      disabled={busy !== null}
+                      onChange={v => set({ span: Number(v) })}
+                    />
+                  )}
+                </div>
+                <div className="agd-times">
+                  <TimeField label="เริ่ม" field="start" none="ทั้งวัน" value={form.start} onChange={v => set({ start: v })} />
+                  <TimeField label="ถึง" field="end" none="ไม่ระบุ" value={form.end} onChange={v => set({ end: v })} />
+                </div>
+                {overnight && <p className="agd-hint">ถึงเวลา {form.end} ของวันถัดไป</p>}
               </div>
             </div>
 
             <div className="agd-sec agd-sec-days">
-              <DayPicker days={form.days} today={today} editDay={job?.day ?? null} taken={taken} onDays={days => set({ days })} />
+              <DayPicker days={form.days} repeat={form.repeat === 'none' ? null : days} today={today} editDay={job?.day ?? null} taken={taken} onDays={picked => set({ days: picked })} />
               {inGroup && daysChanged && <p className="agd-hint">เปลี่ยนวันที่แล้ว จะบันทึกเฉพาะงานที่เปิดอยู่ ไม่กระทบวันอื่นในชุด</p>}
             </div>
 

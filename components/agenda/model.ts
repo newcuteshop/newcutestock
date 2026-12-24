@@ -81,9 +81,10 @@ export function toggleDay(days: readonly string[], day: string): readonly string
   return [...days, day].sort()
 }
 
-/** ลำดับวันที่ส่งไปบันทึก: แก้งานเดิม days[0] = วันที่งานนั้นย้ายไป → ถ้ายังเลือกวันเดิมอยู่ วันเดิมต้องมาก่อน */
-export function saveDays(jobDay: string | null, days: readonly string[]): string[] {
-  const sorted = Array.from(new Set(days)).sort()
+/** ลำดับวันที่ส่งไปบันทึก: แก้งานเดิม days[0] = วันที่งานนั้นย้ายไป → ถ้ายังเลือกวันเดิมอยู่ วันเดิมต้องมาก่อน
+ * stay = ทำประจำต่อจากชุดเดิม: งานที่เปิดอยู่อยู่วันเดิมเสมอ (ไม่ย้ายไปซ้อนวันที่ชุดนั้นมีอยู่แล้ว) */
+export function saveDays(jobDay: string | null, days: readonly string[], stay = false): string[] {
+  const sorted = Array.from(new Set(stay && jobDay !== null ? [jobDay, ...days] : days)).sort()
   if (jobDay === null || !sorted.includes(jobDay)) return sorted
   return [jobDay, ...sorted.filter(d => d !== jobDay)]
 }
@@ -95,6 +96,84 @@ export function daysText(days: readonly string[], max = 4): string {
 }
 
 // ---------------------------------------------------------------------------
+// ทำประจำ (24/12/2569 บอสสั่งแทนสวิตช์ "ทั้งวัน") — คิดเป็นวันจริงแล้วบันทึกเป็นชุดเดียว : แก้/ลบทีละวันหรือทั้งชุดได้เหมือนงานหลายวันเดิม
+// ---------------------------------------------------------------------------
+
+/** every/months = ห่างกันกี่วัน/กี่เดือน ; only = เฉพาะวันในสัปดาห์ (0 = อาทิตย์) ; span = ทำนานกี่เดือนตอนเพิ่งเลือก */
+export const REPEATS = {
+  none: { name: 'ไม่ทำซ้ำ', span: 0 },
+  day: { name: 'ทุกวัน', every: 1, span: 12 },
+  weekday: { name: 'วันธรรมดา', every: 1, only: [1, 2, 3, 4, 5], span: 12 },
+  weekend: { name: 'วันสุดสัปดาห์', every: 1, only: [0, 6], span: 12 },
+  week: { name: 'ทุกสัปดาห์', every: 7, span: 12 },
+  week2: { name: 'ทุก 2 สัปดาห์', every: 14, span: 12 },
+  month: { name: 'ทุกเดือน', months: 1, span: 12 },
+  month3: { name: 'ทุก 3 เดือน', months: 3, span: 24 },
+  month6: { name: 'ทุก 6 เดือน', months: 6, span: 36 },
+  year: { name: 'ทุกปี', months: 12, span: 120 },
+} as const satisfies Record<string, { name: string; span: number; every?: number; months?: number; only?: readonly number[] }>
+export type RepeatKey = keyof typeof REPEATS
+type RepeatRule = { name: string; span: number; every?: number; months?: number; only?: readonly number[] }
+
+/** ชุดหนึ่งยาวไม่เกิน 1 ปีของงานทุกวัน */
+export const REPEAT_DAYS_MAX = 366
+const SPANS = [1, 3, 6, 12, 24, 36, 60, 120]
+
+export function spanName(months: number): string {
+  return months % 12 === 0 ? `${months / 12} ปี` : `${months} เดือน`
+}
+
+/** วันสุดท้ายของช่วง: ทำ 1 ปีจาก 24 ธ.ค. = ถึง 23 ธ.ค. ปีหน้า */
+export function repeatEnd(start: string, span: number): string {
+  return addDaysToKey(addMonthsClamped(start, span), -1)
+}
+
+/** ทุกวันที่ต้องทำ ตั้งแต่ start นาน span เดือน (เดือนที่ไม่มีวันนั้น = วันสุดท้ายของเดือน) */
+export function repeatDays(start: string, key: RepeatKey, span: number): string[] {
+  const rule: RepeatRule = REPEATS[key]
+  if (key === 'none') return [start]
+  const end = repeatEnd(start, span)
+  const out: string[] = []
+  for (let i = 0; out.length <= REPEAT_DAYS_MAX; i++) {
+    const day = rule.months ? addMonthsClamped(start, rule.months * i) : addDaysToKey(start, (rule.every ?? 1) * i)
+    if (day > end || !isAgendaDay(day)) break
+    if (!rule.only || rule.only.includes(weekdayOf(day))) out.push(day)
+  }
+  return out
+}
+
+/** 'เริ่ม พฤ. 24 ธ.ค. 2569 ครั้งสุดท้าย พ. 23 ธ.ค. 2570' (+ บอกเมื่อบางเดือนไม่มีวันนั้น) */
+export function repeatText(days: readonly string[], start: string): string {
+  const label = (day: string) => `${weekdayDayLabel(day)} ${Number(day.slice(0, 4)) + 543}`
+  const moved = days.length > 0 && Number(start.slice(8)) > 28 && days.some(d => d.slice(8) < '29')
+  return days.length === 0 ? '' : `เริ่ม ${label(days[0])} ครั้งสุดท้าย ${label(days[days.length - 1])}${moved ? ` · เดือนที่ไม่มีวันที่ ${dayOfMonth(start)} ใช้วันสุดท้ายของเดือน` : ''}`
+}
+
+/** ระยะเวลาที่เลือกได้ของแบบนี้ (ได้อย่างน้อย 2 ครั้ง และไม่เกินเพดาน) */
+export function spansOf(start: string, key: RepeatKey): number[] {
+  if (key === 'none') return []
+  return SPANS.filter(n => {
+    const count = repeatDays(start, key, n).length
+    return count >= 2 && count <= REPEAT_DAYS_MAX
+  })
+}
+
+/**
+ * ฐานข้อมูลรับครั้งละไม่เกิน AGENDA_DAYS_MAX วัน → ชุดยาวแบ่งส่งทีละส่วน (i = 0, 1, …) ; ครบแล้ว = null
+ * ส่วนแรก = ตามที่กรอก ; ส่วนต่อไป = เพิ่มวันเข้าชุดเดิมผ่านงานของวันแรก (anchor) โดยไม่แก้อะไรในงานนั้น
+ * req ของแต่ละส่วนคิดจาก req เดิมเสมอ → กดบันทึกซ้ำ = ไม่เพิ่มซ้ำทุกส่วน
+ */
+export function savePart(req: string, draft: AgendaDraft, days: readonly string[], i: number, anchor: AgendaJob | null): { req: string; job: AgendaDraft; days: string[] } | null {
+  if (i === 0) return { req, job: draft, days: days.slice(0, AGENDA_DAYS_MAX) }
+  const step = AGENDA_DAYS_MAX - 1
+  const rest = days.slice(AGENDA_DAYS_MAX + (i - 1) * step, AGENDA_DAYS_MAX + i * step)
+  if (rest.length === 0 || !anchor) return null
+  const same = formOf(anchor, anchor.day)
+  const head = ((parseInt(req.slice(0, 8), 16) ^ i) >>> 0).toString(16).padStart(8, '0')
+  return { req: head + req.slice(8), job: { ...draftOf(same, anchor.id, 'one'), was: wasOf(same) }, days: [anchor.day, ...rest] }
+}
+
+// ---------------------------------------------------------------------------
 // ฟอร์มเพิ่ม/แก้งาน
 // ---------------------------------------------------------------------------
 
@@ -103,22 +182,28 @@ export type JobForm = {
   note: string
   place: string
   color: number
-  allDay: boolean
-  start: string // '' = ยังไม่ใส่
+  start: string // '' = ไม่ระบุเวลา (ทั้งวัน)
   end: string
-  days: readonly string[]
+  days: readonly string[] // วันที่แตะเลือก ; ทำประจำ = เริ่มที่วันแรก
+  repeat: RepeatKey
+  span: number // ทำนานกี่เดือน (repeat ไม่ใช่ none)
 }
 
 export function formOf(job: AgendaJob | null, day: string, color = 0): JobForm {
-  if (!job) return { title: '', note: '', place: '', color, allDay: false, start: '', end: '', days: [day] }
+  if (!job) return { title: '', note: '', place: '', color, start: '', end: '', days: [day], repeat: 'none', span: 0 }
   return {
     title: job.title, note: job.note, place: job.place, color: job.color,
-    allDay: job.start === null, start: job.start ?? '', end: job.end ?? '', days: [job.day],
+    start: job.start ?? '', end: job.end ?? '', days: [job.day], repeat: 'none', span: 0,
   }
 }
 
+/** วันทั้งหมดที่จะบันทึก */
+export function formDays(f: JobForm): readonly string[] {
+  return f.repeat === 'none' || f.days.length === 0 ? f.days : repeatDays(f.days[0], f.repeat, f.span)
+}
+
 export function draftOf(f: JobForm, id?: string, scope?: 'one' | 'group'): AgendaDraft {
-  const start = f.allDay || f.start === '' ? null : f.start
+  const start = f.start === '' ? null : f.start
   return {
     ...(id ? { id, scope: scope ?? 'one' } : {}),
     title: f.title.trim(),
@@ -139,7 +224,7 @@ export function wasOf(first: JobForm): AgendaWas {
 /** มีอะไรที่จะหายถ้าปิดฟอร์มไหม (งานใหม่ที่ยังไม่พิมพ์ข้อความ = ปิดได้เลย) */
 export function isDirty(now: JobForm, first: JobForm, isNew: boolean): boolean {
   if (isNew && !now.title.trim() && !now.note.trim() && !now.place.trim()) return false
-  return JSON.stringify([draftOf(now), now.days]) !== JSON.stringify([draftOf(first), first.days])
+  return JSON.stringify([draftOf(now), formDays(now)]) !== JSON.stringify([draftOf(first), formDays(first)])
 }
 
 export type FormField = 'title' | 'start' | 'end' | 'days' | 'note' | 'place'
@@ -148,12 +233,10 @@ export type FormField = 'title' | 'start' | 'end' | 'days' | 'note' | 'place'
 export function formError(f: JobForm): { field: FormField; text: string } | null {
   if (!f.title.trim()) return { field: 'title', text: 'ใส่ชื่องานก่อน' }
   if (f.title.trim().length > AGENDA_TITLE_MAX) return { field: 'title', text: `ชื่องานยาวเกิน ${AGENDA_TITLE_MAX} ตัวอักษร` }
-  if (!f.allDay) {
-    if (f.start !== '' && !isAgendaTime(f.start)) return { field: 'start', text: 'เวลาเริ่มไม่ถูกต้อง' }
-    if (f.end !== '' && !isAgendaTime(f.end)) return { field: 'end', text: 'เวลาถึงไม่ถูกต้อง' }
-    if (f.end !== '' && f.start === '') return { field: 'start', text: 'ใส่เวลาเริ่มก่อน' }
-    if (f.end !== '' && f.end === f.start) return { field: 'end', text: 'เวลาเริ่มกับเวลาถึงต้องไม่เท่ากัน' }
-  }
+  if (f.start !== '' && !isAgendaTime(f.start)) return { field: 'start', text: 'เวลาเริ่มไม่ถูกต้อง' }
+  if (f.end !== '' && !isAgendaTime(f.end)) return { field: 'end', text: 'เวลาถึงไม่ถูกต้อง' }
+  if (f.end !== '' && f.start === '') return { field: 'start', text: 'ใส่เวลาเริ่มก่อน' }
+  if (f.end !== '' && f.end === f.start) return { field: 'end', text: 'เวลาเริ่มกับเวลาถึงต้องไม่เท่ากัน' }
   if (f.days.length === 0) return { field: 'days', text: 'เลือกอย่างน้อย 1 วัน' }
   if (f.days.length > AGENDA_DAYS_MAX) return { field: 'days', text: `เลือกได้ครั้งละไม่เกิน ${AGENDA_DAYS_MAX} วัน` }
   if (f.note.trimEnd().length > AGENDA_NOTE_MAX) return { field: 'note', text: `รายละเอียดยาวเกิน ${AGENDA_NOTE_MAX.toLocaleString('en-US')} ตัวอักษร` }
