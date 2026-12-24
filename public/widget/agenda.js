@@ -220,21 +220,25 @@
   }
 
   // ---------- หน้าจอโฮม ----------
-  // ความสูงของ widget ในแต่ละรุ่น [ด้านยาวของจอ, เล็ก/กลาง, ใหญ่] — ไม่รู้จัก/ถามไม่ได้ = ใช้ค่าเล็กของรุ่นใกล้เคียง (เหลือที่ว่าง ดีกว่าล้น)
+  // ความสูงของ widget ในแต่ละรุ่น [เล็ก/กลาง, ใหญ่, สูงเต็มจอ] — ไม่รู้จัก/ถามไม่ได้ = ใช้ค่าเล็กของรุ่นใกล้เคียง (เหลือที่ว่าง ดีกว่าล้น)
+  // สูงเต็มจอ (iOS 27 'extraLargePortrait') = ใหญ่ + กลาง + ช่องไฟ = ใหญ่ × 2 − กลาง ; จอ 440×956 วัดจากเครื่องจริง 24/12/2569 = 378 × 611
   const heights = (() => {
     let size = null
     try { size = Device.screenSize() } catch (e) { /* ใช้ค่ากลางด้านล่าง */ }
     const long = size ? Math.max(size.width, size.height) : 812
     const wide = size ? Math.min(size.width, size.height) : 375
-    if (wide >= 700) return [141, 305] // iPad
-    if (wide < 350) return [141, 311]
-    const row = [[926, 170, 382], [896, 169, 379], [844, 158, 354], [780, 155, 345], [736, 157, 357]].find(r => long >= r[0])
-    return row ? [row[1], row[2]] : [148, 324]
+    const add = (m, l, xl) => [m, l, xl || 2 * l - m, wide >= 700]
+    if (wide >= 700) return add(141, 305) // iPad
+    if (wide < 350) return add(141, 311)
+    const row = [[956, 170, 382, 611], [926, 170, 382], [896, 169, 379], [844, 158, 354], [780, 155, 345], [736, 157, 357]].find(r => long >= r[0])
+    return row ? add(row[1], row[2], row[3]) : add(148, 324)
   })()
   const big = family.startsWith('large') || family.startsWith('extraLarge')
-  const PAD = big ? 10 : 11
-  const room = heights[big ? 1 : 0] - 2 * PAD
-  w.setPadding(PAD, 12, PAD, 12)
+  const tall = family.startsWith('extraLarge') && !(family === 'extraLarge' && heights[3]) // 'extraLarge' ของ iPad = กว้าง ไม่ใช่สูง
+  const PAD = tall ? 14 : big ? 10 : 11
+  const room = heights[tall ? 2 : big ? 1 : 0] - 2 * PAD
+  const EDGES = tall ? 14 : 12
+  w.setPadding(PAD, EDGES, PAD, EDGES)
   w.backgroundGradient = slope([two('#9BDAFC', '#0B3650'), two('#D4F6F3', '#0B4147'), two('#D5E8FF', '#16294E'), two('#FFD8C6', '#4A2C3B')], 1, 1)
 
   if (TROUBLE) {
@@ -264,22 +268,22 @@
     else b.addSpacer(13)
   }
 
-  /** แถวงาน 1 งาน: big = บรรทัดเดียว (widget ใหญ่) · อื่นๆ = เวลา+คนลงงาน อยู่บนชื่องาน */
+  /** แถวงาน 1 งาน: ใหญ่ = บรรทัดเดียว · อื่นๆ = เวลา+คนลงงาน อยู่บนชื่องาน (สูงเต็มจอ = ตัวใหญ่ขึ้น + สถานที่) */
   const jobRow = (parent, j, h, tap) => {
     const c = HUES[j.color]
     const gone = past(j)
     const b = box(parent, 0, h)
-    skin(b, big ? 9 : 11)
+    skin(b, tall ? 13 : big ? 9 : 11)
     // ซ้าย = สีของงาน แล้วจางเป็นแก้วไปทางขวา
     b.backgroundGradient = slope([gone ? c.tint(0.16, 0.12) : c.tint(0.34, 0.3), two('#FFFFFF', '#FFFFFF', 0.3, 0.1)], 1, 0)
     if (tap) b.url = page(j.day)
-    b.addSpacer(6)
-    chip(b, 4, h - 10, gone ? c.fade : c.dot)
-    b.addSpacer(7)
+    b.addSpacer(tall ? 8 : 6)
+    chip(b, 4, h - (tall ? 14 : 10), gone ? c.fade : c.dot)
+    b.addSpacer(tall ? 9 : 7)
     const from = j.start || 'ทั้งวัน'
     const by = j.by ? name(j.by, big ? 12 : tap && heights[0] > 141 ? 9 : 7) : ''
     const dim = t => { if (gone) t.textOpacity = 0.62 }
-    if (big) {
+    if (big && !tall) {
       const t = box(b, 42, h)
       dim(say(t, from, F.bold(13), c.deep))
       dim(say(b, j.title || 'งาน', F.semi(14), INK))
@@ -287,12 +291,16 @@
       if (by) dim(say(b, by, F.plain(11), GRAY))
     } else {
       const v = box(b, 0, 0, true)
-      const top = box(v, 0, tap ? 16 : 15)
-      dim(say(top, tap && j.end ? `${from}–${j.end}` : from, F.bold(tap ? 12 : 11), c.deep))
+      const top = box(v, 0, tall ? 18 : tap ? 16 : 15)
+      dim(say(top, tap && j.end ? `${from}–${j.end}` : from, F.bold(tall ? 13 : tap ? 12 : 11), c.deep))
+      if (tall && j.place) {
+        top.addSpacer(7)
+        dim(say(top, name(j.place, 11), F.plain(12), GRAY))
+      }
       top.addSpacer()
-      if (by) dim(say(top, by, F.plain(11), GRAY))
-      const bottom = box(v, 0, 19)
-      dim(say(bottom, j.title || 'งาน', F.semi(14), INK))
+      if (by) dim(say(top, by, F.plain(tall ? 12 : 11), GRAY))
+      const bottom = box(v, 0, tall ? 23 : 19)
+      dim(say(bottom, j.title || 'งาน', F.semi(tall ? 16 : 14), INK))
       bottom.addSpacer()
     }
     b.addSpacer(8)
@@ -303,9 +311,9 @@
    * วันที่ลงไม่ครบ: มีหัววัน = บอกจำนวนที่หัววัน ('… มี 5 งาน') · ไม่มีหัววัน = บรรทัดท้าย "อีก n งาน"
    * คืน { rows, more, foot, height } — height ไม่รวมบรรทัดท้าย
    */
-  const LABEL = 16
+  const LABEL = tall ? 21 : 16
   const FOOT = 16
-  const GAP = 3
+  const GAP = tall ? 5 : 3
   const plan = (groups, space, rowH, foot) => {
     const fit = limit => {
       const rows = []
@@ -338,7 +346,7 @@
       first = false
       if (r.job) jobRow(parent, r.job, rowH, tap)
       else {
-        const b = line(parent, LABEL, r.label, F.bold(12), r.day === today ? BLUE : GRAY)
+        const b = line(parent, LABEL, r.label, F.bold(tall ? 15 : 12), r.day === today ? BLUE : GRAY)
         if (tap && r.day) b.url = page(r.day)
       }
     }
@@ -360,32 +368,36 @@
     if (spare - n * add > 0) parent.addSpacer(spare - n * add)
   }
 
-  // ----- ใหญ่: ปฏิทินทั้งเดือน + งานถัดไป (iPad แบบกว้างพิเศษ = วางซ้าย/ขวา) -----
+  // ----- ใหญ่: ปฏิทินทั้งเดือน + งานถัดไป (iPad แบบกว้างพิเศษ = วางซ้าย/ขวา · สูงเต็มจอ = ช่องวันและแถวงานใหญ่ขึ้น) -----
   if (big) {
-    const wideBox = family === 'extraLarge'
-    const HEAD = 28
-    const SPACE = 8
+    const wideBox = family === 'extraLarge' && !tall
+    const HEAD = tall ? 34 : 28
+    const SPACE = tall ? 10 : 8
+    const ROW = tall ? 47 : 24
     const month = today.slice(0, 7)
     const first = addDays(`${month}-01`, -weekday(`${month}-01`))
     const last = new Date(Date.UTC(+month.slice(0, 4), +month.slice(5, 7), 0)).getUTCDate()
     const weeks = Math.ceil((weekday(`${month}-01`) + last) / 7)
-    const CAL = 27 // หัวตาราง 15 + ขอบบนล่าง 12
-    const MIN = 23
+    const NAMES = tall ? 20 : 15
+    const CAL = NAMES + 12 // หัวตาราง + ขอบบนล่าง 12
+    const MIN = tall ? 36 : 23
+    const MAX = tall ? 62 : wideBox ? 48 : 38
 
     const groups = [
       showToday.length ? { label: dayLabel(today), day: today, jobs: showToday } : { label: noneText, day: today, jobs: [] },
       ...(nextGroups.length || openToday.length ? nextGroups : [EMPTY]),
     ]
     const calMin = CAL + weeks * MIN
-    const p = plan(groups, wideBox ? room : room - HEAD - SPACE - calMin - SPACE, 24, false)
+    const p = plan(groups, wideBox ? room : room - HEAD - SPACE - calMin - SPACE, ROW, false)
+    const none = tall && !p.rows.some(r => r.job) // ไม่มีงานเลย = แผ่นข้อความ สูงอย่างน้อย 104
     // งานน้อย = ช่องวันสูงขึ้น ใช้ที่ว่างให้คุ้ม
-    const cell = Math.min(wideBox ? 48 : 38, Math.max(MIN, Math.floor((room - HEAD - SPACE - CAL - (wideBox ? 0 : p.height + SPACE)) / weeks)))
+    const cell = Math.min(MAX, Math.max(MIN, Math.floor((room - HEAD - SPACE - CAL - (wideBox ? 0 : (none ? 104 : p.height) + SPACE)) / weeks)))
 
     const outer = wideBox ? box(w, 0, room) : w
     const left = wideBox ? box(outer, 0, 0, true) : w
 
     const head = box(left, 0, HEAD)
-    say(head, `${MONTHS[+month.slice(5, 7) - 1]} ${+month.slice(0, 4) + 543}`, F.bold(17), INK)
+    say(head, `${MONTHS[+month.slice(5, 7) - 1]} ${+month.slice(0, 4) + 543}`, F.bold(tall ? 21 : 17), INK)
     head.addSpacer()
     if (oldAt) { say(head, oldText(false), F.plain(11), GRAY); head.addSpacer(8) }
     addButton(head, 0, HEAD)
@@ -394,16 +406,16 @@
     const cal = box(left, 0, 0, true)
     cal.setPadding(6, 5, 6, 5)
     skin(cal, 16)
-    const names = box(cal, 0, 15)
+    const names = box(cal, 0, NAMES)
     DAYS2.forEach((s, i) => {
-      const b = box(names, 0, 15)
+      const b = box(names, 0, NAMES)
       b.addSpacer()
-      say(b, s, F.semi(11), i === 0 ? RED : GRAY)
+      say(b, s, F.semi(tall ? 13 : 11), i === 0 ? RED : GRAY)
       b.addSpacer()
     })
     const roomy = cell >= 28
-    const numH = roomy ? 19 : 16
-    const dot = roomy ? 6 : 5
+    const numH = tall ? 22 : roomy ? 19 : 16
+    const dot = tall ? 7 : roomy ? 6 : 5
     for (let i = 0; i < weeks; i++) {
       const row = box(cal, 0, cell)
       for (let k = 0; k < 7; k++) {
@@ -412,12 +424,12 @@
         const list = byDay.get(day) || []
         const c = box(row, 0, cell, true)
         c.url = page(day)
-        if (day === today) skin(c, 9, PRESS, EDGE)
+        if (day === today) skin(c, tall ? 12 : 9, PRESS, EDGE)
         const free = cell - numH - 1 - dot
         if (free > 1) c.addSpacer(Math.floor(free / 2))
         const top = box(c, 0, numH)
         top.addSpacer()
-        const t = say(top, String(dateOf(day)), F.bold(roomy ? 14 : 12), day === today ? BLUE : k === 0 ? RED : INK)
+        const t = say(top, String(dateOf(day)), F.bold(tall ? (heights[1] > 311 ? 17 : 14) : roomy ? 14 : 12), day === today ? BLUE : k === 0 ? RED : INK)
         if (!inMonth) t.textOpacity = 0.42
         top.addSpacer()
         c.addSpacer(1)
@@ -437,13 +449,32 @@
       if (room > used) left.addSpacer(room - used)
       outer.addSpacer(14)
       const right = box(outer, 0, 0, true)
-      drawPlan(right, p, 24, true, '')
+      drawPlan(right, p, ROW, true, '')
       if (room > p.height) right.addSpacer(room - p.height)
       return w
     }
     w.addSpacer(SPACE)
-    drawPlan(w, p, 24, true, '')
-    if (room > used + SPACE + p.height) w.addSpacer(room - used - SPACE - p.height)
+    const space = room - used - SPACE
+    if (none) {
+      // ไม่มีงานเลย: แผ่นเดียวเต็มที่ที่เหลือ แตะตรงไหนก็เพิ่มงานได้
+      const panel = box(w, 0, space, true)
+      skin(panel, 16)
+      panel.url = page(today, true)
+      const free = space - 26 - 22 - 8 - 22
+      panel.addSpacer(Math.floor(free / 2))
+      for (const [s, h, font, color, gap] of [[noneText, 26, F.bold(18), INK, 0], [EMPTY.label, 22, F.plain(14), GRAY, 8], ['แตะเพื่อเพิ่มงาน', 22, F.bold(14), BLUE, 0]]) {
+        const b = box(panel, 0, h)
+        b.addSpacer()
+        say(b, s, font, color)
+        b.addSpacer()
+        if (gap) panel.addSpacer(gap)
+      }
+      panel.addSpacer(free - Math.floor(free / 2))
+    } else if (tall) fill(w, p, space, ROW, true, '')
+    else {
+      drawPlan(w, p, ROW, true, '')
+      if (space > p.height) w.addSpacer(space - p.height)
+    }
     return w
   }
 

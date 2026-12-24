@@ -4,7 +4,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { createPhone } from './mock.mjs'
-import { ACCESSORY, PADS, PHONES } from './layout.mjs'
+import { ACCESSORY, PADS, PHONES, TALL } from './layout.mjs'
 import { PAGE_CSS, renderWidget } from './render.mjs'
 
 process.removeAllListeners('warning')
@@ -72,6 +72,12 @@ if (out) {
   }
   html.push(await row('เดือนที่มี 6 สัปดาห์ (ส.ค. 2569)', [fig(await shot('large', () => ok([J('2026-08-03', '10:00', null, 'นัดลูกค้า', 0, 'มะลิ'), J('2026-08-03', '14:00', null, 'ส่งของ', 1, 'ต้นกล้า'), J('2026-08-05', '09:00', null, 'ประชุม', 2, 'มะลิ')]), { size: std.sizes[2], screen: std.screen, now: Date.UTC(2026, 7, 3, 1) }), 'large')]))
   html.push(await row('iPad กว้างพิเศษ', [fig(await shot('extraLarge', () => ok(MANY), { size: PADS['744x1133'][3], screen: { width: 744, height: 1133 } }), 'extraLarge')]))
+  const pm = { size: TALL['440x956'], screen: { width: 440, height: 956 } }
+  for (const [title, names] of [['สูงเต็มจอ (iPhone Pro Max)', ['งานเยอะ', 'วันนี้ 1 งาน พรุ่งนี้ 2 งาน']], ['สูงเต็มจอ: ไม่มีงาน', ['ไม่มีงานเลย', 'วันนี้ไม่มีงาน']]]) {
+    html.push(await row(title, names.map(async n => fig(await shot('extraLargePortrait', () => ok(SETS[n]), pm), n))))
+  }
+  html.push(await row('สูงเต็มจอ: มืด / ใส', [true, 'clear'].map(async dark => fig(await shot('extraLargePortrait', () => ok(MANY), { ...pm, dark }), String(dark)))))
+  html.push(await row('สูงเต็มจอ: งานเดียว / ชื่อยาว (จอ 393)', ['x', 'ชื่องานยาว ไม่ได้ใช้ร่วม'].map(async n => fig(await shot('extraLargePortrait', () => ok(SETS[n] ?? [J('2026-12-23', '13:30', '15:00', 'ถ่ายคลิปรีวิวชุดใหม่', 5, 'มะลิ', { place: 'สตูดิโอชั้น 2 สาขาใหญ่' })]), { size: TALL['393x852'], screen: std.screen }), n))))
   html.push(await row('หน้าจอล็อก', Object.keys(ACCESSORY).flatMap(f => [MANY, []].map(async jobs => fig(await shot(f, () => ok(jobs), { size: ACCESSORY[f] }), f)))))
   fs.mkdirSync(out, { recursive: true })
   fs.writeFileSync(path.join(out, 'preview.html'), `<!doctype html><html lang="th"><meta charset="utf-8"><title>widget ตารางงาน</title><style>${PAGE_CSS}</style><body>${html.join('\n')}</body></html>`)

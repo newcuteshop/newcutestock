@@ -8,7 +8,7 @@ import vm from 'node:vm'
 import { createRequire, registerHooks } from 'node:module'
 import { installTsxHooks } from './lib/tsx-hooks.mjs'
 import { createPhone, raw } from '../scriptable-mock/mock.mjs'
-import { ACCESSORY, PADS, PHONES, layoutWidget } from '../scriptable-mock/layout.mjs'
+import { ACCESSORY, PADS, PHONES, TALL, layoutWidget } from '../scriptable-mock/layout.mjs'
 import { renderWidget, rgba } from '../scriptable-mock/render.mjs'
 
 const KEY = 'w_' + 'c3'.repeat(32)
@@ -18,6 +18,7 @@ const DEV_ID = '22222222-2222-4222-8222-222222222222'
 const NOW = Date.UTC(2026, 11, 23, 3, 40) // พ. 23 ธ.ค. 2569 10:40 เวลาไทย
 const HOUR = 3600000
 const HOME = ['small', 'medium', 'large']
+const FULL = 'extraLargePortrait' // สูงเต็มจอ (iOS 27)
 
 const J = (day, start, end, title, color = 0, by = 'มะลิ', over = {}) => ({ id: ID, day, start, end, title, place: '', color, done: false, by, ...over })
 const D = '2026-12-23'
@@ -35,6 +36,7 @@ const STATES = {
   'วันนี้เสร็จครบ': MANY.map(j => (j.day === D ? { ...j, done: true } : j)),
   'วันนี้เสร็จครบ ไม่มีงานต่อ': [J(D, '09:00', null, 'ส่งของ', 0, 'มะลิ', { done: true })],
   'ชื่อยาว + ข้ามคืน': [J(D, '22:00', '01:30', LONG, 2, 'คุณชื่อยาวมากจริงๆ นามสกุลก็ยาว'), J(D, null, null, 'Quarterly meeting with the wedding venue supplier', 0, null), J(NEXT, '09:00', '10:30', LONG, 1, 'ต้นกล้า')],
+  'มีสถานที่ยาว': MANY.map(j => ({ ...j, place: 'ห้องจัดเลี้ยงชั้น 5 โรงแรมสมมุติริมแม่น้ำ' })),
   'วันนี้ 1 งาน': [J(D, '13:30', null, 'ถ่ายคลิป', 5), J(NEXT, '09:00', null, 'ส่งของ', 1), J(NEXT, '10:00', null, 'ประชุม', 1), J(NEXT, '11:00', null, 'รับของ', 1)],
   'ไม่มีชื่อคน (ยังไม่รัน fix-35)': MANY.map(({ by, ...j }) => ({ ...j, by: null })),
 }
@@ -87,6 +89,7 @@ export default async function (t) {
     for (const [key, sizes] of Object.entries(PHONES)) {
       const [width, height] = key.split('x').map(Number)
       HOME.forEach((f, i) => cases.push([f, sizes[i], { width, height }]))
+      cases.push([FULL, TALL[key], { width, height }])
       cases.push(['large', sizes[2], { width: height, height: width }]) // ถือแนวนอน
     }
     for (const [key, sizes] of Object.entries(PADS)) {
@@ -94,6 +97,7 @@ export default async function (t) {
       ;[...HOME, 'extraLarge'].forEach((f, i) => cases.push([f, sizes[i], { width, height }]))
     }
     HOME.forEach((f, i) => cases.push([f, [[158, 158], [338, 158], [338, 354]][i], null])) // ถามขนาดจอไม่ได้
+    cases.push([FULL, [338, 550], null])
     for (const f of Object.keys(ACCESSORY)) cases.push([f, ACCESSORY[f], null])
 
     const replies = { ...Object.fromEntries(Object.entries(STATES).map(([k, jobs]) => [k, () => ok(jobs)])), 'ถูกยกเลิก': () => deny(401), 'ไม่มีสิทธิ์': () => deny(403), 'ต่อไม่ได้': offline }
@@ -122,10 +126,10 @@ export default async function (t) {
     const DAY3 = [J(D, '08:00', '09:00', 'งานเช้า'), J(D, '10:00', null, 'งานสาย'), J(D, '13:00', '14:00', 'งานบ่าย'), J(NEXT, '09:00', null, 'ไปสนามบิน', 1, 'ต้นกล้า')]
     for (const [key, sizes] of Object.entries(PHONES)) {
       const [width, height] = key.split('x').map(Number)
-      for (const [i, family] of HOME.entries()) {
+      for (const [i, family] of [...HOME, FULL].entries()) {
         for (const [now, jobs, why] of [[thu, MANY, 'พฤหัส'], [night, DAY3, 'ค่ำ']]) {
           const r = await phoneWith(() => ok(jobs), { now, screen: { width, height } }).run(LOADER, family)
-          const { issues, cut } = layoutWidget(r.widget, ...sizes[i])
+          const { issues, cut } = layoutWidget(r.widget, ...(sizes[i] ?? TALL[key]))
           t.eq([issues, cut.filter(s => !jobs.some(j => j.title === s || j.by === s))], [[], []], `${why} ${family} ${key}`)
           if (why === 'ค่ำ') t.ok(texts(r.widget).includes('ไปสนามบิน'), `${why} ${family} ${key} เห็นงานพรุ่งนี้`)
         }
@@ -151,8 +155,8 @@ export default async function (t) {
     const lum = c => { const [r, g, b] = c.map(v => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4 }); return 0.2126 * r + 0.7152 * g + 0.0722 * b }
     const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((m, n) => n - m); return (x + 0.05) / (y + 0.05) }
     for (const [name, reply] of [['งานเยอะ', () => ok(MANY)], ['ไม่มีงาน', () => ok([])], ['ถูกยกเลิก', () => deny(401)], ...[0, 1, 2, 3, 4, 5].map(c => [`สี ${c}`, () => ok([J(D, '13:00', '14:00', 'งานทดสอบ', c), J(D, null, null, 'งานทดสอบ', c), J(NEXT, '13:00', null, 'งานทดสอบ', c)])])]) {
-      for (const [i, family] of HOME.entries()) {
-        const [w, h] = PHONES['393x852'][i]
+      for (const [i, family] of [...HOME, FULL].entries()) {
+        const [w, h] = PHONES['393x852'][i] ?? TALL['393x852']
         const r = await phoneWith(reply).run(LOADER, family)
         const { boxes } = layoutWidget(r.widget, w, h)
         for (const dark of [false, true, 'clear']) {
@@ -209,7 +213,29 @@ export default async function (t) {
     const dots = u => nodes(nodes(r.widget).find(n => n.kind === 'WidgetStack' && n.url === `${BASE}/day?d=${u}` && n.axis === 'v')).filter(n => n.children?.length === 1 && n.cornerRadius).length
     t.eq([dots(D), dots(NEXT), dots('2026-12-31'), dots('2026-12-30')], [3, 2, 1, 0], 'ใหญ่: จุดสี (สูงสุด 3)')
 
+    // สูงเต็มจอ: เนื้อหาเต็มพื้นที่ (เคยลอยอยู่กลางจอ หัวท้ายว่าง) · มีสถานที่ · ลิงก์ครบเหมือนขนาดใหญ่
+    for (const [name, jobs] of Object.entries(STATES)) {
+      for (const key of Object.keys(TALL)) {
+        const [width, height] = key.split('x').map(Number)
+        const [w, h] = TALL[key]
+        r = await open(FULL, jobs, { screen: { width, height } })
+        const { boxes } = layoutWidget(r.widget, w, h)
+        const inner = boxes.slice(1).filter(b => b.node.kind !== 'WidgetSpacer')
+        const top = Math.min(...inner.map(b => b.y))
+        const bottom = h - Math.max(...inner.map(b => b.y + b.h))
+        t.ok(top <= 24 && bottom <= 60, `สูงเต็มจอ ${name} ${key}: ว่างหัว ${top.toFixed(0)} ท้าย ${bottom.toFixed(0)}`)
+      }
+    }
+    r = await open(FULL, MANY.map(j => ({ ...j, place: 'ร้านดอกไม้' })))
+    t.ok(r.T.includes('ร้านดอกไม้') && r.T.includes('13:30–15:00') && r.T.includes('มะลิ') && childUrls(r.widget).includes(`${BASE}/day?d=${D}&add=1`), 'สูงเต็มจอ: เวลา สถานที่ คนลงงาน ปุ่มเพิ่มงาน')
+    t.eq(new Set(childUrls(r.widget).filter(u => !u.includes('add=1')).slice(0, 35)).size, 35, 'สูงเต็มจอ: แตะได้ทุกวัน')
+
     // เดือน 6 สัปดาห์
+    for (const key of Object.keys(TALL)) {
+      const [width, height] = key.split('x').map(Number)
+      r = await open(FULL, MANY.map(j => ({ ...j, day: '2026-08-03' })), { now: Date.UTC(2026, 7, 3, 1), screen: { width, height } })
+      t.eq(layoutWidget(r.widget, ...TALL[key]).issues, [], `สูงเต็มจอ 6 แถว ${key}`)
+    }
     r = await open('large', [J('2026-08-03', '10:00', null, 'นัดลูกค้า')], { now: Date.UTC(2026, 7, 3, 1) })
     t.eq(childUrls(r.widget).filter(u => !u.includes('add=1')).slice(0, 42).map(u => u.slice(-10)).at(-1), '2026-09-05', 'สิงหาคม 2569 = 6 แถว')
 
