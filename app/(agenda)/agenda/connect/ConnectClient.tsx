@@ -135,8 +135,8 @@ export default function ConnectClient({ links, problem, thisId }: { links: Agend
               <div className="panel mt-3 space-y-3 p-3">
                 <p className="text-sm text-gray-700">
                   {l.kind === 'device'
-                    ? 'เครื่องที่เลือกจะเปิดตารางงานไม่ได้จนกว่าจะเข้าสู่ระบบใหม่ งานในตารางยังอยู่ครบ'
-                    : 'widget ที่ใช้โค้ดหรือลิงก์นี้จะไม่แสดงงานอีก และแตะแล้วต้องเข้าสู่ระบบ งานในตารางยังอยู่ครบ'}
+                    ? `เครื่องที่เลือกจะเปิดตารางงานไม่ได้จนกว่าจะเข้าสู่ระบบใหม่ งานในตารางยังอยู่ครบ${widgets.length > 0 ? ' ถ้าเครื่องนั้นมี widget ด้วย ต้องยกเลิกใน "widget ที่ใช้อยู่" ด้านล่างอีกรายการ ไม่อย่างนั้นแตะ widget แล้วยังเข้าได้' : ''}`
+                    : `widget ที่ใช้โค้ดหรือลิงก์นี้จะไม่แสดงงานอีก และแตะแล้วต้องเข้าสู่ระบบ งานในตารางยังอยู่ครบ${devices.length > 0 ? ' ถ้าเครื่องนั้นอยู่ใน "เครื่องที่จำไว้" ด้านบน ต้องยกเลิกตรงนั้นด้วย ไม่อย่างนั้นยังเปิดตารางงานได้' : ''}`}
                 </p>
                 <div className="flex flex-wrap gap-2">
                   <button type="button" autoFocus onClick={() => void forget(l)} disabled={busy !== ''} className="btn-danger">
@@ -159,8 +159,8 @@ export default function ConnectClient({ links, problem, thisId }: { links: Agend
           <h2 id="agd-devices" className="section-title"><Smartphone {...ICON_SM} />เครื่องที่จำไว้</h2>
           <p className="mt-1 text-sm leading-relaxed text-gray-600">
             เครื่องในรายการนี้เปิดตารางงานได้เลย ไม่ต้องใส่รหัส และเปิดได้เฉพาะตารางงาน
-            ถ้าเครื่องหายหรือเลิกใช้ ให้กดยกเลิก ส่วน iPhone ที่มี widget ของ Scriptable
-            แตะแล้วเข้าได้เลย ไม่ต้องกดจำเครื่อง
+            iPhone ที่มี widget ของ Scriptable แตะแล้วเข้าได้เลย ไม่ต้องกดจำเครื่อง
+            ถ้าเครื่องหายหรือเลิกใช้ ให้ยกเลิกทั้งในรายการนี้ และใน &ldquo;widget ที่ใช้อยู่&rdquo; ด้านล่าง
           </p>
         </div>
         {noteOf('device')}
@@ -197,7 +197,7 @@ export default function ConnectClient({ links, problem, thisId }: { links: Agend
 
         <div className="space-y-2">
           <h3 className="section-kicker">widget ที่ใช้อยู่</h3>
-          <p className="text-[13px] leading-relaxed text-gray-500">ถ้าเครื่องหายหรือเลิกใช้ ให้กดยกเลิก widget นั้นจะไม่แสดงงานอีก</p>
+          <p className="text-[13px] leading-relaxed text-gray-500">ถ้าเครื่องหายหรือเลิกใช้ ให้กดยกเลิก widget นั้นจะไม่แสดงงานและแตะเข้าไม่ได้อีก</p>
           {noteOf('links')}
           {rows(widgets, 'ยังไม่มี widget ที่เชื่อมไว้')}
         </div>
@@ -217,7 +217,7 @@ export default function ConnectClient({ links, problem, thisId }: { links: Agend
                 <div className="alert-warn">
                   <AlertTriangle {...ICON_SM} />
                   <p className="min-w-0">
-                    ลิงก์นี้เหมือนกุญแจ ใครมีก็เห็นและเพิ่มงานของคุณได้ ห้ามส่งให้ใคร และจะแสดงครั้งเดียว
+                    ลิงก์นี้เหมือนกุญแจ ใครมีก็เปิดตารางงานของคุณได้ทั้งหมด (อ่านรายละเอียด เพิ่ม แก้ และลบ) ห้ามส่งให้ใคร และจะแสดงครั้งเดียว
                     ปิดหน้านี้แล้วเปิดดูอีกไม่ได้ ถ้าหายให้สร้างใหม่
                   </p>
                 </div>

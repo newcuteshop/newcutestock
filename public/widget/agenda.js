@@ -85,11 +85,11 @@
   const byDay = new Map()
   for (const j of jobs) byDay.set(j.day, (byDay.get(j.day) || []).concat(j))
   const openOf = day => (byDay.get(day) || []).filter(j => !j.done)
-  /** เลิกไปแล้ว (ไม่มีเวลาเลิก = นับ 1 ชม.) — งานของวันนี้เท่านั้น ; ข้ามเที่ยงคืน = ยังไม่เลิก */
+  /** เลิกไปแล้ว (ไม่มีเวลาเลิก = นับ 1 ชม. ; งาน b.oncloud เวลาเริ่มคือเวลาทีมถึง = นับ 8 ชม.) — งานของวันนี้เท่านั้น ; ข้ามเที่ยงคืน = ยังไม่เลิก */
   const past = j => {
     if (j.day !== today || !j.start) return false
     const a = minutes(j.start)
-    const b = j.end ? minutes(j.end) : a + 60
+    const b = j.end ? minutes(j.end) : a + (j.by === 'b.oncloud' ? 480 : 60)
     return b > a && b <= nowMin
   }
   /** เลือก n งานที่ควรเห็น: ที่ยังไม่เลิกก่อน แล้วค่อยที่เพิ่งเลิก — เรียงตามเวลาเหมือนเดิม */
@@ -179,6 +179,7 @@
   }
   /** ชื่อคนลงงานแบบสั้น (ไม่ตัดกลางสระ/วรรณยุกต์) */
   const name = (by, max) => {
+    if (by === 'b.oncloud') return by // งานที่ขึ้นมาเองจากร้าน b.oncloud: ชื่อร้านต้องอ่านออกเต็มคำ
     const a = Array.from(by)
     let n = max
     while (n < a.length && /[ัิ-ฺ็-๎]/.test(a[n])) n++

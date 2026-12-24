@@ -1,5 +1,5 @@
 'use client'
-// เลือกวันของงาน: ปฏิทินเดือนเล็ก แตะเลือก/แตะซ้ำเอาออก ได้หลายวัน + ปุ่มลัด 7 วันติดกัน / ทุกสัปดาห์ / ทุกเดือน
+// เลือกวันของงาน: ปฏิทินเดือนเล็ก แตะเลือก/แตะซ้ำเอาออก ได้หลายวัน (ปุ่มลัด 7 วัน/ทุกสัปดาห์/ทุกเดือน/ล้าง บอสสั่งเอาออก 24/12/2569)
 // แก้งานเดิม: ปกติแตะวันใหม่ = ย้ายวัน ; เปิด "เลือกหลายวัน" = เพิ่มสำเนาให้วันอื่น
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import clsx from 'clsx'
@@ -8,7 +8,7 @@ import { AGENDA_DAYS_MAX } from '@/lib/agenda'
 import { ICON, ICON_SM } from '@/components/theme/icons'
 import { addMonths, dayOfMonth, isMonthKey, monthLabel, monthOfDay, weekdayOf } from '@/components/rental/calendar/dates'
 import { WeekdayRow } from './MonthGrid'
-import { QUICK_KEYS, dayFromKey, daysText, fullDayLabel, gridDays, quickDays, toggleDay } from './model'
+import { dayFromKey, daysText, fullDayLabel, gridDays, toggleDay } from './model'
 
 export default function DayPicker({ days, today, editDay, taken, onDays }: {
   days: readonly string[]
@@ -26,8 +26,6 @@ export default function DayPicker({ days, today, editDay, taken, onDays }: {
   const gridRef = useRef<HTMLDivElement>(null)
   const focusNext = useRef(false)
   const grid = gridDays(month)
-  // วันแรกที่เลือกล่าสุด — กด "ล้าง" แล้วปุ่มลัดยังเริ่มจากวันเดิมได้
-  const first = days[0] ?? cursor
 
   useEffect(() => {
     if (!focusNext.current) return
@@ -103,21 +101,6 @@ export default function DayPicker({ days, today, editDay, taken, onDays }: {
         <button type="button" className="agd-key" aria-pressed={many} onClick={toggleMany}>
           <CalendarPlus {...ICON_SM} />เลือกหลายวัน (เพิ่มสำเนา)
         </button>
-      )}
-      {many && (
-        <div className="agd-keys">
-          {QUICK_KEYS.map(q => (
-            <button
-              key={q.kind}
-              type="button"
-              className="agd-key"
-              onClick={() => { setNote(''); setMonth(monthOfDay(first)); setCursor(first); onDays(quickDays(first, q.kind).filter(d => !taken.has(d))) }}
-            >
-              {q.label}
-            </button>
-          ))}
-          <button type="button" className="agd-key agd-key-clear" disabled={days.length === 0} onClick={() => { setNote(''); setCursor(first); onDays([]) }}>ล้าง</button>
-        </div>
       )}
       {(note || days.length > 0) && <p className={clsx('agd-hint', note && 'agd-hint-err')} role={note ? 'alert' : undefined}>{note || daysText(days)}</p>}
     </div>

@@ -152,7 +152,7 @@ export default function LoginPage() {
         // โหลดหน้าใหม่ทั้งหน้า เพื่อให้ cookie session ใหม่ถูกใช้ทันที
         // ไปหน้าเลือกร้านก่อน (/select) — มีสิทธิ์ร้านเดียว หน้านั้นพาเข้าร้านนั้นให้เองทันที
         // ยกเว้นมาจาก widget ตารางงาน (?next=/agenda?... — app/day/page.tsx ส่งมา): เข้าตารางงานเลย
-        //   รับเฉพาะที่อยู่ของหน้าตารางงาน (safeAgendaNext) อย่างอื่น/ไม่มี = /select ตามเดิม
+        //   รับเฉพาะที่อยู่ของหน้าตารางงาน และหน้างาน b.oncloud ที่เปิดจากตารางงาน (safeAgendaNext) อย่างอื่น/ไม่มี = /select ตามเดิม
         const enter = () => {
           window.location.href = safeAgendaNext(new URLSearchParams(window.location.search).get('next')) ?? '/select'
         }

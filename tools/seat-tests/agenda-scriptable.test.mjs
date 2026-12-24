@@ -147,6 +147,21 @@ export default async function (t) {
     t.eq(texts(lock.widget), ['พรุ่งนี้ 09:00', 'ไปสนามบิน', 'ต้นกล้า'], 'หน้าจอล็อกไม่นับงานที่เลิกแล้ว')
   })
 
+  t.test('งาน b.oncloud ไม่มีเวลาเลิก: เวลาเริ่มคือเวลาทีมถึง → ไม่บอกว่าหมดงานใน 1 ชม. (นับ 8 ชม.) ; งานที่พิมพ์เองนับ 1 ชม. เหมือนเดิม', async () => {
+    const at = async (h, m, ...jobs) => texts((await run(phoneWith(() => ok([...jobs, J(NEXT, '09:00', null, 'งานพรุ่งนี้')]), { now: Date.UTC(2026, 11, 23, h - 7, m) }), 'small', `${h}:${m}`)).widget)
+    const wed = (start, title, end = null) => J(D, start, end, title, 3, 'b.oncloud')
+    let s = await at(16, 1, wed('15:00', 'คู่สมมุติ'))
+    t.ok(s.some(x => x.includes('คู่สมมุติ')) && !s.includes('วันนี้หมดงานแล้ว'), `16:01 ยังอยู่: ${s}`)
+    s = await at(23, 1, wed('15:00', 'คู่สมมุติ'))
+    t.ok(s.includes('วันนี้หมดงานแล้ว'), `ครบ 8 ชม.: ${s}`)
+    s = await at(18, 1, wed('15:00', 'คู่สมมุติ', '18:00'))
+    t.ok(s.includes('วันนี้หมดงานแล้ว'), 'มีเวลาเลิก = ตามนั้น')
+    s = await at(16, 1, J(D, '15:00', null, 'พิมพ์เอง'))
+    t.ok(s.includes('วันนี้หมดงานแล้ว'), 'งานที่พิมพ์เอง 1 ชม.')
+    s = await at(8, 0, wed('05:30', 'พิธีเช้า'), wed('15:00', 'เลี้ยงเย็น'))
+    t.ok(s.some(x => x.includes('พิธีเช้า')), `เช้าไม่หายระหว่างทำงาน: ${s}`)
+  })
+
   // -------------------------------------------------------------------------
   t.test('ตัวหนังสืออ่านออก: เทียบสีกับพื้นหลังจริงทั้งโหมดสว่าง มืด และไอคอนแบบใส', async () => {
     const mix = (a, b, k) => a.map((v, i) => v + (b[i] - v) * k)
@@ -520,7 +535,9 @@ export default async function (t) {
     const page = props => renderToStaticMarkup(createElement(ConnectClient, { links: [link(DEV_ID, 'device', 'ไอโฟน · Safari'), link(ID, 'widget', 'widget Scriptable · ไอโฟน'), link('3', 'widget', 'แอป Claude (widget)')], problem: '', thisId: '', ...props }))
 
     let html = page()
-    const order = ['เครื่องที่จำไว้', 'widget บน iPhone (แอป Scriptable)', 'สร้างโค้ด widget', 'scriptable:///add', 'แก้ไขวิดเจ็ต', 'widget ที่ใช้อยู่', 'widget Scriptable · ไอโฟน', 'แอป Claude (widget)', '<details', 'ใช้กับ widget ของแอป Claude แทน', 'สร้างลิงก์เชื่อม']
+    const order = ['เครื่องที่จำไว้', 'widget บน iPhone (แอป Scriptable)', 'สร้างโค้ด widget', 'scriptable:///add', 'แก้ไขวิดเจ็ต', '>widget ที่ใช้อยู่<', 'widget Scriptable · ไอโฟน', 'แอป Claude (widget)', '<details', 'ใช้กับ widget ของแอป Claude แทน', 'สร้างลิงก์เชื่อม']
+    t.ok(html.includes('ให้ยกเลิกทั้งในรายการนี้ และใน “widget ที่ใช้อยู่” ด้านล่าง'), 'เครื่องหาย = ยกเลิก 2 ที่')
+    for (const f of ['ConnectClient', 'ScriptableSetup']) t.ok(t.readText(`app/(agenda)/agenda/connect/${f}.tsx`).includes('ใครมีก็เปิดตารางงานของคุณได้ทั้งหมด (อ่านรายละเอียด เพิ่ม แก้ และลบ) ห้ามส่งให้ใคร'), `${f} เตือนตรงความจริง`)
     t.eq(order.map(s => html.indexOf(s)).every((n, i, a) => n > (a[i - 1] ?? -1)), true, `ลำดับในหน้า ${order.map(s => html.indexOf(s))}`)
     t.ok(!/<details[^>]*\bopen\b/.test(html), 'ของแอป Claude พับไว้')
     t.ok(html.includes('สร้างโค้ดของตัวเอง') && html.includes('ช้าไปหลายนาที'), 'บอกว่าแต่ละคนสร้างเอง + widget อัปเดตช้าได้')

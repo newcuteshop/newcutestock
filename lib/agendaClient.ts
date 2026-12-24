@@ -43,6 +43,15 @@ function time(v: unknown): string | null {
   return typeof v === 'string' && /^\d{2}:\d{2}/.test(v) ? v.slice(0, 5) : null
 }
 
+const UUID_RE = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/
+/** ส่วนของงาน b.oncloud — ค่าที่จะกลายเป็นลิงก์ต้องเป็นรูปแบบที่ถูกเท่านั้น */
+function parseWed(v: unknown): AgendaJob['wed'] {
+  if (!v || typeof v !== 'object') return null
+  const r = v as Record<string, unknown>
+  const map = text(r.map).trim()
+  return { booking: UUID_RE.test(text(r.booking)) ? text(r.booking) : null, map: /^https?:\/\/\S+$/i.test(map) ? map : null }
+}
+
 function parseJob(v: unknown): AgendaJob | null {
   if (!v || typeof v !== 'object' || Array.isArray(v)) return null
   const r = v as Record<string, unknown>
@@ -66,6 +75,7 @@ function parseJob(v: unknown): AgendaJob | null {
     group_size: Number.isInteger(size) && size > 0 ? size : 1,
     updated_at: text(r.updated_at),
     by: text(r.by) || null,
+    wed: parseWed(r.wed),
   }
 }
 
@@ -183,6 +193,21 @@ export function openDay(key: string): Promise<AgendaResult> {
     const r = body && typeof body === 'object' ? (body as Record<string, unknown>) : null
     return status === 200 && r?.ok === true ? { ok: true, jobs: [], ids: [] } : readDayReply('list', status === 200 ? 502 : status, body)
   })
+}
+
+/** เครื่องนี้จำอีกบัญชีไว้ แต่แตะมาจาก widget ของ widget (now = null: บัญชีที่จำไว้ใช้ตารางงานไม่ได้แล้ว) */
+export type OwnerClash = { widget: string; now: string | null }
+
+/** กุญแจของ widget เป็นของคนเดียวกับที่เครื่องนี้จำไว้ไหม (OwnerSwitch) — คนเดียวกัน/ถามไม่ได้ = null ; ไม่ throw */
+export async function checkDay(key: string): Promise<OwnerClash | null> {
+  let out: OwnerClash | null = null
+  await guarded(async signal => {
+    const { status, body } = await postDay('/api/day/open', { key, check: true }, signal)
+    const r = body && typeof body === 'object' ? (body as Record<string, unknown>) : null
+    if (status === 200 && typeof r?.widget === 'string') out = { widget: r.widget, now: typeof r.now === 'string' ? r.now : null }
+    return { ok: true, jobs: [], ids: [] }
+  })
+  return out
 }
 
 /** ส่งคำสั่งของหน้าจอ */

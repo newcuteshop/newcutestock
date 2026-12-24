@@ -18,6 +18,7 @@ const BAD_TOKEN = { code: '28000', message: 'เครื่องนี้ห�
 const NO_PERM = { code: '42501', message: 'ไม่มีสิทธิ์ใช้ตารางงาน' }
 const MISSING = { code: 'PGRST202', message: 'Could not find the function public.agd_list in the schema cache' }
 const DOWN = { message: 'TypeError: fetch failed' }
+const WED = '/wedding/bookings/44444444-4444-4444-8444-444444444444' // หน้างาน b.oncloud ที่กดเปิดจากตารางงาน
 
 const job = (over = {}) => ({
   id: ID1, day: '2026-12-23', start: '10:00', end: '11:30', title: 'งานทดสอบ', note: '', place: 'ร้าน', color: 2,
@@ -42,6 +43,7 @@ const fake = (globalThis.__agendaEntryFake = {})
 const STUBS = {
   'next/headers': 'const f=globalThis.__agendaEntryFake;export const cookies=()=>f.cookies;export const headers=()=>f.headers',
   '@/components/agenda/AgendaApp': 'export default function AgendaApp(){return null}',
+  '@/components/agenda/OwnerSwitch': 'export default function OwnerSwitch(){return null}',
   '@/components/agenda/DayDoor': 'export default function DayDoor(){return null}',
   '@/lib/supabase/server': 'export const createClient=()=>globalThis.__agendaEntryFake.supabase',
   '@/lib/auth/permissions': 'export const getSession=async()=>globalThis.__agendaEntryFake.session;export const isAgendaStaff=s=>!!s&&s.can===true',
@@ -57,8 +59,8 @@ export default async function (t) {
         return { url: 'data:text/javascript,' + encodeURIComponent(STUBS[specifier]), format: 'module', shortCircuit: true }
       }
       if (specifier.endsWith('.css') && from.includes('/DayDoor.tsx')) return { url: 'data:text/javascript,', format: 'module', shortCircuit: true }
-      if (specifier === '@/lib/agendaClient' && from.endsWith('/DayDoor.tsx?harness')) {
-        return { url: 'data:text/javascript,' + encodeURIComponent('export const openDay=k=>globalThis.__agendaEntryFake.open(k)'), format: 'module', shortCircuit: true }
+      if (specifier === '@/lib/agendaClient' && /\/(DayDoor|OwnerSwitch)\.tsx\?harness$/.test(from)) {
+        return { url: 'data:text/javascript,' + encodeURIComponent('export const openDay=k=>globalThis.__agendaEntryFake.open(k);export const checkDay=k=>globalThis.__agendaEntryFake.check(k)'), format: 'module', shortCircuit: true }
       }
       if (specifier === 'next/server') return next(pathToFileURL(path.join(t.repo, 'node_modules/next/server.js')).href, context)
       return next(specifier, context)
@@ -113,10 +115,10 @@ export default async function (t) {
       }
 
       // มีคุกกี้เครื่องที่จำไว้ก็เข้าหน้าอื่นไม่ได้
-      for (const p of ['/agenda', '/agenda/connect', '/agenda?d=2026-12-23&remember=1', '/dashboard', '/select', '/days', '/daily', '/seating']) {
+      for (const p of ['/agenda', '/agenda/connect', '/agenda?d=2026-12-23&remember=1', WED, '/dashboard', '/select', '/days', '/daily', '/seating', '/wedding']) {
         for (const c of [WID, DEV]) r = await go(p, `nc_day=${c}`)
         // หน้าตารางงาน (/agenda) เข้าสู่ระบบแล้วกลับมาที่เดิม ; หน้าอื่นไม่ส่ง next
-        const back = /^\/agenda(\/connect)?(\?|$)/.test(p) ? `?next=${encodeURIComponent(p)}` : ''
+        const back = p === WED || /^\/agenda(\/connect)?(\?|$)/.test(p) ? `?next=${encodeURIComponent(p)}` : ''
         t.eq(r.headers.get('location'), `${ORIGIN}/login${back}`, `${p} ยังต้องเข้าสู่ระบบ`)
       }
 
@@ -133,8 +135,9 @@ export default async function (t) {
 
   // -------------------------------------------------------------------------
   t.test('?next= ของหน้าเข้าสู่ระบบ: รับเฉพาะหน้าตารางงาน', () => {
-    for (const ok of ['/agenda', '/agenda/connect', '/agenda?d=2026-12-23', '/agenda?d=2026-12-23&remember=1&add=1']) t.eq(A.safeAgendaNext(ok), ok, `รับ ${ok}`)
+    for (const ok of ['/agenda', '/agenda/connect', '/agenda?d=2026-12-23', '/agenda?d=2026-12-23&remember=1&add=1', WED]) t.eq(A.safeAgendaNext(ok), ok, `รับ ${ok}`)
     for (const bad of [
+      '/wedding', '/wedding/bookings', '/wedding/bookings/', '/wedding/bookings/new', `${WED}/`, `${WED}?x=1`, `${WED}/print`, `${WED}\n`, `/${WED}`, `https://evil.com${WED}`, WED.toUpperCase(), `/agenda${WED}`,
       null, undefined, '', '/', '/select', '/dashboard', '/agendas', '/agenda/share', '/agenda/connect/x', '/agenda/connect?x=1', '/agenda/../dashboard', '//evil.com', '//agenda',
       'https://evil.com/agenda', 'javascript:alert(1)', '/agenda?u=https://evil.com', '/agenda#x', '/agenda?d=1\n', ' /agenda', '/agenda?' + 'a'.repeat(300), ['/agenda'],
     ]) t.eq(A.safeAgendaNext(bad), null, `ไม่รับ ${String(bad).slice(0, 40)}`)
@@ -337,6 +340,77 @@ export default async function (t) {
     }
     t.ok(t.readText('app/api/day/open/route.ts').includes('handleDayOpen(req, agendaDb, dayLimiter)'), 'route ใช้ตัวนี้')
     t.eq([EG.isPublicPath('/api/day/open'), EG.isPublicPath('/api/days/open')], [true, false], 'ไม่ต้องเข้าสู่ระบบ เฉพาะเส้นทางนี้')
+  })
+
+  t.test('POST /api/day/open { check }: เครื่องจำอีกบัญชีไว้ = บอกชื่อทั้งสอง ไม่สลับให้เอง ไม่ตั้งคุกกี้', async () => {
+    const names = { [WID]: 'ต้นกล้า', [DEV]: 'มะลิ' }
+    const call = async (cookie, who = {}, { headers = {}, limited = free, key = WID } = {}) => {
+      const all = { ...names, ...who }
+      const f = fakeDb({ agd_ping: ({ p_token }) => (typeof all[p_token] === 'object' && all[p_token] ? { error: all[p_token] } : { name: all[p_token], kind: 'x', today: 'x' }) })
+      const res = await S.handleDayOpen(new Request(`${ORIGIN}/api/day/open`, { method: 'POST', body: JSON.stringify({ key, check: true }),
+        headers: { 'content-type': 'application/json', host: 'newcutestock.vercel.app', 'sec-fetch-site': 'same-origin', ...(cookie ? { cookie: `nc_day=${cookie}` } : {}), ...headers } }), f.db, limited)
+      const text = await res.text()
+      t.ok(!text.includes(WID) && !text.includes(DEV), 'คำตอบไม่มีกุญแจ')
+      t.eq(res.headers.get('set-cookie'), null, 'ไม่แตะคุกกี้')
+      return { status: res.status, body: JSON.parse(text), calls: f.calls.map(c => c[0]) }
+    }
+    const same = { ok: true }
+    t.eq((await call(DEV)).body, { ok: true, widget: 'ต้นกล้า', now: 'มะลิ' }, 'คนละบัญชี')
+    t.eq((await call(DEV, { [DEV]: 'ต้นกล้า' })).body, same, 'คนเดียวกัน')
+    for (const c of [WID, '', 'junk']) t.eq(await call(c), { status: 200, body: same, calls: [] }, `คุกกี้ "${c.slice(0, 4)}" = ไม่ต้องถามฐานข้อมูล`)
+    t.eq((await call(DEV, { [DEV]: NO_PERM })).body, { ok: true, widget: 'ต้นกล้า', now: null }, 'บัญชีที่จำไว้หมดสิทธิ์')
+    t.eq((await call(DEV, { [DEV]: null })).body, { ok: true, widget: 'ต้นกล้า', now: 'บัญชีที่ไม่มีชื่อ' }, 'ไม่มีชื่อ')
+    for (const [who, why] of [[{ [WID]: BAD_TOKEN }, 'widget ถูกยกเลิก'], [{ [WID]: NO_PERM }, 'widget หมดสิทธิ์'], [{ [WID]: DOWN }, 'ถามไม่ได้'], [{ [DEV]: BAD_TOKEN }, 'คุกกี้ถูกยกเลิก'], [{ [DEV]: DOWN }, 'ฐานล่ม'],
+      [{ [DEV]: { code: '42501', message: 'permission denied for function agd_ping' } }, 'ตั้งค่าฐานผิด']]) t.eq((await call(DEV, who)).body, same, `${why} = ไม่ถาม`)
+    t.eq([(await call(DEV, {}, { headers: { 'sec-fetch-site': 'cross-site' } })).status, (await call(DEV, {}, { key: DEV })).status, (await call(DEV, {}, { limited: async () => true })).status], [403, 400, 429], 'ด่านเดิมครบ')
+  })
+
+  t.test('checkDay + กล่องถาม (OwnerSwitch): ถามเฉพาะคนละบัญชี · เลือกแล้วค่อยแลก · ไม่เลือก = ใช้ของเดิม', async () => {
+    const ask = reply => withFetch(async (url, init) => { t.eq([String(url), JSON.parse(init.body)], ['/api/day/open', { key: WID, check: true }]); return reply() }, () => C.checkDay(WID))
+    const json = (status, body) => new Response(typeof body === 'string' ? body : JSON.stringify(body), { status })
+    t.eq(await ask(() => json(200, { ok: true, widget: 'ก', now: 'ข' })), { widget: 'ก', now: 'ข' })
+    t.eq(await ask(() => json(200, { ok: true, widget: 'ก', now: null })), { widget: 'ก', now: null })
+    for (const reply of [() => json(200, { ok: true }), () => json(200, 'x'), () => json(500, { widget: 'ก' }), () => { throw new TypeError('Failed to fetch') }]) t.eq(await ask(reply), null)
+
+    const Switch = (await import(pathToFileURL(path.join(t.repo, 'components/agenda/OwnerSwitch.tsx')).href + '?harness')).default
+    const words = el => (Array.isArray(el) ? el.map(words).join('') : el && typeof el === 'object' ? words(el.props?.children) : typeof el === 'string' ? el : '')
+    const buttons = el => (Array.isArray(el) ? el.flatMap(buttons) : el && typeof el === 'object' ? [...(el.type === 'button' ? [el] : []), ...buttons(el.props?.children)] : [])
+    const wait = async api => { for (let i = 0; i < 6; i++) { await Promise.resolve(); api.flush() } }
+    const enter = (hash, who, then) => withDom(async () => {
+      const log = []
+      window.location = { hash, replace: u => log.push(['ไป', u]) }
+      fake.check = async k => { log.push(['ถาม', k]); return who }
+      const api = mountHook(Switch, { day: '2026-12-23', add: true })
+      await wait(api)
+      if (then) await then(api, log)
+      const out = { log, text: words(api.result) }
+      api.unmount()
+      return out
+    })
+    let r = await enter('', { widget: 'ก', now: 'ข' })
+    t.eq([r.log, r.text], [[], ''], 'ไม่ได้มาจาก widget = ไม่ถามเซิร์ฟเวอร์')
+    r = await enter('#k=' + WID, null)
+    t.eq([r.log, r.text], [[['ถาม', WID]], ''], 'คนเดียวกัน = ไม่มีกล่อง')
+    r = await enter('#k=' + WID, { widget: 'ต้นกล้า', now: 'มะลิ' }, async (api, log) => {
+      t.ok(words(api.result).includes('widget นี้เป็นของ ต้นกล้า') && words(api.result).includes('งานที่เพิ่มจะขึ้นชื่อ มะลิ'), words(api.result))
+      t.eq(log.length, 1, 'ยังไม่แลกจนกว่าจะกด')
+      const replies = [{ ok: false, message: 'เชื่อมต่อไม่ได้' }, { ok: true }]
+      fake.open = async k => { log.push(['แลก', k]); return replies.shift() }
+      buttons(api.result)[0].props.onClick()
+      await wait(api)
+      t.ok(words(api.result).includes('เชื่อมต่อไม่ได้'), 'เน็ตหลุด = บอก กดซ้ำได้')
+      buttons(api.result)[0].props.onClick()
+      await wait(api)
+    })
+    t.eq(r.log.slice(1), [['แลก', WID], ['แลก', WID], ['ไป', '/day?d=2026-12-23&add=1']], 'กดแล้วค่อยสลับ แล้วเปิดวันเดิม')
+    r = await enter('#k=' + WID, { widget: 'ต้นกล้า', now: null }, async api => {
+      t.ok(words(api.result).includes('ใช้ตารางงานไม่ได้แล้ว'), 'บัญชีเดิมหมดสิทธิ์')
+      buttons(api.result)[1].props.onClick()
+      await wait(api)
+    })
+    t.eq([r.log.length, r.text], [1, ''], 'ปิด = ใช้ของเดิม')
+    const app = t.readText('components/agenda/AgendaApp.tsx')
+    t.ok(app.includes("{mode === 'device' && <OwnerSwitch day={initialDay} add={initialAdd} />}"), 'เฉพาะ /day')
   })
 
   t.test('กุญแจหลัง # (dayKeyOf) · openDay', async () => {

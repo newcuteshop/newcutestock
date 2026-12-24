@@ -10,7 +10,7 @@ import { runAgenda, type AgendaMode } from '@/lib/agendaClient'
 import { bangkokTodayKey } from '@/lib/format'
 import { isMonthKey, monthGridRange, monthOfDay } from '@/components/rental/calendar/dates'
 import {
-  EMPTY_STORE, applyJobs, applyList, dayForMonth, isShared, markStale, msToNextDay, pollDue, rangeAge, removeJobs, type AgendaStore,
+  EMPTY_STORE, applyJobs, applyList, dayForMonth, isShared, liveJob, markStale, msToNextDay, pollDue, rangeAge, removeJobs, type AgendaStore,
 } from './model'
 
 export type AgendaFail = Extract<AgendaResult, { ok: false }>
@@ -23,7 +23,7 @@ export function useAgenda({ mode, today: today0, initialDay, range, initial, she
   initialDay: string
   range: { from: string; to: string }
   initial: AgendaResult
-  /** เปิดแผ่นเพิ่ม/แก้งานอยู่ = ไม่โหลดเบื้องหลัง */
+  /** เปิดแผ่นเพิ่ม/แก้งานอยู่ = ไม่โหลดเบื้องหลัง (แผ่นงาน b.oncloud อ่านอย่างเดียว ไม่นับ) */
   sheetOpen: boolean
 }) {
   const [today, setToday] = useState(today0)
@@ -246,6 +246,9 @@ export function useAgenda({ mode, today: today0, initialDay, range, initial, she
     })
   }, [store, ticks])
 
+  /** งานที่เปิดแผ่นไว้ ตามข้อมูลล่าสุด (liveJob ใน model.ts) */
+  const live = useCallback((job: AgendaJob) => liveJob(store, job), [store])
+
   /** วันอื่นที่มีงานชุดเดียวกัน (เท่าที่โหลดไว้) */
   const groupDays = useCallback((job: AgendaJob): Set<string> => {
     const out = new Set<string>()
@@ -253,5 +256,5 @@ export function useAgenda({ mode, today: today0, initialDay, range, initial, she
     return out
   }, [])
 
-  return { today, day, month, problem, loading, jobsOf, groupDays, goDay, goMonth, refresh, tick, save, remove, restore }
+  return { today, day, month, problem, loading, jobsOf, live, groupDays, goDay, goMonth, refresh, tick, save, remove, restore }
 }

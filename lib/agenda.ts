@@ -2,6 +2,7 @@
 // บอสสั่ง: ระบบตารางงานประจำตัวในหลังบ้าน + กด widget บนไอโฟนแล้วเด้งเข้ามาพิมพ์รายละเอียดงานได้ทันที
 // - ตารางงานเป็น "ของแต่ละคน": เห็น/แก้ได้เฉพาะงานของตัวเอง (แอดมินก็ไม่เห็นของคนอื่น) — บังคับที่ฐานข้อมูล (supabase-fix-34-agenda.sql)
 // - ใช้ร่วมกัน (24/12/2569): คนที่แอดมินจับกลุ่มไว้ที่ /agenda/share เห็นและแก้งานกันได้ทุกงาน มีชื่อคนลงงาน (supabase-fix-35-agenda-team.sql)
+// - งานของ b.oncloud (24/12/2569): ลูกค้ายืนยันและมัดจำครบ = ขึ้นในตารางเอง ดึงสดจาก b.oncloud ไม่คัดลอก (supabase-fix-36-agenda-wedding.sql)
 // - ทางเข้า 3 ทาง ใช้ฟังก์ชันฐานข้อมูลชุดเดียวกัน:
 //     /agenda  = ในระบบ (เข้าสู่ระบบ + สิทธิ์ agenda)
 //     /day     = เครื่องที่กด "จำเครื่องนี้" (คุกกี้ HttpOnly) — widget เปิดหน้านี้ ไม่ต้องใส่รหัสทุกครั้ง เห็นเฉพาะตารางงาน
@@ -45,6 +46,8 @@ export type AgendaJob = {
   group_size: number     // จำนวนวันที่ยังเหลือใน group (งานเดี่ยว = 1)
   updated_at: string
   by: string | null      // ชื่อคนลงงาน ; null = ไม่ได้ใช้ร่วมกับใคร (หรือยังไม่ได้รัน fix-35)
+  /** งานที่ดึงสดจากร้าน b.oncloud (id = เลขคิวงาน แก้/ลบที่นี่ไม่ได้ ติ๊กเสร็จได้) ; null = งานที่ลงในตารางนี้เอง */
+  wed: { booking: string | null; map: string | null } | null // booking มีเฉพาะคนที่เปิด b.oncloud ได้
 }
 
 export type AgendaDraft = {
@@ -160,8 +163,8 @@ export function timeLabel(j: Pick<AgendaJob, 'start' | 'end'>): string {
   return `${j.start}–${j.end}${over ? ' (วันถัดไป)' : ''}`
 }
 
-/** ที่อยู่หลังเข้าสู่ระบบที่อนุญาต (?next=) — เฉพาะหน้าตารางงานในระบบ กันพาไปเว็บอื่น ; ไม่ถูกต้อง → null */
+/** ที่อยู่หลังเข้าสู่ระบบที่อนุญาต (?next=) — เฉพาะหน้าตารางงานในระบบ และหน้างาน b.oncloud ที่กดเปิดจากตารางงาน กันพาไปเว็บอื่น ; ไม่ถูกต้อง → null */
 export function safeAgendaNext(v: unknown): string | null {
   if (typeof v !== 'string' || v.length > 200) return null
-  return /^\/agenda(?:\/connect|\?[A-Za-z0-9=&_-]*)?$/.test(v) ? v : null
+  return /^(?:\/agenda(?:\/connect|\?[A-Za-z0-9=&_-]*)?|\/wedding\/bookings\/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/.test(v) ? v : null
 }

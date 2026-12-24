@@ -369,7 +369,7 @@ export default async function (t) {
   t.test('เอาออก/เลิกใช้ร่วมกัน: ต้องยืนยัน บอกว่าต่างคนเห็นเฉพาะงานที่ตัวเองลง งานไม่หาย ; กดซ้อนไม่ส่งซ้ำ', async () => {
     let s = await openShare(TEAM)
     await s.press('เอา แฟนสมมุติ ออก')
-    t.ok(s.words().includes('ต่างคนจะเห็นเฉพาะงานที่ตัวเองลงไว้ งานไม่หาย') && s.acts.length === 0, s.words())
+    t.ok(s.words().includes('ต่างคนจะเห็นเฉพาะงานที่ตัวเองลงไว้ (งานจาก b.oncloud เห็นต่อเฉพาะคนที่มีสิทธิ์ใช้ b.oncloud) งานไม่หาย') && s.acts.length === 0, s.words())
     const yes = s.btn('ยืนยันเอาออก')
     await Promise.all([yes.props.onClick(), yes.props.onClick()])
     t.eq(s.acts, [['off', YOU]])

@@ -86,7 +86,6 @@
 .agd-round:active, .agd-key:active, .agd-btn:active, .agd-fab:active { transform: scale(0.96); }
 .agd-key:disabled, .agd-btn:disabled, .agd-round:disabled { opacity: 0.55; cursor: not-allowed; }
 .agd-key[aria-pressed='true'] { color: #fff; background: var(--agd-main); border-color: rgb(var(--c-brand-300)); }
-.agd-key-clear { color: rgb(var(--c-gray-600)); }
 .agd-btn-main, .agd-fab {
   color: #fff;
   border: 1px solid rgb(255 255 255 / 0.7);
@@ -382,6 +381,15 @@
 .agd-layer[data-kb] .agd-sheet-head { padding-top: 6px; padding-bottom: 2px; }
 .agd-foot-row { display: flex; gap: 10px; }
 .agd-foot-row .agd-btn-main { flex: 1 1 0; }
+/* แผ่นอ่านอย่างเดียว (งานจาก b.oncloud) */
+.agd-sheet-view h2 { overflow-wrap: anywhere; line-height: 1.35; }
+.agd-facts { display: grid; gap: 10px; padding: 12px 14px; border-radius: 18px; font-size: 17px; line-height: 1.5; background: rgb(255 255 255 / 0.7); }
+.agd-facts p { display: flex; gap: 10px; }
+.agd-facts svg { flex: none; margin-top: 4px; color: var(--agd-deep); }
+.agd-facts span { min-width: 0; overflow-wrap: anywhere; }
+.agd-facts b { display: block; font-size: 20px; }
+.agd-facts a { display: flex; align-items: center; width: fit-content; min-height: 44px; margin-bottom: -8px; font-weight: 600; text-decoration: underline; color: var(--agd-deep); }
+.agd-wed-note { padding: 0 4px; font-size: 16px; line-height: 1.6; white-space: pre-line; overflow-wrap: anywhere; }
 
 .agd-in {
   display: block;
@@ -450,7 +458,6 @@ textarea.agd-in { min-height: 84px; resize: none; overflow: hidden; }
 .agd-root .agd-pick-day[aria-disabled] { color: var(--agd-dim); text-decoration: line-through; cursor: not-allowed; }
 .agd-pick-day:focus-visible { outline-offset: -1px; }
 @media (hover: hover) { .agd-pick-day:hover:not([aria-pressed='true']):not([aria-disabled]) { background: rgb(var(--c-brand-200)); } }
-.agd-keys { display: flex; flex-wrap: wrap; gap: 6px; }
 .agd-pick > .agd-key { justify-self: start; }
 
 /* กล่องถาม */
@@ -476,6 +483,8 @@ textarea.agd-in { min-height: 84px; resize: none; overflow: hidden; }
   .agd-sec-days { grid-column: 2; grid-row: 1 / span 2; }
   .agd-sheet-head { padding: 14px 16px 6px 24px; }
   .agd-sheet-foot { padding: 12px 20px; }
+  .agd-sheet-view { max-width: 35rem; }
+  .agd-sheet-view .agd-sheet-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; }
 }
 
 /* ---------- เบราว์เซอร์ไม่รองรับเบลอ / ผู้ใช้ปิดความโปร่งใส ---------- */

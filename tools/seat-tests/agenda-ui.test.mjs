@@ -79,15 +79,14 @@ export default async function (t) {
   })
 
   // ---------- เลือกหลายวัน ----------
-  t.test('ปุ่มลัดเลือกวัน', () => {
-    t.eq(M.quickDays('2026-12-28', 'week'), ['2026-12-28', '2026-12-29', '2026-12-30', '2026-12-31', '2027-01-01', '2027-01-02', '2027-01-03'])
-    const w = M.quickDays('2026-12-23', 'weekly')
-    t.eq([w.length, w[1], w[7]], [8, '2026-12-30', '2027-02-10'])
-    t.eq(M.quickDays('2026-12-31', 'monthly'), ['2026-12-31', '2027-01-31', '2027-02-28', '2027-03-31', '2027-04-30', '2027-05-31'], 'นับจากวันแรกเสมอ ไม่ค่อย ๆ หดเหลือ 28')
-    M.QUICK_KEYS.forEach(q => {
-      const d = M.quickDays('2027-01-31', q.kind)
-      t.ok(d.length > 1 && d.length <= C.AGENDA_DAYS_MAX && new Set(d).size === d.length && q.label.includes(String(d.length)), `ปุ่ม ${q.label} ได้ ${d.length} วัน`)
-    })
+  t.test('ไม่มีปุ่มแนะนำวัน (บอสสั่งเอาออก 24/12/2569) ; ปฏิทินเลือกหลายวันยังอยู่', async () => {
+    const DayPicker = (await t.load('components/agenda/DayPicker.tsx')).default
+    const show = props => renderToStaticMarkup(React.createElement(DayPicker, { days: ['2026-12-24'], today: '2026-12-24', editDay: null, taken: new Set(), onDays() {}, ...props }))
+    for (const h of [show({}), show({ days: [] }), show({ editDay: '2026-12-24' })]) for (const s of ['ติดกัน', 'ทุกสัปดาห์', 'ทุกเดือน', 'ล้าง']) t.ok(!h.includes(s), `ไม่มี ${s}`)
+    const h = show({ days: ['2026-12-24', '2026-12-27'] })
+    t.eq((h.match(/aria-pressed="true"/g) ?? []).length, 2, 'เลือก 2 วัน')
+    t.ok(h.includes('เลือก 2 วัน') && h.includes('พฤ. 24 ธ.ค., อา. 27 ธ.ค.'), 'บอกวันที่เลือก')
+    t.ok(show({ editDay: '2026-12-24' }).includes('เลือกหลายวัน (เพิ่มสำเนา)'), 'แก้งานเดิมยังเพิ่มสำเนาได้')
   })
 
   t.test('แตะวัน = เลือก/เอาออก เรียงเสมอ เต็มเพดานแล้วไม่เพิ่ม', () => {
@@ -106,7 +105,7 @@ export default async function (t) {
 
   t.test('ข้อความวันที่เลือก', () => {
     t.eq(M.daysText(['2026-12-23', '2026-12-24']), 'พ. 23 ธ.ค., พฤ. 24 ธ.ค.')
-    t.ok(M.daysText(M.quickDays('2026-12-23', 'weekly')).endsWith('และอีก 4 วัน'))
+    t.ok(M.daysText(M.gridDays('2026-02').slice(0, 8)).endsWith('และอีก 4 วัน'))
   })
 
   // ---------- ฟอร์ม ----------

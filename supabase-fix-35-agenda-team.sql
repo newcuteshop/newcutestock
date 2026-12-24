@@ -257,5 +257,5 @@ select n as "ลำดับ", i as "รายการ", case when ok then 'ถ
       and not bool_or(has_table_privilege(r, 'public.agd_team', 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE')) as ok from unnest(array['anon', 'authenticated']) r
   union all select 2, 'ฟังก์ชัน 13 ตัว คนนอกเรียกไม่ได้', count(*) = 13 and bool_and(g = '{f,t,t}') from f where not h
   union all select 3, 'ตัวช่วยภายใน 7 ตัว เรียกตรงไม่ได้', count(*) = 7 and bool_and(g = '{f,f,f}') from f where h
-  union all select 4, 'เห็นและแก้งานร่วมกันในกลุ่ม', count(*) = 12 from f where prosrc ~ 'agd__?team|o := j.owner') x
+  union all select 4, 'เห็นและแก้งานร่วมกันในกลุ่ม', count(*) >= 12 from f where prosrc ~ 'agd__?team|o := j.owner') x
 order by 1;

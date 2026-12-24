@@ -321,7 +321,11 @@ function dayCookie(value: string, maxAge?: number): string {
 
 /**
  * POST /api/day/open { key: 'w_…' } — แตะ widget แล้วเข้าตารางงานเลย: แลกกุญแจของ widget เป็นคุกกี้ของเครื่องนี้ (components/agenda/DayDoor.tsx)
- * ไม่ได้เปิดสิทธิ์เพิ่ม: กุญแจนี้อ่าน/แก้ตารางงานของเจ้าของได้อยู่แล้ว และคุกกี้เปิดได้แค่ /day ; ยกเลิก widget ที่ /agenda/connect = เข้าไม่ได้ทันที
+ * ใครมีกุญแจนี้ = เปิดตารางงานของเจ้าของได้เต็ม (อ่านรายละเอียด เพิ่ม แก้ ลบ) — หน้าสร้างโค้ดเตือนไว้แล้ว ; คุกกี้เปิดได้แค่ /day
+ * ยกเลิก widget ที่ /agenda/connect = เข้าไม่ได้ทันที ; เครื่องที่กด "จำเครื่องนี้" ไว้ด้วย ต้องยกเลิกแยกอีกรายการ
+ *
+ * + check: true = ไม่ตั้งคุกกี้ แค่ตอบว่าเครื่องนี้จำอีกบัญชีไว้ไหม (components/agenda/OwnerSwitch.tsx)
+ *   ไม่สลับให้เอง: ลิงก์ที่คนอื่นส่งมาต้องเปลี่ยนเจ้าของเครื่องเงียบๆ ไม่ได้
  */
 export async function handleDayOpen(req: Request, db: AgendaDb, limited: Limiter): Promise<Response> {
   const fail = (status: number, message: string) => json(status, { ok: false, message } satisfies AgendaResult)
@@ -332,8 +336,23 @@ export async function handleDayOpen(req: Request, db: AgendaDb, limited: Limiter
   const key = body && typeof body === 'object' ? (body as { key?: unknown }).key : null
   if (typeof key !== 'string' || !WIDGET_TOKEN_RE.test(key)) return fail(400, MSG_BAD)
   if (await limited(req)) return fail(429, MSG_RATE)
+  if ((body as { check?: unknown }).check === true) {
+    const now = readCookie(req, DAY_COOKIE)
+    if (now === key || !DAY_TOKEN_RE.test(now)) return json(200, { ok: true })
+    const [w, n] = await Promise.all([ownerName(db, key), ownerName(db, now)])
+    return json(200, w && n !== undefined && w !== n ? { ok: true, widget: w, now: n } : { ok: true })
+  }
   const { result, status } = await askDb(db, { op: 'list', from: bangkokTodayKey(), to: bangkokTodayKey() }, key)
   return result.ok ? json(200, { ok: true }, { 'Set-Cookie': dayCookie(key) }) : json(status, result)
+}
+
+/** ชื่อเจ้าของโทเคน ; null = บัญชีนั้นไม่มีสิทธิ์ใช้ตารางงานแล้ว ; undefined = ถามไม่ได้/โทเคนถูกยกเลิก */
+async function ownerName(db: AgendaDb, token: string): Promise<string | null | undefined> {
+  const { data, error } = await db('agd_ping', { p_token: token })
+  if (error) return (error as { code?: unknown }).code === '42501' && agendaFail(error, 'token').message !== AGENDA_GENERIC_MSG ? null : undefined
+  if (!data || typeof data !== 'object') return undefined
+  const name = (data as { name?: unknown }).name
+  return typeof name === 'string' && name.trim() ? name.trim() : 'บัญชีที่ไม่มีชื่อ'
 }
 
 // ---------------------------------------------------------------------------

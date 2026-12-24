@@ -102,7 +102,7 @@ export async function middleware(request: NextRequest) {
   // ถ้ายังไม่ login และพยายามเข้าหน้าอื่น → redirect ไป login
   if (!isLoggedIn && !isLoginPage) {
     const url = request.nextUrl.clone()
-    // หน้าตารางงาน: จำไว้ว่าจะไปวันไหน แล้วกลับมาหลังเข้าสู่ระบบ (รับเฉพาะ /agenda — safeAgendaNext) ; หน้าอื่นไม่ส่งต่อ
+    // หน้าตารางงาน: จำไว้ว่าจะไปวันไหน แล้วกลับมาหลังเข้าสู่ระบบ (รับเฉพาะ /agenda และหน้างาน b.oncloud ที่เปิดจากตารางงาน — safeAgendaNext) ; หน้าอื่นไม่ส่งต่อ
     const next = safeAgendaNext(path + request.nextUrl.search)
     url.pathname = '/login'
     url.search = next ? `?next=${encodeURIComponent(next)}` : ''

@@ -15,6 +15,8 @@ import AgendaMark from './AgendaMark'
 import DayList, { JobRow } from './DayList'
 import JobSheet from './JobSheet'
 import MonthGrid from './MonthGrid'
+import OwnerSwitch from './OwnerSwitch'
+import WedJobSheet from './WedJobSheet'
 import { dayTitle, fullDayLabel, groupByDay, monthTitle } from './model'
 import { useAgenda } from './useAgenda'
 import './agenda.css'
@@ -97,7 +99,7 @@ export default function AgendaApp({ mode, today: today0, initialDay, initialAdd,
   banner?: ReactNode
 }) {
   const [sheet, setSheet] = useState<{ job: AgendaJob | null; day: string } | null>(null)
-  const ag = useAgenda({ mode, today: today0, initialDay, range, initial, sheetOpen: sheet !== null })
+  const ag = useAgenda({ mode, today: today0, initialDay, range, initial, sheetOpen: sheet !== null && !sheet.job?.wed })
   const { today, day, month, problem, jobsOf, goDay, goMonth } = ag
   const [searching, setSearching] = useState(false)
   const [toast, setToast] = useState<Toast | null>(null)
@@ -151,6 +153,14 @@ export default function AgendaApp({ mode, today: today0, initialDay, initialAdd,
   const say = useCallback((text: string, o: { err?: boolean; undo?: string[] } = {}) => {
     setToast(t => ({ id: (t?.id ?? 0) + 1, text, ...o }))
   }, [])
+
+  // แผ่นงาน b.oncloud เปิดค้างไว้: ที่ร้านแก้ = เปลี่ยนตาม ; เลื่อน/ยกเลิก = ปิดแผ่นแล้วบอก
+  const wedJob = sheet?.job?.wed ? ag.live(sheet.job) : undefined
+  useEffect(() => {
+    if (wedJob === undefined || (wedJob && !blocked)) return
+    setSheet(null)
+    if (!blocked) say('งานนี้ไม่อยู่ในตารางแล้ว ร้าน b.oncloud เลื่อน ยกเลิก หรือย้ายวัน')
+  }, [wedJob, blocked, say])
 
   // flushSync = ช่องชื่องานได้โฟกัสในจังหวะที่แตะ (ไอโฟนถึงยอมเปิดคีย์บอร์ดให้)
   const openAdd = useCallback((d: string) => flushSync(() => setSheet({ job: null, day: d })), [])
@@ -272,7 +282,9 @@ export default function AgendaApp({ mode, today: today0, initialDay, initialAdd,
         )}
       </div>
 
-      {sheet && (
+      {sheet?.job?.wed ? (
+        <WedJobSheet job={wedJob ?? sheet.job} onClose={() => setSheet(null)} />
+      ) : sheet && (
         <JobSheet
           job={sheet.job}
           day={sheet.day}
@@ -285,6 +297,7 @@ export default function AgendaApp({ mode, today: today0, initialDay, initialAdd,
           onClose={() => setSheet(null)}
         />
       )}
+      {mode === 'device' && <OwnerSwitch day={initialDay} add={initialAdd} />}
     </div>
   )
 }

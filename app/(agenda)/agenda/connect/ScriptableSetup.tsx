@@ -52,7 +52,7 @@ export default function ScriptableSetup({ code, creating, disabled, onCreate, on
               <div className="alert-warn">
                 <AlertTriangle {...ICON_SM} />
                 <p className="min-w-0">
-                  โค้ดนี้เหมือนกุญแจของคุณ ใครมีก็เห็นและเพิ่มงานในชื่อคุณได้ ห้ามส่งให้ใคร
+                  โค้ดนี้เหมือนกุญแจของคุณ ใครมีก็เปิดตารางงานของคุณได้ทั้งหมด (อ่านรายละเอียด เพิ่ม แก้ และลบ) ห้ามส่งให้ใคร
                   และจะแสดงครั้งเดียว ถ้าหายให้สร้างใหม่
                 </p>
               </div>

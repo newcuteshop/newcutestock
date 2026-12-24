@@ -74,23 +74,6 @@ export function msToNextDay(nowMs: number): number {
 // เลือกหลายวัน
 // ---------------------------------------------------------------------------
 
-export type QuickKind = 'week' | 'weekly' | 'monthly'
-export const QUICK_KEYS: readonly { kind: QuickKind; label: string }[] = [
-  { kind: 'week', label: '7 วันติดกัน' },
-  { kind: 'weekly', label: 'ทุกสัปดาห์ 8 ครั้ง' },
-  { kind: 'monthly', label: 'ทุกเดือน 6 ครั้ง' },
-]
-
-/** ชุดวันของปุ่มลัด เริ่มที่วันแรก (รายเดือน = วันที่เดิมทุกเดือน ไม่มีวันนั้น = วันสุดท้ายของเดือน) */
-export function quickDays(first: string, kind: QuickKind): string[] {
-  const n = kind === 'week' ? 7 : kind === 'weekly' ? 8 : 6
-  const out: string[] = []
-  for (let i = 0; i < n; i++) {
-    out.push(kind === 'monthly' ? addMonthsClamped(first, i) : addDaysToKey(first, kind === 'week' ? i : i * 7))
-  }
-  return out.filter(isAgendaDay)
-}
-
 /** แตะวัน = เลือก/เอาออก (เรียงวันเสมอ) ; ครบเพดานแล้ว = คืนชุดเดิม (ตัวเดิม) */
 export function toggleDay(days: readonly string[], day: string): readonly string[] {
   if (days.includes(day)) return days.filter(d => d !== day)
@@ -289,6 +272,15 @@ export function removeJobs(s: AgendaStore, n: number, ids: readonly string[]): A
   const seq = new Map(s.seq)
   without(jobs, seq, new Set(ids), n)
   return { ...s, jobs, seq }
+}
+
+/** งานที่เปิดแผ่นดูค้างไว้ ตามข้อมูลล่าสุด ; null = วันของงานโหลดใหม่แล้วไม่มีงานนี้ (b.oncloud เลื่อน/ยกเลิก) ; วันยังไม่ได้โหลด = ของที่เปิดไว้ */
+export function liveJob(s: AgendaStore, job: AgendaJob): AgendaJob | null {
+  for (const list of Array.from(s.jobs.values())) {
+    const hit = list.find(j => j.id === job.id)
+    if (hit) return hit
+  }
+  return s.jobs.has(job.day) ? null : job
 }
 
 /** ทุกวันต้องโหลดใหม่ (ข้อมูลเดิมยังโชว์ได้) — ใช้หลังเพิ่ม/ลบ เพราะ "ชุด N วัน" ของวันอื่นเปลี่ยนตาม */
