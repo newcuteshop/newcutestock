@@ -57,6 +57,7 @@ $$;
 
 -- คิวของ b.oncloud ที่ p เห็นในตารางงาน (p หรือคนในกลุ่มเดียวกันต้องมีสิทธิ์ b.oncloud) — ไม่มียอดเงิน เบอร์โทร ผู้ติดต่อ
 -- เวลาเริ่ม = เวลาทีมถึง (ไม่ได้ใส่ = เวลาเริ่มงาน) ; wed.booking มีเฉพาะคนที่เปิด b.oncloud ได้เอง
+-- เสร็จ = ติ๊กในตารางงาน หรือ b.oncloud บันทึกถ่ายเสร็จตั้งแต่วันงานเป็นต้นไป (กดถ่ายเสร็จก่อนถึงวัน = ยังไม่เสร็จ งานต้องไม่ถูกขีดฆ่า)
 create or replace function public.agw_jobs(p uuid, p_from date, p_to date, p_id uuid default null) returns setof jsonb
 language sql stable security definer set search_path = public as $$
   with me as (
@@ -81,7 +82,8 @@ language sql stable security definer set search_path = public as $$
       'หมายเหตุ: ' || nullif(btrim(s.notes), ''),
       'กำหนดการ' || chr(10) || (select string_agg(concat_ws(' ', r.x ->> 'time', r.x ->> 'text'), chr(10) order by r.n)
         from jsonb_array_elements(case when jsonb_typeof(s.run_sheet) = 'array' then s.run_sheet else '[]' end) with ordinality r(x, n))),
-    'color', 3, 'done', s.status = 'done' or exists (select 1 from agw_done d
+    'color', 3, 'done', (s.status = 'done' and coalesce((b.shot_at at time zone 'Asia/Bangkok')::date, pos_bkk_today()) >= s.date)
+      or exists (select 1 from agw_done d
       where d.session_id = s.id and d.day = s.date and d.owner = any (me.ids)), 'group', null, 'group_size', 1,
     'updated_at', b.updated_at, 'by', 'b.oncloud',
     'wed', jsonb_build_object('booking', case when me.mine then b.id end, 'map', s.map_url))
@@ -146,10 +148,11 @@ begin
   if p_done then
     insert into agw_done (session_id, owner, day) values (p_id, v, (g ->> 'day')::date)
     on conflict (session_id, owner) do update set day = excluded.day, done_at = now() where agw_done.day <> excluded.day;
-  elsif exists (select 1 from wed_sessions s where s.id = p_id and s.status = 'done') then
-    raise exception 'งานนี้บันทึกว่าถ่ายเสร็จแล้วที่ b.oncloud เอาติ๊กออกที่นี่ไม่ได้';
   else
     delete from agw_done d where d.session_id = p_id and d.owner = any (agd__team(v));
+    if exists (select 1 from agw_jobs(v, '-infinity', 'infinity', p_id) x where x -> 'done' = 'true') then
+      raise exception 'งานนี้บันทึกว่าถ่ายเสร็จแล้วที่ b.oncloud เอาติ๊กออกที่นี่ไม่ได้';
+    end if;
   end if;
   return g || jsonb_build_object('done', p_done is true);
 end $$;

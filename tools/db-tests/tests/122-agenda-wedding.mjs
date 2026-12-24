@@ -34,6 +34,8 @@ async function booked(st, day, over = {}) {
   const b = await create(st.u.staff, payload(st.d, day, { status: 'confirmed', force: true, ...over }));
   return (await pay(st.u.staff, b.id, Number(b.money.deposit_required))).booking;
 }
+/** เวลา (ไทย) ที่กดถ่ายเสร็จใน b.oncloud */
+const shotAt = (ctx, id, d, t) => ctx.pg.query(`update public.wed_bookings set shot_at = ($2 || ' ' || $3)::timestamp at time zone 'Asia/Bangkok' where id = $1`, [id, d, t]);
 const fresh = (st, id) => staff(st, 'wed_get_booking', { p_booking_id: id });
 async function edit(st, id, sessions, over = {}) {
   const b = await fresh(st, id);
@@ -227,6 +229,7 @@ export function register(test) {
     const label = (await ctx.pg.one(`select public.wed_type_label('reception') as l`)).l;
     eq((await see(st.boss, day)).map((j) => [j.day, j.start, j.title]), [[addDays(day, 5), '08:00', `คุณมิว & คุณเจ · ${label}`]], 'กลับมาวันใหม่');
     await staff(st, 'wed_mark_shot', { p_booking_id: b.id, p_force: true });
+    await shotAt(ctx, b.id, addDays(day, 6), '09:00');
     let [j] = await see(st.boss, day);
     eq([j.done, (await see(st.boss, day)).length], [true, 1], 'ถ่ายเสร็จ');
     await expectErr(tick(st.boss, j.id, false), 'เอาติ๊กออกที่นี่ไม่ได้');
@@ -240,6 +243,46 @@ export function register(test) {
     await st.u.mgr.rpc('wed_cancel', { p_booking_id: c.id, p_reason: 'ลูกค้ายกเลิก' });
     [j] = await see(st.boss, day);
     eq([(await see(st.boss, day)).length, j.wed.booking], [1, b.id], 'ยกเลิก');
+  });
+
+  test('กดถ่ายเสร็จที่ b.oncloud ก่อนถึงวันงาน: งานต้องไม่ถูกขีดฆ่า ; ติ๊กเองและเอาออกได้ ; กดตั้งแต่วันงาน = เสร็จ', async (ctx, st) => {
+    const day = nextDay(st);
+    const b = await booked(st, day);
+    const id = b.sessions[0].id;
+    const done = async () => (await see(st.boss, day)).map((x) => x.done);
+    await staff(st, 'wed_mark_shot', { p_booking_id: b.id, p_force: true });
+    eq((await ctx.pg.one(`select status from public.wed_sessions where id = $1`, [id])).status, 'done');
+    eq(await done(), [false], 'บังคับกดล่วงหน้า');
+    eq([(await tick(st.mate, id, true)).done, await done(), (await tick(st.boss, id, false)).done, await done()], [true, [true], false, [false]], 'ติ๊กในตารางเอง');
+    for (const s of ['delivered', 'completed']) {
+      await ctx.pg.query(`update public.wed_bookings set status = $2 where id = $1`, [b.id, s]);
+      eq(await done(), [false], s);
+    }
+    // ขอบวัน = เวลาไทย
+    for (const [d, t, want] of [[addDays(day, -1), '23:59', false], [day, '00:01', true], [day, '23:59', true], [addDays(day, 30), '12:00', true]]) {
+      await shotAt(ctx, b.id, d, t);
+      eq(await done(), [want], `${d} ${t}`);
+    }
+    await tick(st.boss, id, true);
+    await expectErr(tick(st.boss, id, false), 'เอาติ๊กออกที่นี่ไม่ได้');
+    eq((await ctx.pg.one(`select count(*)::int as n from public.agw_done where session_id = $1`, [id])).n, 1, 'เอาออกไม่ได้ = ติ๊กเดิมยังอยู่');
+    // ข้อมูลเก่าที่ไม่มีเวลากดถ่ายเสร็จ: ดูจากวันงาน
+    await tick(st.boss, id, true);
+    await ctx.pg.query(`delete from public.agw_done where session_id = $1`, [id]);
+    await ctx.pg.query(`update public.wed_bookings set shot_at = null where id = $1`, [b.id]);
+    eq(await done(), [false], 'ยังไม่ถึงวัน');
+    await ctx.pg.query(`update public.wed_sessions set date = $2 where id = $1`, [id, st.today]);
+    eq((await wedOnly(await list(st.boss, st.today, st.today)).filter((x) => x.id === id)).map((x) => x.done), [true], 'ถึงวันแล้ว');
+    await ctx.pg.query(`update public.wed_sessions set date = $2 where id = $1`, [id, day]);
+  });
+
+  test('พรีเวดดิ้งถ่ายแล้วแต่วันแต่งยังไม่ถึง: เสร็จเฉพาะคิวที่ถึงวัน', async (ctx, st) => {
+    const day = nextDay(st);
+    const b = await booked(st, day);
+    await edit(st, b.id, [{ id: b.sessions[0].id, session_type: 'prewedding', date: day }, { session_type: 'reception', date: addDays(day, 10) }]);
+    await staff(st, 'wed_mark_shot', { p_booking_id: b.id, p_force: true });
+    await shotAt(ctx, b.id, day, '18:00');
+    eq((await see(st.boss, day)).map((x) => [x.day, x.done]), [[day, true], [addDays(day, 10), false]]);
   });
 
   // ----- เนื้อหา -----
