@@ -39,11 +39,11 @@ const FONT_WEIGHTS = ['black', 'bold', 'heavy', 'light', 'medium', 'regular', 's
 export const WIDGET_FAMILIES = ['small', 'medium', 'large', 'extraLarge', 'extraLargePortrait', 'accessoryRectangular', 'accessoryInline', 'accessoryCircular']
 
 /**
- * โทรศัพท์จำลอง 1 เครื่อง — files อยู่ข้ามการรัน
+ * โทรศัพท์จำลอง 1 เครื่อง — files อยู่ข้ามการรัน ; param = ช่อง Parameter ของ widget (ไม่ใส่ = null)
  * o = { now (ms), family (null = รันในแอป), server(url, req) => { status, body } | throw, screen: { width, height } | null (null = ไม่มี Device) }
  */
 export function createPhone(o = {}) {
-  const phone = { files: new Map(), now: o.now ?? Date.UTC(2026, 11, 23, 7, 0), server: o.server ?? (() => { throw new Error('offline') }), screen: o.screen ?? null }
+  const phone = { files: new Map(), now: o.now ?? Date.UTC(2026, 11, 23, 7, 0), server: o.server ?? (() => { throw new Error('offline') }), screen: o.screen ?? null, param: o.param ?? null }
   phone.run = (code, family = null) => runScript(phone, code, family)
   return phone
 }
@@ -187,6 +187,7 @@ async function runScript(phone, code, family) {
       complete: method('Script.complete', [], () => { out.completed = true }),
       name: method('Script.name', [], () => 'ตารางงาน'),
     }),
+    args: thing('args', {}, {}, { widgetParameter: () => (family === null ? null : phone.param) }),
     config: thing('config', {}, {}, {
       ...flag('runsInApp', family === null), ...flag('runsInWidget', family !== null), ...flag('runsFromHomeScreen', false),
       ...flag('runsInAccessoryWidget', String(family).startsWith('accessory')), ...flag('widgetFamily', family),

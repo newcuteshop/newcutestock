@@ -46,7 +46,7 @@ export function renderWidget(tree, w, h, { dark = false, accessory = false } = {
     if (node.borderWidth) st.push(`box-shadow:inset 0 0 0 ${node.borderWidth}px ${css(node.borderColor, dark)}`)
     return `<i style="${st.join(';')}"${node.url ? ` title="${esc(node.url)}"` : ''}></i>`
   })
-  const bg = dark === 'clear' ? 'linear-gradient(150deg,rgba(120,140,165,.5),rgba(50,64,86,.55))' : tree.backgroundGradient ? gradient(tree.backgroundGradient, dark) : accessory ? (tree.addAccessoryWidgetBackground ? 'rgba(255,255,255,.22)' : 'transparent') : '#fff'
+  const bg = dark === 'clear' ? 'linear-gradient(150deg,rgba(120,140,165,.5),rgba(50,64,86,.55))' : tree.backgroundGradient ? gradient(tree.backgroundGradient, dark) : tree.backgroundColor ? css(tree.backgroundColor, dark) : accessory ? (tree.addAccessoryWidgetBackground ? 'rgba(255,255,255,.22)' : 'transparent') : '#fff'
   const round = accessory ? (tree.addAccessoryWidgetBackground ? h / 2 : 0) : 26
   return { html: `<div class="w" style="width:${w}px;height:${h}px;border-radius:${round}px;background:${bg}">${parts.join('')}</div>`, issues, cut }
 }

@@ -124,6 +124,31 @@ export default async function (t) {
     }
   })
 
+  t.test('ช่อง Parameter: 1 = แบบเบา · 2 = ตัวหนังสือล้วน · ค่าอื่น = แบบเต็ม', async () => {
+    const sizes = [...Object.entries(PHONES).flatMap(([k, s]) => [...HOME.map((f, i) => [f, s[i], k]), [FULL, TALL[k], k]]), ...Object.entries(PADS).flatMap(([k, s]) => [...HOME, 'extraLarge'].map((f, i) => [f, s[i], k]))]
+    const replies = { ...STATES, 'ถูกยกเลิก': null }
+    for (const [name, jobs] of Object.entries(replies)) {
+      for (const [family, [w, h], key] of sizes) {
+        const [width, height] = key.split('x').map(Number)
+        for (const param of ['1', ' 2 ']) {
+          const r = await phoneWith(() => (jobs ? ok(jobs) : deny(401)), { screen: { width, height }, param }).run(LOADER, family)
+          const why = `${name} ${family} ${key} แบบ${param}`
+          if (r.error || r.violations.length || !r.widget) { t.ok(false, `${why}: ${r.error} ${r.violations}`); continue }
+          t.eq(layoutWidget(r.widget, w, h).issues, [], why)
+          const size = nodes(r.widget).length
+          t.ok(size <= (param === '1' ? 190 : 26) && r.url && texts(r.widget).length > 0, `${why}: ${size} ชิ้น แตะได้ มีตัวหนังสือ`)
+          if (param !== '1') t.ok(!nodes(r.widget).some(n => n.kind === 'WidgetStack' || n.backgroundGradient), `${why}: ไม่มีกล่อง/ไล่สี`)
+        }
+      }
+    }
+    const shown = async (family, param) => texts((await run(phoneWith(() => ok(MANY), { param }), family, `แบบ ${param}`)).widget)
+    t.ok((await shown(FULL, '1')).includes('+ เพิ่มงาน') && !(await shown(FULL, '1')).includes('อา'), 'แบบเบา: มีปุ่มเพิ่มงาน ไม่มีปฏิทิน')
+    t.eq((await shown('large', '2')).slice(0, 3), ['วันนี้ พ. 23 ธ.ค.', 'ทั้งวัน จัดหน้าร้าน', '08:00 คุยงานตกแต่งร้าน'], 'ตัวหนังสือล้วน: วันนี้ก่อน')
+    t.eq(await shown(FULL, '๑'), await shown(FULL, '1'), 'เลขไทยก็ได้')
+    const full = await shown(FULL, null)
+    for (const other of ['', '0', '3', '12', 'abc', 'toString']) t.eq(await shown(FULL, other), full, `ค่าอื่น (${other}) = แบบเต็ม`)
+  })
+
   t.test('วันพฤหัสบดี (ชื่อวันยาวสุด) · ค่ำที่งานวันนี้เลิกหมดแล้วแต่ไม่ได้กดเสร็จ = เห็นวันถัดไป', async () => {
     const thu = Date.UTC(2026, 11, 24, 3, 40)
     const night = Date.UTC(2026, 11, 23, 14, 30) // 21:30 เวลาไทย

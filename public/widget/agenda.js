@@ -191,6 +191,10 @@
   const page = (day, add, off) => `${BASE}/day?d=${day}${add ? '&add=1' : ''}${off ? '&off=1' : ''}#k=${KEY}`
   const family = String(config.widgetFamily || 'medium')
   const lock = family.startsWith('accessory')
+  // ช่อง Parameter ในหน้าแก้ไขวิดเจ็ต: 1 = แบบเบา (ขนาดใหญ่ไม่มีปฏิทิน) · 2 = ตัวหนังสือล้วน · ว่าง = ปกติ
+  // มีไว้ให้เครื่องที่ช่องขึ้นเป็นสีขาวเปล่า: 1 ขึ้น = หน้าตาแบบเต็มหนักเกินเครื่องนั้น · 2 ก็ยังขาว = ไม่ใช่ที่หน้าตาของเรา
+  const asked = String(args.widgetParameter || '').trim()
+  const level = asked === '1' || asked === '๑' ? 1 : asked === '2' || asked === '๒' ? 2 : 0
 
   const w = new ListWidget()
   w.url = page(today, false, state === 'off') // ถูกยกเลิก: หน้าเว็บบอกเหตุและวิธีสร้างโค้ดใหม่ ไม่เด้งไปหน้ารหัสเฉยๆ
@@ -254,6 +258,23 @@
   const room = heights[tall ? 2 : big ? 1 : 0] - 2 * PAD
   const EDGES = tall ? 14 : 12
   w.setPadding(PAD, EDGES, PAD, EDGES)
+  if (level === 2) {
+    // ตัวหนังสือล้วน: ไม่มีกล่อง ไม่มีไล่สี ไม่เกินราว 25 ชิ้น
+    w.backgroundColor = two('#E6F3FF', '#101E38')
+    w.spacing = 4
+    const lines = [[TROUBLE ? TROUBLE[0] : dayLabel(today), INK]]
+    if (TROUBLE) lines.push([TROUBLE[1], GRAY])
+    else {
+      for (const day of [today, ...nextDays]) {
+        if (day !== today) lines.push([dayLabel(day), BLUE])
+        for (const j of openOf(day)) lines.push([`${j.start || 'ทั้งวัน'} ${j.title || 'งาน'}`, INK])
+        if (day === today && !openToday.length) lines.push([noneToday, GRAY])
+      }
+    }
+    lines.slice(0, Math.min(20, Math.floor(room / 25))).forEach(([s, color], i) => say(w, s, i ? F.semi(14) : F.bold(16), color))
+    w.addSpacer()
+    return w
+  }
   w.backgroundGradient = slope([two('#9BDAFC', '#0B3650'), two('#D4F6F3', '#0B4147'), two('#D5E8FF', '#16294E'), two('#FFD8C6', '#4A2C3B')], 1, 1)
 
   if (TROUBLE) {
@@ -288,9 +309,13 @@
     const c = HUES[j.color]
     const gone = past(j)
     const b = box(parent, 0, h)
-    skin(b, tall ? 13 : big ? 9 : 11)
-    // ซ้าย = สีของงาน แล้วจางเป็นแก้วไปทางขวา
-    b.backgroundGradient = slope([gone ? c.tint(0.16, 0.12) : c.tint(0.34, 0.3), two('#FFFFFF', '#FFFFFF', 0.3, 0.1)], 1, 0)
+    const left = gone ? c.tint(0.16, 0.12) : c.tint(0.34, 0.3)
+    if (level) { b.backgroundColor = left; b.cornerRadius = 11 }
+    else {
+      skin(b, tall ? 13 : big ? 9 : 11)
+      // ซ้าย = สีของงาน แล้วจางเป็นแก้วไปทางขวา
+      b.backgroundGradient = slope([left, two('#FFFFFF', '#FFFFFF', 0.3, 0.1)], 1, 0)
+    }
     if (tap) b.url = page(j.day)
     b.addSpacer(tall ? 8 : 6)
     chip(b, 4, h - (tall ? 14 : 10), gone ? c.fade : c.dot)
@@ -417,6 +442,11 @@
     if (oldAt) { say(head, oldText(false), F.plain(11), GRAY); head.addSpacer(8) }
     addButton(head, 0, HEAD)
     left.addSpacer(SPACE)
+    if (level) {
+      const rest = room - HEAD - SPACE
+      fill(left, plan(groups, rest, ROW, false), rest, ROW, true, '')
+      return w
+    }
 
     const cal = box(left, 0, 0, true)
     cal.setPadding(6, 5, 6, 5)
