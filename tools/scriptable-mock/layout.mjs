@@ -9,7 +9,7 @@ const W = {}
 const put = (s, w) => { for (const c of s) W[c] = w }
 put('งรเ', 0.5); put('เ', 0.31); put('ะ', 0.38); put('โ', 0.45); put('ใไ', 0.49); put('าำวๆ', 0.53); put('จธฐแฯอฮ', 0.58)
 put('กคฅดตถบปยลศสฤฎฏภษม', 0.64); put('ขฃฉชซทนผฝห', 0.72); put('พฟฆฬฑ', 0.8); put('ญณฒฌ', 1)
-put(' .,:·!\'', 0.28); put('ijlI', 0.3); put('frt()-/', 0.42); put('–', 0.55); put('…', 0.92); put('mwMW', 0.96); put('+', 0.72)
+put(' \u00a0.,:·!\'', 0.28); put('ijlI', 0.3); put('frt()-/', 0.42); put('–', 0.55); put('…', 0.92); put('mwMW', 0.96); put('+', 0.72)
 const isMark = c => /[ัิ-ฺ็-๎]/.test(c)
 const isThai = s => /[฀-๿]/.test(s)
 
@@ -102,7 +102,9 @@ export function layoutWidget(tree, width, height) {
     if (c.w > iw + 0.5) issues.push(`กว้างเกิน ${(c.w - iw).toFixed(1)}: ${label(node)}`)
     if (c.h > ih + 0.5) issues.push(`สูงเกิน ${(c.h - ih).toFixed(1)}: ${label(node)}`)
     const hz = node.axis === 'h'
-    let at = hz ? x + pad[1] : y + pad[0] + (node.kind === 'ListWidget' ? (ih - c.h) / 2 : 0)
+    // กล่องแนวนอนที่กำหนดความกว้างแต่ของข้างในแคบกว่า = ของอยู่กลาง (.frame ของ SwiftUI ; ปฏิทิน Scriptable ที่คนใช้กันทั่วไปก็วางเลขวันแบบนี้)
+    const slack = hz && node.kind === 'WidgetStack' && raw(node.size)?.width > 0 ? Math.max(0, iw - c.w) / 2 : 0
+    let at = hz ? x + pad[1] + slack : y + pad[0] + (node.kind === 'ListWidget' ? (ih - c.h) / 2 : 0)
     node.children.forEach((k, i) => {
       const m = c.list[i]
       const cy = hz ? y + pad[0] + (node.align === 'center' ? (ih - m.h) / 2 : node.align === 'bottom' ? ih - m.h : 0) : at
