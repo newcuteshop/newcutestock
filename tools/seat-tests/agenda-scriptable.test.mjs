@@ -628,6 +628,7 @@ export default async function (t) {
     const area = /<textarea([^>]*)>([\s\S]*?)<\/textarea>/.exec(html)
     t.ok(/readOnly|readonly/.test(area[1]) && area[2].replace(/&quot;/g, '"').replace(/&#x27;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&').trim() === LOADER.trim(), 'โค้ดในช่องตรงกับที่ต้องวาง')
     t.ok(html.includes('คัดลอกโค้ด') && html.includes('เหมือนกุญแจ') && html.includes('แสดงครั้งเดียว'), 'ปุ่มคัดลอก + คำเตือน')
+    t.ok(html.includes('แผ่นขาวว่าง') && html.includes('พิมพ์เลข 5 ในช่อง Parameter'), 'จอขาว = บอกทางแก้ (Parameter 5)')
     // Safari: ต้องสั่งคัดลอกก่อน await ใดๆ ในการแตะ
     const box = t.readText('app/(agenda)/agenda/connect/CodeBox.tsx')
     t.ok(!/async function copy|await /.test(box.split('function copy()')[1].split('\n  }\n')[0]) && box.includes("execCommand('copy')"), 'คัดลอกในจังหวะแตะ + ทางสำรอง')

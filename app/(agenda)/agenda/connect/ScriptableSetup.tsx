@@ -117,6 +117,10 @@ export default function ScriptableSetup({ code, creating, disabled, onCreate, on
         แต่แตะเข้าตารางงานแล้วเห็นงานล่าสุดเสมอ
       </p>
       <p className="text-[13px] leading-relaxed text-gray-500">
+        ถ้า widget ขึ้นเป็นแผ่นขาวว่าง ให้เปิดแอป Scriptable กด {SCRIPTABLE_SCRIPT_NAME} 1 ครั้ง แล้วรอ widget อัปเดต
+        ถ้ายังขาวอยู่ ให้แตะค้างที่ widget เลือก แก้ไขวิดเจ็ต แล้วพิมพ์เลข 5 ในช่อง Parameter จะได้แบบสำรอง (วันที่มีงานเป็นพื้นสีแทนจุด งานละ 1 บรรทัด)
+      </p>
+      <p className="text-[13px] leading-relaxed text-gray-500">
         ถ้าตั้งไอคอนของ iPhone เป็นแบบใสหรือย้อมสี แล้วตัวหนังสือบน widget อ่านยาก ให้แตะค้างหน้าจอโฮม กด แก้ไข &gt; กำหนดเอง
         แล้วเลือกแบบสว่าง มืด หรืออัตโนมัติแทน
       </p>
