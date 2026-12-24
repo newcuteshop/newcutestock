@@ -124,22 +124,22 @@ export default async function (t) {
     }
   })
 
-  t.test('ช่อง Parameter: 1 = แบบเบา · 2 = ตัวหนังสือล้วน · 3/4 = เบาแบบมีปฏิทิน · ค่าอื่น = แบบเต็ม', async () => {
+  t.test('ช่อง Parameter: ว่าง/3/4/ค่าอื่น = หน้าตาปกติแบบเดียวกันทุกเครื่อง · ทางสำรอง 1 = รายการล้วน · 2 = ตัวหนังสือล้วน · 5 = ปฏิทินพื้นสี', async () => {
     const sizes = [...Object.entries(PHONES).flatMap(([k, s]) => [...HOME.map((f, i) => [f, s[i], k]), [FULL, TALL[k], k]]), ...Object.entries(PADS).flatMap(([k, s]) => [...HOME, 'extraLarge'].map((f, i) => [f, s[i], k]))]
     const replies = { ...STATES, 'ถูกยกเลิก': null }
     const maySplit = new Set(Object.values(STATES).flat().map(j => j.title))
     for (const [name, jobs] of Object.entries(replies)) {
       for (const [family, [w, h], key] of sizes) {
         const [width, height] = key.split('x').map(Number)
-        for (const param of ['1', ' 2 ', '3', '4']) {
+        for (const param of [null, '1', ' 2 ', '5']) {
           const r = await phoneWith(() => (jobs ? ok(jobs) : deny(401)), { screen: { width, height }, param }).run(LOADER, family)
           const why = `${name} ${family} ${key} แบบ${param}`
           if (r.error || r.violations.length || !r.widget) { t.ok(false, `${why}: ${r.error} ${r.violations}`); continue }
           const { issues, cut } = layoutWidget(r.widget, w, h)
           t.eq(issues, [], why)
-          if (param !== ' 2 ') t.eq(cut.filter(s => !maySplit.has(s)), [], `${why} ข้อความถูกตัด`)
+          if (param && param !== ' 2 ') t.eq(cut.filter(s => !maySplit.has(s)), [], `${why} ข้อความถูกตัด`)
           const size = nodes(r.widget).length
-          t.ok(size <= ({ 1: 190, 3: 175, 4: 175 }[param] || 26) && r.url && texts(r.widget).length > 0, `${why}: ${size} ชิ้น แตะได้ มีตัวหนังสือ`)
+          t.ok(size <= ({ null: 180, 1: 190, 5: 175 }[param] || 26) && r.url && texts(r.widget).length > 0, `${why}: ${size} ชิ้น แตะได้ มีตัวหนังสือ`)
           if (param === ' 2 ') t.ok(!nodes(r.widget).some(n => n.kind === 'WidgetStack' || n.backgroundGradient), `${why}: ไม่มีกล่อง/ไล่สี`)
         }
       }
@@ -147,29 +147,30 @@ export default async function (t) {
     const shown = async (family, param) => texts((await run(phoneWith(() => ok(MANY), { param }), family, `แบบ ${param}`)).widget)
     t.ok((await shown(FULL, '1')).includes('+ เพิ่มงาน') && !(await shown(FULL, '1')).includes('อา'), 'แบบเบา: มีปุ่มเพิ่มงาน ไม่มีปฏิทิน')
     t.eq((await shown('large', '2')).slice(0, 3), ['วันนี้ พ. 23 ธ.ค.', 'ทั้งวัน จัดหน้าร้าน', '08:00 คุยงานตกแต่งร้าน'], 'ตัวหนังสือล้วน: วันนี้ก่อน')
-    t.eq([await shown(FULL, '๑'), await shown(FULL, '๓')], [await shown(FULL, '1'), await shown(FULL, '3')], 'เลขไทยก็ได้')
-    // แบบ 3/4: ปฏิทินครบ · วันละ 2 ชิ้น · ไม่หนักกว่าแบบ 1 (พิสูจน์แล้วว่าขึ้นบนเครื่องที่แบบเต็มขึ้นเป็นช่องขาว)
+    t.eq([await shown(FULL, '๑'), await shown(FULL, '๕')], [await shown(FULL, '1'), await shown(FULL, '5')], 'เลขไทยก็ได้')
     const draw = async (family, param, jobs = MANY) => (await run(phoneWith(() => ok(jobs), { param, screen: { width: 402, height: 874 } }), family, `แบบ ${param}`)).widget
     for (const family of ['large', FULL]) {
-      const [one, three, four] = [await draw(family, '1'), await draw(family, '3'), await draw(family, '4')]
-      const dayLinks = tree => new Set(childUrls(tree).filter(u => !u.includes('add=1')).map(u => new URL(u).searchParams.get('d'))).size
-      t.eq(texts(three).filter(s => /^\d{1,2}$/.test(s)).length, 35, `${family}: เลขวันครบ 35`)
-      t.eq(texts(three), texts(four), `${family}: 3 กับ 4 หน้าตาเดียวกัน`)
-      t.ok(dayLinks(three) === 35 && dayLinks(four) <= 5 && nodes(three).length === nodes(four).length, `${family}: 3 แตะได้ทุกวัน · 4 แตะได้เฉพาะแถวงาน`)
-      t.ok(nodes(three).length <= nodes(one).length * 1.12, `${family}: แบบ 3 = ${nodes(three).length} ชิ้น แบบ 1 = ${nodes(one).length}`)
-      const cellOf = day => nodes(three).find(n => n.kind === 'WidgetStack' && n.url === `${BASE}/day?d=${day}${HASH}`)
-      t.ok(cellOf(D).borderWidth === 1 && cellOf('2026-12-31').backgroundColor && !cellOf('2026-12-30').backgroundColor, `${family}: วันนี้มีขอบ วันมีงานมีสี วันว่างไม่มี`)
+      const [normal, one, five] = [await draw(family, null), await draw(family, '1'), await draw(family, '5')]
+      const cellOf = (tree, day) => nodes(tree).find(n => n.kind === 'WidgetStack' && n.url === `${BASE}/day?d=${day}${HASH}`)
+      for (const tree of [normal, five]) {
+        t.eq([texts(tree).filter(s => /^\d{1,2}$/.test(s)).length, new Set(childUrls(tree).filter(u => !u.includes('add=1')).map(u => new URL(u).searchParams.get('d'))).size], [35, 35], `${family}: เลขวันครบ 35 แตะได้ทุกวัน`)
+        t.eq([cellOf(tree, D), cellOf(tree, NEXT), cellOf(tree, '2026-12-30')].map(c => [c.borderWidth, nodes(c).length]), [[1, 2], [undefined, 2], [undefined, 2]], `${family}: วันละ 2 ชิ้น วันนี้มีขอบ`)
+      }
+      t.ok(cellOf(five, '2026-12-31').backgroundColor && !cellOf(five, '2026-12-30').backgroundColor && !nodes(five).some(n => n.backgroundImage || n.kind === 'WidgetImage'), `${family}: แบบ 5 = พื้นสี ไม่ใช้รูป`)
+      // เครื่องหนึ่งขึ้นขาวที่ ~330 ชิ้น ขึ้นปกติที่ 138 (แบบ 5) → แบบปกติห้ามหนักกว่าแบบที่พิสูจน์แล้วเกิน 1 ใน 5
+      const most = Math.max(nodes(one).length, nodes(five).length)
+      t.ok(nodes(normal).length <= most * 1.2 && nodes(five).length <= nodes(one).length * 1.12, `${family}: ปกติ ${nodes(normal).length} · แบบ 1 ${nodes(one).length} · แบบ 5 ${nodes(five).length} ชิ้น`)
     }
     for (const key of Object.keys(TALL)) {
       const [width, height] = key.split('x').map(Number)
-      for (const [family, wh] of [[FULL, TALL[key]], ['large', PHONES[key]?.[2]]]) {
+      for (const [family, wh, param] of [[FULL, TALL[key], null], ['large', PHONES[key]?.[2], null], [FULL, TALL[key], '5'], ['large', PHONES[key]?.[2], '5']]) {
         if (!wh) continue
-        const r = await phoneWith(() => ok(MANY.map(j => ({ ...j, day: '2026-08-03' }))), { now: Date.UTC(2026, 7, 3, 1), screen: { width, height }, param: '3' }).run(LOADER, family)
-        t.eq(layoutWidget(r.widget, ...wh).issues, [], `แบบ 3 เดือน 6 แถว ${family} ${key}`)
+        const r = await phoneWith(() => ok(MANY.map(j => ({ ...j, day: '2026-08-03' }))), { now: Date.UTC(2026, 7, 3, 1), screen: { width, height }, param }).run(LOADER, family)
+        t.eq(layoutWidget(r.widget, ...wh).issues, [], `แบบ ${param} เดือน 6 แถว ${family} ${key}`)
       }
     }
-    const full = await shown(FULL, null)
-    for (const other of ['', '0', '5', '12', '34', 'abc', 'toString']) t.eq(await shown(FULL, other), full, `ค่าอื่น (${other}) = แบบเต็ม`)
+    const full = JSON.stringify(nodes(await draw(FULL, null)).map(n => [n.kind, n.text, n.url]))
+    for (const other of ['', '0', '3', '4', '๓', '6', '12', '34', 'abc', 'toString']) t.eq(JSON.stringify(nodes(await draw(FULL, other)).map(n => [n.kind, n.text, n.url])), full, `ค่าอื่น (${other}) = หน้าตาปกติ`)
   })
 
   t.test('วันพฤหัสบดี (ชื่อวันยาวสุด) · ค่ำที่งานวันนี้เลิกหมดแล้วแต่ไม่ได้กดเสร็จ = เห็นวันถัดไป', async () => {
@@ -275,10 +276,17 @@ export default async function (t) {
     t.ok(r.T.includes('ธันวาคม 2569') && r.T.includes('วันนี้ พ. 23 ธ.ค. มี 6 งาน'), 'ใหญ่: หัวเดือน + จำนวนงานที่ลงไม่หมด')
     const days = childUrls(r.widget).filter(u => !u.includes('add=1')).map(u => new URL(u).searchParams.get('d'))
     t.eq([days.slice(0, 35)[0], days[34], new Set(days.slice(0, 35)).size], ['2026-11-29', '2027-01-02', 35], 'ใหญ่: แตะได้ทุกวันในตาราง 5 สัปดาห์ เริ่มวันอาทิตย์')
-    const cell = nodes(r.widget).find(n => n.kind === 'WidgetStack' && n.url === `${BASE}/day?d=${D}${HASH}` && n.axis === 'v')
-    t.eq(rgba(cell.backgroundColor, false).slice(0, 3), [10, 95, 180], 'ใหญ่: วันนี้ถูกทาสี')
-    const dots = u => nodes(nodes(r.widget).find(n => n.kind === 'WidgetStack' && n.url === `${BASE}/day?d=${u}${HASH}`)).filter(n => n.children?.length === 1 && n.cornerRadius).length
+    const cell = nodes(r.widget).find(n => n.kind === 'WidgetStack' && n.url === `${BASE}/day?d=${D}${HASH}` )
+    const drawn = c => raw(c.backgroundImage)?.shapes ?? []
+    t.ok(drawn(cell)[0].width === raw(cell.size).width && drawn(cell)[0].height === raw(cell.size).height && cell.borderWidth === 1, 'ใหญ่: วันนี้มีแผ่นสีเต็มช่อง + ขอบ')
+    const dots = u => drawn(nodes(r.widget).find(n => n.kind === 'WidgetStack' && n.url === `${BASE}/day?d=${u}${HASH}`)).filter(x => x.width === x.height).length
     t.eq([dots(D), dots(NEXT), dots('2026-12-31'), dots('2026-12-30')], [3, 2, 1, 0], 'ใหญ่: จุดสี (สูงสุด 3)')
+    for (const n of nodes(r.widget)) {
+      const img = raw(n.backgroundImage ?? n.image)
+      if (img) t.ok(!img.opaque && img.scale === 3 && img.width <= 60 && img.height <= 70, 'รูปพื้นใส คมตามจอ และเล็ก (ไม่กินหน่วยความจำ)')
+    }
+    r = await open('large', [J(NEXT, '09:00', null, 'ส่งของ')])
+    t.eq(rgba(nodes(r.widget).find(n => n.url === `${BASE}/day?d=${D}${HASH}` && n.borderWidth).backgroundColor, false).slice(0, 3), [10, 95, 180], 'วันนี้ไม่มีงาน: ยังถูกทาสี')
 
     // สูงเต็มจอ: เนื้อหาเต็มพื้นที่ (เคยลอยอยู่กลางจอ หัวท้ายว่าง) · มีสถานที่ · ลิงก์ครบเหมือนขนาดใหญ่
     for (const [name, jobs] of Object.entries(STATES)) {
@@ -294,12 +302,12 @@ export default async function (t) {
       }
     }
     r = await open(FULL, MANY.map(j => ({ ...j, place: 'ร้านดอกไม้' })))
-    t.ok(r.T.includes('ร้านดอกไม้') && r.T.includes('13:30–15:00') && r.T.includes('มะลิ') && childUrls(r.widget).includes(`${BASE}/day?d=${D}&add=1${HASH}`), 'สูงเต็มจอ: เวลา สถานที่ คนลงงาน ปุ่มเพิ่มงาน')
+    t.ok(['ร้านดอกไม้', '13:30–15:00', 'มะลิ'].every(x => r.T.some(s => s.trim() === x)) && childUrls(r.widget).includes(`${BASE}/day?d=${D}&add=1${HASH}`), 'สูงเต็มจอ: เวลา สถานที่ คนลงงาน ปุ่มเพิ่มงาน')
     t.eq(new Set(childUrls(r.widget).filter(u => !u.includes('add=1')).slice(0, 35)).size, 35, 'สูงเต็มจอ: แตะได้ทุกวัน')
 
     // หน่วยความจำของ widget มีจำกัด: ชิ้นส่วนต้องไม่บานปลาย (24/12/2569 ขนาดใหญ่พิเศษ 525 ชิ้น = ช่องว่างเปล่าบนเครื่องจริง)
     const DAILY = Array.from({ length: 80 }, (_, i) => J(new Date(Date.UTC(2026, 10, 29) + (i % 55) * 86400000).toISOString().slice(0, 10), '05:30', null, LONG, i % 6, 'b.oncloud', { place: 'โรงแรมสมมุติ' }))
-    for (const [family, most] of [['small', 70], ['medium', 90], ['large', 440], [FULL, 440]]) {
+    for (const [family, most] of [['small', 70], ['medium', 90], ['large', 190], [FULL, 190]]) {
       for (let n = 0; n <= 80; n += 4) {
         const x = await open(family, DAILY.slice(0, n).concat(DAILY.slice(0, 18), DAILY.slice(0, 18)))
         const size = nodes(x.widget).length
@@ -307,8 +315,7 @@ export default async function (t) {
       }
     }
     r = await open('large', DAILY)
-    const day28 = nodes(r.widget).find(n => n.kind === 'WidgetStack' && n.url === `${BASE}/day?d=2026-12-28${HASH}`)
-    t.ok(day28.axis !== 'v' && day28.backgroundColor && nodes(day28).length === 4, 'เดือนงานแน่น: พื้นสีแทนจุด')
+    t.eq([dots('2026-12-28'), nodes(nodes(r.widget).find(n => n.url === `${BASE}/day?d=2026-12-28${HASH}`)).length], [1, 2], 'เดือนงานแน่น: ยังเป็นจุดสี วันละ 2 ชิ้นเท่าเดิม')
 
     // เดือน 6 สัปดาห์
     for (const key of Object.keys(TALL)) {

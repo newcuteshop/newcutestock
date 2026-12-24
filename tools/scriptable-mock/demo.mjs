@@ -78,7 +78,7 @@ if (out) {
     html.push(await row(title, names.map(async n => fig(await shot('extraLargePortrait', () => ok(SETS[n]), pm), n))))
   }
   const DAILY = Array.from({ length: 44 }, (_, i) => J(new Date(Date.UTC(2026, 11, 1) + i * 86400000).toISOString().slice(0, 10), '05:30', null, 'คุณเอ & คุณบี · งานเลี้ยง', i % 6 === 4 ? 1 : 3, 'b.oncloud', { place: 'โรงแรมสมมุติ', done: i < 15 }))
-  html.push(await row('เดือนที่มีงานแทบทุกวัน (พื้นสีแทนจุด)', [fig(await shot('extraLargePortrait', () => ok(DAILY), pm), 'สูงเต็มจอ'), fig(await shot('large', () => ok(DAILY), { size: std.sizes[2], screen: std.screen }), 'large'), fig(await shot('large', () => ok(DAILY), { size: std.sizes[2], screen: std.screen, dark: true }), 'large มืด')]))
+  html.push(await row('เดือนที่มีงานแทบทุกวัน', [fig(await shot('extraLargePortrait', () => ok(DAILY), pm), 'สูงเต็มจอ'), fig(await shot('large', () => ok(DAILY), { size: std.sizes[2], screen: std.screen }), 'large'), fig(await shot('large', () => ok(DAILY), { size: std.sizes[2], screen: std.screen, dark: true }), 'large มืด')]))
   html.push(await row('สูงเต็มจอ: มืด / ใส', [true, 'clear'].map(async dark => fig(await shot('extraLargePortrait', () => ok(MANY), { ...pm, dark }), String(dark)))))
   html.push(await row('สูงเต็มจอ: งานเดียว / ชื่อยาว (จอ 393)', ['x', 'ชื่องานยาว ไม่ได้ใช้ร่วม'].map(async n => fig(await shot('extraLargePortrait', () => ok(SETS[n] ?? [J('2026-12-23', '13:30', '15:00', 'ถ่ายคลิปรีวิวชุดใหม่', 5, 'มะลิ', { place: 'สตูดิโอชั้น 2 สาขาใหญ่' })]), { size: TALL['393x852'], screen: std.screen }), n))))
   html.push(await row('หน้าจอล็อก', Object.keys(ACCESSORY).flatMap(f => [MANY, []].map(async jobs => fig(await shot(f, () => ok(jobs), { size: ACCESSORY[f] }), f)))))

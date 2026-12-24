@@ -33,6 +33,7 @@ const SPEC = {
   WidgetImage: { borderColor: is('Color'), borderWidth: pos, containerRelativeShape: bool, cornerRadius: pos, image: is('Image'), imageOpacity: unit, imageSize: is('Size'), resizable: bool, tintColor: is('Color'), url },
   WidgetSpacer: { length: opt(pos) },
   LinearGradient: { colors: listOf(is('Color')), locations: listOf(unit), startPoint: is('Point'), endPoint: is('Point') },
+  DrawContext: { opaque: bool, respectScreenScale: bool, size: is('Size') },
   Request: { allowInsecureRequest: bool, body: str, headers, method: str, timeoutInterval: num, url },
 }
 const FONT_WEIGHTS = ['black', 'bold', 'heavy', 'light', 'medium', 'regular', 'semibold', 'thin', 'ultraLight']
@@ -115,6 +116,7 @@ async function runScript(phone, code, family) {
       addText: method(`${kind}.addText`, [text], s => add(thing('WidgetText', { kind: 'WidgetText', text: s, lineLimit: 0, textOpacity: 1 }, {
         centerAlignText: () => {}, leftAlignText: () => {}, rightAlignText: () => {},
       }))),
+      addImage: method(`${kind}.addImage`, [is('Image')], image => add(thing('WidgetImage', { kind: 'WidgetImage', image }))),
       addSpacer: method(`${kind}.addSpacer`, [opt(pos)], length => add(thing('WidgetSpacer', { kind: 'WidgetSpacer', length: length ?? null }))),
       addStack: method(`${kind}.addStack`, [], () => add(container('WidgetStack'))),
       setPadding: method(`${kind}.setPadding`, [pos, pos, pos, pos], (...p) => { data.padding = p }),
@@ -168,6 +170,33 @@ async function runScript(phone, code, family) {
     remove: method('remove', [text], p => { if (!phone.files.delete(p)) throw missing(p) }),
   })
 
+  // ---------- วาดรูป (จำว่าวาดอะไรไว้ ให้ render.mjs วาดซ้ำเป็น SVG) ----------
+  const rect = (x, y, width, height) => thing('Rect', { x, y, width, height }, {}, { x: () => x, y: () => y, width: () => width, height: () => height })
+  function path2() {
+    const data = { rects: [] }
+    return thing('Path', data, { addRoundedRect: method('Path.addRoundedRect', [is('Rect'), pos, pos], (r, rx, ry) => { data.rects.push({ ...raw(r), rx, ry }) }) })
+  }
+  function drawing() {
+    const data = { opaque: true, respectScreenScale: false }
+    const shapes = []
+    let fill = null
+    let path = null
+    const paint = shape => {
+      if (!data.size) throw bad('DrawContext: ต้องตั้ง size ก่อนวาด')
+      if (!fill) throw bad('DrawContext: ต้อง setFillColor ก่อนวาด')
+      const s = raw(data.size)
+      if (shape.x < 0 || shape.y < 0 || shape.x + shape.width > s.width + 0.01 || shape.y + shape.height > s.height + 0.01) throw bad('DrawContext: วาดเลยขอบรูป')
+      shapes.push({ ...shape, fill })
+    }
+    return thing('DrawContext', data, {
+      setFillColor: method('setFillColor', [is('Color')], c => { fill = raw(c) }),
+      fillEllipse: method('fillEllipse', [is('Rect')], r => paint({ ...raw(r), ellipse: true })),
+      addPath: method('addPath', [is('Path')], p => { path = raw(p) }),
+      fillPath: method('fillPath', [], () => { if (!path) throw bad('fillPath: ยังไม่ได้ addPath'); path.rects.forEach(paint) }),
+      getImage: method('getImage', [], () => thing('Image', { kind: 'Image', width: raw(data.size).width, height: raw(data.size).height, opaque: data.opaque, scale: data.respectScreenScale ? 3 : 1, shapes: shapes.slice() })),
+    })
+  }
+
   const hex = v => str(v) && /^#?([0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(v)
   const flag = (k, v) => ({ [k]: () => v })
   const globals = {
@@ -180,6 +209,9 @@ async function runScript(phone, code, family) {
       white: () => color({ hex: '#ffffff', alpha: 1 }), black: () => color({ hex: '#000000', alpha: 1 }), clear: () => color({ hex: '#000000', alpha: 0 }),
     }),
     Font: cls('Font', null, fonts),
+    Rect: cls('Rect', (...a) => { check('new Rect', [num, num, pos, pos], a); return rect(...a) }),
+    Path: cls('Path', (...a) => { check('new Path', [], a); return path2() }),
+    DrawContext: cls('DrawContext', (...a) => { check('new DrawContext', [], a); return drawing() }),
     Request: cls('Request', request),
     FileManager: cls('FileManager', null, { local: method('FileManager.local', [], local) }),
     Script: cls('Script', null, {

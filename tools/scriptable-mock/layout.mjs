@@ -44,6 +44,10 @@ export function layoutWidget(tree, width, height) {
       const n = node.length ?? Math.max(MIN_SPACER, p)
       return axis === 'h' ? { w: n, h: 0 } : { w: 0, h: n }
     }
+    if (node.kind === 'WidgetImage') { // ไม่ตั้งขนาด = เท่ารูป
+      const s = raw(node.imageSize) ?? raw(node.image)
+      return { w: s.width, h: s.height }
+    }
     if (node.kind === 'WidgetText') {
       const size = raw(node.font)?.size ?? 16
       const ideal = textWidth(node.text, size)

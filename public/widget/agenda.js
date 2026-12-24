@@ -128,7 +128,7 @@
     ['#FFAE1F', '#FFC65C', '#6B4300', '#FFE7B0'],
     ['#4DC35C', '#74DD80', '#1C5827', '#C9F7C8'],
     ['#7B7BF5', '#A3A2FF', '#3F3D9E', '#E4E3FF'],
-  ].map(h => ({ tint: (light, dark) => two(h[0], h[1], light, dark), dot: two(h[0], h[1]), fade: two(h[0], h[1], 0.38), deep: two(h[2], h[3]) }))
+  ].map(h => ({ hex: h[0], tint: (light, dark) => two(h[0], h[1], light, dark), dot: two(h[0], h[1]), fade: two(h[0], h[1], 0.38), deep: two(h[2], h[3]) }))
 
   const F = {
     plain: n => Font.mediumRoundedSystemFont(n),
@@ -171,6 +171,23 @@
     s.cornerRadius = Math.min(w, h) / 2
     s.addSpacer(1)
   }
+  /** รูปพื้นใสขนาด w × h จากแผ่นสีมุมมน [x, y, กว้าง, สูง, รัศมี, สี, ความทึบ] — ใช้แทนกล่องสีหลายๆ ชิ้น ; เครื่องวาดไม่ได้ = null */
+  const picture = (w, h, shapes) => {
+    try {
+      const d = new DrawContext()
+      d.size = new Size(w, h)
+      d.opaque = false
+      d.respectScreenScale = true
+      for (const [x, y, wide, high, r, hex, alpha] of shapes) {
+        const p = new Path()
+        p.addRoundedRect(new Rect(x, y, wide, high), r, r)
+        d.addPath(p)
+        d.setFillColor(new Color(hex, alpha))
+        d.fillPath()
+      }
+      return d.getImage()
+    } catch (e) { return null }
+  }
   /** บรรทัดเดียวสูง h ชิดซ้าย */
   const line = (parent, h, s, font, color) => {
     const b = box(parent, 0, h)
@@ -191,11 +208,11 @@
   const page = (day, add, off) => `${BASE}/day?d=${day}${add ? '&add=1' : ''}${off ? '&off=1' : ''}#k=${KEY}`
   const family = String(config.widgetFamily || 'medium')
   const lock = family.startsWith('accessory')
-  // ช่อง Parameter ในหน้าแก้ไขวิดเจ็ต: 1 = แบบเบา (ขนาดใหญ่ไม่มีปฏิทิน) · 2 = ตัวหนังสือล้วน · 3 = แบบเบาที่มีปฏิทิน · 4 = เหมือน 3 แต่แตะทีละวันไม่ได้ (ลิงก์น้อยลงอีก) · ว่าง = ปกติ
-  // มีไว้ให้เครื่องที่ช่องขึ้นเป็นสีขาวเปล่า (หน้าตาแบบเต็มหนักเกินหน่วยความจำของ widget): 24/12/2569 iPhone เครื่องหนึ่ง แบบเต็ม ~330 ชิ้น = ขาว · แบบ 1 ~135 ชิ้น = ขึ้น
-  // แบบ 1 คือแบบที่พิสูจน์แล้วบนเครื่องนั้น → ห้ามทำให้หนักขึ้น ; แบบ 3/4 ต้องไม่หนักกว่าแบบ 1
-  const asked = String(args.widgetParameter || '').trim()
-  const level = Math.max(0, ['', '1', '2', '3', '4'].indexOf(asked.replace(/[๑-๔]/, c => c.charCodeAt(0) - 0x0e50)))
+  // ช่อง Parameter ในหน้าแก้ไขวิดเจ็ต: ว่าง = หน้าตาปกติ เหมือนกันทุกเครื่อง · 1 = รายการล้วนไม่มีปฏิทิน · 2 = ตัวหนังสือล้วน · 5 = ปฏิทินพื้นสีแทนจุด แถวงานบรรทัดเดียว
+  // 1/2/5 มีไว้เป็นทางสำรองของเครื่องที่ช่องขึ้นเป็นสีขาวเปล่า (หนักเกินหน่วยความจำของ widget): 24/12/2569 iPhone เครื่องหนึ่ง ~330 ชิ้น = ขาว · แบบ 1 ~135 ชิ้น กับแบบ 5 ~138 ชิ้น = ขึ้น
+  // → แบบ 1/2/5 พิสูจน์แล้วบนเครื่องนั้น ห้ามทำให้หนักขึ้น ; แบบปกติ (บอสสั่งให้สองเครื่องเหมือนกันทุกอย่าง) ต้องไม่หนักกว่าแบบ 5 เกินราว 1 ใน 5 ; 3/4 เคยใช้ทดสอบ = แบบปกติ
+  const digit = String(args.widgetParameter || '').trim().replace(/[๑-๕]/, c => c.charCodeAt(0) - 0x0e50)
+  const level = ['1', '2', '5'].includes(digit) ? +digit : 0
 
   const w = new ListWidget()
   w.url = page(today, false, state === 'off') // ถูกยกเลิก: หน้าเว็บบอกเหตุและวิธีสร้างโค้ดใหม่ ไม่เด้งไปหน้ารหัสเฉยๆ
@@ -255,7 +272,7 @@
   })()
   const big = family.startsWith('large') || family.startsWith('extraLarge')
   const tall = family.startsWith('extraLarge') && !(family === 'extraLarge' && heights[3]) // 'extraLarge' ของ iPad = กว้าง ไม่ใช่สูง
-  const calm = level >= 3 && big && (tall || family !== 'extraLarge') // แบบเบาที่มีปฏิทิน (iPad แบบกว้างพิเศษใช้แบบ 1)
+  const calm = level === 5 && big && (tall || family !== 'extraLarge') // iPad แบบกว้างพิเศษใช้แบบ 1
   const PAD = tall ? 14 : big ? 10 : 11
   const room = heights[tall ? 2 : big ? 1 : 0] - 2 * PAD
   const EDGES = tall ? 14 : 12
@@ -324,11 +341,40 @@
       if (gone) for (const t of all) t.textOpacity = 0.62
       return
     }
+    const glass = slope([left, two('#FFFFFF', '#FFFFFF', 0.3, 0.1)], 1, 0) // ซ้าย = สีของงาน แล้วจางเป็นแก้วไปทางขวา
+    if (big && !level) {
+      // ~10 ชิ้นต่อแถว: ระยะห่างใช้ spacing กับช่องไฟในตัวหนังสือแทนการเพิ่มชิ้น
+      skin(b, tall ? 13 : 9)
+      b.backgroundGradient = glass
+      b.url = page(j.day)
+      b.spacing = tall ? 8 : 7
+      const high = h - (tall ? 14 : 10)
+      const bar = picture(12, high, [[8, 0, 4, high, 2, c.hex, gone ? 0.38 : 1]]) // ขีดสีหน้าแถว + ช่องว่างซ้าย 8
+      if (bar) b.addImage(bar).imageSize = new Size(12, high)
+      else b.addSpacer(4)
+      const put = (where, s, font, color) => { const t = say(where, s, font, color); if (gone) t.textOpacity = 0.62 }
+      const time = j.start || 'ทั้งวัน'
+      const by = j.by ? `${name(j.by, 12)}\u00a0\u00a0` : ''
+      if (tall) {
+        const v = box(b, 0, 0, true)
+        const top = box(v, 0, 18)
+        put(top, j.end ? `${time}–${j.end}` : time, F.bold(13), c.deep)
+        if (j.place) put(top, `\u00a0\u00a0${name(j.place, 11)}`, F.plain(12), GRAY)
+        top.addSpacer()
+        if (by) put(top, by, F.plain(12), GRAY)
+        put(v, j.title || 'งาน', F.semi(16), INK)
+      } else {
+        put(box(b, 40, h), time, F.bold(13), c.deep)
+        put(b, j.title || 'งาน', F.semi(14), INK)
+        b.addSpacer()
+        if (by) put(b, by, F.plain(11), GRAY)
+      }
+      return
+    }
     if (level) { b.backgroundColor = left; b.cornerRadius = 11 }
     else {
       skin(b, tall ? 13 : big ? 9 : 11)
-      // ซ้าย = สีของงาน แล้วจางเป็นแก้วไปทางขวา
-      b.backgroundGradient = slope([left, two('#FFFFFF', '#FFFFFF', 0.3, 0.1)], 1, 0)
+      b.backgroundGradient = glass
     }
     if (tap) b.url = page(j.day)
     b.addSpacer(tall ? 8 : 6)
@@ -395,10 +441,11 @@
 
   const drawPlan = (where, p, rowH, tap, footText) => {
     let first = true
-    const parent = calm ? box(where, 0, 0, true) : where
-    if (calm) parent.spacing = GAP // ช่องไฟเท่ากันทุกแถว ไม่ต้องเพิ่มชิ้น
+    const tight = calm || (big && !level)
+    const parent = tight ? box(where, 0, 0, true) : where
+    if (tight) parent.spacing = GAP // ช่องไฟเท่ากันทุกแถว ไม่ต้องเพิ่มชิ้น
     for (const r of p.rows) {
-      if (!first && !calm) parent.addSpacer(GAP)
+      if (!first && !tight) parent.addSpacer(GAP)
       first = false
       if (r.job) jobRow(parent, r.job, rowH, tap)
       else {
@@ -465,15 +512,15 @@
     }
 
     const shown = Array.from({ length: weeks * 7 }, (_, i) => addDays(first, i))
+    const RADIUS = tall ? 12 : 9
     const numFont = F.bold(tall ? (heights[1] > 311 ? 17 : 14) : cell >= 28 ? 14 : 12)
-    if (calm) drawCalm()
-    else drawFull()
+    drawMonth()
 
-    /** ปฏิทินแบบเบา: วันละ 2 ชิ้น (กล่องกว้างเท่ากัน + เลข) มีงาน = พื้นสีของงาน ; แตะได้ทุกวัน */
-    function drawCalm() {
+    /** ปฏิทิน: วันละ 2 ชิ้น (กล่องกว้างเท่ากัน + เลข) แตะได้ทุกวัน — จุดสีเป็นรูปพื้นหลังของช่อง จึงไม่เพิ่มชิ้นส่วนแม้มีงานทุกวัน */
+    function drawMonth() {
       const cw = Math.floor((heights[4] - 2 * EDGES - 18) / 7) // เผื่อช่องว่างสองข้าง (หดได้ไม่ต่ำกว่า 8)
       const top = NAMES + 8
-      const panel = box(w, 0, CAL + weeks * cell)
+      const panel = box(left, 0, CAL + weeks * cell)
       skin(panel, 16)
       panel.addSpacer()
       const grid = box(panel, 7 * cw, CAL + weeks * cell, true)
@@ -485,8 +532,9 @@
           const day = shown[i * 7 + k]
           const inMonth = day.slice(0, 7) === month
           const c = box(row, cw, cell)
-          if (level === 3) c.url = page(day)
-          paint(c, day, inMonth)
+          c.url = page(day)
+          if (calm) tint(c, day, inMonth)
+          else mark(c, day, inMonth, cw)
           const t = say(c, String(dateOf(day)), numFont, day === today ? BLUE : k === 0 ? RED : INK)
           if (!inMonth) t.textOpacity = 0.42
         }
@@ -495,62 +543,28 @@
       panel.addSpacer()
     }
 
-    /** พื้นของช่องวัน: วันนี้มีขอบ · fill = มีงานใช้พื้นสีของงานแรกที่ยังไม่เสร็จ */
-    function paint(c, day, inMonth, fill = true) {
-      const radius = tall ? 12 : 9
-      if (day === today) skin(c, radius, PRESS, EDGE)
+    /** แบบ 5: วันนี้มีขอบ · มีงาน = พื้นสีของงานแรกที่ยังไม่เสร็จ */
+    function tint(c, day, inMonth) {
+      if (day === today) skin(c, RADIUS, PRESS, EDGE)
       const list = byDay.get(day)
-      if (!fill || !list) return
+      if (!list) return
       const j = list.find(x => !x.done) || list[0]
       c.backgroundColor = j.done || !inMonth ? HUES[j.color].tint(0.14, 0.12) : HUES[j.color].tint(0.34, 0.3)
-      c.cornerRadius = radius
+      c.cornerRadius = RADIUS
     }
 
-    function drawFull() {
-      const cal = box(left, 0, 0, true)
-      cal.setPadding(6, 5, 6, 5)
-      skin(cal, 16)
-      const names = box(cal, 0, NAMES)
-      DAYS2.forEach((s, i) => {
-        const b = box(names, 0, NAMES)
-        b.addSpacer()
-        say(b, s, F.semi(tall ? 13 : 11), i === 0 ? RED : GRAY)
-        b.addSpacer()
-      })
-      // หน่วยความจำของ widget มีจำกัด เกิน = ช่องว่างเปล่าไม่มีตัวหนังสือ (คู่มือ Scriptable ; เจอจริง 24/12/2569 ขนาดใหญ่พิเศษ) → ใช้ชิ้นส่วนต่อวันให้น้อยที่สุด
-      // วันไม่มีงาน = 4 ชิ้น (กล่อง ช่องว่าง เลข ช่องว่าง) วันมีจุดสี ~12 ชิ้น → เดือนที่งานแน่นเกิน 16 วัน ใช้พื้นสีของงานแทนจุด (4 ชิ้นเท่ากัน) ; เลขอยู่กลางช่องทุกวัน จุดสีอยู่ใต้เลข → ต้องได้ (cell - numH) / 2 >= dot
-      const roomy = cell >= 28
-      const numH = tall ? 22 : roomy ? 17 : 15
-      const dot = tall ? 6 : roomy ? 5 : 4
-      const busy = shown.filter(day => byDay.has(day)).length > 16
-      for (let i = 0; i < weeks; i++) {
-        const row = box(cal, 0, cell)
-        for (let k = 0; k < 7; k++) {
-          const day = shown[i * 7 + k]
-          const inMonth = day.slice(0, 7) === month
-          const list = byDay.get(day) || []
-          const marks = busy ? [] : list.slice(0, 3)
-          const c = box(row, 0, cell, marks.length > 0)
-          c.url = page(day)
-          paint(c, day, inMonth, busy)
-          const above = Math.floor((cell - numH) / 2) - 1 // สูงกว่ากึ่งกลาง 1 ให้จุดไม่ชิดขอบล่าง
-          if (marks.length) c.addSpacer(above)
-          const top = marks.length ? box(c, 0, numH) : c
-          top.addSpacer()
-          const t = say(top, String(dateOf(day)), numFont, day === today ? BLUE : k === 0 ? RED : INK)
-          if (!inMonth) t.textOpacity = 0.42
-          top.addSpacer()
-          if (!marks.length) continue
-          const dots = box(c, 0, dot)
-          dots.addSpacer()
-          marks.forEach((j, x) => {
-            if (x) dots.addSpacer(2)
-            chip(dots, dot, dot, j.done || !inMonth ? HUES[j.color].fade : HUES[j.color].dot)
-          })
-          dots.addSpacer()
-          if (cell > above + numH + dot) c.addSpacer(cell - above - numH - dot)
-        }
-      }
+    /** แบบปกติ: วันนี้มีแผ่นสีบาง+ขอบ · มีงาน = จุดสีใต้เลข (สูงสุด 3 ; เสร็จแล้ว/นอกเดือน = จาง) */
+    function mark(c, day, inMonth, cw) {
+      if (day === today) { c.cornerRadius = RADIUS; c.borderColor = EDGE; c.borderWidth = 1 }
+      const dots = (byDay.get(day) || []).slice(0, 3).map(j => ({ hex: HUES[j.color].hex, alpha: j.done || !inMonth ? 0.38 : 1 }))
+      const size = tall ? 6 : cell >= 28 ? 5 : 4
+      const y = Math.floor(cell / 2 + (tall ? 10 : cell >= 28 ? 7.5 : 6.5))
+      const x = (cw - dots.length * (size + 2) + 2) / 2
+      // คู่มือไม่บอกว่าสีพื้นกับรูปพื้นหลังใช้พร้อมกันได้ไหม → แผ่นสีของวันนี้วาดลงในรูปเลย
+      const under = day === today ? [[0, 0, cw, cell, RADIUS, '#2F86D6', 0.16]] : []
+      const image = dots.length ? picture(cw, cell, [...under, ...dots.map((o, i) => [x + i * (size + 2), y, size, size, size / 2, o.hex, o.alpha])]) : null
+      if (image) c.backgroundImage = image
+      else if (day === today) c.backgroundColor = PRESS
     }
 
     const used = HEAD + SPACE + CAL + weeks * cell

@@ -23,6 +23,14 @@ function gradient(g, dark) {
 }
 const WEIGHT = { ultraLight: 200, thin: 200, light: 300, regular: 400, medium: 500, semibold: 600, bold: 700, heavy: 800, black: 900 }
 
+/** รูปที่วาดด้วย DrawContext → พื้นหลัง SVG */
+function picture(img, dark) {
+  const d = raw(img)
+  const draw = s => (s.ellipse ? `<ellipse cx="${s.x + s.width / 2}" cy="${s.y + s.height / 2}" rx="${s.width / 2}" ry="${s.height / 2}"` : `<rect x="${s.x}" y="${s.y}" width="${s.width}" height="${s.height}" rx="${s.rx ?? 0}"`)
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${d.width} ${d.height}">${d.shapes.map(s => `${draw(s)} fill="${css(s.fill, dark)}"/>`).join('')}</svg>`
+  return `url("data:image/svg+xml,${encodeURIComponent(svg)}") center/cover`
+}
+
 /** out.widget → { html, issues, cut } ขนาด w×h */
 export function renderWidget(tree, w, h, { dark = false, accessory = false } = {}) {
   const { boxes, issues, cut } = layoutWidget(tree, w, h)
@@ -40,7 +48,9 @@ export function renderWidget(tree, w, h, { dark = false, accessory = false } = {
       return `<span style="${st.join(';')}">${esc(node.text)}</span>`
     }
     if (i === 0) return ''
-    if (node.backgroundGradient) st.push(`background:${gradient(node.backgroundGradient, dark)}`)
+    if (node.kind === 'WidgetImage') return `<i style="${st.join(';')};background:${esc(picture(node.image, dark))}"></i>`
+    if (node.backgroundImage) st.push(`background:${esc(picture(node.backgroundImage, dark))}`)
+    else if (node.backgroundGradient) st.push(`background:${gradient(node.backgroundGradient, dark)}`)
     else if (node.backgroundColor) st.push(`background:${css(node.backgroundColor, dark)}`)
     if (node.cornerRadius) st.push(`border-radius:${node.cornerRadius}px`)
     if (node.borderWidth) st.push(`box-shadow:inset 0 0 0 ${node.borderWidth}px ${css(node.borderColor, dark)}`)
