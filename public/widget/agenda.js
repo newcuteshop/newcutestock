@@ -69,17 +69,16 @@
     }
   } catch (e) { /* อ่าน/เขียนไฟล์ในเครื่องไม่ได้ = แค่ไม่มีชุดสำรอง */ }
 
-  // กดรันในแอป = ให้ widget ทุกขนาดมาเอาโค้ดชุดใหม่ในรอบถัดไป ไม่ต้องรอครบ 1 ชม. (ชุดเดิมยังเก็บไว้เป็นตัวสำรอง — ดู lib/agendaWidgetCode.ts)
-  if (config.runsInApp) {
-    try {
-      const dir = fm.libraryDirectory()
-      for (const name of fm.listContents(dir)) {
-        if (!name.startsWith('newcute-agenda-code-')) continue
-        const kept = parse(fm.readString(fm.joinPath(dir, name)))
-        if (kept && kept.code) fm.writeString(fm.joinPath(dir, name), JSON.stringify({ at: 0, code: kept.code }))
-      }
-    } catch (e) { /* แค่ต้องรอครบชั่วโมงเหมือนเดิม */ }
-  }
+  // ทุกครั้งที่ทำงาน (ในแอปหรือบน widget) = ให้รอบถัดไปมาเอาโค้ดชุดใหม่ ไม่ต้องรอครบ 1 ชม. ของตัวโหลด (ชุดเดิมยังเก็บไว้เป็นตัวสำรอง — ดู lib/agendaWidgetCode.ts)
+  // ห้ามทำเฉพาะตอนรันในแอป: คู่มือไม่รับรองว่าแอปกับ widget ใช้โฟลเดอร์เดียวกัน — 24/12/2569 เครื่องหนึ่งค้างโค้ดเก่าเป็นชั่วโมง แตะแล้วเจอหน้ารหัส
+  try {
+    const dir = fm.libraryDirectory()
+    for (const name of fm.listContents(dir)) {
+      if (!name.startsWith('newcute-agenda-code-')) continue
+      const kept = parse(fm.readString(fm.joinPath(dir, name)))
+      if (kept && kept.code && kept.at) fm.writeString(fm.joinPath(dir, name), JSON.stringify({ at: 0, code: kept.code }))
+    }
+  } catch (e) { /* แค่ต้องรอครบชั่วโมงเหมือนเดิม */ }
 
   const jobs = data ? data.jobs : []
   const byDay = new Map()
@@ -187,12 +186,12 @@
   }
 
   // กุญแจอยู่หลัง # : แตะแล้วเข้าตารางงานเลยไม่ต้องใส่รหัส (หน้าเว็บอ่านแล้วลบออกจากที่อยู่ทันที ส่วนหลัง # ไม่ถูกส่งไปกับคำขอ จึงไม่ติด log)
-  const page = (day, add) => `${BASE}/day?d=${day}${add ? '&add=1' : ''}#k=${KEY}`
+  const page = (day, add, off) => `${BASE}/day?d=${day}${add ? '&add=1' : ''}${off ? '&off=1' : ''}#k=${KEY}`
   const family = String(config.widgetFamily || 'medium')
   const lock = family.startsWith('accessory')
 
   const w = new ListWidget()
-  w.url = state === 'off' ? `${BASE}/agenda/connect` : page(today)
+  w.url = page(today, false, state === 'off') // ถูกยกเลิก: หน้าเว็บบอกเหตุและวิธีสร้างโค้ดใหม่ ไม่เด้งไปหน้ารหัสเฉยๆ
   // ไอโฟนเป็นคนตัดสินเวลาจริง: ขอใหม่อย่างเร็ว 15 นาที (ต่อไม่ได้เลย 5 นาที) และหลังเที่ยงคืนไทยทันที เพื่อให้วันที่ไม่ค้าง
   w.refreshAfterDate = new Date(Math.min(now + (state === 'down' ? 5 : 15) * 60000, nextMidnight + 20000))
 

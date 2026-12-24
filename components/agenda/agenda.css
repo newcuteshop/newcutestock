@@ -278,7 +278,10 @@
 .agd-err a { font-weight: 600; text-decoration: underline; }
 .agd-err-top { margin-bottom: 12px; }
 .agd-box { display: grid; justify-items: center; gap: 12px; max-width: 30rem; margin: 12vh auto 0; padding: 28px 20px; text-align: center; font-size: 16px; }
-.agd-box h2 { font-size: 21px; font-weight: 700; }
+.agd-box h2 { font-size: 21px; font-weight: 700; line-height: 1.35; }
+.agd-box p { line-height: 1.6; }
+.agd-box small { font-size: 13px; color: var(--agd-mute); }
+.agd-link { display: inline-flex; align-items: center; min-height: 44px; padding: 0 12px; font-weight: 500; color: var(--agd-main); text-decoration: underline; text-underline-offset: 3px; }
 
 .agd-toasts {
   position: fixed;

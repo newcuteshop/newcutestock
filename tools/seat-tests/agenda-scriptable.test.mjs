@@ -119,7 +119,7 @@ export default async function (t) {
         t.eq(small.length, 0, `${why} ตัวหนังสือเล็กเกิน`)
         const links = childUrls(r.widget)
         if (family === 'small' || family.startsWith('accessory')) t.eq(links, [], `${why} แตะได้ที่เดียว (ไอโฟนไม่รองรับลิงก์ย่อย)`)
-        for (const u of [r.url, ...links]) t.ok(/^https:\/\/shop\.test\/(day\?d=\d{4}-\d{2}-\d{2}(&add=1)?#k=w_(c3){32}|agenda\/connect)$/.test(u), `${why} ลิงก์ ${u}`)
+        for (const u of [r.url, ...links]) t.ok(/^https:\/\/shop\.test\/(day\?d=\d{4}-\d{2}-\d{2}(&add=1|&off=1)?)#k=w_(c3){32}$/.test(u), `${why} ลิงก์ ${u}`)
       }
     }
   })
@@ -320,8 +320,8 @@ export default async function (t) {
     t.ok(texts((await run(full, 'medium', 'เครื่องเต็ม')).widget).includes('ถ่ายคลิปรีวิวชุดใหม่'), 'เขียนไฟล์ไม่ได้ก็ยังเห็นงาน')
   })
 
-  t.test('ถูกยกเลิก/หมดสิทธิ์: เลิกโชว์งาน ลบชุดที่จำไว้ · แตะแล้วไปหน้าสร้างโค้ดใหม่', async () => {
-    for (const [status, title, url] of [[401, 'โค้ดถูกยกเลิก', `${BASE}/agenda/connect`], [403, 'ไม่มีสิทธิ์ใช้', `${BASE}/day?d=${D}${HASH}`]]) {
+  t.test('ถูกยกเลิก/หมดสิทธิ์: เลิกโชว์งาน ลบชุดที่จำไว้ · แตะแล้วหน้าเว็บบอกเหตุและวิธีสร้างโค้ดใหม่', async () => {
+    for (const [status, title, url] of [[401, 'โค้ดถูกยกเลิก', `${BASE}/day?d=${D}&off=1${HASH}`], [403, 'ไม่มีสิทธิ์ใช้', `${BASE}/day?d=${D}${HASH}`]]) {
       const phone = phoneWith(() => ok(MANY))
       await run(phone, 'medium', String(status))
       phone.server = server(() => deny(status))
@@ -355,18 +355,22 @@ export default async function (t) {
   })
 
   // -------------------------------------------------------------------------
-  t.test('ตัวโหลด: เก็บโค้ดไว้ 1 ชม. · โค้ดใหม่พัง/โหลดไม่ได้ = ใช้ชุดเดิม · ไม่มีอะไรเลย = บอกวิธีแก้', async () => {
+  t.test('ตัวโหลด: ได้โค้ดใหม่ภายใน 2 รอบ · โค้ดใหม่พัง/โหลดไม่ได้ = ใช้ชุดเดิม · ไม่มีอะไรเลย = บอกวิธีแก้', async () => {
     let asked = 0
     let code = () => { asked++; return { status: 200, body: CODE } }
     const phone = createPhone({ now: NOW, server: (u, q) => server(() => ok(MANY), () => code())(u, q) })
     const good = r => texts(r.widget).includes('ถ่ายคลิปรีวิวชุดใหม่')
     await run(phone, 'medium', 'ครั้งแรก')
-    phone.now = NOW + 0.9 * HOUR
-    await run(phone, 'medium', 'ใน 1 ชม.')
-    t.eq(asked, 1, 'ใน 1 ชม. ไม่โหลดโค้ดซ้ำ')
-    phone.now = NOW + 1.1 * HOUR
+    phone.now = NOW + 0.25 * HOUR
+    await run(phone, 'medium', 'รอบที่ 2')
+    t.eq(asked, 1, 'รอบที่ 2 ใช้ชุดที่จำไว้ก่อน')
+    phone.now = NOW + 0.5 * HOUR
+    await run(phone, 'medium', 'รอบที่ 3')
+    t.eq(asked, 2, 'รอบที่ 3 โหลดใหม่ แม้ยังไม่ครบ 1 ชม. และไม่ได้กดรันในแอป')
+    phone.now = NOW + 1.6 * HOUR
     await run(phone, 'medium', 'เกิน 1 ชม.')
-    t.eq(asked, 2, 'เกิน 1 ชม. โหลดใหม่')
+    t.eq(asked, 3, 'เกิน 1 ชม. โหลดใหม่')
+    asked = 2
     await run(phone, null, 'ในแอป'); await run(phone, null, 'ในแอป')
     t.eq(asked, 4, 'กดรันในแอป = โหลดใหม่เสมอ')
     await run(phone, 'medium', 'หลังกดรันในแอป')

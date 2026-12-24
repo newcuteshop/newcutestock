@@ -168,6 +168,8 @@ export default async function (t) {
     let r = await open(null, { d: '2026-12-31', add: '1' }, pg(200, []))
     t.eq([r.to, r.sent.length], ['/login?next=%2Fagenda%3Fd%3D2026-12-31%26remember%3D1%26add%3D1', 0], 'ไม่มีคุกกี้ → ประตู โดยไม่ถามฐานข้อมูล')
     t.eq([r.door.day, r.door.add], ['2026-12-31', true], 'ประตูรู้วันและเพิ่มงาน')
+    r = await open(DEV, { d: '2026-12-23', off: '1' }, pg(200, []))
+    t.eq([!!r.door, r.sent.length], [true, 0], 'widget ถูกยกเลิก (off=1) → ประตูเสมอ แม้มีคุกกี้ของอันอื่น')
     r = await open('junk', { d: 'x' }, pg(200, []))
     t.ok(/^\/login\?next=%2Fagenda%3Fd%3D\d{4}-\d{2}-\d{2}%26remember%3D1$/.test(r.to), 'คุกกี้มั่ว + วันมั่ว → login วันนี้')
     r = await open(DEV, { d: '2026-12-23' }, pg(403, BAD_TOKEN))
@@ -431,33 +433,38 @@ export default async function (t) {
     }
   })
 
-  t.test('ประตูของ /day (DayDoor): มีกุญแจ = เข้าตารางงานเลย · ไม่มี/ถูกยกเลิก = หน้าเข้าสู่ระบบ · เน็ตหลุด = ลองใหม่ได้', async () => {
+  t.test('ประตูของ /day (DayDoor): มีกุญแจ = เข้าตารางงานเลย · ไม่มี/ถูกยกเลิก/คุกกี้ปิด = บอกเหตุ ไม่เด้งไปหน้ารหัสเอง · เน็ตหลุด = ลองใหม่ได้', async () => {
     const Door = (await import(pathToFileURL(path.join(t.repo, 'components/agenda/DayDoor.tsx')).href + '?harness')).default
     const props = { day: '2026-12-23', add: true, loginUrl: '/login?next=x' }
     const words = el => (Array.isArray(el) ? el.map(words).join('') : el && typeof el === 'object' ? words(el.props?.children) : typeof el === 'string' ? el : '')
     const find = (el, hit) => (Array.isArray(el) ? el.reduce((a, c) => a ?? find(c, hit), undefined) : el && typeof el === 'object' ? (hit(el) ? el : find(el.props?.children, hit)) : undefined)
     const wait = async api => { for (let i = 0; i < 6; i++) { await Promise.resolve(); api.flush() } }
-    const enter = (hash, replies, then) => withDom(async () => {
+    const enter = (hash, replies, then, search = '?d=2026-12-23&add=1') => withDom(async () => {
       const log = []
-      window.location = { hash, pathname: '/day', search: '?d=2026-12-23&add=1', replace: u => log.push(['ไป', u]) }
+      window.location = { hash, pathname: '/day', search, replace: u => log.push(['ไป', u]) }
       window.history = { replaceState: (_s, _t, u) => { log.push(['ที่อยู่', u]); window.location.hash = '' } }
       fake.open = async k => { log.push(['แลก', k]); return replies.shift() }
       const api = mountHook(Door, props)
-      t.ok(words(api.result).includes('กำลังเปิดตารางงาน'), 'ระหว่างรอ')
+      if (hash === '#k=' + WID) t.ok(words(api.result).includes('กำลังเปิดตารางงาน'), 'ระหว่างรอ')
       await wait(api)
       if (then) await then(api, log)
       api.unmount()
-      return { log, text: words(api.result) }
+      return { log, text: words(api.result), links: links(api.result) }
     })
+    const links = el => (Array.isArray(el) ? el.flatMap(links) : el && typeof el === 'object' ? [...(el.type === 'a' ? [el.props.href] : []), ...links(el.props?.children)] : [])
     const HERE = '/day?d=2026-12-23&add=1'
+    const NEW = '/login?next=%2Fagenda%2Fconnect'
     let r = await enter('#k=' + WID, [{ ok: true }])
-    t.eq(r.log, [['ที่อยู่', HERE], ['แลก', WID], ['ไป', HERE]], 'เอากุญแจออกจากที่อยู่ก่อน แล้วค่อยแลก แล้วเปิดวันเดิม')
+    t.eq(r.log, [['ที่อยู่', HERE], ['แลก', WID], ['ไป', HERE + '&via=1']], 'เอากุญแจออกจากที่อยู่ก่อน แล้วค่อยแลก แล้วเปิดวันเดิม')
     r = await enter('', [])
-    t.eq(r.log, [['ไป', '/login?next=x']], 'ไม่ได้มาจาก widget → หน้าเข้าสู่ระบบ ไม่ถามเซิร์ฟเวอร์')
+    t.eq([r.log, r.links], [[], ['/login?next=x', NEW]], 'ไม่มีกุญแจ → บอกเหตุ + ปุ่มเข้าสู่ระบบ ไม่ถามเซิร์ฟเวอร์ ไม่พาไปเอง')
+    t.ok(r.text.includes('รหัสเหตุ W1') && r.text.includes('จำเครื่องนี้ไว้'), r.text)
     r = await enter('#k=junk', [])
-    t.eq(r.log, [['ที่อยู่', HERE], ['ไป', '/login?next=x']], 'กุญแจมั่ว → หน้าเข้าสู่ระบบ')
+    t.eq([r.log, r.text.includes('รหัสเหตุ W1')], [[['ที่อยู่', HERE]], true], 'กุญแจมั่ว = ไม่มีกุญแจ')
+    r = await enter('', [], null, '?d=2026-12-23&via=1')
+    t.eq([r.log, r.links, r.text.includes('รหัสเหตุ W3')], [[], ['/login?next=x'], true], 'แลกสำเร็จแต่คุกกี้ไม่ติดมา → บอกว่าคุกกี้ปิด ไม่วนซ้ำ')
     r = await enter('#k=' + WID, [{ ok: false, message: 'x', signin: true }])
-    t.eq(r.log.at(-1), ['ไป', '/login?next=x'], 'กุญแจถูกยกเลิก → หน้าเข้าสู่ระบบ')
+    t.eq([r.log.at(-1), r.links, r.text.includes('รหัสเหตุ W2')], [['แลก', WID], [NEW], true], 'กุญแจถูกยกเลิก → บอก + ไปสร้างโค้ดใหม่')
     r = await enter('#k=' + WID, [{ ok: false, message: 'เชื่อมต่อไม่ได้' }, { ok: true }], async (api, log) => {
       t.ok(words(api.result).includes('เชื่อมต่อไม่ได้') && !log.some(l => l[0] === 'ไป'), 'เน็ตหลุด → บอก ไม่พาไปหน้าเข้าสู่ระบบ')
       t.eq(find(api.result, e => e.type === 'a').props.href, '/login?next=x', 'ยังเลือกเข้าสู่ระบบเองได้')
@@ -466,7 +473,7 @@ export default async function (t) {
       t.ok(words(api.result).includes('กำลังเปิดตารางงาน'), 'กดลองใหม่ = กลับไปรอ')
       await wait(api)
     })
-    t.eq(r.log.slice(-2), [['แลก', WID], ['ไป', HERE]], 'ลองใหม่ด้วยกุญแจเดิมได้ แม้ที่อยู่ไม่มีแล้ว')
+    t.eq(r.log.slice(-2), [['แลก', WID], ['ไป', HERE + '&via=1']], 'ลองใหม่ด้วยกุญแจเดิมได้ แม้ที่อยู่ไม่มีแล้ว')
   })
 
   // -------------------------------------------------------------------------

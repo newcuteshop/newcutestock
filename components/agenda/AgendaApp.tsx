@@ -129,6 +129,7 @@ export default function AgendaApp({ mode, today: today0, initialDay, initialAdd,
       const url = new URL(window.location.href)
       url.searchParams.delete('add')
       url.searchParams.delete('remember')
+      url.searchParams.delete('via') // DayDoor ใช้ดูว่าคุกกี้ติดมาไหม
       url.hash = '' // กุญแจที่ widget แนบมา (#k=…) — เครื่องนี้เข้าได้อยู่แล้ว ไม่ให้ค้างในที่อยู่
       if (day === today) url.searchParams.delete('d')
       else url.searchParams.set('d', day)
