@@ -35,12 +35,12 @@ function picture(img, dark) {
 export function renderWidget(tree, w, h, { dark = false, accessory = false } = {}) {
   const { boxes, issues, cut } = layoutWidget(tree, w, h)
   const ink = accessory ? '#fff' : dark ? '#fff' : '#000'
-  const parts = boxes.map(({ node, x, y, w: bw, h: bh }, i) => {
+  const parts = boxes.map(({ node, x, y, w: bw, h: bh, scale = 1 }, i) => {
     if (node.kind === 'WidgetSpacer') return ''
     const st = [`left:${x.toFixed(2)}px`, `top:${y.toFixed(2)}px`, `width:${bw.toFixed(2)}px`, `height:${bh.toFixed(2)}px`]
     if (node.kind === 'WidgetText') {
       const f = raw(node.font) ?? { size: 16, weight: 'regular' }
-      st.push(`font:${WEIGHT[f.weight]} ${f.size}px/${bh.toFixed(2)}px var(--f)`, `color:${node.textColor ? css(node.textColor, dark) : ink}`)
+      st.push(`font:${WEIGHT[f.weight]} ${+(f.size * scale).toFixed(2)}px/${bh.toFixed(2)}px var(--f)`, `color:${node.textColor ? css(node.textColor, dark) : ink}`)
       if (node.lineLimit === 1) st.push('white-space:nowrap')
       else st.push(`line-height:${(f.size * 1.35).toFixed(2)}px`)
       if (cut.includes(node.text)) st.push('overflow:hidden', 'text-overflow:ellipsis')

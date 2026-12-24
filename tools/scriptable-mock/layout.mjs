@@ -18,14 +18,14 @@ export function textWidth(s, size) {
   for (const c of s) em += isMark(c) ? 0 : W[c] ?? (/[A-Z]/.test(c) ? 0.72 : /[฀-๿]/.test(c) ? 0.66 : 0.63)
   return em * size * 1.05
 }
-export const lineHeight = (s, size) => size * (isThai(s) ? 1.35 : 1.2)
+export const lineHeight = (s, size, thai = 1.35) => size * (isThai(s) ? thai : 1.2)
 const MIN_SPACER = 8
 
 /**
- * tree = โครงดิบของ ListWidget (out.widget) ; คืน { boxes: [{ node, x, y, w, h, depth }], issues: [ข้อความ], cut: [ข้อความที่ถูกตัด] }
+ * tree = โครงดิบของ ListWidget (out.widget) ; คืน { boxes: [{ node, x, y, w, h, depth, scale }], issues: [ข้อความ], cut: [ข้อความที่ถูกตัด] }
  * issues = ของล้นกรอบ/ถูกบีบ (ต้องว่างเสมอ)
  */
-export function layoutWidget(tree, width, height) {
+export function layoutWidget(tree, width, height, { thai } = {}) { // thai = ความสูงบรรทัดไทย (เท่าของตัวอักษร) ไว้ลองกรณีเครื่องจริงสูงกว่าที่คิด
   const issues = []
   const cut = []
   const boxes = []
@@ -51,10 +51,12 @@ export function layoutWidget(tree, width, height) {
     if (node.kind === 'WidgetText') {
       const size = raw(node.font)?.size ?? 16
       const ideal = textWidth(node.text, size)
-      const lh = lineHeight(node.text, size)
+      const lh = lineHeight(node.text, size, thai)
       const limit = node.lineLimit > 0 ? node.lineLimit : Infinity
+      const least = limit === 1 && node.minimumScaleFactor > 0 ? node.minimumScaleFactor : 1 // บรรทัดเดียว: ย่อตัวหนังสือลงได้ถึงเท่านี้ก่อนจะถูกตัด
+      if (pw < ideal && pw >= ideal * least) return { w: Math.max(0, pw), h: lh, cut: false, lines: 1, scale: pw / ideal }
       const need = pw >= ideal ? 1 : Math.ceil(ideal / Math.max(1, pw * 0.88)) // ตัดบรรทัดภาษาไทยไม่ได้เต็มความกว้างทุกบรรทัด
-      return { w: Math.min(ideal, Math.max(0, pw)), h: Math.min(need, limit) * lh, cut: need > limit, lines: Math.min(need, limit) }
+      return { w: Math.min(ideal, Math.max(0, pw)), h: Math.min(need, limit) * lh, cut: need > limit, lines: Math.min(need, limit), scale: need > limit ? least : 1 }
     }
     const pad = node.padding ?? [0, 0, 0, 0]
     const s = raw(node.size)
@@ -89,9 +91,11 @@ export function layoutWidget(tree, width, height) {
   const label = node => (node.kind === 'WidgetText' ? `"${node.text}"` : node.children?.length ? `[${node.children.map(label).join(' ')}]`.slice(0, 80) : node.kind)
 
   function place(node, x, y, w, h, depth) {
-    boxes.push({ node, x, y, w, h, depth })
+    const at0 = { node, x, y, w, h, depth }
+    boxes.push(at0)
     if (node.kind === 'WidgetText') {
       const m = measure(node, w, h, 'h')
+      at0.scale = m.scale
       if (m.cut) cut.push(node.text)
       return
     }

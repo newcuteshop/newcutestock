@@ -77,6 +77,8 @@ if (out) {
   for (const [title, names] of [['สูงเต็มจอ (iPhone Pro Max)', ['งานเยอะ', 'วันนี้ 1 งาน พรุ่งนี้ 2 งาน']], ['สูงเต็มจอ: ไม่มีงาน', ['ไม่มีงานเลย', 'วันนี้ไม่มีงาน']]]) {
     html.push(await row(title, names.map(async n => fig(await shot('extraLargePortrait', () => ok(SETS[n]), pm), n))))
   }
+  const BUSY = n => [...MANY.filter(j => j.day !== '2026-12-23'), ...Array.from({ length: n }, (_, i) => J('2026-12-23', `${String(8 + (i >> 1)).padStart(2, '0')}:${i % 2 ? '30' : '00'}`, i % 3 ? null : '20:00', ['ไปตลาด', 'รดน้ำ', 'ซ่อมจักรยานคันเก่า', 'คุณเอ & คุณบี · พิธีเช้า'][i % 4], i % 6, i % 4 === 3 ? 'b.oncloud' : i % 2 ? 'มะลิ' : 'ต้นกล้า'))]
+  html.push(await row('สูงเต็มจอ: วันเดียวหลายงาน (ต้องเห็นครบ)', [5, 6, 8, 10, 14, 22, 30].map(async n => fig(await shot('extraLargePortrait', () => ok(BUSY(n)), { ...pm, dark: true }), `${n} งาน`))))
   const DAILY = Array.from({ length: 44 }, (_, i) => J(new Date(Date.UTC(2026, 11, 1) + i * 86400000).toISOString().slice(0, 10), '05:30', null, 'คุณเอ & คุณบี · งานเลี้ยง', i % 6 === 4 ? 1 : 3, 'b.oncloud', { place: 'โรงแรมสมมุติ', done: i < 15 }))
   html.push(await row('เดือนที่มีงานแทบทุกวัน', [fig(await shot('extraLargePortrait', () => ok(DAILY), pm), 'สูงเต็มจอ'), fig(await shot('large', () => ok(DAILY), { size: std.sizes[2], screen: std.screen }), 'large'), fig(await shot('large', () => ok(DAILY), { size: std.sizes[2], screen: std.screen, dark: true }), 'large มืด')]))
   html.push(await row('สูงเต็มจอ: มืด / ใส', [true, 'clear'].map(async dark => fig(await shot('extraLargePortrait', () => ok(MANY), { ...pm, dark }), String(dark)))))

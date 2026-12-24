@@ -317,14 +317,46 @@
     skin(b, h / 2, PRESS, EDGE)
     b.url = page(today, true)
     if (width) b.addSpacer()
-    else b.addSpacer(13)
-    say(b, '+ เพิ่มงาน', F.bold(13), BLUE)
+    const pad = width ? '' : '\u00a0\u00a0\u00a0' // ช่องไฟในตัวหนังสือ แทนช่องว่างอีก 2 ชิ้น
+    say(b, `${pad}+ เพิ่มงาน${pad}`, F.bold(13), BLUE)
     if (width) b.addSpacer()
-    else b.addSpacer(13)
   }
 
-  /** แถวงาน 1 งาน: ใหญ่ = บรรทัดเดียว · อื่นๆ = เวลา+คนลงงาน อยู่บนชื่องาน (สูงเต็มจอ = ตัวใหญ่ขึ้น + สถานที่) */
-  const jobRow = (parent, j, h, tap) => {
+  // แถวงานของแบบปกติ จากสบายตาที่สุดไปประหยัดที่สุด: min/max = ความสูง · gap = ช่องไฟระหว่างแถว · parts = จำนวนชิ้น (กล่อง/ตัวหนังสือ/รูป/ช่องว่าง)
+  // งานของวันลงไม่ครบ = เลื่อนไปใช้แบบถัดไป (ดู lay) — ตัวหนังสือไม่ต่ำกว่า 11 เสมอ
+  const FULL = tall ? { min: 47, max: 47, gap: 5, parts: 9 } : { min: 24, max: 24, gap: 3, parts: 7 } // หน้าตาหลัก
+  const PAIR = { min: 38, max: 47, gap: 4, parts: 6 } // 2 บรรทัด: เวลา · คน · สถานที่ / ชื่องาน
+  const LINE = { min: big ? 20 : 19, max: tall ? 30 : 24, gap: 3, parts: 5 } // บรรทัดเดียว: เวลา ชื่องาน · คน
+  const THIN = { ...LINE, parts: 4 } // เหมือน LINE แต่ไม่มีขีดสี (สีของงานยังอยู่ที่พื้นด้านซ้าย)
+  const WRAP = tall ? 23 : 19 // ชื่องานยาว: ขึ้นบรรทัดที่ 2 ถ้ามีที่ (เผื่อบรรทัดไทยบนเครื่องจริงสูงถึง 1.45 เท่าของตัวอักษร)
+  const wide = heights[4] - 2 * EDGES
+  /** จำนวนตัวอักษรที่กินความกว้าง (ไม่นับสระบน/ล่างและวรรณยุกต์) */
+  const chars = s => Array.from(s).filter(c => !/[ัิ-ฺ็-๎]/.test(c)).length
+  /** ตัดเหลือ n ตัวอักษรที่กินความกว้าง (ใส่ … ท้าย) */
+  const clip = (s, n) => {
+    if (chars(s) <= n) return s
+    const all = Array.from(s)
+    let k = all.length
+    while (k > 0 && chars(all.slice(0, k).join('')) > n - 1) k--
+    return `${all.slice(0, k).join('').trim()}…`
+  }
+  /** ชื่องานน่าจะยาวเกิน 1 บรรทัดของการ์ด (แบบใหญ่: เวลากับชื่อคนอยู่บรรทัดเดียวกันด้วย) */
+  const long = j => (tall ? chars(j.title) * 9.4 > wide - 36 : chars(j.title) * 8.7 > wide - (j.end ? 118 : 78) - (j.by ? 12 + chars(name(j.by, 12)) * 7 : 0))
+  /** ข้อความของแถวบรรทัดเดียว: ชื่องาน · คน · สถานที่ ; คน/สถานที่ต่อท้ายเมื่อลงได้ทั้งคำเท่านั้น ไม่ให้ไปเบียดชื่องาน — lost = มีอะไรอ่านไม่ครบ */
+  const oneLine = (j, size) => {
+    let text = j.title || 'งาน'
+    const free = family === 'small' ? 0 : Math.floor((wide - (big ? (j.end ? 118 : 78) : 184)) / (size * 0.62)) // ที่ว่าง (ตัวอักษร)
+    let lost = chars(text) * 0.8 > free
+    for (const more of [j.by && name(j.by, 12), big && j.place]) {
+      if (!more) continue
+      if (chars(text) + chars(more) + 3 <= free) text += ` · ${more}`
+      else lost = true
+    }
+    return { text, lost }
+  }
+
+  /** แถวงาน 1 งาน: ใหญ่ = บรรทัดเดียว · อื่นๆ = เวลา+คนลงงาน อยู่บนชื่องาน (สูงเต็มจอ = ตัวใหญ่ขึ้น + สถานที่) · kind = แบบย่อเมื่องานเยอะ */
+  const jobRow = (parent, j, h, tap, kind, wrap) => {
     const c = HUES[j.color]
     const gone = past(j)
     const b = box(parent, 0, h)
@@ -342,6 +374,37 @@
       return
     }
     const glass = slope([left, two('#FFFFFF', '#FFFFFF', 0.3, 0.1)], 1, 0) // ซ้าย = สีของงาน แล้วจางเป็นแก้วไปทางขวา
+    if (kind && kind !== FULL) {
+      skin(b, kind === PAIR ? 12 : 9)
+      b.backgroundGradient = glass
+      if (tap) b.url = page(j.day)
+      b.spacing = 7
+      const high = h - (kind === PAIR ? 12 : 8)
+      const bar = kind === THIN ? null : picture(11, high, [[7, 0, 4, high, 2, c.hex, gone ? 0.38 : 1]])
+      if (bar) b.addImage(bar).imageSize = new Size(11, high)
+      const put = (where, s, font, color, scale) => {
+        const t = say(where, s, font, color)
+        if (scale) t.minimumScaleFactor = scale // ชื่อยาว: ย่อตัวลงนิดหน่อยก่อนจะถูกตัด
+        if (gone) t.textOpacity = 0.62
+        return t
+      }
+      const time = `${bar ? '' : '\u00a0\u00a0'}${j.start || 'ทั้งวัน'}${big && j.end ? `–${j.end}` : ''}`
+      if (kind === PAIR) {
+        const roomy = h - (wrap ? WRAP : 0) >= 42 // แถวสูงพอสำหรับตัวหนังสือขนาดปกติ
+        const v = box(b, 0, 0, true)
+        const top = [time, j.by && name(j.by, 12)].filter(Boolean).join(' · ')
+        put(v, j.place ? `${top} · ${j.place}` : top, F.bold(roomy ? 13 : 12), c.deep, 0.92) // สถานที่อยู่ท้าย: ยาวเกินไอโฟนตัดให้พอดีเอง
+        const t = put(v, j.title || 'งาน', F.semi(roomy ? 16 : 15), INK, 0.8)
+        if (wrap) t.lineLimit = 2
+      } else {
+        put(b, time, F.bold(big ? 13 : 12), c.deep)
+        const small = big ? 14 : 13
+        const size = tall && h >= 26 && !oneLine(j, 15).lost ? 15 : small
+        put(b, oneLine(j, size).text, F.semi(size), INK, big ? 0.8 : 0.86)
+      }
+      b.addSpacer()
+      return
+    }
     if (big && !level) {
       // ~10 ชิ้นต่อแถว: ระยะห่างใช้ spacing กับช่องไฟในตัวหนังสือแทนการเพิ่มชิ้น
       skin(b, tall ? 13 : 9)
@@ -349,23 +412,26 @@
       b.url = page(j.day)
       b.spacing = tall ? 8 : 7
       const high = h - (tall ? 14 : 10)
+      const shrink = t => { t.minimumScaleFactor = 0.8; if (wrap) t.lineLimit = 2 } // ชื่อยาว: ย่อตัวลงนิดหน่อยก่อนจะถูกตัด
       const bar = picture(12, high, [[8, 0, 4, high, 2, c.hex, gone ? 0.38 : 1]]) // ขีดสีหน้าแถว + ช่องว่างซ้าย 8
       if (bar) b.addImage(bar).imageSize = new Size(12, high)
       else b.addSpacer(4)
-      const put = (where, s, font, color) => { const t = say(where, s, font, color); if (gone) t.textOpacity = 0.62 }
+      const put = (where, s, font, color) => { const t = say(where, s, font, color); if (gone) t.textOpacity = 0.62; return t }
       const time = j.start || 'ทั้งวัน'
-      const by = j.by ? `${name(j.by, 12)}\u00a0\u00a0` : ''
+      const by = j.by ? `${name(j.by, tall || wide > 330 || !j.end ? 12 : 8)}\u00a0\u00a0` : ''
       if (tall) {
         const v = box(b, 0, 0, true)
         const top = box(v, 0, 18)
         put(top, j.end ? `${time}–${j.end}` : time, F.bold(13), c.deep)
-        if (j.place) put(top, `\u00a0\u00a0${name(j.place, 11)}`, F.plain(12), GRAY)
+        const free = Math.floor((wide - 52 - (j.end ? 90 : 46) - chars(by) * 7.6) / 7.6) // ที่ว่างระหว่างเวลากับชื่อคน (ตัวอักษร)
+        if (j.place && free >= 5) put(top, `\u00a0\u00a0${wide < 340 ? clip(j.place, free) : j.place}`, F.plain(12), GRAY) // จอกว้าง: ยาวเกินไอโฟนตัดให้พอดีเอง · จอแคบ: ตัดให้ก่อน เวลาจะได้ไม่ถูกเบียด
         top.addSpacer()
         if (by) put(top, by, F.plain(12), GRAY)
-        put(v, j.title || 'งาน', F.semi(16), INK)
+        shrink(put(v, j.title || 'งาน', F.semi(16), INK))
       } else {
-        put(box(b, 40, h), time, F.bold(13), c.deep)
-        put(b, j.title || 'งาน', F.semi(14), INK)
+        put(box(b, j.end ? 88 : 42, h), j.end ? `${time}–${j.end}` : time, F.bold(13), c.deep)
+        const place = j.place && !long({ ...j, title: `${j.title} · ${j.place}` }) ? ` · ${j.place}` : ''
+        shrink(put(b, (j.title || 'งาน') + place, F.semi(14), INK))
         b.addSpacer()
         if (by) put(b, by, F.plain(11), GRAY)
       }
@@ -432,6 +498,97 @@
     const all = fit(space)
     return foot || all.more ? { ...fit(space - FOOT - GAP), foot: true } : { ...all, foot: false }
   }
+  /**
+   * แบบปกติ (บอสสั่ง 25/12/2569: งานของวันต้องเห็นครบทุกงาน ไม่ว่ามากหรือน้อย): กลุ่มแรกที่มีงาน = วันนี้ หรือวันถัดไปที่มีงานถ้าวันนี้ว่าง ต้องลงครบ
+   * ลงไม่ครบในที่สูง space หรือเกิน budget ชิ้น = คืน null ให้ลองแบบที่ประหยัดกว่า (loose = แบบสุดท้ายแล้ว: ลงเท่าที่ได้ และบอกว่าโชว์กี่งานจากทั้งหมด)
+   * วันต่อๆ ไป = ของแถมในที่ที่เหลือ: ลงไม่ครบด้วยแถวแบบเดียวกัน → ใช้แถวบรรทัดเดียว → ยังไม่ครบ = โชว์บางส่วน บอกจำนวนที่หัววัน (เฉพาะตอนงานวันนี้ไม่แน่น)
+   * คืน { rows: [{ label, day } | { job, h, kind, wrap }], height, gap, next, mine, lost } ; mine = จำนวนงานของกลุ่มแรกที่ลงได้ · lost = งานของกลุ่มแรกที่รายละเอียดอ่านไม่ครบ · next = วันที่ต่อจากกลุ่มแรก: 'whole' ครบ · 'part' บางส่วน · '' ไม่ได้ลง/ไม่มี
+   */
+  const lay = (groups, space, kind, budget, loose) => {
+    const { gap } = kind
+    const rows = []
+    let used = 0
+    let parts = 0
+    let must = true
+    let next = ''
+    let mine = 0
+    let lost = 0
+    for (const g of groups) {
+      const n = g.jobs.length
+      const head = g.label ? LABEL + (used ? gap : 0) : 0
+      const cost = g.label ? 3 : 0
+      const fits = k => Math.max(0, Math.min(n, Math.floor((space - used - head + (used || head ? 0 : gap)) / (k.min + gap)), Math.floor((budget - parts - cost) / k.parts)))
+      let k = kind
+      if (fits(k) < n) {
+        if (must && !loose) return null
+        if (!must && fits(LINE) > fits(k)) k = LINE
+      }
+      const m = fits(k)
+      if (n > 0 ? m < 1 || (m < n && !must && kind !== FULL) : space - used < head) break
+      if (n > 0 && !must && !next) next = m < n ? 'part' : 'whole'
+      if (g.label) {
+        const tail = m < n ? (must && big ? ` โชว์ ${m} จาก ${n} งาน` : ` มี ${n} งาน`) : g.count && n > 0 ? ` มี ${n} งาน` : ''
+        rows.push({ label: (tail && g.brief ? g.brief : g.label) + tail, day: g.day })
+        used += head
+        parts += cost
+      }
+      for (const job of pick(g.jobs, m)) { used += k.min + (used ? gap : 0); parts += k.parts; rows.push({ job, h: k.min, kind: k }) }
+      // ชื่องานยาวของวันนั้น: ขึ้นบรรทัดที่ 2 ก่อนเอาที่ไปให้วันถัดไป
+      if (must && big) {
+        for (const r of rows.filter(x => x.job)) {
+          if (k === LINE || k === THIN) lost += oneLine(r.job, 14).lost ? 1 : 0
+          else if (long(r.job)) { if (space - used >= WRAP) { r.wrap = true; used += WRAP } else lost++ }
+        }
+      }
+      if (must) mine = m
+      if (m < n) break
+      if (n > 0) must = false
+    }
+    return { rows, height: used, gap, next, mine, lost }
+  }
+  /** แบ่งที่เหลือ spare ให้แถวงานสูงขึ้นเท่าๆ กัน ไม่เกินค่าสูงสุดของแบบนั้น + extra → คืนที่ที่ยังเหลือ */
+  const stretch = (rows, spare, extra) => {
+    const per = rows.length ? Math.floor(spare / rows.length) : 0
+    for (const r of rows) {
+      const add = Math.max(0, Math.min(per, r.kind.max + extra - r.h))
+      r.h += add
+      spare -= add
+    }
+    return spare
+  }
+  const drawRows = (where, p, tap) => {
+    const parent = box(where, 0, 0, true)
+    parent.spacing = p.gap
+    for (const r of p.rows) {
+      if (r.job) jobRow(parent, r.job, r.h + (r.wrap ? WRAP : 0), tap, r.kind, r.wrap)
+      else {
+        const b = line(parent, LABEL, r.label, F.bold(tall ? 15 : 12), r.day === today ? BLUE : GRAY)
+        if (tap && r.day) b.url = page(r.day)
+      }
+    }
+  }
+  /** กลาง/เล็ก: แถวปกติลงงานของวันไม่ครบ = เปลี่ยนเป็นแถวบรรทัดเดียว (ยังไม่ครบอีก = บอก "อีก n งาน" ที่ท้าย) — วาดแล้วคืน true */
+  const drawDense = (parent, groups, space, rowH, tap, footText) => {
+    const list = level ? null : groups.find(g => g.jobs.length > 0)
+    if (!list || plan(groups, space, rowH, !!oldAt).rows.filter(r => list.jobs.includes(r.job)).length === list.jobs.length) return false
+    const foot = space - FOOT - GAP
+    const p = lay(groups, oldAt ? foot : space, LINE, 60) || lay(groups, list.label && !oldAt ? space : foot, LINE, 60, true) // มีหัววัน = จำนวนอยู่ที่หัววันแล้ว ไม่ต้องเว้นท้าย
+    const jobRows = p.rows.filter(r => r.job)
+    const more = list.label ? 0 : list.jobs.length - p.mine
+    const footer = !!oldAt || more > 0
+    const spare = stretch(jobRows, (footer ? foot : space) - p.height, 0)
+    drawRows(parent, p, tap)
+    if (spare > 0) parent.addSpacer(spare)
+    if (footer) {
+      parent.addSpacer(GAP)
+      const b = box(parent, 0, FOOT)
+      if (more) say(b, `อีก ${more} งาน`, F.bold(12), BLUE)
+      b.addSpacer()
+      if (footText) say(b, more && family === 'small' ? footText.replace('ข้อมูล', '') : footText, F.plain(11), GRAY) // จอเล็กมีสองข้อความ: 'เมื่อ 10:40'
+    }
+    return true
+  }
+
   const nextGroups = nextDays.map(d => ({ label: dayLabel(d), day: d, jobs: openOf(d) }))
   // งานวันนี้เลิกหมดแล้วแต่ไม่ได้กดเสร็จ → ให้ที่กับวันถัดไป (ไม่งั้นทุกเย็นจะเห็นแต่งานที่ผ่านไปแล้ว)
   const over = openToday.length > 0 && openToday.every(past) && nextGroups.length > 0
@@ -487,20 +644,71 @@
     const MAX = tall ? 62 : wideBox ? 48 : 38
 
     const groups = [
-      showToday.length ? { label: dayLabel(today), day: today, jobs: showToday } : { label: noneText, day: today, jobs: [] },
+      showToday.length ? { label: dayLabel(today), day: today, jobs: showToday, count: !level } : { label: noneText, day: today, jobs: [] },
       ...(nextGroups.length || openToday.length ? nextGroups : [EMPTY]),
     ]
-    const calMin = CAL + weeks * MIN
-    const p = plan(groups, wideBox ? room : room - HEAD - SPACE - calMin - SPACE, ROW, false)
+    const under = room - HEAD - SPACE // ที่ใต้หัวเดือน
+    const whole = [0, weeks] // สัปดาห์ที่โชว์ [แรก, ท้าย)
+    let view = whole
+    let least = MIN // ช่องวันเตี้ยสุด
+    let p = null
+    if (level) p = plan(groups, wideBox ? room : under - CAL - weeks * MIN - SPACE, ROW, false)
+    else {
+      // งานเยอะ = บีบทีละขั้นจนงานของวันลงครบ: การ์ดปกติ → 2 บรรทัดชิดขึ้น → บรรทัดเดียว (ปฏิทินยังครบเดือน)
+      // → ซ่อนสัปดาห์ที่ผ่านไปแล้วทีละแถว → สัปดาห์ท้ายๆ → ไม่มีปฏิทิน (จอ 440×956 ลงได้ 22 งาน)
+      // น้ำหนัก: 24/12/2569 เครื่องจริงทั้งสองขึ้นปกติที่ 150–154 ชิ้น → ห้ามเกิน LIMIT (ชุดทดสอบนับจริง)
+      const LIMIT = wideBox ? 180 : 156
+      const thisWeek = Math.floor((msOf(today) - msOf(first)) / DAY / 7)
+      const views = [whole]
+      if (!wideBox) {
+        for (let i = 1; i <= thisWeek; i++) views.push([i, weeks])
+        for (let i = weeks - 1; i > thisWeek; i--) views.push([thisWeek, i])
+        views.push([0, 0])
+      }
+      const attempt = (v, kind, loose) => {
+        const n = v[1] - v[0]
+        const cellMin = tall && kind !== FULL ? 28 : MIN
+        const space = wideBox ? room : under - (n ? CAL + n * cellMin + SPACE : 0)
+        const got = lay(groups, space, kind, LIMIT - (wideBox ? 15 : 10) - (oldAt ? 2 : 0) - (n ? 19 + 15 * n : 0), loose)
+        return got && { v, cellMin, got }
+      }
+      const usual = attempt(whole, FULL)
+      const snug = attempt(whole, tall ? PAIR : LINE)
+      const flat = attempt(whole, LINE) || attempt(whole, THIN)
+      const past = tall ? views.filter(v => v[0] > 0 && v[1] === weeks) : [] // ซ่อนเฉพาะสัปดาห์ที่ผ่านไปแล้ว
+      let best = usual
+      if (usual && !usual.got.lost) {
+        // วันถัดไปลงได้แค่บางส่วน: บีบ 1 ขั้นถ้าทำให้เห็นครบทั้งสองวัน
+        if (usual.got.next === 'part' && snug && !snug.got.lost && snug.got.next === 'whole') best = snug
+      } else {
+        // แบบแรกที่ไม่มีรายละเอียดหาย (ชื่องาน คน สถานที่) ; ไม่มีเลย = แบบแรกที่งานลงครบ
+        for (const x of [snug, flat, ...past.map(v => attempt(v, PAIR))]) if (x && !x.got.lost) { best = x; break }
+        best = best || snug || flat
+      }
+      for (const v of views) for (const kind of [LINE, THIN]) best = best || attempt(v, kind)
+      best = best || attempt(views[views.length - 1], wideBox ? THIN : LINE, true)
+      view = best.v
+      least = best.cellMin
+      p = best.got
+    }
+    const lines = view[1] - view[0] // จำนวนสัปดาห์ที่โชว์
+    const listed = level ? [] : p.rows.filter(r => r.job)
     const none = tall && !p.rows.some(r => r.job) // ไม่มีงานเลย = แผ่นข้อความ สูงอย่างน้อย 104
-    // งานน้อย = ช่องวันสูงขึ้น ใช้ที่ว่างให้คุ้ม
-    const cell = Math.min(MAX, Math.max(MIN, Math.floor((room - HEAD - SPACE - CAL - (wideBox ? 0 : (none ? 104 : p.height) + SPACE)) / weeks)))
+    const calNow = lines ? CAL + lines * least + SPACE : 0
+    let spare = level || none ? 0 : (wideBox ? room : under - calNow) - p.height
+    // ที่เหลือ: แถวงานสูงขึ้นก่อน แล้วค่อยช่องวันสูงขึ้น
+    spare = stretch(listed, spare, 0)
+    const cell = level || none || wideBox
+      ? Math.min(MAX, Math.max(MIN, Math.floor((under - CAL - (wideBox ? 0 : (none ? 104 : p.height) + SPACE)) / weeks)))
+      : Math.min(MAX, least + (lines ? Math.floor(spare / lines) : 0))
+    if (!level && !none && !wideBox) spare -= lines * (cell - least)
 
     const outer = wideBox ? box(w, 0, room) : w
     const left = wideBox ? box(outer, 0, 0, true) : w
 
     const head = box(left, 0, HEAD)
-    say(head, `${MONTHS[+month.slice(5, 7) - 1]} ${+month.slice(0, 4) + 543}`, F.bold(tall ? 21 : 17), INK)
+    const titleText = say(head, `${(oldAt && wide < 330 ? MONTHS2 : MONTHS)[+month.slice(5, 7) - 1]} ${+month.slice(0, 4) + 543}`, F.bold(tall ? 21 : 17), INK)
+    if (oldAt) titleText.minimumScaleFactor = 0.68 // มี "ข้อมูลเมื่อ …" มาแบ่งที่: ย่อตัวหนังสือ (จอแคบใช้ชื่อเดือนย่อ) ไม่ตัดท้าย
     head.addSpacer()
     if (oldAt) { say(head, oldText(false), F.plain(11), GRAY); head.addSpacer(8) }
     addButton(head, 0, HEAD)
@@ -511,22 +719,23 @@
       return w
     }
 
-    const shown = Array.from({ length: weeks * 7 }, (_, i) => addDays(first, i))
+    const shown = Array.from({ length: lines * 7 }, (_, i) => addDays(first, view[0] * 7 + i))
+    const roomy = tall && cell >= 34 // ช่องวันสูงพอสำหรับเลขใหญ่ + จุดใหญ่
     const RADIUS = tall ? 12 : 9
-    const numFont = F.bold(tall ? (heights[1] > 311 ? 17 : 14) : cell >= 28 ? 14 : 12)
-    drawMonth()
+    const numFont = F.bold(roomy ? (heights[1] > 311 ? 17 : 14) : cell >= 28 ? 14 : 12)
+    if (lines) drawMonth()
 
     /** ปฏิทิน: วันละ 2 ชิ้น (กล่องกว้างเท่ากัน + เลข) แตะได้ทุกวัน — จุดสีเป็นรูปพื้นหลังของช่อง จึงไม่เพิ่มชิ้นส่วนแม้มีงานทุกวัน */
     function drawMonth() {
       const cw = Math.floor((heights[4] - 2 * EDGES - 18) / 7) // เผื่อช่องว่างสองข้าง (หดได้ไม่ต่ำกว่า 8)
       const top = NAMES + 8
-      const panel = box(left, 0, CAL + weeks * cell)
+      const panel = box(left, 0, CAL + lines * cell)
       skin(panel, 16)
       panel.addSpacer()
-      const grid = box(panel, 7 * cw, CAL + weeks * cell, true)
+      const grid = box(panel, 7 * cw, calm ? CAL + lines * cell : top + lines * cell, true) // แบบปกติ: กล่องพอดีเนื้อหา แผ่นข้างนอกจัดกลางให้ (ไม่ต้องมีช่องว่างท้าย)
       const names = box(grid, 7 * cw, top)
       DAYS2.forEach((s, i) => say(box(names, cw, top), s, F.semi(tall ? 13 : 11), i === 0 ? RED : GRAY))
-      for (let i = 0; i < weeks; i++) {
+      for (let i = 0; i < lines; i++) {
         const row = box(grid, 7 * cw, cell)
         for (let k = 0; k < 7; k++) {
           const day = shown[i * 7 + k]
@@ -539,7 +748,7 @@
           if (!inMonth) t.textOpacity = 0.42
         }
       }
-      grid.addSpacer(CAL - top)
+      if (calm) grid.addSpacer(CAL - top)
       panel.addSpacer()
     }
 
@@ -557,8 +766,8 @@
     function mark(c, day, inMonth, cw) {
       if (day === today) { c.cornerRadius = RADIUS; c.borderColor = EDGE; c.borderWidth = 1 }
       const dots = (byDay.get(day) || []).slice(0, 3).map(j => ({ hex: HUES[j.color].hex, alpha: j.done || !inMonth ? 0.38 : 1 }))
-      const size = tall ? 6 : cell >= 28 ? 5 : 4
-      const y = Math.floor(cell / 2 + (tall ? 10 : cell >= 28 ? 7.5 : 6.5))
+      const size = roomy ? 6 : cell >= 28 ? 5 : 4
+      const y = Math.floor(cell / 2 + (roomy ? 10 : cell >= 28 ? 7.5 : 6.5))
       const x = (cw - dots.length * (size + 2) + 2) / 2
       // คู่มือไม่บอกว่าสีพื้นกับรูปพื้นหลังใช้พร้อมกันได้ไหม → แผ่นสีของวันนี้วาดลงในรูปเลย
       const under = day === today ? [[0, 0, cw, cell, RADIUS, '#2F86D6', 0.16]] : []
@@ -567,16 +776,16 @@
       else if (day === today) c.backgroundColor = PRESS
     }
 
-    const used = HEAD + SPACE + CAL + weeks * cell
+    const used = HEAD + SPACE + CAL + lines * cell
     if (wideBox) {
       if (room > used) left.addSpacer(room - used)
       outer.addSpacer(14)
       const right = box(outer, 0, 0, true)
-      drawPlan(right, p, ROW, true, '')
-      if (room > p.height) right.addSpacer(room - p.height)
+      drawRows(right, p, true)
+      if (spare > 0) right.addSpacer(spare)
       return w
     }
-    w.addSpacer(SPACE)
+    if (lines) w.addSpacer(SPACE)
     const space = room - used - SPACE
     if (none) {
       // ไม่มีงานเลย: แผ่นเดียวเต็มที่ที่เหลือ แตะตรงไหนก็เพิ่มงานได้
@@ -593,6 +802,10 @@
         if (gap) panel.addSpacer(gap)
       }
       panel.addSpacer(free - Math.floor(free / 2))
+    } else if (!level) {
+      if (tall) spare = stretch(listed, spare, 6)
+      drawRows(w, p, true)
+      if (spare > 0) w.addSpacer(spare)
     } else if (tall) fill(w, p, space, ROW, true, '')
     else {
       drawPlan(w, p, ROW, true, '')
@@ -630,8 +843,7 @@
     const right = box(outer, 0, room, true)
     const groups = showToday.length ? [{ label: '', day: today, jobs: showToday }, ...nextGroups]
       : [{ label: noneText, day: today, jobs: [] }, ...(nextGroups.length ? nextGroups : [EMPTY])]
-    const p = plan(groups, room, 36, !!oldAt)
-    fill(right, p, room, 36, true, oldText(true))
+    if (!drawDense(right, groups, room, 36, true, oldText(true))) fill(right, plan(groups, room, 36, !!oldAt), room, 36, true, oldText(true))
     return w
   }
 
@@ -643,11 +855,11 @@
   const side = box(head, 0, 0, true)
   line(side, 18, `วัน${DAYS[weekday(today)].replace('บดี', '')}`, /* จอเล็ก: 'วันพฤหัส' */ F.bold(13), weekday(today) === 0 ? RED : BLUE)
   line(side, 15, `${MONTHS2[+today.slice(5, 7) - 1]} ${+today.slice(0, 4) + 543}`, F.plain(11), GRAY)
-  const soon = nextGroups.slice(0, 1).map(g => (g.day === addDays(today, 1) ? { ...g, brief: 'พรุ่งนี้' } : g)) // จอแคบ: 'พรุ่งนี้ มี 3 งาน'
+  const soon = nextGroups.slice(0, 1).map(g => ({ ...g, brief: g.day === addDays(today, 1) ? 'พรุ่งนี้' : short(g.day) })) // จอแคบ: 'พรุ่งนี้ มี 3 งาน' / '28 ธ.ค. มี 3 งาน'
   const groups = showToday.length ? [{ label: '', day: today, jobs: showToday }, ...(showToday.length === 1 ? soon : [])]
     : [{ label: noneText, day: today, jobs: [] }, ...(soon.length ? soon : [EMPTY])]
   const space = room - HEAD - 6
   w.addSpacer(6)
-  fill(w, plan(groups, space, 34, !!oldAt), space, 34, false, oldText(false))
+  if (!drawDense(w, groups, space, 34, false, oldText(false))) fill(w, plan(groups, space, 34, !!oldAt), space, 34, false, oldText(false))
   return w
 })
