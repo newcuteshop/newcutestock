@@ -37,7 +37,7 @@ import LineMessageDialog from './LineMessageDialog'
 import PaymentDialog from './PaymentDialog'
 import { EPS, absoluteUrl, allowedPaymentKinds, callRpc, copyText, depositShort, runWedWrite, statusAtLeast } from './rpc'
 
-type ActionKind = 'confirm' | 'mark_shot' | 'mark_delivered' | 'complete' | 'reopen' | 'release' | 'resume' | 'rotate' | 'reset_installments'
+type ActionKind = 'confirm' | 'mark_shot' | 'mark_delivered' | 'unmark_shot' | 'unmark_delivered' | 'complete' | 'reopen' | 'release' | 'resume' | 'rotate' | 'reset_installments'
 
 type DialogState =
   | { kind: 'pay'; payKind: WedPaymentKind }
@@ -674,6 +674,43 @@ function BookingActionDialog({
         </ActionDialog>
       )
     }
+    case 'unmark_shot':
+      return (
+        <ActionDialog
+          {...common}
+          title="ยกเลิกถ่ายเสร็จ"
+          icon={<Undo2 {...ICON_SM} />}
+          confirmLabel="ยกเลิกถ่ายเสร็จ"
+          fn="wed_unmark_shot"
+          args={{ p_booking_id: id }}
+          verify={fresh => fresh.status === 'confirmed'}
+          successMessage={already => (already ? 'งานนี้เป็น "ยืนยันแล้ว" อยู่แล้ว' : 'ยกเลิกถ่ายเสร็จแล้ว — กลับเป็น "ยืนยันแล้ว"')}
+        >
+          <p>ใช้เมื่อกด &quot;บันทึกถ่ายเสร็จ&quot; ผิด — งานจะกลับเป็น &quot;ยืนยันแล้ว&quot; คิวที่ปุ่มนั้นเปลี่ยนเป็น &quot;ถ่ายแล้ว&quot; จะกลับเป็น &quot;รอถ่าย&quot;</p>
+          <p>ยอดเงิน ทีมงาน และรายการส่งงานยังอยู่ครบ — เสร็จแล้วดูสถานะในหัวข้อ &quot;คิวงาน&quot; อีกครั้ง</p>
+        </ActionDialog>
+      )
+    case 'unmark_delivered': {
+      const s = booking.deliverables_summary
+      return (
+        <ActionDialog
+          {...common}
+          title="ยกเลิกส่งงาน"
+          icon={<Undo2 {...ICON_SM} />}
+          confirmLabel="ยกเลิกส่งงาน"
+          fn="wed_unmark_delivered"
+          args={{ p_booking_id: id }}
+          blocked={s.total > 0 && s.open === 0
+            ? 'ทุกรายการใน "งานที่ต้องส่ง" เป็น "ส่งแล้ว" อยู่ — เปลี่ยนรายการที่ยังไม่ได้ส่งจริงกลับก่อน แล้วงานจะกลับเป็น "ถ่ายเสร็จ รอส่งงาน" เอง'
+            : undefined}
+          verify={fresh => fresh.status === 'in_production'}
+          successMessage={already => (already ? 'งานนี้เป็น "ถ่ายเสร็จ รอส่งงาน" อยู่แล้ว' : 'ยกเลิกส่งงานแล้ว — กลับเป็น "ถ่ายเสร็จ รอส่งงาน"')}
+        >
+          <p>ใช้เมื่อกด &quot;บันทึกส่งงานแล้ว&quot; ผิด — งานจะกลับเป็น &quot;ถ่ายเสร็จ รอส่งงาน&quot; ยอดเงินและรายการส่งงานยังอยู่ครบ</p>
+          <p>ถ้ายังไม่ได้ถ่ายจริงด้วย กด &quot;ยกเลิกถ่ายเสร็จ&quot; ต่ออีกครั้ง</p>
+        </ActionDialog>
+      )
+    }
     case 'complete': {
       const warn = booking.status === 'in_production' ? r.complete_warning : undefined
       return (
@@ -1026,6 +1063,11 @@ function ActionButtons({
   if (a.can_release) secondary.push({ key: 'release', label: 'ปล่อยคิว', icon: <Undo2 {...ICON_SM} />, onClick: act('release') })
   if (a.can_add_charge) secondary.push({ key: 'charge', label: 'เพิ่มค่าใช้จ่าย', icon: <Wallet {...ICON_SM} />, onClick: () => onOpen({ kind: 'charge' }) })
   if (a.can_postpone) secondary.push({ key: 'postpone', label: 'เลื่อนงาน', icon: <CalendarX {...ICON_SM} />, onClick: () => onOpen({ kind: 'postpone' }) })
+  // กดผิดแก้เองได้ (เฉพาะผู้จัดการ — กฎเดียวกับ wed_unmark_* ใน fix-37) ; อยู่กลุ่มปุ่มรอง ไม่อยู่ข้าง "ยกเลิกงาน" กันอ่านผิด
+  //   ส่งครบทุกรายการก่อนกดถ่ายเสร็จ = กดครั้งเดียวข้ามไป "ส่งงานแล้ว" (เวลาเดียวกันพอดี) → ขั้นที่ต้องยกเลิกคือถ่ายเสร็จ
+  const shotToDelivered = b.status === 'delivered' && b.shot_at !== null && b.shot_at === b.delivered_at
+  if (canManage && b.status === 'delivered' && !shotToDelivered) secondary.push({ key: 'undo_delivered', label: 'ยกเลิกส่งงาน', icon: <Undo2 {...ICON_SM} />, onClick: act('unmark_delivered') })
+  if (canManage && (b.status === 'in_production' || shotToDelivered)) secondary.push({ key: 'undo_shot', label: 'ยกเลิกถ่ายเสร็จ', icon: <Undo2 {...ICON_SM} />, onClick: act('unmark_shot') })
   if (a.can_reopen && canManage) secondary.push({ key: 'reopen', label: 'เปิดงานใหม่', icon: <Unlock {...ICON_SM} />, onClick: act('reopen') })
 
   if (a.can_cancel) danger.push({ key: 'cancel', label: 'ยกเลิกงาน', icon: <Ban {...ICON_SM} />, onClick: () => onOpen({ kind: 'cancel' }) })

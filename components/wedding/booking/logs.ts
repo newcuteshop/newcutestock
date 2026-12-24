@@ -16,6 +16,8 @@ const LOG_LABELS: Record<string, string> = {
   confirm: 'ยืนยันงาน',
   mark_shot: 'บันทึกถ่ายเสร็จ',
   mark_delivered: 'บันทึกส่งงานแล้ว',
+  unmark_shot: 'ยกเลิกถ่ายเสร็จ (กลับเป็น "ยืนยันแล้ว")',
+  unmark_delivered: 'ยกเลิกส่งงาน (กลับเป็น "ถ่ายเสร็จ รอส่งงาน")',
   auto_delivered: 'ส่งงานครบทุกรายการ (เปลี่ยนเป็น "ส่งงานแล้ว" อัตโนมัติ)',
   auto_back_to_production: 'มีรายการส่งงานกลับมาค้าง (กลับเป็น "รอส่งงาน" อัตโนมัติ)',
   complete: 'ปิดงาน',
@@ -202,6 +204,18 @@ export function describeLog(
     case 'mark_delivered': {
       const open = dNum(d, 'open_deliverables')
       if (open !== null && open > 0) lines.push(`ยังมีรายการส่งงานค้าง ${open} รายการ`)
+      break
+    }
+    case 'unmark_shot': {
+      const n = dNum(d, 'sessions_back')
+      if (n !== null && n > 0) lines.push(`คิวที่กลับเป็นรอถ่าย ${n} คิว`)
+      const items = dNum(d, 'items_removed')
+      if (items !== null && items > 0) lines.push(`เอารายการส่งงานที่ปุ่มถ่ายเสร็จสร้างให้ออก ${items} รายการ`)
+      break
+    }
+    case 'unmark_delivered': {
+      const open = dNum(d, 'open')
+      if (open !== null && open > 0) lines.push(`ค้างส่ง ${open} รายการ`)
       break
     }
     case 'auto_delivered': {

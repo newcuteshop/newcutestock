@@ -50,6 +50,8 @@ export function register(test) {
       ['wed_crew_payouts', { p_from: today, p_to: addDays(today, 60) }],
       ['wed_mark_crew_paid', { p_items: [{ session_id: st.b.sessions[0].id, crew_id: st.d.crew[0].id, paid_on: today }] }],
       ['wed_reopen', { p_booking_id: st.b.id }],
+      ['wed_unmark_shot', { p_booking_id: st.b.id }],
+      ['wed_unmark_delivered', { p_booking_id: st.b.id }],
       ['wed_report', { p_from: today, p_to: addDays(today, 60) }],
     ];
     for (const [fn, args] of mgrOnly) {
@@ -153,7 +155,7 @@ export function register(test) {
       'wed_save_addon', 'wed_delete_addon', 'wed_save_customer', 'wed_get_customer', 'wed_save_crew', 'wed_list_crew',
       'wed_crew_schedule', 'wed_crew_payouts', 'wed_mark_crew_paid', 'wed_calendar', 'wed_day', 'wed_today', 'wed_badges',
       'wed_quote', 'wed_get_booking', 'wed_create_booking', 'wed_update_booking', 'wed_hold', 'wed_extend_hold',
-      'wed_release_hold', 'wed_confirm', 'wed_mark_shot', 'wed_mark_delivered', 'wed_complete', 'wed_reopen', 'wed_postpone',
+      'wed_release_hold', 'wed_confirm', 'wed_mark_shot', 'wed_mark_delivered', 'wed_complete', 'wed_reopen', 'wed_unmark_shot', 'wed_unmark_delivered', 'wed_postpone',
       'wed_resume', 'wed_cancel', 'wed_set_followup', 'wed_rotate_token', 'wed_set_installments', 'wed_reset_installments',
       'wed_add_payment', 'wed_void_payment', 'wed_add_charge', 'wed_void_charge', 'wed_save_deliverable',
       'wed_delete_deliverable', 'wed_deliverables_board', 'wed_report', 'wed_export_bookings', 'wed_export_payments',

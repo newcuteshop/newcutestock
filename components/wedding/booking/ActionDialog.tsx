@@ -34,6 +34,7 @@ export default function ActionDialog({
   forceFirst = false,
   ackHint,
   warning,
+  blocked,
   verify,
   successMessage,
   children,
@@ -54,6 +55,8 @@ export default function ActionDialog({
   ackHint?: ForceHint
   /** คำเตือนที่รู้ล่วงหน้า (แสดงเป็นกล่องเหลือง) */
   warning?: string
+  /** ทำตอนนี้ไม่ได้ (รู้ล่วงหน้า): บอกวิธีทำแทน ไม่มีปุ่มยืนยัน */
+  blocked?: string
   verify: (fresh: WedBooking) => boolean
   successMessage: (already: boolean, verified: boolean) => string
   children?: ReactNode
@@ -117,8 +120,8 @@ export default function ActionDialog({
         <>
           {error && <DialogMessage tone={error.tone} text={error.text} />}
           <div className="flex gap-2 sm:justify-end">
-            <button type="button" onClick={onClose} disabled={busy} className="btn-secondary px-5">ไม่ทำ</button>
-            <button
+            <button type="button" onClick={onClose} disabled={busy} className="btn-secondary px-5">{blocked ? 'ปิด' : 'ไม่ทำ'}</button>
+            {!blocked && <button
               type="button"
               onClick={() => void submit(forcing || (supportsForce && forceFirst))}
               disabled={busy}
@@ -126,16 +129,16 @@ export default function ActionDialog({
             >
               {busy && <Loader2 {...ICON_SM} className="animate-spin" />}
               {busy ? 'กำลังบันทึก...' : forcing ? 'ทำต่อแบบบังคับ' : confirmLabel}
-            </button>
+            </button>}
           </div>
         </>
       }
     >
-      {children && <div className="space-y-3 text-sm text-gray-700 leading-relaxed">{children}</div>}
-      {warning && !forcing && (
+      {children && !blocked && <div className="space-y-3 text-sm text-gray-700 leading-relaxed">{children}</div>}
+      {(blocked || warning) && !forcing && (
         <div role="note" className="alert-warn">
           <AlertTriangle {...ICON_SM} />
-          <p className="min-w-0 break-words">{warning}</p>
+          <p className="min-w-0 break-words">{blocked || warning}</p>
         </div>
       )}
       {forceNeeded && (

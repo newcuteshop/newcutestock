@@ -23,6 +23,10 @@ export const RELOAD_FAIL_MSG = 'โหลดข้อมูลงานล่า
 export const RESUME_WRITE_MSG =
   'คำขอครั้งก่อนยังไม่ทราบผล (เน็ตหลุด/เซิร์ฟเวอร์ตอบช้า) — กด "ส่งอีกครั้ง" ได้เลย ถ้าบันทึกไปแล้วจะได้ผลเดิม ไม่บันทึกซ้ำ'
 
+/** ปุ่ม "ยกเลิกถ่ายเสร็จ" / "ยกเลิกส่งงาน" (24/12/2569) อยู่ใน fix-37 — ยังไม่รัน = บอกชื่อไฟล์ให้ตรง ไม่ใช่ fix-07 */
+export const FIX37_MISSING_MSG =
+  'ยังใช้ปุ่มนี้ไม่ได้ — รันไฟล์ supabase-fix-37-wedding-undo.sql ใน Supabase SQL Editor ก่อน แล้วโหลดหน้านี้ใหม่ (งานนี้ยังไม่ได้เปลี่ยนอะไร)'
+
 export type ForceHint = NonNullable<ReturnType<typeof wedForceHint>>
 
 /** ข้อความผิดพลาดภาษาไทย: ยังไม่รัน fix-07 → บอกชื่อไฟล์ ; สิทธิ์ (42501) ข้อความไทยจาก RPC บอกชัดกว่าข้อความกลาง */
@@ -63,7 +67,8 @@ export async function runWedWrite(opts: {
     const hint = wedForceHint(res.error)
     // ต้องกดบังคับ = ยังไม่ได้เปลี่ยนอะไร ไม่ต้องโหลดใหม่ ; อื่นๆ (สถานะเปลี่ยนจากอีกเครื่อง ฯลฯ) → โหลดใหม่เบื้องหลัง
     if (!hint) void opts.reload().catch(() => null)
-    return { status: 'rejected', message: errorText(res.error), definite: rejectedAfterDuplicateCheck(res.error), hint }
+    const message = opts.fn.startsWith('wed_unmark_') && isMigrationMissing(res.error) ? FIX37_MISSING_MSG : errorText(res.error)
+    return { status: 'rejected', message, definite: rejectedAfterDuplicateCheck(res.error), hint }
   }
   const fresh = await opts.reload()
   if (fresh && opts.verify && opts.verify(fresh)) {
