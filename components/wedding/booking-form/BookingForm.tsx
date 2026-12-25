@@ -740,7 +740,9 @@ export default function BookingForm({
       const answered = serverAnswered(err)
       // ฐานข้อมูลตอบแล้ว = รหัสนี้ไม่ได้บันทึกอะไร → ครั้งถัดไปใช้รหัสใหม่
       if (answered) editReqRef.current = null
-      const msg = answered ? errText(err) : UNSURE_EDIT_MSG
+      const text = answered ? errText(err) : UNSURE_EDIT_MSG
+      // พนักงานไม่เห็นค่าตัวทีม จึงยกเลิกการจ่ายค่าตัวเองไม่ได้ → บอกว่าให้ใครทำต่อ
+      const msg = !manager && text.includes('ยกเลิกการจ่ายค่าตัวก่อน') ? `${text} (ให้ผู้จัดการทำที่เมนูทีมงาน)` : text
       if (answered && askForceFromServer(err)) return
       const isConflict = answered && msg.includes(CONFLICT_MARK)
       if (!answered || isConflict) {

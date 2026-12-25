@@ -439,7 +439,7 @@ export default function StockClient({ products, movements, initialType }: {
               {products.length === 0 ? (
                 <div className="empty-state py-6">
                   <span className="icon-bubble"><Shirt {...ICON} /></span>
-                  <p className="empty-state-title">ยังไม่มีสินค้า — เพิ่มสินค้าที่เมนูจัดการสินค้าก่อน</p>
+                  <p className="empty-state-title">ยังไม่มีสินค้า — เพิ่มสินค้าที่เมนู “สินค้า”ก่อน</p>
                 </div>
               ) : matches.length === 0 ? (
                 <div className="empty-state py-6">

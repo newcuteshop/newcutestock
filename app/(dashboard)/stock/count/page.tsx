@@ -27,7 +27,7 @@ function embeddedLines(raw: unknown): number | null {
   return first && first.count !== undefined ? Math.max(0, Math.trunc(num(first.count))) : 0
 }
 
-function toRows(data: unknown, categories: Category[]): CountRow[] {
+function toRows(data: unknown, categories: Category[], showCost: boolean): CountRow[] {
   const names = new Map(categories.map(c => [c.id, c.name]))
   const out: CountRow[] = []
   for (const raw of Array.isArray(data) ? data : []) {
@@ -48,7 +48,8 @@ function toRows(data: unknown, categories: Category[]): CountRow[] {
       applied_by_name: c.applied_by_name,
       cancelled_at: c.cancelled_at,
       lines: lines ?? (c.summary ? c.summary.lines : null),
-      summary: c.summary,
+      // ไม่มีสิทธิ์ดูรายงาน = ไม่ส่งมูลค่าส่วนต่าง (ราคาทุน) ไปเบราว์เซอร์
+      summary: c.summary && (showCost ? c.summary : { ...c.summary, value_diff: 0 }),
     })
   }
   return out
@@ -86,16 +87,17 @@ export default async function StockCountsPage() {
   if (historyRes.error) throw new Error(thaiError(historyRes.error))
   if (catRes.error) throw new Error(thaiError(catRes.error))
 
+  const showCost = session.role === 'admin' || session.permissions.reports
   const categories: Category[] = (catRes.data ?? [])
     .filter((c): c is Category => !!c && typeof c.id === 'string' && typeof c.name === 'string')
     .map(c => ({ id: c.id, name: c.name }))
 
   return (
     <StockCountsClient
-      openCounts={toRows(openRes.data, categories)}
-      history={toRows(historyRes.data, categories)}
+      openCounts={toRows(openRes.data, categories, showCost)}
+      history={toRows(historyRes.data, categories, showCost)}
       categories={categories}
-      showCost={session.role === 'admin' || session.permissions.reports}
+      showCost={showCost}
     />
   )
 }

@@ -624,7 +624,7 @@ export default function ItemEditor({
       {/* ปฏิทิน/ประวัติ โหลดเมื่อเปิดแท็บเท่านั้น · ฟอร์มซ่อนไว้ (ไม่ถอด) ระหว่างดูแท็บอื่น สิ่งที่พิมพ์ค้างไว้จึงไม่หาย */}
       {loaded && tab === 'calendar' && <ItemCalendar itemId={loaded.id} />}
       {loaded && tab === 'history' && (
-        <ItemHistory itemId={loaded.id} unitCodes={unitCodes} stats={loaded.stats} activeUnits={activeUnitCount} />
+        <ItemHistory itemId={loaded.id} unitCodes={unitCodes} stats={loaded.stats} activeUnits={activeUnitCount} canManage={canManage} />
       )}
 
       <form onSubmit={handleSubmit} noValidate className={clsx('space-y-4 sm:space-y-6', tab !== 'info' && 'hidden')}>

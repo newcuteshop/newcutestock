@@ -35,7 +35,7 @@ import {
   type LucideIcon,
 } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
-import { countAccessibleShops, type Permissions } from '@/types'
+import { countAccessibleShops, SHOP_PERMISSION_KEYS, type Permissions } from '@/types'
 import { displayLogin } from '@/lib/auth/credentials'
 import { clearEnteredThisWindow } from '@/lib/auth/entry-gate'
 import { DEFAULT_RENTAL_SHOP_NAME } from '@/lib/rental'
@@ -176,6 +176,25 @@ export type NavProps = {
 // role ไม่ส่งมา = ถือเป็นพนักงาน (ซ่อนเมนูแอดมิน — fail closed) ; shop ไม่ส่งมา = เมนู NEWCUTE
 export function visibleNavItems(permissions: Permissions, role: NavProps['role'] = 'staff', shop: ShopKey = 'newcute'): NavItem[] {
   return SHOP_NAV[shop].filter(item => (!item.adminOnly || role === 'admin') && (!item.perm || permissions[item.perm]))
+}
+
+// ===== ใช้ในหน้าจัดการผู้ใช้: สิทธิ์ข้อไหนเปิดเมนูไหน — อ่านจากรายการเมนูจริงด้านบน ห้ามเขียนชื่อเมนูซ้ำที่อื่น =====
+// เมนู perm null ของร้านอื่นๆ = ของพนักงานทุกคนในร้านนั้น → นับเป็นของสิทธิ์แรก (คีย์พนักงาน) ใน SHOP_PERMISSION_KEYS
+// ของ NEWCUTE ไม่มีคีย์พนักงานรวม → เมนู perm null (ภาพรวม) = ทุกคนที่มีสิทธิ์ข้อใดข้อหนึ่ง (commonMenus)
+export function menusOfPermission(shop: ShopKey, key: keyof Permissions): NavItem[] {
+  const staffKey = shop === 'newcute' ? null : SHOP_PERMISSION_KEYS[shop][0]
+  return SHOP_NAV[shop].filter(item => !item.adminOnly && (item.perm ?? staffKey) === key)
+}
+/** ชื่อเมนูที่ไม่มีสวิตช์ของตัวเอง: ทุกคนในร้านเห็น / เฉพาะ Admin */
+export function commonMenus(shop: ShopKey): { everyone: string[]; adminOnly: string[] } {
+  const nav = SHOP_NAV[shop]
+  return {
+    everyone: shop === 'newcute' ? nav.filter(i => !i.perm && !i.adminOnly).map(i => i.label) : [],
+    adminOnly: nav.filter(i => i.adminOnly).map(i => i.label),
+  }
+}
+export function menuCount(shop: ShopKey): number {
+  return SHOP_NAV[shop].length
 }
 
 // หน้าแรกของแต่ละร้าน (ลิงก์โลโก้บนแถบมือถือ)

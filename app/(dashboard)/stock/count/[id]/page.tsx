@@ -5,7 +5,7 @@ import { thaiError } from '@/lib/format'
 import { fetchAllRows } from '@/lib/fetchAllRows'
 import { isMigrationMissing } from '@/lib/migration'
 import { num } from '@/lib/money'
-import { parseStockCount } from '@/lib/pos'
+import { parseStockCount, withoutCountCost } from '@/lib/pos'
 import MigrationNotice from '@/components/pos/MigrationNotice'
 import CountClient, { type CountProduct } from './CountClient'
 
@@ -83,7 +83,7 @@ export default async function StockCountPage({ params }: { params: { id: string 
 
   return (
     <CountClient
-      initialCount={count}
+      initialCount={showCost ? count : withoutCountCost(count)}
       products={products}
       showCost={showCost}
       loadedAt={Date.now()}

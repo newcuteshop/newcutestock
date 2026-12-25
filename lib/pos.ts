@@ -742,6 +742,16 @@ export interface StockCountSummary {
   value_diff: number
 }
 
+/** ตัดตัวเลขราคาทุนออกจากรอบนับ ก่อนส่งไปเบราว์เซอร์ของคนที่ไม่มีสิทธิ์ดูรายงาน (จำนวนนับไม่เปลี่ยน) */
+export function withoutCountCost(c: StockCount): StockCount {
+  return {
+    ...c,
+    items: c.items.map(it => ({ ...it, cost_price: 0 })),
+    totals: { ...c.totals, value_diff: 0 },
+    summary: c.summary && { ...c.summary, value_diff: 0 },
+  }
+}
+
 export interface StockCount {
   id: string
   name: string

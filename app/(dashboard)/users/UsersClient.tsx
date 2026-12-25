@@ -14,10 +14,13 @@ import {
   NO_PERMISSIONS,
   PERMISSION_LABELS,
   PERMISSION_GROUPS,
+  PERMISSION_NEEDS,
+  normalizePermissions,
 } from '@/types'
 import { formatThaiDateTime, thaiError } from '@/lib/format'
 import { checkRawPassword, displayLogin, loginToEmail } from '@/lib/auth/credentials'
 import { createUserAction, updateUserAction, deleteUserAction } from './actions'
+import PermissionSwitches from './PermissionSwitches'
 
 type Role = 'admin' | 'staff'
 
@@ -34,19 +37,17 @@ type Msg = { ok: boolean; text: string }
 
 const PERM_KEYS = Object.keys(PERMISSION_LABELS) as (keyof Permissions)[]
 
-// สวิตช์สิทธิ์แยกกลุ่มตามร้าน (types/index.ts PERMISSION_GROUPS) — คีย์ที่ไม่อยู่ในกลุ่มไหน (เพิ่มใหม่ภายหลัง) ไปอยู่กลุ่ม "อื่นๆ" ไม่หายไปเงียบๆ
-const GROUPED_KEYS = new Set<keyof Permissions>(PERMISSION_GROUPS.flatMap(g => g.keys))
-const PERM_GROUPS: { title: string; keys: (keyof Permissions)[] }[] = [
-  ...PERMISSION_GROUPS.map(g => ({ title: g.title, keys: g.keys.filter(k => PERM_KEYS.includes(k)) })),
-  { title: 'อื่นๆ', keys: PERM_KEYS.filter(k => !GROUPED_KEYS.has(k)) },
-].filter(g => g.keys.length > 0)
-
 // สิทธิ์ที่บันทึกไว้จริง (fail-closed: ไม่ใช่ true = ไม่มีสิทธิ์)
-function storedPermissions(u: UserProfile): Permissions {
+function rawPermissions(u: UserProfile): Permissions {
   const src = (u.permissions ?? {}) as Partial<Record<keyof Permissions, unknown>>
   const out: Permissions = { ...NO_PERMISSIONS }
   for (const key of PERM_KEYS) out[key] = src[key] === true
   return out
+}
+
+// สิทธิ์ที่ใช้งานได้จริง (จัดคู่แล้ว) — ใช้แสดงและเป็นค่าเริ่มของฟอร์ม
+function storedPermissions(u: UserProfile): Permissions {
+  return normalizePermissions(rawPermissions(u))
 }
 
 // ผู้ใช้ที่ไม่ใช่ admin ให้ได้เฉพาะสิทธิ์ที่ตัวเองมี และให้ "จัดการผู้ใช้" ไม่ได้ (server บังคับเหมือนกัน)
@@ -67,7 +68,7 @@ function isExternalEmail(email: string | null | undefined): boolean {
 
 // header = หัวข้อหน้า (แสดงแถวเดียวกับปุ่ม "เพิ่มผู้ใช้" บนคอม), children = ข้อความแจ้งเตือนใต้หัวข้อ
 export default function UsersClient({
-  users, currentUserId, currentRole = 'staff', currentPermissions = NO_PERMISSIONS, header, children,
+  users, currentUserId, currentRole = 'staff', currentPermissions: callerPermissions = NO_PERMISSIONS, header, children,
 }: {
   users: UserProfile[]; currentUserId: string; currentRole?: Role; currentPermissions?: Permissions
   header?: ReactNode; children?: ReactNode
@@ -83,6 +84,7 @@ export default function UsersClient({
   const router = useRouter()
 
   const callerIsAdmin = currentRole === 'admin'
+  const currentPermissions = normalizePermissions(callerPermissions)
   const isSelf = !!editing?.id && editing.id === currentUserId
   // ผู้ใช้ที่ไม่ใช่ admin แก้บทบาท/สิทธิ์ของตัวเองไม่ได้ (server ก็บังคับเหมือนกัน)
   const rolePermsLocked = isSelf && !callerIsAdmin
@@ -112,7 +114,7 @@ export default function UsersClient({
   function canManage(u: UserProfile) {
     if (callerIsAdmin || u.id === currentUserId) return true
     if (u.role === 'admin') return false
-    const perms = storedPermissions(u)
+    const perms = rawPermissions(u)
     return PERM_KEYS.every(k => !perms[k] || grantable(false, currentPermissions, k))
   }
 
@@ -265,19 +267,34 @@ export default function UsersClient({
     return !grantable(callerIsAdmin, currentPermissions, key)
   }
 
-  function togglePerm(key: keyof Permissions) {
-    if (!editing || permDisabled(key)) return
-    setEditing({
-      ...editing,
-      permissions: { ...editing.permissions, [key]: !editing.permissions[key] },
-    })
+  function whyPermDisabled(key: keyof Permissions): string | null {
+    if (callerIsAdmin || rolePermsLocked || editing?.role === 'admin' || !permDisabled(key)) return null
+    return key === 'users' ? 'เฉพาะ Admin ให้ได้' : 'คุณไม่มีสิทธิ์นี้ จึงให้คนอื่นไม่ได้'
   }
 
-  function permSummary(u: UserProfile): string {
-    if (u.role === 'admin') return 'ทุกสิทธิ์'
+  function togglePerm(key: keyof Permissions) {
+    if (!editing || permDisabled(key)) return
+    const on = !editing.permissions[key]
+    const permissions = { ...editing.permissions, [key]: on }
+    // สิทธิ์คู่กัน: เปิดผู้จัดการ/คืนสินค้า → เปิดสิทธิ์พื้นของมันด้วย ; ปิดสิทธิ์พื้น → ปิดตัวที่ต้องใช้มันด้วย
+    const base = PERMISSION_NEEDS[key]
+    if (on && base) permissions[base] = true
+    if (!on) for (const k of PERM_KEYS) if (PERMISSION_NEEDS[k] === key) permissions[k] = false
+    setEditing({ ...editing, permissions })
+  }
+
+  // สรุปในรายชื่อ: แยกร้านละบรรทัด (มีสิทธิ์ผู้จัดการแล้วไม่ต้องบอกพนักงานซ้ำ)
+  function permSummary(u: UserProfile): ReactNode {
+    if (u.role === 'admin') return 'ทุกร้าน ทุกเมนู'
     const perms = storedPermissions(u)
-    const on = PERM_KEYS.filter(k => perms[k]).map(k => PERMISSION_LABELS[k])
-    return on.length ? on.join(', ') : 'ไม่มีสิทธิ์ใช้งาน'
+    const lines = PERMISSION_GROUPS.map(g => ({
+      shop: g.shop,
+      text: g.keys
+        .filter(k => perms[k] && !(k !== 'sales' && g.keys.some(m => PERMISSION_NEEDS[m] === k && perms[m])))
+        .map(k => PERMISSION_LABELS[k]).join(', '),
+    })).filter(l => l.text)
+    if (!lines.length) return 'ไม่มีสิทธิ์ใช้งาน'
+    return lines.map(l => <span key={l.shop} className="block">{l.shop === 'newcute' ? `NEWCUTE: ${l.text}` : l.text}</span>)
   }
 
   return (
@@ -576,47 +593,13 @@ export default function UsersClient({
                       <span className="min-w-0">Admin ได้ทุกสิทธิ์โดยอัตโนมัติ</span>
                     </p>
                   )}
-                  <div className="space-y-4">
-                    {PERM_GROUPS.map(group => (
-                      <div key={group.title} role="group" aria-label={group.title}>
-                        <p aria-hidden="true" className="section-kicker mb-2">{group.title}</p>
-                        <div className="grid grid-cols-1 lg:grid-cols-2 gap-2">
-                          {group.keys.map(key => {
-                            const disabled = permDisabled(key)
-                            return (
-                              <label key={key}
-                                className={`panel flex items-center justify-between gap-3 px-4 py-2 min-h-[52px] ${
-                                  disabled ? 'opacity-60 cursor-not-allowed' : 'cursor-pointer'
-                                }`}>
-                                <span className="min-w-0 text-sm font-medium text-gray-700">
-                                  {PERMISSION_LABELS[key]}
-                                  {!callerIsAdmin && !rolePermsLocked && editing.role !== 'admin' && disabled && (
-                                    <span className="block text-xs font-normal text-gray-500">
-                                      {key === 'users' ? ' (เฉพาะ Admin ให้ได้)' : ' (คุณไม่มีสิทธิ์นี้ จึงให้คนอื่นไม่ได้)'}
-                                    </span>
-                                  )}
-                                </span>
-                                {/* สวิตช์เปิด/ปิด: ตัวจริงยังเป็น checkbox (โปรแกรมอ่านจอ/คีย์บอร์ดใช้ได้เหมือนเดิม) ลายสวิตช์เป็นแค่หน้าตา */}
-                                <span className="relative inline-flex shrink-0">
-                                  <input
-                                    type="checkbox"
-                                    checked={editing.permissions[key]}
-                                    disabled={disabled}
-                                    onChange={() => togglePerm(key)}
-                                    className="peer sr-only"
-                                  />
-                                  <span aria-hidden="true"
-                                    className="block h-7 w-12 rounded-full border border-gray-300 bg-gray-300 transition-colors peer-checked:border-brand-600 peer-checked:bg-brand-600 peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-brand-600" />
-                                  <span aria-hidden="true"
-                                    className="pointer-events-none absolute left-1 top-1 h-5 w-5 rounded-full bg-white shadow-sm transition-transform peer-checked:translate-x-5" />
-                                </span>
-                              </label>
-                            )
-                          })}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
+                  <PermissionSwitches
+                    permissions={editing.permissions}
+                    role={editing.role}
+                    isDisabled={permDisabled}
+                    whyDisabled={whyPermDisabled}
+                    onToggle={togglePerm}
+                  />
                 </div>
               </div>
             </div>

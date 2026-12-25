@@ -4,7 +4,7 @@ import { createAdminClient } from '@/lib/supabase/admin'
 import { revalidatePath } from 'next/cache'
 import { thaiError } from '@/lib/format'
 import { checkRawPassword, loginToEmail, toAuthPassword } from '@/lib/auth/credentials'
-import { type Permissions, ADMIN_PERMISSIONS, NO_PERMISSIONS, PERMISSION_LABELS } from '@/types'
+import { type Permissions, ADMIN_PERMISSIONS, NO_PERMISSIONS, PERMISSION_LABELS, normalizePermissions } from '@/types'
 
 // =========================================
 // กติกาความปลอดภัย (ตรวจฝั่ง server ทุกครั้ง — ห้ามเชื่อค่าจาก browser)
@@ -51,12 +51,17 @@ function asRecord(raw: unknown): Record<string, unknown> {
   return raw && typeof raw === 'object' && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {}
 }
 
-// แปลงค่าสิทธิ์จากภายนอกให้เหลือ 6 ช่อง boolean เท่านั้น (ค่าอื่นทิ้งหมด)
-function coercePermissions(raw: unknown): Permissions {
+// แปลงค่าสิทธิ์จากภายนอกให้เหลือเฉพาะคีย์ที่รู้จัก เป็น boolean เท่านั้น (ค่าอื่นทิ้งหมด)
+function readPermissions(raw: unknown): Permissions {
   const src = asRecord(raw)
   const out: Permissions = { ...NO_PERMISSIONS }
   for (const key of PERM_KEYS) out[key] = src[key] === true
   return out
+}
+
+// + จัดคู่สิทธิ์ให้ใช้ได้จริง (สิทธิ์ของผู้เรียก และสิทธิ์ที่กำลังจะบันทึก)
+function coercePermissions(raw: unknown): Permissions {
+  return normalizePermissions(readPermissions(raw))
 }
 
 // สิทธิ์ใน want ที่ผู้เรียกเองไม่มี (เป็นชื่อภาษาไทย) — ว่าง = ไม่เกินสิทธิ์ของผู้เรียก
@@ -65,8 +70,9 @@ function extraPerms(want: Permissions, have: Permissions): string[] {
 }
 
 // ผู้เรียกที่ไม่ใช่ admin จัดการบัญชีนี้ได้ไหม: ต้องไม่มีสิทธิ์ "จัดการผู้ใช้" และไม่มีสิทธิ์เกินผู้เรียก
+// (ดูค่าที่เก็บไว้จริงของเขา ไม่ใช่ค่าที่จัดคู่แล้ว — สิทธิ์ที่ยังใช้ไม่ได้ก็นับว่าเกิน)
 function withinCallerPerms(target: TargetProfile, caller: Caller): boolean {
-  const tp = coercePermissions(target.rawPermissions)
+  const tp = readPermissions(target.rawPermissions)
   return target.role !== 'admin' && !tp.users && extraPerms(tp, caller.permissions).length === 0
 }
 

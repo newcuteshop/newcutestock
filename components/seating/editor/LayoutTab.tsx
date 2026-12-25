@@ -159,7 +159,7 @@ export default function LayoutTab(props: { active: boolean }): JSX.Element {
           <button type="button" className="btn-icon" aria-label="ปิดข้อความ" onClick={() => setFlash(null)}><X {...ICON_SM} /></button>
         </div>
       )}
-      <LayoutLinkBar event={event} canLink={canLink} openApply={venueId => setApply({ venueId })} />
+      <LayoutLinkBar event={event} canManage={store.canManage} canLink={canLink} openApply={venueId => setApply({ venueId })} />
       <TablePicker
         browse
         locked={false}

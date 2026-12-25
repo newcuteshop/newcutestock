@@ -1,7 +1,7 @@
 import Link from 'next/link'
 import { redirect } from 'next/navigation'
 import {
-  AlertTriangle, ArrowDownToLine, ArrowRight, Calculator, ChevronRight, Coins, Lock, Package, Plus, ReceiptText, ShoppingBag,
+  AlertTriangle, ArrowDownToLine, ArrowRight, Calculator, ChevronRight, Coins, Lock, Package, Plus, ReceiptText, ScanBarcode, ShoppingBag, Users,
   type LucideIcon,
 } from 'lucide-react'
 import { createClient } from '@/lib/supabase/server'
@@ -77,6 +77,10 @@ export default async function DashboardPage() {
   const { permissions, role } = session
   const isAdmin = role === 'admin'
   const canSeeStockValue = isAdmin || permissions.reports
+  // ยอดขายเห็นเฉพาะคนที่มีเมนูขายหรือรายงาน (คนที่พิมพ์บาร์โค้ด/ดูแลสินค้าอย่างเดียวไม่เห็น)
+  const canSeeSales = isAdmin || permissions.sales || permissions.reports
+  // จำนวนสินค้า/สต๊อกใกล้หมด เห็นเฉพาะคนที่มีเมนูที่เห็นยอดคงเหลืออยู่แล้ว
+  const canSeeStock = canSeeSales || permissions.products || permissions.stock
 
   // บัญชีที่ยังไม่มีสิทธิ์ใดๆ ฐานข้อมูลไม่ให้อ่านข้อมูลร้านอยู่แล้ว (is_member) — ไม่ต้องดึง/ไม่โชว์การ์ดตัวเลข 0 ที่ชวนเข้าใจผิด
   const hasAnyPermission = isAdmin || Object.values(permissions).some(Boolean)
@@ -130,17 +134,17 @@ export default async function DashboardPage() {
     })
 
   const [products, todaySales, todayRefundRows] = await Promise.all([
-    fetchAllRows<ProductRow>((from, to) => supabase
+    canSeeStock ? fetchAllRows<ProductRow>((from, to) => supabase
       .from('products')
       .select('id, name, sku, size, color, stock_qty, min_stock, cost_price')
       .eq('is_active', true)
       .order('id')
-      .range(from, to)),
-    loadTodaySales(true).catch((e: unknown) => {
+      .range(from, to)) : [],
+    canSeeSales ? loadTodaySales(true).catch((e: unknown) => {
       if (isMissingSalesColumn(e)) return loadTodaySales(false)
       throw e
-    }),
-    loadTodayRefunds(),
+    }) : [],
+    canSeeSales ? loadTodayRefunds() : [],
   ])
 
   // คำนวณใน JS — PostgREST เทียบคอลัมน์กับคอลัมน์ (stock_qty <= min_stock) ไม่ได้
@@ -168,16 +172,17 @@ export default async function DashboardPage() {
   const todayRevenue = round2(sumBy(todaySales, x => x.net_amount) - todayRefunds)
   const todayBills = todaySales.length
 
-  const statCards: StatCard[] = [
-    {
+  const statCards: StatCard[] = []
+  if (canSeeStock) {
+    statCards.push({
       label: 'สินค้าทั้งหมด',
       value: totalProducts.toLocaleString('en-US'),
       unit: 'รายการ',
       icon: Package,
       bubble: '',
       href: permissions.products ? '/products' : null,
-    },
-  ]
+    })
+  }
   // มูลค่าสต๊อก (ราคาทุน) เห็นเฉพาะ admin หรือผู้มีสิทธิ์ดูรายงาน
   if (canSeeStockValue) {
     statCards.push({
@@ -188,16 +193,18 @@ export default async function DashboardPage() {
       href: permissions.reports ? '/reports' : null,
     })
   }
-  statCards.push(
-    {
+  if (canSeeStock) {
+    statCards.push({
       label: 'สต๊อกใกล้หมด',
       value: lowStock.length.toLocaleString('en-US'),
       unit: 'รายการ',
       icon: AlertTriangle,
       bubble: 'icon-bubble-warn',
       href: permissions.stock ? '/stock' : permissions.reports ? '/reports' : null,
-    },
-    {
+    })
+  }
+  if (canSeeSales) {
+    statCards.push({
       label: 'ยอดขายวันนี้',
       value: baht(todayRevenue),
       sub: `${todayBills.toLocaleString('en-US')} บิล`,
@@ -206,8 +213,8 @@ export default async function DashboardPage() {
       bubble: 'icon-bubble-strong',
       hot: true,
       href: permissions.sales ? '/sales' : permissions.reports ? '/reports' : null,
-    },
-  )
+    })
+  }
 
   // ปุ่มหลัก (โรสโกลด์) มีได้อันเดียว — รับสินค้าเข้า = ปุ่มรองโทนโรสอ่อน, เพิ่มสินค้าใหม่ = ปุ่มรองขาว
   const quickActions: QuickAction[] = []
@@ -216,6 +223,10 @@ export default async function DashboardPage() {
   if (permissions.products) quickActions.push({ href: '/products/new', label: 'เพิ่มสินค้าใหม่', icon: Plus, variant: 'btn-secondary' })
   // ปิดยอดท้ายวัน — ปุ่มรองขาว ต่อท้ายสุด (ใช้วันละครั้ง ไม่แย่งที่ปุ่มขายที่ใช้บ่อย)
   if (permissions.sales) quickActions.push({ href: '/sales/close', label: 'ปิดยอดวันนี้', icon: Calculator, variant: 'btn-secondary' })
+
+  // มีแค่พิมพ์บาร์โค้ด/จัดการผู้ใช้: ไม่มีการ์ดตัวเลข → ให้ปุ่มเข้าเมนูของตัวเองแทนหน้าว่าง
+  if (!canSeeStock && permissions.labels) quickActions.push({ href: '/labels', label: 'พิมพ์บาร์โค้ด', icon: ScanBarcode, variant: 'btn-primary' })
+  if (!canSeeStock && permissions.users) quickActions.push({ href: '/users', label: 'จัดการผู้ใช้', icon: Users, variant: 'btn-secondary' })
 
   const lowStockHref = permissions.stock ? '/stock' : permissions.reports ? '/reports' : null
   // คอมจอกว้าง (xl+): ทำรายการด่วน (1 ส่วน) กับ สต๊อกใกล้หมด (2 ส่วน) วางข้างกัน — มีแค่อย่างเดียวให้เต็มแถว
@@ -226,16 +237,16 @@ export default async function DashboardPage() {
       <div className="page-header">
         <div className="min-w-0">
           <h1 className="page-title">ภาพรวม</h1>
-          <p className="page-subtitle">ข้อมูลสรุปของวันนี้</p>
+          <p className="page-subtitle">{statCards.length > 0 ? 'ข้อมูลสรุปของวันนี้' : 'เลือกเมนูที่ต้องการใช้งาน'}</p>
         </div>
       </div>
 
       {/* Stat Cards */}
-      <div className={`grid grid-cols-2 gap-3 sm:gap-4 xl:gap-6 ${statCards.length >= 4 ? 'xl:grid-cols-4' : 'lg:grid-cols-3'}`}>
+      {statCards.length > 0 && <div className={`grid grid-cols-2 gap-3 sm:gap-4 xl:gap-6 ${statCards.length >= 4 ? 'xl:grid-cols-4' : statCards.length === 3 ? 'lg:grid-cols-3' : ''}`}>
         {statCards.map((card, i) => (
           <StatCardView key={card.label} card={card} wide={statCards.length % 2 === 1 && i === statCards.length - 1} />
         ))}
-      </div>
+      </div>}
 
       {(quickActions.length > 0 || lowStockTop.length > 0) && (
         <div className="grid grid-cols-1 xl:grid-cols-3 gap-4 sm:gap-6 items-start">

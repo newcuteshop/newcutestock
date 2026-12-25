@@ -82,7 +82,7 @@ function toRow(raw: unknown): HistoryRow | null {
 }
 
 export default function ItemHistory({
-  itemId, unitCodes, stats, activeUnits,
+  itemId, unitCodes, stats, activeUnits, canManage,
 }: {
   itemId: string
   /** id ชิ้น → รหัสชิ้น (ชิ้นทั้งหมดของชุดรวมที่เลิกใช้) */
@@ -90,6 +90,8 @@ export default function ItemHistory({
   stats: RentalItemStats
   /** จำนวนชิ้นที่ยังไม่เลิกใช้ (ใช้คิดอัตราการถูกเช่า 90 วัน) */
   activeUnits: number
+  /** ผู้จัดการ = เห็นรายได้รวม/อัตราการถูกเช่าของชุด (ตัวเลขเดียวกับเมนูรายงาน) ; พนักงานเห็นแค่ประวัติ */
+  canManage: boolean
 }) {
   const supabase = useMemo(() => createClient(), [])
   const [rows, setRows] = useState<HistoryRow[]>([])
@@ -151,7 +153,7 @@ export default function ItemHistory({
         ประวัติการเช่า
       </h2>
 
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+      {canManage && <><div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         <div className="panel px-3 py-2.5">
           <p className="text-xs text-gray-500">ถูกจองทั้งหมด</p>
           <p className="money text-lg text-gray-900">{stats.bookings_total.toLocaleString('en-US')} ครั้ง</p>
@@ -173,7 +175,7 @@ export default function ItemHistory({
           <p className="money text-lg text-gray-900">{utilization}%</p>
         </div>
       </div>
-      <p className="text-xs text-gray-500">รายได้นับเฉพาะการจองที่ลูกค้ารับชุดไปแล้ว · อัตราการถูกเช่า = วันที่ถูกเช่า ÷ (90 วัน × ชิ้นที่ใช้งาน {activeUnits} ชิ้น)</p>
+      <p className="text-xs text-gray-500">รายได้นับเฉพาะการจองที่ลูกค้ารับชุดไปแล้ว · อัตราการถูกเช่า = วันที่ถูกเช่า ÷ (90 วัน × ชิ้นที่ใช้งาน {activeUnits} ชิ้น)</p></>}
 
       {missing ? (
         <div role="alert" className="alert-warn">

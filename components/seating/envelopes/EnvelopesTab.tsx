@@ -150,7 +150,7 @@ function ManagerCard({
         return
       }
       book.applySettings(parseSeatEnvSettings(res.data))
-      onToast({ ok: true, text: !on ? 'เปิดให้พนักงานเห็นยอดซองของงานนี้แล้ว' : 'ปิดแล้ว — พนักงานเห็นเฉพาะซองที่ตัวเองบันทึก' })
+      onToast({ ok: true, text: !on ? 'เปิดให้พนักงานเห็นยอดซอง และเห็น/แก้งบในแท็บวางแผนงานของงานนี้แล้ว' : 'ปิดแล้ว — พนักงานเห็นเฉพาะซองที่ตัวเองบันทึก และไม่เห็นงบ' })
     } finally {
       setBusy(false)
     }
@@ -174,7 +174,7 @@ function ManagerCard({
           </span>
         </span>
       </button>
-      <p className="field-hint">ค่าเริ่มต้นปิด — พนักงานเห็นเฉพาะซองที่ตัวเองบันทึก และจำนวนซองรวม</p>
+      <p className="field-hint">ค่าเริ่มต้นปิด — พนักงานเห็นเฉพาะซองที่ตัวเองบันทึก และจำนวนซองรวม · ถ้าเปิด พนักงานจะเห็นและแก้งบ รายการจ่าย ราคาเวนเดอร์ และสลิปในแท็บวางแผนงานของงานนี้ด้วย</p>
       {book.settings.settings_at && (
         <p className="text-xs text-gray-600">ตั้งค่าล่าสุดโดย {book.settings.settings_by_name ?? '-'} เมื่อ {formatThaiDateTime(book.settings.settings_at)}</p>
       )}

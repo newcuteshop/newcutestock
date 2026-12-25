@@ -100,15 +100,15 @@ export interface Permissions {
   labels: boolean
   reports: boolean
   users: boolean
-  refunds: boolean   // ยกเลิกบิล / คืนสินค้า (ต้องมี sales ด้วยจึงจะเข้าหน้าประวัติบิลได้)
+  refunds: boolean   // ยกเลิกบิล / คืนสินค้า (ต้องมี sales ด้วย — normalizePermissions จัดคู่ให้)
   // ----- ร้านเช่าชุด (supabase-fix-05-rental.sql) — rental_manage ครอบ rental เสมอ (เช็กด้วย lib/auth/permissions.ts) -----
-  rental: boolean          // จอง / รับ-คืนชุด / รับเงิน
+  rental: boolean          // จอง / รับ-คืนชุด / รับเงิน-คืนเงิน / ตรวจสลิป / ยอดเงินรายวัน
   rental_manage: boolean   // จัดการชุด / ราคา / ตั้งค่า / รายงาน
   // ----- ร้าน b.oncloud คอนเทนต์งานแต่ง (supabase-fix-07-wedding.sql) — wedding_manage ครอบ wedding เสมอ (เช็กด้วย lib/auth/permissions.ts) -----
-  wedding: boolean          // งาน / ปฏิทิน / รับเงิน
+  wedding: boolean          // งาน / ปฏิทิน / ส่งงาน / ลูกค้า / ตารางทีม / รับเงิน-คืนเงิน / ยอดเงินรายวัน
   wedding_manage: boolean   // แพ็กเกจ / ทีมงาน / ตั้งค่า / รายงาน (เห็นค่าจ้างทีมและกำไร)
   // ----- ผังงานแต่ง (supabase-fix-12-seating.sql) — seating_manage ครอบ seating เสมอ -----
-  seating: boolean          // งาน / จัดผัง / แขก / ตอบรับ / เช็คอินหน้างาน / พิมพ์ / รับซอง (เห็นเฉพาะซองที่ตัวเองบันทึก)
+  seating: boolean          // งาน / จัดที่นั่ง / แขก / ตอบรับ / เช็คอินหน้างาน / พิมพ์ / รับซอง (เห็นเฉพาะซองที่ตัวเองบันทึก)
   seating_manage: boolean   // ผังสถานที่ / ตั้งค่าร้าน / เก็บถาวร-ลบงาน / เปลี่ยนลิงก์ / ลบข้อมูลส่วนตัว / ยอดซองทั้งหมด
   // ----- ตารางงานประจำตัว (supabase-fix-34-agenda.sql) — คีย์เดียว ไม่มีระดับผู้จัดการ: เห็นเฉพาะงานของตัวเอง + ของคนที่ใช้ตารางร่วมกัน (supabase-fix-35-agenda-team.sql) -----
   agenda: boolean           // ตารางงานของฉัน + เชื่อม widget ไอโฟน
@@ -170,21 +170,63 @@ export const NO_PERMISSIONS: Permissions = {
   agenda: false,
 }
 
+// ชื่อสิทธิ์ (สวิตช์ในหน้าจัดการผู้ใช้ + ข้อความเตือน) — สิทธิ์ที่เปิดเมนูเดียวใช้ชื่อเดียวกับเมนู
+// รายชื่อเมนูที่สิทธิ์นั้นเปิดให้เห็น อ่านจากเมนูจริงด้วย menusOfPermission() ใน components/layout/Sidebar.tsx
 export const PERMISSION_LABELS: Record<keyof Permissions, string> = {
-  products: 'จัดการสินค้า',
-  stock: 'รับ-จ่ายสต๊อก',
-  sales: 'บันทึกการขาย',
+  products: 'สินค้า',
+  stock: 'สต๊อก',
+  sales: 'ขายหน้าร้าน',
   labels: 'พิมพ์บาร์โค้ด',
-  reports: 'ดูรายงาน',
+  reports: 'รายงาน',
   users: 'จัดการผู้ใช้',
   refunds: 'ยกเลิกบิล / คืนสินค้า',
-  rental: 'ร้านเช่าชุด: จอง/รับ-คืนชุด/รับเงิน',
-  rental_manage: 'ร้านเช่าชุด: จัดการชุด/ราคา/ตั้งค่า/รายงาน',
-  wedding: 'b.oncloud: งาน/ปฏิทิน/รับเงิน',
-  wedding_manage: 'b.oncloud: แพ็กเกจ/ทีม/ตั้งค่า/รายงาน',
-  seating: 'ผังงานแต่ง: จัดผัง/แขก/เช็คอิน/รับซอง',
-  seating_manage: 'ผังงานแต่ง: ผังสถานที่/ตั้งค่า/ลบงาน/ดูยอดซองทั้งหมด',
-  agenda: 'ตารางงานประจำตัว (เห็นเฉพาะงานของตัวเองและตารางที่ใช้ร่วมกัน)',
+  rental: 'พนักงานร้านเช่าชุด',
+  rental_manage: 'ผู้จัดการร้านเช่าชุด',
+  wedding: 'พนักงาน b.oncloud',
+  wedding_manage: 'ผู้จัดการ b.oncloud',
+  seating: 'พนักงานผังงานแต่ง',
+  seating_manage: 'ผู้จัดการผังงานแต่ง',
+  agenda: 'ตารางงานประจำตัว',
+}
+
+// ทำอะไรได้บ้าง (บรรทัดเล็กใต้ชื่อสิทธิ์)
+export const PERMISSION_DETAILS: Record<keyof Permissions, string> = {
+  products: 'เพิ่ม แก้ไข ลบสินค้า จัดหมวดหมู่ นำเข้าไฟล์ · เห็นราคาทุน',
+  stock: 'รับเข้า จ่ายออก ปรับยอด และตรวจนับสินค้า',
+  sales: 'ขาย พิมพ์ใบเสร็จ ปิดยอด · เห็นบิลและยอดขายทุกวัน',
+  labels: 'พิมพ์สติกเกอร์บาร์โค้ดอย่างเดียว · ไม่เห็นยอดขาย',
+  reports: 'ดูรายงานยอดขาย มูลค่าสต๊อกตามราคาทุน และส่งออกไฟล์',
+  users: 'เพิ่ม แก้ไข ลบผู้ใช้ของทุกร้าน · ให้ได้เฉพาะสิทธิ์ที่ตัวเองมี',
+  refunds: 'ปุ่มในรายละเอียดบิล ที่เมนูประวัติบิล · ยกเลิกบิลวันก่อนได้เฉพาะ Admin',
+  rental: 'รับจอง ส่งมอบ รับคืนชุด รับเงิน คืนเงิน ตรวจสลิป · เห็นยอดเงินรายวัน · แก้ชุดและราคาไม่ได้',
+  rental_manage: 'ทำได้ทุกอย่างของพนักงาน + เพิ่มและแก้ชุด ราคา บัญชีดำลูกค้า ยกเลิกรายการเงินวันก่อน',
+  wedding: 'รับงาน จัดคิวทีม ส่งงาน รับเงิน คืนเงิน · เห็นยอดเงินรายวัน · ไม่เห็นค่าตัวทีมและกำไร',
+  wedding_manage: 'ทำได้ทุกอย่างของพนักงาน + เพิ่มและแก้ทีมงาน จ่ายค่าตัว เห็นกำไรและยอดรายเดือน ยกเลิกรายการเงินวันก่อน',
+  seating: 'จัดการแขก จัดที่นั่ง เช็คอิน รับซอง วางแผนงาน พิมพ์ QR · เห็นเฉพาะซองที่ตัวเองบันทึกและไม่เห็นงบ (ผู้จัดการเปิดให้เห็นทีละงานได้) · รวม-แยกโต๊ะได้ แต่เพิ่มหรือย้ายโต๊ะในผังไม่ได้',
+  seating_manage: 'ทำได้ทุกอย่างของพนักงาน + แก้ผังโต๊ะ เห็นยอดซองและงบทั้งหมด เก็บหรือลบงาน เปลี่ยนลิงก์ ลบข้อมูลแขก',
+  agenda: 'เห็นและแก้งานของตัวเองกับของคนที่ใช้ตารางร่วมกัน · เห็นงาน b.oncloud ด้วยถ้ามีสิทธิ์ร้านนั้น หรือใช้ตารางร่วมกับคนที่มี (ไม่เห็นยอดเงิน)',
+}
+
+// สิทธิ์ที่ต้องมีคู่กัน: ปุ่มยกเลิกบิล/คืนสินค้าอยู่ในเมนูขาย · ผู้จัดการทำงานของพนักงานได้ทุกอย่าง
+export const PERMISSION_NEEDS: Partial<Record<keyof Permissions, keyof Permissions>> = {
+  refunds: 'sales',
+  rental_manage: 'rental',
+  wedding_manage: 'wedding',
+  seating_manage: 'seating',
+}
+
+/**
+ * จัดคู่สิทธิ์ให้ตรงกับที่ใช้งานได้จริง โดยไม่เพิ่มสิทธิ์ให้ใคร:
+ * ผู้จัดการ → ติ๊กพนักงานให้ด้วย (ระบบนับให้อยู่แล้ว) ; refunds ที่ไม่มี sales → ปิด (เข้าหน้าบิลไม่ได้ จึงใช้ไม่ได้อยู่แล้ว)
+ */
+export function normalizePermissions(p: Permissions): Permissions {
+  return {
+    ...p,
+    refunds: p.refunds && p.sales,
+    rental: p.rental || p.rental_manage,
+    wedding: p.wedding || p.wedding_manage,
+    seating: p.seating || p.seating_manage,
+  }
 }
 
 // กลุ่มสวิตช์สิทธิ์ในหน้าจัดการผู้ใช้ (แยกตามร้าน) — ทุกคีย์ของ Permissions ต้องอยู่ในกลุ่มใดกลุ่มหนึ่งพอดี 1 ครั้ง
@@ -206,13 +248,12 @@ export function countAccessibleShops(role: 'admin' | 'staff' | null | undefined,
     .filter(shop => SHOP_PERMISSION_KEYS[shop].some(k => p[k] === true)).length
 }
 
-export const PERMISSION_GROUPS: readonly { title: string; keys: readonly (keyof Permissions)[] }[] = [
-  { title: 'ร้าน NEWCUTE', keys: ['products', 'stock', 'sales', 'refunds', 'labels', 'reports'] },
-  { title: 'ร้านเช่าชุด', keys: ['rental', 'rental_manage'] },
-  { title: 'b.oncloud (คอนเทนต์งานแต่ง)', keys: ['wedding', 'wedding_manage'] },
-  { title: 'ผังงานแต่ง (หาโต๊ะด้วย QR)', keys: ['seating', 'seating_manage'] },
-  { title: 'ตารางงานประจำตัว', keys: ['agenda'] },
-  { title: 'ระบบ', keys: ['users'] },
+export const PERMISSION_GROUPS: readonly { shop: keyof typeof SHOP_PERMISSION_KEYS; title: string; keys: readonly (keyof Permissions)[] }[] = [
+  { shop: 'newcute', title: 'ร้าน NEWCUTE', keys: ['products', 'stock', 'sales', 'refunds', 'labels', 'reports', 'users'] },
+  { shop: 'rental', title: 'ร้านเช่าชุด', keys: ['rental', 'rental_manage'] },
+  { shop: 'wedding', title: 'b.oncloud (คอนเทนต์งานแต่ง)', keys: ['wedding', 'wedding_manage'] },
+  { shop: 'seating', title: 'ผังงานแต่ง (หาโต๊ะด้วย QR)', keys: ['seating', 'seating_manage'] },
+  { shop: 'agenda', title: 'ตารางงานประจำตัว', keys: ['agenda'] },
 ]
 
 export interface UserProfile {

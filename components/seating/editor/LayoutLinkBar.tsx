@@ -10,9 +10,11 @@ import { ICON_SM } from '@/components/theme/icons'
 import type { SeatEvent } from '@/lib/seating'
 
 export default function LayoutLinkBar({
-  event, canLink, openApply,
+  event, canManage, canLink, openApply,
 }: {
   event: SeatEvent
+  /** ผู้จัดการ = เปิดเมนู "ผังสถานที่" ได้ (พนักงานกดแล้วโดนส่งกลับ จึงไม่โชว์ปุ่ม) */
+  canManage: boolean
   /** ผู้จัดการ + งานยังไม่ปิด/ไม่ได้ลบข้อมูล */
   canLink: boolean
   /** เปิดหน้าต่างใช้ผังสถานที่ (เลือกผังนี้ไว้ก่อน ; null = ให้เลือกเอง) */
@@ -25,11 +27,13 @@ export default function LayoutLinkBar({
         <Link2 {...ICON_SM} />
         <p className="min-w-0 flex-1 break-words">
           ผังของงานนี้ผูกกับผังสถานที่ <span className="font-semibold">{venueName}</span> — หน้านี้ไว้ดูรายชื่อแขกตามโต๊ะ ;
-          แก้ผังได้ที่เมนู &quot;ผังสถานที่&quot; เท่านั้น (แก้แล้วงานนี้เปลี่ยนตามทันที)
+          {canManage ? <>แก้ผังได้ที่เมนู &quot;ผังสถานที่&quot; เท่านั้น (แก้แล้วงานนี้เปลี่ยนตามทันที)</> : 'ถ้าต้องแก้ผัง ให้แจ้งผู้จัดการ'}
         </p>
-        <Link href={`/seating/venues/${event.venue_id}`} className="btn-primary w-full sm:w-auto">
-          <Pencil {...ICON_SM} />แก้ผังที่ผังสถานที่
-        </Link>
+        {canManage && (
+          <Link href={`/seating/venues/${event.venue_id}`} className="btn-primary w-full sm:w-auto">
+            <Pencil {...ICON_SM} />แก้ผังที่ผังสถานที่
+          </Link>
+        )}
       </div>
     )
   }
@@ -40,7 +44,7 @@ export default function LayoutLinkBar({
       <p className="min-w-0 flex-1 break-words">
         {known
           ? <>ผังของงานนี้ไม่ได้ผูกกับผังสถานที่ <span className="font-semibold">{venueName}</span> — แก้ที่ผังสถานที่แล้วงานนี้จะไม่เปลี่ยนตาม</>
-          : <>งานนี้ยังไม่ได้ผูกกับผังสถานที่ — แก้ผังได้ที่เมนู &quot;ผังสถานที่&quot; แล้วผูกกับงานนี้</>}
+          : canManage ? <>งานนี้ยังไม่ได้ผูกกับผังสถานที่ — แก้ผังได้ที่เมนู &quot;ผังสถานที่&quot; แล้วผูกกับงานนี้</> : 'งานนี้ยังไม่ได้ผูกกับผังสถานที่'}
         {!canLink && <span className="block text-xs">ให้ผู้จัดการกดผูกผังสถานที่</span>}
       </p>
       {canLink && (

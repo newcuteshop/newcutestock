@@ -104,6 +104,7 @@ function AmountText({ p, className }: { p: WedPaymentRow; className?: string }) 
 
 export default function PaymentsClient({
   shopName,
+  canSeeMonth,
   today: initialToday,
   initialMode,
   initialDay,
@@ -111,6 +112,8 @@ export default function PaymentsClient({
 }: {
   shopName: string
   today: string
+  /** ผู้จัดการ = มีปุ่ม "รายเดือน" ; พนักงานดูได้ทีละวัน */
+  canSeeMonth: boolean
   initialMode: PeriodMode
   initialDay: string
   initialMonth: string
@@ -296,7 +299,7 @@ export default function PaymentsClient({
       <div className="page-header">
         <div className="min-w-0">
           <h1 className="page-title">การเงิน</h1>
-          <p className="page-subtitle">รายการรับ-คืนเงินรายวัน/รายเดือน งวดที่ต้องตามเก็บ และพิมพ์สรุปยอด</p>
+          <p className="page-subtitle">{canSeeMonth ? 'รายการรับ-คืนเงินรายวัน/รายเดือน งวดที่ต้องตามเก็บ และพิมพ์สรุปยอด' : 'รายการรับ-คืนเงินรายวัน งวดที่ต้องตามเก็บ และพิมพ์สรุปยอด'}</p>
         </div>
         <div className="page-actions">
           <button type="button" onClick={startPrint} disabled={!shown || loading} className="btn-secondary w-full sm:w-auto">
@@ -380,7 +383,7 @@ export default function PaymentsClient({
 
       {/* ===== เลือกช่วง ===== */}
       <div className="card space-y-3 p-3 sm:p-4">
-        <div className="flex flex-wrap gap-2" role="group" aria-label="ดูแบบ">
+        {canSeeMonth && <div className="flex flex-wrap gap-2" role="group" aria-label="ดูแบบ">
           <button type="button" className="chip-toggle lift-hover lift-tab" aria-pressed={mode === 'day'} onClick={() => go('day', day)}>
             <CalendarDays {...ICON_XS} />
             รายวัน
@@ -389,7 +392,7 @@ export default function PaymentsClient({
             <CalendarClock {...ICON_XS} />
             รายเดือน
           </button>
-        </div>
+        </div>}
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
           <div className="flex items-center gap-2">
             <button
