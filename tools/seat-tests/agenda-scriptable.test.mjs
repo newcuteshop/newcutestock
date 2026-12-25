@@ -85,7 +85,7 @@ export default async function (t) {
     t.eq(typeof vm.runInNewContext(CODE), 'function', 'ทั้งไฟล์เป็นฟังก์ชันเดียว')
     t.ok(!/\bimport\b\s*[({'"*\w]|\brequire\(|importModule|\bfetch\(/.test(CODE.replace(/^\s*\/\/.*$/gm, '')), 'ไม่ใช้โมดูลอื่น')
     t.ok(!/[wd]_[0-9a-f]{16}|supabase|vercel\.app/i.test(CODE), 'ไม่มีกุญแจหรือที่อยู่จริง')
-    t.ok(fs.statSync(path.join(t.repo, 'public/widget/agenda.js')).size < 64000, 'ไม่ใหญ่เกิน (เน็ตมือถือ)') // เซิร์ฟเวอร์บีบอัดเหลือราว 1 ใน 3
+    t.ok(fs.statSync(path.join(t.repo, 'public/widget/agenda.js')).size < 68000, 'ไม่ใหญ่เกิน (เน็ตมือถือ)') // เซิร์ฟเวอร์บีบอัดเหลือราว 1 ใน 3
   })
 
   // -------------------------------------------------------------------------
@@ -155,7 +155,7 @@ export default async function (t) {
           const x = await draw(FULL, key, now, make(day, n))
           const why = `สูงเต็มจอ ${key} ${day} ${n} งาน`
           t.eq([x.seen, x.issues, x.cut.filter(s => key === '440x956' || !s.endsWith('โรงแรมสมมุติริมแม่น้ำ'))], [n, [], []], `${why}: ครบ ไม่ล้น ไม่ถูกตัด`)
-          t.ok(x.size <= 157, `${why}: ${x.size} ชิ้น`)
+          t.ok(x.size <= 158, `${why}: ${x.size} ชิ้น`)
           t.ok(x.T.some(s => s.startsWith('วันนี้ ') && s.endsWith(`${label(day)} มี ${n} งาน`)), `${why}: หัววันบอกจำนวน`)
           // ≤ 5 งาน = ครบเดือน · มากกว่านั้นซ่อนได้เฉพาะสัปดาห์ที่ผ่านไปแล้ว (เอาที่ไปโชว์สถานที่/คนให้ครบ)
           if (n <= 5) t.eq(x.days.size, cells, `${why}: ปฏิทินครบเดือน`)
@@ -238,11 +238,11 @@ export default async function (t) {
       ].slice(0, n)
       // มีชื่อที่ยาวจนลงไม่หมดไม่ว่าแบบไหน 1 งาน: งานอื่นต้องไม่พลอยเสียสถานที่/ชื่อคนไปด้วย
       const y = await draw(FULL, '440x956', now2, jobs.map((j, i) => (i === 4 ? { ...j, title: LONG.repeat(3) } : j)))
-      t.ok(jobs.every(j => y.T.join('|').includes(j.place)) && y.T.filter(s => /^(may|ton|b\.oncloud)\u00a0*$/.test(s)).length === n && y.seen === n && y.size <= 157 && !y.issues.length, `มีชื่อยาวมาก ${day} ${n} งาน: สถานที่และชื่อคนครบ (${y.size} ชิ้น)`)
+      t.ok(jobs.every(j => y.T.join('|').includes(j.place)) && y.T.filter(s => /^(may|ton|b\.oncloud)\u00a0*$/.test(s)).length === n && y.seen === n && y.size <= 158 && !y.issues.length, `มีชื่อยาวมาก ${day} ${n} งาน: สถานที่และชื่อคนครบ (${y.size} ชิ้น)`)
       const x = await draw(FULL, '440x956', now2, jobs)
       nameRight(x, jobs, `ชื่อยาวปน ${day} ${n} งาน`)
       const flat = x.T.join('|')
-      t.ok(jobs.every(j => flat.includes(j.place)) && !x.cut.length && !x.issues.length && x.size <= 157 && x.days.size >= cells, `ชื่อยาวปน ${day} ${n} งาน: สถานที่ครบ · ปฏิทิน ${x.days.size} วัน · ${x.size} ชิ้น · ตัด ${x.cut}`)
+      t.ok(jobs.every(j => flat.includes(j.place)) && !x.cut.length && !x.issues.length && x.size <= 158 && x.days.size >= cells, `ชื่อยาวปน ${day} ${n} งาน: สถานที่ครบ · ปฏิทิน ${x.days.size} วัน · ${x.size} ชิ้น · ตัด ${x.cut}`)
     }
     // วันนี้ (ในกรอบ) ต้องอยู่ในปฏิทินเสมอเมื่อยังมีปฏิทิน แม้ซ่อนสัปดาห์อื่นไปแล้ว
     for (const [day, now] of DATES) {
@@ -261,7 +261,7 @@ export default async function (t) {
     for (const key of Object.keys(TALL)) {
       const x = await draw(FULL, key, DATES[0][1], make('2026-12-25', 40))
       const m = /^วันนี้ ศ\. 25 ธ\.ค\. โชว์ (\d+) จาก 40 งาน$/.exec(x.T.find(s => s.includes('จาก')) ?? '')
-      t.ok(m && +m[1] === x.seen && x.seen >= 16 && x.size <= 157 && !x.issues.length, `${key} 40 งาน: โชว์ ${m?.[1]} เห็นจริง ${x.seen} (${x.size} ชิ้น ${x.issues})`)
+      t.ok(m && +m[1] === x.seen && x.seen >= 16 && x.size <= 158 && !x.issues.length, `${key} 40 งาน: โชว์ ${m?.[1]} เห็นจริง ${x.seen} (${x.size} ชิ้น ${x.issues})`)
     }
     for (const family of ['medium', 'small']) {
       const x = await draw(family, '393x852', DATES[0][1], make('2026-12-25', 12))
@@ -284,7 +284,7 @@ export default async function (t) {
       for (const [day, now] of DATES) for (const n of [4, 8, 10, 11, 12, 14]) {
         const x = await draw('extraLarge', key, now, make(day, n))
         before = n === 4 ? x.seen : before
-        t.ok(x.seen >= before && x.size <= 181 && !x.issues.length && (x.seen === n || x.T.some(s => s.endsWith(`โชว์ ${x.seen} จาก ${n} งาน`))), `iPad กว้าง ${key} ${day} ${n} งาน: เห็น ${x.seen} (${x.size} ชิ้น) ${x.issues}`)
+        t.ok(x.seen >= before && x.size <= 182 && !x.issues.length && (x.seen === n || x.T.some(s => s.endsWith(`โชว์ ${x.seen} จาก ${n} งาน`))), `iPad กว้าง ${key} ${day} ${n} งาน: เห็น ${x.seen} (${x.size} ชิ้น) ${x.issues}`)
         before = x.seen
       }
     }
@@ -295,7 +295,7 @@ export default async function (t) {
     for (const [a, b] of [[1, 7], [2, 6], [3, 5]]) {
       const two = [...make(D0, a), ...make('2026-12-26', b).map(j => ({ ...j, title: `พน ${j.title}` }))]
       x = await draw(FULL, '440x956', now, two)
-      t.ok(x.seen === a + b && !x.issues.length && x.size <= 157, `วันนี้ ${a} + พรุ่งนี้ ${b}: ครบทั้งสองวัน (${x.seen}, ${x.size} ชิ้น)`)
+      t.ok(x.seen === a + b && !x.issues.length && x.size <= 158, `วันนี้ ${a} + พรุ่งนี้ ${b}: ครบทั้งสองวัน (${x.seen}, ${x.size} ชิ้น)`)
     }
     for (const n of [6, 8, 9, 10]) {
       x = await draw(FULL, '440x956', now, [...make(D0, n), ...make('2026-12-26', 4).map(j => ({ ...j, title: `พน ${j.title}` }))])
@@ -465,7 +465,7 @@ export default async function (t) {
     t.ok(r.T.includes('พรุ่งนี้ มี 3 งาน'), 'เล็ก: วันนี้งานเดียว → ต่อด้วยพรุ่งนี้พร้อมจำนวน')
 
     r = await open('large', MANY)
-    t.ok(r.T.includes('ธันวาคม 2569 ↻') && r.T.includes('วันนี้ พ. 23 ธ.ค. มี 6 งาน') && MANY.filter(j => j.day === D && !j.done).every(j => r.T.some(s => s.startsWith(j.title))), 'ใหญ่: หัวเดือน + จำนวนงาน + เห็นครบ 6 งาน')
+    t.ok(r.T.some(s => s.trim() === 'ธันวาคม 2569') && r.T.includes('↻ 10:40') && r.T.includes('วันนี้ พ. 23 ธ.ค. มี 6 งาน') && MANY.filter(j => j.day === D && !j.done).every(j => r.T.some(s => s.startsWith(j.title))), 'ใหญ่: หัวเดือน + จำนวนงาน + เห็นครบ 6 งาน')
     r = await open('large', FEW)
     const days = childUrls(r.widget).filter(u => !u.includes('add=1')).map(u => new URL(u).searchParams.get('d'))
     t.eq([days.slice(0, 35)[0], days[34], new Set(days.slice(0, 35)).size], ['2026-11-29', '2027-01-02', 35], 'ใหญ่: แตะได้ทุกวันในตาราง 5 สัปดาห์ เริ่มวันอาทิตย์')
@@ -698,61 +698,98 @@ export default async function (t) {
     t.eq([...p2.files.keys()].filter(k => k.includes('code')).length, 2, 'จำโค้ดแยกตามขนาด')
   })
 
-  t.test('แตะ ↻ ที่ชื่อเดือน: ดึงงานล่าสุดแล้ววาดใหม่ทันที · ไม่ถามเซิร์ฟเวอร์ซ้ำ · แอปรุ่นเก่า/แบบสำรองไม่มีปุ่ม', async () => {
+  t.test('ปุ่ม ↻: ดึงงานล่าสุดแล้ววาดใหม่ทันที · เห็น ✓ + เวลา ว่ากดติด · ไม่ถามเซิร์ฟเวอร์ซ้ำ · แอปรุ่นเก่า/แบบสำรองไม่มีปุ่ม', async () => {
     const button = r => nodes(r.widget).filter(n => n.action)
-    for (const [family, key] of [[FULL, '440x956'], [FULL, '320x568'], ['large', '393x852'], ['large', '320x568'], ['extraLarge', '1024x1366']]) {
-      const [width, height] = key.split('x').map(Number)
-      const size = family === FULL ? TALL[key] : family === 'extraLarge' ? Object.values(PADS)[0][3] : PHONES[key][2]
-      const phone = createPhone({ now: NOW, screen: { width, height }, server: server(() => ok(MANY)) })
-      const r = await run(phone, family, 'มีปุ่ม')
-      const [b, ...more] = button(r)
-      t.ok(b && !more.length && b.action.id === 'refresh' && !b.url && texts(b).join() === 'ธันวาคม 2569 ↻', `${family} ${key}: ปุ่มเดียวที่ชื่อเดือน ไม่ปนกับลิงก์`)
-      const spot = layoutWidget(r.widget, ...size).boxes?.find?.(x => x.node === b)
-      if (spot) t.ok(spot.w >= 100 && spot.h >= 28, `${family} ${key}: พื้นที่แตะ ${spot.w}×${spot.h}`)
-      phone.old = true
-      const old = await run(phone, family, 'แอปรุ่นเก่า')
-      t.ok(!button(old).length && texts(old.widget).includes('ธันวาคม 2569'), `${family} ${key}: แอปก่อน 1.8 = ชื่อเดือนเฉยๆ`)
+    const at = ms => new Date(ms + 7 * HOUR).toISOString().slice(11, 19)
+    /** แตะ = รันเพราะปุ่ม 1 รอบ (ดึงงานจริง) + วาดใหม่ */
+    const tapOn = async (phone, family, why) => {
+      phone.action = { id: 'refresh' }
+      await run(phone, family, `${why} (รอบปุ่ม)`)
+      phone.action = null
+      phone.now += 1500
+      return run(phone, family, `${why} (รอบวาด)`)
     }
+    const screens = [...Object.keys(PHONES).flatMap(k => [[FULL, k, TALL[k]], ['large', k, PHONES[k][2]]]), ...Object.keys(PADS).flatMap(k => [['large', k, PADS[k][2]], ['extraLarge', k, PADS[k][3]]])]
+    // ทุกจอ × ทุกเดือน (ชื่อเดือนยาวต่างกัน): ก่อนแตะ / แตะแล้วได้ / แตะแล้วต่อไม่ได้ — ข้อความหัวไม่ถูกตัด ปุ่มกดง่าย
+    const bad = []
+    for (const [family, key, size] of screens) {
+      const [width, height] = key.split('x').map(Number)
+      for (let m = 1; m <= 12; m++) {
+        const now = Date.UTC(2027, m - 1, 15, 15, 40, 7) // 22:40:07
+        const day = `2027-${String(m).padStart(2, '0')}-15`
+        const good = server(() => ok([J(day, '23:00', null, 'งาน')], { from: '2026-11-29', to: '2028-01-22' }))
+        const phone = createPhone({ now, screen: { width, height }, server: good })
+        const first = await phone.run(LOADER, family)
+        const done = await tapOn(phone, family, `${family} ${key}`)
+        phone.now += 60000
+        phone.server = offline
+        const fail = await tapOn(phone, family, `${family} ${key}`)
+        for (const [r, label, note] of [[first, '↻ 22:40', ''], [done, width < 350 ? '✓ 22:40' : '✓ 22:40:07', ''], [fail, /↻$/, width < 350 || width >= 700 ? 'ดึงไม่ได้' : `ดึงไม่ได้ ${at(phone.now - 1500)}`]]) {
+          const [b, ...more] = button(r)
+          const L = layoutWidget(r.widget, ...size)
+          const box = L.boxes.find(x => x.node === b) ?? L.boxes.find(x => x.n === b)
+          const said = b && texts(b).join()
+          if (!b || more.length || b.url || b.action.id !== 'refresh' || !(label instanceof RegExp ? label.test(said) : said === label) || (note && !texts(r.widget).includes(note)) || L.cut.length || L.issues.length) bad.push(`${family} ${key} เดือน ${m}: ${said} ตัด ${L.cut} ${L.issues}`)
+          if (box && (box.w < 60 || box.h < 28)) bad.push(`${family} ${key} เดือน ${m}: ปุ่มเล็ก ${box.w}×${box.h}`)
+        }
+      }
+      const old = createPhone({ now: NOW, screen: { width, height }, server: server(() => ok(MANY)) })
+      old.old = true
+      const r = await run(old, family, 'แอปรุ่นเก่า')
+      if (button(r).length || !texts(r.widget).includes('ธันวาคม 2569')) bad.push(`${family} ${key}: แอปก่อน 1.8 ต้องเป็นชื่อเดือนเฉยๆ`)
+    }
+    t.eq(bad.slice(0, 12), [], `ทุกจอ ทุกเดือน (${bad.length} ผิด)`)
     for (const param of ['1', '2', '5']) t.eq(button(await run(phoneWith(() => ok(MANY), { param }), FULL, `แบบ ${param}`)), [], `แบบสำรอง ${param} ไม่หนักขึ้น`)
     for (const family of ['small', 'medium', ...Object.keys(ACCESSORY)]) t.eq(button(await run(phoneWith(() => ok(MANY)), family, 'ไม่มีที่')), [], `${family} ไม่มีปุ่ม`)
 
-    // แตะ = รันเพราะปุ่ม 1 รอบ (ดึงงานจริง) + วาดใหม่ 1 รอบ (ใช้งานที่เพิ่งได้ ไม่ถามซ้ำ ไม่โหลดโค้ดซ้ำ)
     let list = [J(D, '20:00', null, 'งานแรก')]
     const asked = { jobs: 0, code: 0 }
     const phone = createPhone({ now: NOW, screen: { width: 440, height: 956 }, server: server(() => { asked.jobs++; return ok(list) }, () => { asked.code++; return { status: 200, body: CODE } }) })
-    const tap = async why => {
-      phone.action = { id: 'refresh' }
-      await run(phone, FULL, `${why} (รอบปุ่ม)`)
-      phone.action = null
-      phone.now += 1500
-      return run(phone, FULL, `${why} (รอบวาด)`)
-    }
     const has = (r, title) => texts(r.widget).some(s => s.startsWith(title))
-    await run(phone, FULL, 'ก่อนเพิ่มงาน')
+    const before = await run(phone, FULL, 'ก่อนเพิ่มงาน')
     list = [...list, J(D, '21:00', null, 'เพิ่งเพิ่ม')]
     Object.assign(asked, { jobs: 0, code: 0 })
     phone.now += 60000
-    t.ok(has(await tap('เพิ่มงานแล้วแตะ'), 'เพิ่งเพิ่ม'), 'เห็นงานที่เพิ่งเพิ่ม')
+    const after = await tapOn(phone, FULL, 'เพิ่มงานแล้วแตะ')
+    t.ok(has(after, 'เพิ่งเพิ่ม'), 'เห็นงานที่เพิ่งเพิ่ม')
     t.ok(asked.jobs === 1 && asked.code === 0, `ถามงาน ${asked.jobs} ครั้ง โหลดโค้ด ${asked.code} ครั้ง`)
-    // ใช้ซ้ำได้รอบเดียว: รอบต่อไปต้องถามใหม่ แม้ห่างไม่กี่วินาที (เพิ่งลบ/แก้งานแล้วกลับมาดู)
+    const paint = r => JSON.stringify([raw(button(r)[0].backgroundColor), raw(button(r)[0].borderColor)])
+    t.ok(paint(before) !== paint(after), 'แตะแล้วสีปุ่มเปลี่ยน')
+    // ไอโฟนวาดซ้ำทันที / widget อีกขนาดวาดด้วย: ✓ ยังอยู่ ไม่ถามซ้ำ
+    phone.now += 1000
+    await run(phone, 'medium', 'อีกขนาดวาดพร้อมกัน')
+    const twice = await run(phone, FULL, 'วาดซ้ำ')
+    t.ok(texts(button(twice)[0])[0] === texts(button(after)[0])[0] && asked.jobs === 1, 'วาดซ้ำ: ✓ เวลาเดิม')
+    // แตะอีกครั้งทันที = ดึงใหม่จริง และเวลาบนปุ่มเปลี่ยน
     list = [J(D, '22:00', null, 'แก้แล้ว')]
-    phone.now += 1500
-    const next = await run(phone, FULL, 'รอบต่อไป')
-    t.ok(has(next, 'แก้แล้ว') && !has(next, 'เพิ่งเพิ่ม') && asked.jobs === 2, 'รอบต่อไปดึงใหม่')
-    // รอบวาดมาช้า / นาฬิกาถอย = ดึงใหม่
+    const again = await tapOn(phone, FULL, 'แตะซ้ำ')
+    t.ok(has(again, 'แก้แล้ว') && !has(again, 'เพิ่งเพิ่ม') && asked.jobs === 2 && texts(button(again)[0])[0] !== texts(button(after)[0])[0], 'แตะซ้ำ: ดึงใหม่ เวลาเปลี่ยน')
+    // พ้น 15 วิ / นาฬิกาถอย = รอบปกติ: ดึงใหม่ ปุ่มกลับเป็น ↻
     for (const gap of [60000, -HOUR]) {
       phone.action = { id: 'refresh' }; await run(phone, FULL, 'รอบปุ่ม'); phone.action = null
       list = [J(D, '22:30', null, `หลัง ${gap}`)]
       phone.now += gap
-      t.ok(has(await run(phone, FULL, 'รอบวาดช้า'), `หลัง ${gap}`), `ห่าง ${gap} มิลลิวินาที: ดึงใหม่`)
+      const r = await run(phone, FULL, 'รอบปกติ')
+      t.ok(has(r, `หลัง ${gap}`) && texts(button(r)[0])[0] === `↻ ${at(phone.now).slice(0, 5)}`, `ห่าง ${gap} มิลลิวินาที: ดึงใหม่`)
     }
-    // แตะตอนเน็ตหลุด: งานเดิมยังอยู่ และบอกว่าเป็นข้อมูลเมื่อไร
-    phone.server = offline
-    const off = await tap('ไม่มีเน็ต')
-    t.ok(has(off, `หลัง ${-HOUR}`) && texts(off.widget).some(s => s.startsWith('ข้อมูลเมื่อ')) && button(off).length === 1, 'เน็ตหลุด: เห็นงานเดิม + เวลา + แตะลองใหม่ได้')
+    // เน็ตช้า: รอบปุ่มใช้เวลา 9 วิ แล้วจึงวาด — ✓ ต้องยังขึ้น
+    const quick = phone.server
+    phone.server = async (u, q) => { if (u.endsWith('/api/day/widget')) phone.now += 9000; return quick(u, q) }
+    t.ok(texts(button(await tapOn(phone, FULL, 'เน็ตช้า'))[0])[0].startsWith('✓'), 'เน็ตช้า: ยังเห็น ✓')
+    // แตะตอนเน็ตหลุด: งานเดิมยังอยู่ บอกว่าดึงไม่ได้ ไม่รอเน็ตซ้ำรอบสอง ; รอบปกติถัดไปบอกอายุข้อมูล
+    let tries = 0
+    phone.server = u => { if (u.endsWith('/api/day/widget')) tries++; return offline() }
+    const off = await tapOn(phone, FULL, 'ไม่มีเน็ต')
+    t.ok(has(off, `หลัง ${-HOUR}`) && texts(off.widget).some(s => s.startsWith('ดึงไม่ได้')) && !texts(off.widget).some(s => s.startsWith('✓')) && button(off).length === 1 && tries === 1, 'เน็ตหลุด: เห็นงานเดิม + บอกว่าดึงไม่ได้ + แตะลองใหม่ได้')
+    phone.now += 20000
+    t.ok(texts((await run(phone, FULL, 'รอบปกติ')).widget).some(s => s.startsWith('ข้อมูลเมื่อ')), 'รอบปกติถัดไป: ข้อมูลเมื่อ …')
+    phone.server = quick
+    t.ok(texts(button(await tapOn(phone, FULL, 'เน็ตกลับมา'))[0])[0].startsWith('✓'), 'เน็ตกลับมา: แตะแล้ว ✓')
     // โค้ดถูกยกเลิกแล้วแตะ: ไม่โชว์งานที่จำไว้
     phone.server = server(() => deny(401))
-    t.ok(!has(await tap('ถูกยกเลิก'), 'หลัง'), 'ถูกยกเลิก: ไม่มีงานค้าง')
+    phone.now += 20000
+    const cut = await tapOn(phone, FULL, 'ถูกยกเลิก')
+    t.ok(!has(cut, 'หลัง') && !texts(cut.widget).some(s => s.startsWith('✓')), 'ถูกยกเลิก: ไม่มีงานค้าง ไม่มี ✓')
   })
 
   t.test('ตัวจำลองเข้มจริง: ของที่ไม่มีในคู่มือ/ชนิดผิด/เวลาเครื่อง ต้องถูกจับ', async () => {

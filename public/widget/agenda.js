@@ -18,7 +18,7 @@
   const weekday = day => new Date(msOf(day)).getUTCDay()
   const dateOf = day => +day.slice(8, 10)
   const short = day => `${dateOf(day)} ${MONTHS2[+day.slice(5, 7) - 1]}`
-  const clock = ms => new Date(ms + TH).toISOString().slice(11, 16)
+  const clock = (ms, n = 16) => new Date(ms + TH).toISOString().slice(11, n) // n = 19: ถึงวินาที
   const minutes = t => (t ? +t.slice(0, 2) * 60 + +t.slice(3, 5) : null)
   const today = keyOf(now + TH)
   const nowMin = minutes(clock(now))
@@ -48,9 +48,10 @@
   let data = null
   // แตะ ↻ (Scriptable 1.8): รันโค้ดนี้ 1 รอบ แล้ววาดใหม่อีก 1 รอบทันที → รอบวาดใช้งานที่รอบแรกเพิ่งดึงมา ไม่ต้องถามเซิร์ฟเวอร์ซ้ำ
   const tapped = !!args.widgetAction
+  let echo = 0 // รอบวาดภายใน 15 วิหลังแตะ = เวลาที่ได้ผล (โชว์ให้รู้ว่ากดติดแล้ว ; ไอโฟนอาจวาดซ้ำ 2 รอบ จึงดูจากเวลา ไม่ใช่ใช้ครั้งเดียวทิ้ง)
   try {
     const c = !tapped && !config.runsInApp && fm.fileExists(file) ? parse(fm.readString(file)) : null
-    if (c && Math.abs(now - c.tap) < 10000 && Array.isArray(c.jobs) && c.from <= today && today <= c.to) { data = { at: c.at, from: c.from, to: c.to, jobs: c.jobs }; state = 'ok' }
+    if (c && Math.abs(now - c.tap) < 15000 && Array.isArray(c.jobs) && c.from <= today && today <= c.to) { data = { at: c.at, from: c.from, to: c.to, jobs: c.jobs }; state = c.fail ? 'old' : 'ok'; echo = c.tap }
   } catch (e) { /* อ่านไม่ได้ = ดึงใหม่ตามปกติ */ }
   if (!data) try {
     const r = new Request(`${BASE}/api/day/widget`)
@@ -61,18 +62,22 @@
     // เชื่อเฉพาะคำตอบของระบบเรา: หน้า error ของโฮสต์ (401/403 ที่ไม่ใช่ JSON ของเรา) = ต่อไม่ได้ ไม่ใช่ถูกยกเลิก
     if (j && status === 200 && j.ok === true && Array.isArray(j.jobs)) {
       data = { at: now, from: String(j.from), to: String(j.to), jobs: j.jobs.map(jobOf).filter(Boolean) }
-      if (tapped) data.tap = now
+      if (tapped) data.tap = Date.now()
       state = 'ok'
     } else if (j && j.ok === false && (status === 401 || status === 403)) {
       state = status === 401 ? 'off' : 'denied'
     }
   } catch (e) { /* ไม่มีเน็ต / เซิร์ฟเวอร์ล่ม */ }
   try {
-    if (state === 'ok') fm.writeString(file, JSON.stringify(data))
+    if (echo) { /* ใช้ชุดที่รอบแตะเพิ่งจำไว้ */ } else if (state === 'ok') fm.writeString(file, JSON.stringify(data))
     else if (state !== 'down') { if (fm.fileExists(file)) fm.remove(file) } // ถูกยกเลิก: ไม่เก็บงานไว้ในเครื่องอีก
     else if (fm.fileExists(file)) {
       const c = parse(fm.readString(file))
-      if (c && c.at > 0 && Array.isArray(c.jobs) && c.from <= today && today <= c.to) { data = c; state = 'old' }
+      if (c && c.at > 0 && Array.isArray(c.jobs) && c.from <= today && today <= c.to) {
+        data = { at: c.at, from: c.from, to: c.to, jobs: c.jobs }
+        state = 'old'
+        if (tapped) fm.writeString(file, JSON.stringify({ ...data, tap: Date.now(), fail: true })) // รอบวาดบอกผลทันที ไม่ต้องรอเน็ตอีกรอบ
+      }
     }
   } catch (e) { /* อ่าน/เขียนไฟล์ในเครื่องไม่ได้ = แค่ไม่มีชุดสำรอง */ }
 
@@ -111,6 +116,7 @@
   const oldAt = data && state === 'old' ? data.at : null
   const oldText = withTime => {
     if (!oldAt) return ''
+    if (echo) return heights[4] < 310 ? 'ดึงไม่ได้' : `ดึงไม่ได้ ${clock(echo, 19)}` // เพิ่งแตะ ↻ แต่ต่อไม่ได้
     const day = keyOf(oldAt + TH)
     return `ข้อมูลเมื่อ ${day === today ? clock(oldAt) : withTime ? `${short(day)} ${clock(oldAt)}` : short(day)}`
   }
@@ -688,8 +694,8 @@
     else {
       // งานเยอะ = บีบทีละขั้นจนงานของวันลงครบ: การ์ดปกติ → 2 บรรทัดชิดขึ้น → บรรทัดเดียว (ปฏิทินยังครบเดือน)
       // → ซ่อนสัปดาห์ที่ผ่านไปแล้วทีละแถว → สัปดาห์ท้ายๆ → ไม่มีปฏิทิน (จอ 440×956 ลงได้ 22 งาน)
-      // น้ำหนัก: 24/12/2569 เครื่องจริงทั้งสองขึ้นปกติที่ 150–154 ชิ้น → ห้ามเกิน LIMIT (ชุดทดสอบนับจริง ; 157 = เดิม 156 + กล่องของ ↻)
-      const LIMIT = wideBox ? 181 : 157
+      // น้ำหนัก: 24/12/2569 เครื่องจริงทั้งสองขึ้นปกติที่ 150–154 ชิ้น → ห้ามเกิน LIMIT (ชุดทดสอบนับจริง ; 158 = เดิม 156 + ปุ่ม ↻ 2 ชิ้น)
+      const LIMIT = wideBox ? 182 : 158
       const thisWeek = Math.floor((msOf(today) - msOf(first)) / DAY / 7)
       const views = [whole]
       if (!wideBox) {
@@ -701,7 +707,7 @@
         const n = v[1] - v[0]
         const cellMin = tall && kind !== FULL ? 28 : MIN
         const space = wideBox ? room : under - (n ? CAL + n * cellMin + SPACE : 0)
-        const got = lay(groups, space, kind, LIMIT - (wideBox ? 16 : 11) - (oldAt ? 2 : 0) - (n ? 19 + 15 * n : 0), loose)
+        const got = lay(groups, space, kind, LIMIT - (wideBox ? 17 : 12) - (oldAt ? 1 : 0) - (n ? 19 + 15 * n : 0), loose)
         return got && { v, cellMin, got }
       }
       const usual = attempt(whole, FULL)
@@ -741,16 +747,28 @@
     const left = wideBox ? box(outer, 0, 0, true) : w
 
     const head = box(left, 0, HEAD)
-    // แตะชื่อเดือน ↻ = ดึงงานล่าสุดแล้ววาดใหม่ทันทีโดยไม่เปิดแอป (แอป Scriptable ก่อน 1.8 ไม่มีคำสั่งนี้ = ไม่โชว์ ↻ ; แบบสำรอง 1/2/5 ห้ามหนักขึ้น จึงไม่มี)
-    let hit = head
-    try {
-      const b = level || typeof head.setAction !== 'function' ? null : box(head, 0, HEAD)
-      if (b) { hit = b; b.setAction('อัปเดตงานล่าสุด', { id: 'refresh' }) }
-    } catch (e) { /* ใช้ปุ่มไม่ได้ = ชื่อเดือนเฉยๆ */ }
-    const titleText = say(hit, `${(oldAt && wide < 330 ? MONTHS2 : MONTHS)[+month.slice(5, 7) - 1]} ${+month.slice(0, 4) + 543}${hit === head ? '' : ' ↻'}`, F.bold(tall ? 21 : 17), INK)
-    if (oldAt) titleText.minimumScaleFactor = 0.68 // มี "ข้อมูลเมื่อ …" มาแบ่งที่: ย่อตัวหนังสือ (จอแคบใช้ชื่อเดือนย่อ) ไม่ตัดท้าย
+    // ปุ่ม ↻ = ดึงงานล่าสุดแล้ววาดใหม่ทันทีโดยไม่เปิดแอป (แอป Scriptable ก่อน 1.8 ไม่มีคำสั่งนี้ = ไม่โชว์ ; แบบสำรอง 1/2/5 ห้ามหนักขึ้น จึงไม่มี)
+    // วิดเจ็ตหมุนระหว่างรอไม่ได้ → บอกเวลาอัปเดตไว้บนปุ่ม และหลังแตะเปลี่ยนเป็น ✓ สีเขียวพร้อมเวลาถึงวินาที (แตะซ้ำก็เห็นว่าเปลี่ยน)
+    let can = false
+    try { can = !level && typeof head.setAction === 'function' } catch (e) { /* ไม่มีปุ่ม */ }
+    const action = b => { try { b.setAction('อัปเดตงานล่าสุด', { id: 'refresh' }) } catch (e) { /* แตะไม่ได้ แต่ยังวาดได้ */ } }
+    const inTitle = can && !!oldAt // ต่อไม่ได้: ที่ข้างๆ เป็น "ข้อมูลเมื่อ …" → ↻ อยู่ท้ายชื่อเดือน
+    const hit = inTitle ? box(head, 0, HEAD) : head
+    if (inTitle) action(hit)
+    const full = `${MONTHS[+month.slice(5, 7) - 1]} ${+month.slice(0, 4) + 543}`
+    const slim = heights[4] < 300 // จอแคบสุด: ปุ่มไม่มีวินาที
+    const brief = can ? oldAt || wide < 300 || (wide < 330 && chars(full) > 11) : oldAt && wide < 330 // ที่แคบ: ชื่อเดือนย่อ
+    const titleText = say(hit, `${brief ? `${MONTHS2[+month.slice(5, 7) - 1]} ${full.slice(-4)}` : full}${inTitle ? ' ↻' : can ? '\u00a0\u00a0' : ''}`, F.bold(tall ? 21 : 17), INK)
+    if (can) titleText.minimumScaleFactor = 0.68 // จอแคบ: ย่อตัวหนังสือ ไม่ตัดท้าย
+    if (can && !oldAt) {
+      const b = box(head, echo && !slim ? 92 : 74, HEAD)
+      if (echo) skin(b, HEAD / 2, HUES[4].tint(0.3, 0.3), HUES[4].dot)
+      else skin(b, HEAD / 2, PRESS, EDGE)
+      action(b)
+      say(b, echo ? `✓ ${clock(echo, slim ? 16 : 19)}` : `↻ ${clock(data.at)}`, F.bold(13), echo ? HUES[4].deep : BLUE)
+    }
     head.addSpacer()
-    if (oldAt) { say(head, oldText(false), F.plain(11), GRAY); head.addSpacer(8) }
+    if (oldAt) { say(head, oldText(false), F.plain(11), echo ? RED : GRAY); head.addSpacer(8) }
     addButton(head, 0, HEAD)
     left.addSpacer(SPACE)
     if (level && !calm) {

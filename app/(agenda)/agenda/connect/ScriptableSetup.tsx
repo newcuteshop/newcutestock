@@ -114,7 +114,7 @@ export default function ScriptableSetup({ code, creating, disabled, onCreate, on
 
       <p className="text-[13px] leading-relaxed text-gray-500">
         iPhone เป็นคนเลือกเองว่าจะอัปเดต widget เมื่อไร งานที่เพิ่งเพิ่มหรือแก้จึงอาจขึ้นช้าไปหลายนาที
-        อยากเห็นทันที ให้แตะชื่อเดือนที่มีเครื่องหมาย ↻ บน widget ขนาดใหญ่หรือใหญ่พิเศษ (แอป Scriptable รุ่น 1.8 ขึ้นไป)
+        อยากเห็นทันที ให้แตะปุ่ม ↻ บน widget ขนาดใหญ่หรือใหญ่พิเศษ รอสักครู่ ปุ่มจะเปลี่ยนเป็น ✓ สีเขียวพร้อมเวลา (แอป Scriptable รุ่น 1.8 ขึ้นไป)
       </p>
       <p className="text-[13px] leading-relaxed text-gray-500">
         ถ้า widget ขึ้นเป็นแผ่นขาวว่าง ให้เปิดแอป Scriptable กด {SCRIPTABLE_SCRIPT_NAME} 1 ครั้ง แล้วรอ widget อัปเดต
