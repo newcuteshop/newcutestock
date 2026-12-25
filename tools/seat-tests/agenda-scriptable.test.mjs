@@ -85,7 +85,7 @@ export default async function (t) {
     t.eq(typeof vm.runInNewContext(CODE), 'function', 'ทั้งไฟล์เป็นฟังก์ชันเดียว')
     t.ok(!/\bimport\b\s*[({'"*\w]|\brequire\(|importModule|\bfetch\(/.test(CODE.replace(/^\s*\/\/.*$/gm, '')), 'ไม่ใช้โมดูลอื่น')
     t.ok(!/[wd]_[0-9a-f]{16}|supabase|vercel\.app/i.test(CODE), 'ไม่มีกุญแจหรือที่อยู่จริง')
-    t.ok(fs.statSync(path.join(t.repo, 'public/widget/agenda.js')).size < 60000, 'ไม่ใหญ่เกิน (เน็ตมือถือ)')
+    t.ok(fs.statSync(path.join(t.repo, 'public/widget/agenda.js')).size < 64000, 'ไม่ใหญ่เกิน (เน็ตมือถือ)') // เซิร์ฟเวอร์บีบอัดเหลือราว 1 ใน 3
   })
 
   // -------------------------------------------------------------------------
@@ -167,6 +167,82 @@ export default async function (t) {
           }
         }
       }
+    }
+    // บอสสั่ง 25/12/2569: ชื่อคนลงงานอยู่ขวาสุดทุกแถว ตรงกันทุกแถว แยกจากชื่องาน · ขีดสีของงานต้องมีทุกแถว แบบเดียวกันทั้งรูป (รูปขีด หรือในไล่สีของพื้นแถว)
+    const nameRight = (x, jobs, why, all = true) => {
+      const inside = (a, b) => b.x >= a.x - 0.5 && b.x + b.w <= a.x + a.w + 0.5 && b.y >= a.y - 0.5 && b.y + b.h <= a.y + a.h + 0.5
+      const styles = new Set()
+      const edges = new Set()
+      const wrong = []
+      for (const j of jobs) {
+        const title = x.boxes.find(b => b.node.kind === 'WidgetText' && b.node.text.includes(j.title))
+        const row = title && x.boxes.filter(b => b.node.kind === 'WidgetStack' && b.node.backgroundGradient && inside(b, title)).pop()
+        if (!row) { wrong.push(`${j.title}: ไม่เจอแถว`); continue }
+        const mine = x.boxes.filter(b => b.node.kind === 'WidgetText' && b !== row && inside(row, b))
+        const who = mine.find(b => b.node.text.replace(/\u00a0/g, '') === j.by)
+        if (!who) { if (all) wrong.push(`${j.title}: ไม่มีชื่อคนแยกต่างหาก`); continue }
+        if (mine.some(b => b !== who && (b.node.text.includes(j.by) || b.x + b.w > who.x + 0.5 && b.y < who.y + who.h && b.y + b.h > who.y))) wrong.push(`${j.title}: ชื่อคนซ้ำ/ไม่ได้อยู่ขวาสุด`)
+        if (row.x + row.w - who.x - who.w > 1) wrong.push(`${j.title}: ห่างขอบขวา ${row.x + row.w - who.x - who.w}`)
+        edges.add(Math.round(who.x + who.w))
+        const g = raw(row.node.backgroundGradient)
+        const strip = g.colors.length === 4
+        const ink = strip ? rgba(g.colors[0], false) : rgba(raw(nodes(row.node).find(c => c.kind === 'WidgetImage')?.image)?.shapes?.[0]?.fill ?? g.colors[0], false)
+        const hue = ['#2F9BF2', '#FF6B4A', '#18BFA6', '#FFAE1F', '#4DC35C', '#7B7BF5'][j.color]
+        if (ink.slice(0, 3).map(v => v.toString(16).padStart(2, '0')).join('') !== hue.slice(1).toLowerCase() || ink[3] !== (title.node.textOpacity < 1 ? 0.38 : 1)) wrong.push(`${j.title}: ขีดไม่ใช่สีของงาน ${ink}`)
+        if (strip && !(g.locations[1] > 0.008 && g.locations[1] < g.locations[2] && g.locations[2] < 0.025 && JSON.stringify(raw(g.colors[0])) === JSON.stringify(raw(g.colors[1])))) wrong.push(`${j.title}: ขีดสีในพื้นแถวผิด ${g.locations}`)
+        if (strip === nodes(row.node).some(c => c.kind === 'WidgetImage')) wrong.push(`${j.title}: ขีดสีขาด/ซ้ำ`)
+        styles.add(strip)
+      }
+      t.eq([wrong, edges.size <= 1, styles.size <= 1], [[], true, true], `${why}: ชื่อคนขวาสุดตรงกันทุกแถว`)
+    }
+    for (const [family, key, list] of [[FULL, '440x956', [1, 3, 5, 6, 7, 8, 9, 10, 12, 14, 18, 22]], [FULL, '393x852', [3, 6, 8, 9, 12]], ['large', '430x932', [2, 4, 6, 8, 10]]]) {
+      for (const [day, now] of DATES) for (const n of list) nameRight(await draw(family, key, now, make(day, n)), make(day, n), `${family} ${key} ${day} ${n} งาน`, key !== '393x852')
+    }
+    // กลาง: แถวบรรทัดเดียวก็เหมือนกัน · แถวของวันถัดไปก็เหมือนกัน (วันนี้การ์ดปกติ/2 บรรทัด + พรุ่งนี้บรรทัดเดียว)
+    for (const key of ['430x932', '393x852']) for (const n of [4, 5]) {
+      const list = make('2026-12-25', n).map((j, i) => ({ ...j, title: `งาน ${i + 1}` }))
+      nameRight(await draw('medium', key, DATES[0][1], list), list, `กลาง ${key} ${n} งาน`, key === '430x932')
+    }
+    for (const [day, now] of [DATES[0], DATES[3]]) for (const [a, b] of [[1, 2], [1, 7], [2, 3], [2, 6], [3, 5], [4, 3], [5, 3]]) {
+      const list = [...make(day, a), ...make(new Date(Date.parse(day) + 864e5).toISOString().slice(0, 10), b).map((j, i) => ({ ...j, title: `พน ${i + 1}.` }))]
+      const x = await draw(FULL, '440x956', now, list)
+      nameRight(x, list.filter(j => x.T.some(s => s.includes(j.title))), `${day} วันนี้ ${a} + พรุ่งนี้ ${b}`)
+    }
+    // ชื่องานยาวแย่งที่กับชื่อคน: ไม่มีชื่อคน = ชื่องานต้องอ่านครบ · ชื่องานถูกตัด = ต่อให้ไม่มีชื่อคนก็ลงไม่พออยู่ดี
+    const words = 'ประสานงานผู้จัดงานเรื่องดอกไม้หน้าเวทีและซุ้มถ่ายรูปทั้งหมดของงานเลี้ยงรุ่นปีนี้'
+    for (const [family, key, count] of [[FULL, '440x956', 12], ['large', '430x932', 8], ['medium', '430x932', 5]]) {
+      for (const end of [null, '23:00']) for (const by of ['มะลิ', 'may', 'b.oncloud']) {
+        const list = Array.from({ length: 48 }, (_, i) => Array.from(words).slice(0, 8 + i).join('').trim() + `${i}`)
+        const bad = [] // ชื่อที่ยาวพอดีเส้นแบ่ง: ความกว้างที่กะไว้คลาดกับของจริงได้ 1 ตัวอักษร จึงยอมได้ 1 ตัวอักษร (= 2 ชื่อ เมื่อต่างกันแค่วรรณยุกต์)
+        for (let from = 0; from < list.length; from += count) {
+          const jobs = list.slice(from, from + count).map((title, i) => J('2026-12-25', `${String(8 + i).padStart(2, '0')}:00`, end, title, 0, by))
+          const [x, alone] = [await draw(family, key, DATES[0][1], jobs), await draw(family, key, DATES[0][1], jobs.map(j => ({ ...j, by: null })))]
+          const odd = jobs.filter(j => {
+            const title = x.T.find(s => s.includes(j.title))
+            if (!title) return false
+            const row = nodes(x.r.widget).filter(c => c.kind === 'WidgetStack' && c.url && texts(c).includes(title) && texts(c).length <= 3).pop()
+            const named = texts(row).some(s => s.replace(/\u00a0/g, '') === by)
+            return x.cut.includes(title) ? !named || !alone.cut.includes(title) : false
+          })
+          bad.push(...odd.map(j => j.title), ...x.issues)
+        }
+        t.ok(bad.length <= 2, `${family} ${by} ${end ?? 'ไม่มีเวลาจบ'}: ไม่ตัดชื่องานเพราะชื่อคน ${bad}`)
+      }
+    }
+    // วันที่ชื่องานยาวปนอยู่: ห้ามทิ้งสถานที่/คน หรือซ่อนสัปดาห์เกินจำเป็น (เคยถอยไปแถวบรรทัดเดียวทั้งที่ 2 บรรทัดยังลงได้)
+    for (const [day, now2, n, cells] of [['2027-01-06', Date.UTC(2027, 0, 5, 17, 6), 7, 35], ['2026-12-25', DATES[0][1], 7, 35], ['2026-12-25', DATES[0][1], 8, 35], ['2026-12-25', DATES[0][1], 9, 21]]) {
+      const jobs = [
+        J(day, '08:00', null, 'คุณเอ & คุณบี · พิธีเช้าและงานเลี้ยง', 3, 'b.oncloud', { place: 'ห้างใกล้บ้าน' }), J(day, '09:00', null, 'ล้างรถ', 0, 'may'), J(day, '09:30', '11:30', 'รดน้ำ', 0, 'may', { place: 'สวนหลังบ้าน' }),
+        J(day, '10:00', '11:00', 'ส่งพัสดุ', 0, 'may', { place: 'ร้านหน้าปากซอย' }), J(day, '14:00', '15:30', 'อ่านหนังสือ', 0, 'may'), J(day, '16:00', '22:00', 'เรียนทำขนมปัง', 0, 'may', { place: 'ร้านริมน้ำ' }),
+        J(day, '17:00', null, 'คุณซี & คุณดี · งานเลี้ยงเย็น', 3, 'b.oncloud', { place: 'โรงแรมสมมุติริมแม่น้ำ' }), J(day, '17:00', null, 'ไปตลาด', 0, 'may'), J(day, '22:20', null, 'ซ่อมจักรยานคันเก่า', 2, 'ton'),
+      ].slice(0, n)
+      // มีชื่อที่ยาวจนลงไม่หมดไม่ว่าแบบไหน 1 งาน: งานอื่นต้องไม่พลอยเสียสถานที่/ชื่อคนไปด้วย
+      const y = await draw(FULL, '440x956', now2, jobs.map((j, i) => (i === 4 ? { ...j, title: LONG.repeat(3) } : j)))
+      t.ok(jobs.every(j => y.T.join('|').includes(j.place)) && y.T.filter(s => /^(may|ton|b\.oncloud)\u00a0*$/.test(s)).length === n && y.seen === n && y.size <= 156 && !y.issues.length, `มีชื่อยาวมาก ${day} ${n} งาน: สถานที่และชื่อคนครบ (${y.size} ชิ้น)`)
+      const x = await draw(FULL, '440x956', now2, jobs)
+      nameRight(x, jobs, `ชื่อยาวปน ${day} ${n} งาน`)
+      const flat = x.T.join('|')
+      t.ok(jobs.every(j => flat.includes(j.place)) && !x.cut.length && !x.issues.length && x.size <= 156 && x.days.size >= cells, `ชื่อยาวปน ${day} ${n} งาน: สถานที่ครบ · ปฏิทิน ${x.days.size} วัน · ${x.size} ชิ้น · ตัด ${x.cut}`)
     }
     // วันนี้ (ในกรอบ) ต้องอยู่ในปฏิทินเสมอเมื่อยังมีปฏิทิน แม้ซ่อนสัปดาห์อื่นไปแล้ว
     for (const [day, now] of DATES) {

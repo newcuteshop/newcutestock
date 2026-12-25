@@ -19,7 +19,7 @@ function gradient(g, dark) {
   const d = raw(g)
   const [a, b] = [raw(d.startPoint), raw(d.endPoint)]
   const dir = b.y - a.y === 0 ? 'to right' : b.x - a.x === 0 ? 'to bottom' : 'to bottom right'
-  return `linear-gradient(${dir},${d.colors.map((c, i) => `${css(c, dark)} ${Math.round((d.locations?.[i] ?? i / (d.colors.length - 1)) * 100)}%`).join(',')})`
+  return `linear-gradient(${dir},${d.colors.map((c, i) => `${css(c, dark)} ${+((d.locations?.[i] ?? i / (d.colors.length - 1)) * 100).toFixed(2)}%`).join(',')})`
 }
 const WEIGHT = { ultraLight: 200, thin: 200, light: 300, regular: 400, medium: 500, semibold: 600, bold: 700, heavy: 800, black: 900 }
 

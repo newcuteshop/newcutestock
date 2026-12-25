@@ -135,10 +135,10 @@
     semi: n => Font.semiboldRoundedSystemFont(n),
     bold: n => Font.boldRoundedSystemFont(n),
   }
-  const slope = (colors, x, y) => {
+  const slope = (colors, x, y, stops) => {
     const g = new LinearGradient()
     g.colors = colors
-    g.locations = colors.map((c, i) => i / (colors.length - 1))
+    g.locations = stops || colors.map((c, i) => i / (colors.length - 1))
     g.startPoint = new Point(0, 0)
     g.endPoint = new Point(x, y)
     return g
@@ -325,9 +325,10 @@
   // แถวงานของแบบปกติ จากสบายตาที่สุดไปประหยัดที่สุด: min/max = ความสูง · gap = ช่องไฟระหว่างแถว · parts = จำนวนชิ้น (กล่อง/ตัวหนังสือ/รูป/ช่องว่าง)
   // งานของวันลงไม่ครบ = เลื่อนไปใช้แบบถัดไป (ดู lay) — ตัวหนังสือไม่ต่ำกว่า 11 เสมอ
   const FULL = tall ? { min: 47, max: 47, gap: 5, parts: 9 } : { min: 24, max: 24, gap: 3, parts: 7 } // หน้าตาหลัก
-  const PAIR = { min: 38, max: 47, gap: 4, parts: 6 } // 2 บรรทัด: เวลา · คน · สถานที่ / ชื่องาน
-  const LINE = { min: big ? 20 : 19, max: tall ? 30 : 24, gap: 3, parts: 5 } // บรรทัดเดียว: เวลา ชื่องาน · คน
-  const THIN = { ...LINE, parts: 4 } // เหมือน LINE แต่ไม่มีขีดสี (สีของงานยังอยู่ที่พื้นด้านซ้าย)
+  // แบบย่อ: ชื่อคนชิดขวาสุดเหมือน FULL (บอสสั่ง 25/12/2569) · parts ไม่รวมรูปขีดสี (ดู drawRows)
+  const PAIR = { min: 38, max: 47, gap: 4, parts: 6 } // 2 บรรทัด: เวลา · สถานที่ / ชื่องาน
+  const LINE = { min: big ? 20 : 19, max: tall ? 30 : 24, gap: 3, parts: 5 } // บรรทัดเดียว: เวลา ชื่องาน · สถานที่
+  const THIN = { ...LINE, parts: 4 } // ทางสุดท้ายของ iPad กว้างพิเศษ: ชื่อคนต่อท้ายชื่องาน
   const WRAP = tall ? 23 : 19 // ชื่องานยาว: ขึ้นบรรทัดที่ 2 ถ้ามีที่ (เผื่อบรรทัดไทยบนเครื่องจริงสูงถึง 1.45 เท่าของตัวอักษร)
   const wide = heights[4] - 2 * EDGES
   /** จำนวนตัวอักษรที่กินความกว้าง (ไม่นับสระบน/ล่างและวรรณยุกต์) */
@@ -340,29 +341,46 @@
     while (k > 0 && chars(all.slice(0, k).join('')) > n - 1) k--
     return `${all.slice(0, k).join('').trim()}…`
   }
-  /** ชื่องานน่าจะยาวเกิน 1 บรรทัดของการ์ด (แบบใหญ่: เวลากับชื่อคนอยู่บรรทัดเดียวกันด้วย) */
-  const long = j => (tall ? chars(j.title) * 9.4 > wide - 36 : chars(j.title) * 8.7 > wide - (j.end ? 118 : 78) - (j.by ? 12 + chars(name(j.by, 12)) * 7 : 0))
-  /** ข้อความของแถวบรรทัดเดียว: ชื่องาน · คน · สถานที่ ; คน/สถานที่ต่อท้ายเมื่อลงได้ทั้งคำเท่านั้น ไม่ให้ไปเบียดชื่องาน — lost = มีอะไรอ่านไม่ครบ */
-  const oneLine = (j, size) => {
+  // ความกว้างข้อความ (จุด) โดยประมาณ: เท่าของขนาดตัวอักษรตามกลุ่มตัวอักษร — กว้างกว่าฟอนต์จริงบนไอโฟนราว 1 ใน 10 (เทียบภาพหน้าจอเครื่องจริง 25/12/2569)
+  const EM = [[/[ัิ-ฺ็-๎]/, 0], [/[\s.,:·!'เijlI]/, 0.3], [/[ะโใไงรfrt()/-]/, 0.48], [/[าำวๆ]/, 0.53], [/[จธฐแฯอฮ–]/, 0.58], [/[mw]/, 0.96], [/[กคฅดตถบปยลศสฤฎฏภษมa-z0-9&]/, 0.64], [/[ขฃฉชซทนผฝหA-Z+]/, 0.72], [/[พฟฆฬฑ]/, 0.8]]
+  const widths = new Map()
+  const ink = (s, size) => {
+    if (!widths.has(s)) widths.set(s, Array.from(s).reduce((n, c) => n + (EM.find(e => e[0].test(c)) || [0, 1])[1], 0))
+    return widths.get(s) * size * 1.05
+  }
+  /** ชื่อคนที่ชิดขวาของแถวแบบย่อ (จอแคบ: ชื่อยาวย่อก่อน ไม่ให้เบียดเวลา) + ความกว้างที่ใช้ */
+  const WHO = tall ? 13 : big ? 12 : 11 // ขนาดตัวอักษร
+  const who = j => (j.by ? name(j.by, wide > 330 ? (big ? 12 : 8) : big && !j.end ? 8 : 7) : '')
+  const whoWide = j => (j.by ? 7 + ink(`${who(j)}\u00a0\u00a0`, WHO) : 0)
+  /** ชื่องานน่าจะยาวเกิน 1 บรรทัดของการ์ด (แบบใหญ่: มีเวลากับชื่อคนด้วย) · PAIR: ย่อตัวหนังสือเหลือ scale แล้วยังเกิน */
+  const long = (j, kind, scale) => (kind === PAIR ? ink(j.title, 16) * scale > wide - 40 - whoWide(j)
+    : tall ? chars(j.title) * 9.4 > wide - 36 : chars(j.title) * 8.7 > wide - (j.end ? 118 : 78) - (j.by ? 12 + chars(name(j.by, 12)) * 7 : 0))
+  const timeOf = j => `${j.start || 'ทั้งวัน'}${big && j.end ? `–${j.end}` : ''}`
+  /** แถวบรรทัดเดียว: text = ชื่องาน · สถานที่ (เมื่อลงได้ทั้งคำ) · by = ชื่อคนชิดขวา · lost = มีอะไรอ่านไม่ครบ */
+  const oneLine = (j, size, kind) => {
     let text = j.title || 'งาน'
-    const free = family === 'small' ? 0 : Math.floor((wide - (big ? (j.end ? 118 : 78) : 184)) / (size * 0.62)) // ที่ว่าง (ตัวอักษร)
-    let lost = chars(text) * 0.8 > free
-    for (const more of [j.by && name(j.by, 12), big && j.place]) {
+    const free = (big ? wide : family === 'medium' ? wide - 108 : heights[0] - 2 * EDGES) - 40 - ink(timeOf(j), big ? 13 : 12) // ที่ของชื่องาน + ชื่อคน
+    const need = ink(text, size) * (big ? 0.8 : 0.86) // ย่อตัวหนังสือสุดแล้ว
+    let by = kind === THIN || family === 'small' ? '' : who(j)
+    if ((need > free - whoWide(j) && need <= free) || 2 * whoWide(j) - 7 > free) by = '' // ตัดชื่อคนเฉพาะเมื่อทำให้ชื่องานอ่านครบ หรือชื่อคนเองก็ลงไม่พอ
+    const room = free - (by ? whoWide(j) : 0)
+    let lost = need > room || (!by && !!j.by && kind !== THIN)
+    for (const more of [kind === THIN && who(j), big && j.place]) {
       if (!more) continue
-      if (chars(text) + chars(more) + 3 <= free) text += ` · ${more}`
+      if (ink(`${text} · ${more}`, size) <= room) text += ` · ${more}`
       else lost = true
     }
-    return { text, lost }
+    return { text, by, lost }
   }
 
-  /** แถวงาน 1 งาน: ใหญ่ = บรรทัดเดียว · อื่นๆ = เวลา+คนลงงาน อยู่บนชื่องาน (สูงเต็มจอ = ตัวใหญ่ขึ้น + สถานที่) · kind = แบบย่อเมื่องานเยอะ */
-  const jobRow = (parent, j, h, tap, kind, wrap) => {
+  /** แถวงาน 1 งาน: ใหญ่ = บรรทัดเดียว · อื่นๆ = เวลา+คนลงงาน อยู่บนชื่องาน (สูงเต็มจอ = ตัวใหญ่ขึ้น + สถานที่) · kind = แบบย่อเมื่องานเยอะ · edge = ขีดสีอยู่ในไล่สีของพื้นแถว ไม่ใช้รูป (เบาลง 1 ชิ้น) */
+  const jobRow = (parent, j, h, tap, kind, wrap, edge) => {
     const c = HUES[j.color]
     const gone = past(j)
     const b = box(parent, 0, h)
     const left = gone ? c.tint(0.16, 0.12) : c.tint(0.34, 0.3)
     if (calm) {
-      // 5 ชิ้นต่อแถว: กล่อง เวลา ชื่องาน ช่องว่าง คนลงงาน — เว้นขอบด้วยช่องไฟในตัวหนังสือแทนการเพิ่มชิ้น
+      // 5 ชิ้นต่อแถว — เว้นขอบด้วยช่องไฟในตัวหนังสือ
       const S = '\u00a0\u00a0'
       b.backgroundColor = left
       b.cornerRadius = 9
@@ -373,14 +391,16 @@
       if (gone) for (const t of all) t.textOpacity = 0.62
       return
     }
-    const glass = slope([left, two('#FFFFFF', '#FFFFFF', 0.3, 0.1)], 1, 0) // ซ้าย = สีของงาน แล้วจางเป็นแก้วไปทางขวา
+    const fadeOut = [left, two('#FFFFFF', '#FFFFFF', 0.3, 0.1)] // ซ้าย = สีของงาน แล้วจางเป็นแก้วไปทางขวา
+    const strip = gone ? c.fade : c.dot
+    const glass = edge ? slope([strip, strip, ...fadeOut], 1, 0, [0, 5 / wide, 5.5 / wide, 1]) : slope(fadeOut, 1, 0)
     if (kind && kind !== FULL) {
       skin(b, kind === PAIR ? 12 : 9)
       b.backgroundGradient = glass
       if (tap) b.url = page(j.day)
       b.spacing = 7
       const high = h - (kind === PAIR ? 12 : 8)
-      const bar = kind === THIN ? null : picture(11, high, [[7, 0, 4, high, 2, c.hex, gone ? 0.38 : 1]])
+      const bar = edge ? null : picture(11, high, [[7, 0, 4, high, 2, c.hex, gone ? 0.38 : 1]])
       if (bar) b.addImage(bar).imageSize = new Size(11, high)
       const put = (where, s, font, color, scale) => {
         const t = say(where, s, font, color)
@@ -388,34 +408,38 @@
         if (gone) t.textOpacity = 0.62
         return t
       }
-      const time = `${bar ? '' : '\u00a0\u00a0'}${j.start || 'ทั้งวัน'}${big && j.end ? `–${j.end}` : ''}`
+      const time = timeOf(j)
+      let by = who(j)
       if (kind === PAIR) {
         const roomy = h - (wrap ? WRAP : 0) >= 42 // แถวสูงพอสำหรับตัวหนังสือขนาดปกติ
         const v = box(b, 0, 0, true)
-        const top = [time, j.by && name(j.by, 12)].filter(Boolean).join(' · ')
-        put(v, j.place ? `${top} · ${j.place}` : top, F.bold(roomy ? 13 : 12), c.deep, 0.92) // สถานที่อยู่ท้าย: ยาวเกินไอโฟนตัดให้พอดีเอง
+        if (!bar) v.setPadding(0, 13, 0, 0)
+        put(v, j.place ? `${time} · ${j.place}` : time, F.bold(roomy ? 13 : 12), c.deep, 0.92) // สถานที่ยาวเกิน: ไอโฟนตัดให้เอง
         const t = put(v, j.title || 'งาน', F.semi(roomy ? 16 : 15), INK, 0.8)
         if (wrap) t.lineLimit = 2
       } else {
-        put(b, time, F.bold(big ? 13 : 12), c.deep)
+        put(b, (bar ? '' : '\u00a0\u00a0\u00a0\u00a0') + time, F.bold(big ? 13 : 12), c.deep, big && 0.85)
         const small = big ? 14 : 13
-        const size = tall && h >= 26 && !oneLine(j, 15).lost ? 15 : small
-        put(b, oneLine(j, size).text, F.semi(size), INK, big ? 0.8 : 0.86)
+        const size = tall && h >= 26 && !oneLine(j, 15, kind).lost ? 15 : small
+        const one = oneLine(j, size, kind)
+        by = one.by
+        put(b, one.text, F.semi(size), INK, big ? 0.8 : 0.86)
       }
       b.addSpacer()
+      if (by) put(b, `${by}\u00a0\u00a0`, F.plain(WHO), GRAY)
       return
     }
     if (big && !level) {
-      // ~10 ชิ้นต่อแถว: ระยะห่างใช้ spacing กับช่องไฟในตัวหนังสือแทนการเพิ่มชิ้น
+      // ระยะห่างใช้ spacing กับช่องไฟในตัวหนังสือแทนการเพิ่มชิ้น
       skin(b, tall ? 13 : 9)
       b.backgroundGradient = glass
       b.url = page(j.day)
       b.spacing = tall ? 8 : 7
       const high = h - (tall ? 14 : 10)
       const shrink = t => { t.minimumScaleFactor = 0.8; if (wrap) t.lineLimit = 2 } // ชื่อยาว: ย่อตัวลงนิดหน่อยก่อนจะถูกตัด
-      const bar = picture(12, high, [[8, 0, 4, high, 2, c.hex, gone ? 0.38 : 1]]) // ขีดสีหน้าแถว + ช่องว่างซ้าย 8
+      const bar = edge ? null : picture(12, high, [[8, 0, 4, high, 2, c.hex, gone ? 0.38 : 1]]) // ขีดสีหน้าแถว + ช่องว่างซ้าย 8
       if (bar) b.addImage(bar).imageSize = new Size(12, high)
-      else b.addSpacer(4)
+      else b.addSpacer(6)
       const put = (where, s, font, color) => { const t = say(where, s, font, color); if (gone) t.textOpacity = 0.62; return t }
       const time = j.start || 'ทั้งวัน'
       const by = j.by ? `${name(j.by, tall || wide > 330 || !j.end ? 12 : 8)}\u00a0\u00a0` : ''
@@ -424,7 +448,7 @@
         const top = box(v, 0, 18)
         put(top, j.end ? `${time}–${j.end}` : time, F.bold(13), c.deep)
         const free = Math.floor((wide - 52 - (j.end ? 90 : 46) - chars(by) * 7.6) / 7.6) // ที่ว่างระหว่างเวลากับชื่อคน (ตัวอักษร)
-        if (j.place && free >= 5) put(top, `\u00a0\u00a0${wide < 340 ? clip(j.place, free) : j.place}`, F.plain(12), GRAY) // จอกว้าง: ยาวเกินไอโฟนตัดให้พอดีเอง · จอแคบ: ตัดให้ก่อน เวลาจะได้ไม่ถูกเบียด
+        if (j.place && free >= 5) put(top, `\u00a0\u00a0${wide < 340 ? clip(j.place, free) : j.place}`, F.plain(12), GRAY) // จอแคบ: ตัดให้ก่อน ไม่ให้เบียดเวลา
         top.addSpacer()
         if (by) put(top, by, F.plain(12), GRAY)
         shrink(put(v, j.title || 'งาน', F.semi(16), INK))
@@ -502,7 +526,7 @@
    * แบบปกติ (บอสสั่ง 25/12/2569: งานของวันต้องเห็นครบทุกงาน ไม่ว่ามากหรือน้อย): กลุ่มแรกที่มีงาน = วันนี้ หรือวันถัดไปที่มีงานถ้าวันนี้ว่าง ต้องลงครบ
    * ลงไม่ครบในที่สูง space หรือเกิน budget ชิ้น = คืน null ให้ลองแบบที่ประหยัดกว่า (loose = แบบสุดท้ายแล้ว: ลงเท่าที่ได้ และบอกว่าโชว์กี่งานจากทั้งหมด)
    * วันต่อๆ ไป = ของแถมในที่ที่เหลือ: ลงไม่ครบด้วยแถวแบบเดียวกัน → ใช้แถวบรรทัดเดียว → ยังไม่ครบ = โชว์บางส่วน บอกจำนวนที่หัววัน (เฉพาะตอนงานวันนี้ไม่แน่น)
-   * คืน { rows: [{ label, day } | { job, h, kind, wrap }], height, gap, next, mine, lost } ; mine = จำนวนงานของกลุ่มแรกที่ลงได้ · lost = งานของกลุ่มแรกที่รายละเอียดอ่านไม่ครบ · next = วันที่ต่อจากกลุ่มแรก: 'whole' ครบ · 'part' บางส่วน · '' ไม่ได้ลง/ไม่มี
+   * คืน { rows: [{ label, day } | { job, h, kind, wrap }], height, gap, next, mine, lost, left } ; mine = จำนวนงานของกลุ่มแรกที่ลงได้ · lost = งานของกลุ่มแรกที่รายละเอียดอ่านไม่ครบ · left = จำนวนชิ้นที่ยังเหลือ · next = วันที่ต่อจากกลุ่มแรก: 'whole' ครบ · 'part' บางส่วน · '' ไม่ได้ลง/ไม่มี
    */
   const lay = (groups, space, kind, budget, loose) => {
     const { gap } = kind
@@ -536,15 +560,15 @@
       // ชื่องานยาวของวันนั้น: ขึ้นบรรทัดที่ 2 ก่อนเอาที่ไปให้วันถัดไป
       if (must && big) {
         for (const r of rows.filter(x => x.job)) {
-          if (k === LINE || k === THIN) lost += oneLine(r.job, 14).lost ? 1 : 0
-          else if (long(r.job)) { if (space - used >= WRAP) { r.wrap = true; used += WRAP } else lost++ }
+          if (k === LINE || k === THIN) lost += oneLine(r.job, 14, k).lost ? 1 : 0
+          else if (long(r.job, k, 0.9)) { if (space - used >= WRAP) { r.wrap = true; used += WRAP } else if (long(r.job, k, 0.75)) lost++ }
         }
       }
       if (must) mine = m
       if (m < n) break
       if (n > 0) must = false
     }
-    return { rows, height: used, gap, next, mine, lost }
+    return { rows, height: used, gap, next, mine, lost, left: budget - parts }
   }
   /** แบ่งที่เหลือ spare ให้แถวงานสูงขึ้นเท่าๆ กัน ไม่เกินค่าสูงสุดของแบบนั้น + extra → คืนที่ที่ยังเหลือ */
   const stretch = (rows, spare, extra) => {
@@ -559,8 +583,9 @@
   const drawRows = (where, p, tap) => {
     const parent = box(where, 0, 0, true)
     parent.spacing = p.gap
+    const edge = p.rows.filter(r => r.job && r.kind !== FULL).length > p.left // ที่ไม่พอใส่รูปขีดสีครบทุกแถว = ใช้ขีดในพื้นแถวทั้งหมด
     for (const r of p.rows) {
-      if (r.job) jobRow(parent, r.job, r.h + (r.wrap ? WRAP : 0), tap, r.kind, r.wrap)
+      if (r.job) jobRow(parent, r.job, r.h + (r.wrap ? WRAP : 0), tap, r.kind, r.wrap, edge)
       else {
         const b = line(parent, LABEL, r.label, F.bold(tall ? 15 : 12), r.day === today ? BLUE : GRAY)
         if (tap && r.day) b.url = page(r.day)
@@ -674,19 +699,21 @@
       }
       const usual = attempt(whole, FULL)
       const snug = attempt(whole, tall ? PAIR : LINE)
-      const flat = attempt(whole, LINE) || attempt(whole, THIN)
-      const past = tall ? views.filter(v => v[0] > 0 && v[1] === weeks) : [] // ซ่อนเฉพาะสัปดาห์ที่ผ่านไปแล้ว
+      const flat = attempt(whole, LINE)
+      const later = tall ? views.filter(v => v[0] > 0 && v[1] === weeks).map(v => attempt(v, PAIR)).filter(Boolean) : [] // ซ่อนเฉพาะสัปดาห์ที่ผ่านไปแล้ว
       let best = usual
       if (usual && !usual.got.lost) {
         // วันถัดไปลงได้แค่บางส่วน: บีบ 1 ขั้นถ้าทำให้เห็นครบทั้งสองวัน
         if (usual.got.next === 'part' && snug && !snug.got.lost && snug.got.next === 'whole') best = snug
       } else {
-        // แบบแรกที่ไม่มีรายละเอียดหาย (ชื่องาน คน สถานที่) ; ไม่มีเลย = แบบแรกที่งานลงครบ
-        for (const x of [snug, flat, ...past.map(v => attempt(v, PAIR))]) if (x && !x.got.lost) { best = x; break }
-        best = best || snug || flat
+        // แบบแรกที่ไม่มีรายละเอียดหาย (ชื่องาน คน สถานที่) ; ไม่มีเลย = แบบที่หายน้อยงานที่สุด
+        best = [snug, flat, ...later].find(x => x && !x.got.lost) || best || [snug, ...later, flat].filter(Boolean).sort((a, b) => a.got.lost - b.got.lost)[0]
       }
-      for (const v of views) for (const kind of [LINE, THIN]) best = best || attempt(v, kind)
-      best = best || attempt(views[views.length - 1], wideBox ? THIN : LINE, true)
+      for (const v of views) for (const kind of wideBox ? [LINE, THIN] : [LINE]) best = best || attempt(v, kind)
+      if (!best) {
+        const [a, b] = [LINE, THIN].map(kind => attempt(views[views.length - 1], kind, true))
+        best = wideBox && b.got.mine > a.got.mine ? b : a
+      }
       view = best.v
       least = best.cellMin
       p = best.got
