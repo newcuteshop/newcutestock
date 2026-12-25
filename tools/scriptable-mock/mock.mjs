@@ -40,11 +40,11 @@ const FONT_WEIGHTS = ['black', 'bold', 'heavy', 'light', 'medium', 'regular', 's
 export const WIDGET_FAMILIES = ['small', 'medium', 'large', 'extraLarge', 'extraLargePortrait', 'accessoryRectangular', 'accessoryInline', 'accessoryCircular']
 
 /**
- * โทรศัพท์จำลอง 1 เครื่อง — files อยู่ข้ามการรัน ; param = ช่อง Parameter ของ widget (ไม่ใส่ = null)
+ * โทรศัพท์จำลอง 1 เครื่อง — files อยู่ข้ามการรัน ; param = ช่อง Parameter ของ widget (ไม่ใส่ = null) ; action = { id } ตอนรันเพราะแตะปุ่มบน widget ; old = แอปรุ่นก่อน 1.8
  * o = { now (ms), family (null = รันในแอป), server(url, req) => { status, body } | throw, screen: { width, height } | null (null = ไม่มี Device) }
  */
 export function createPhone(o = {}) {
-  const phone = { files: new Map(), now: o.now ?? Date.UTC(2026, 11, 23, 7, 0), server: o.server ?? (() => { throw new Error('offline') }), screen: o.screen ?? null, param: o.param ?? null }
+  const phone = { files: new Map(), now: o.now ?? Date.UTC(2026, 11, 23, 7, 0), server: o.server ?? (() => { throw new Error('offline') }), screen: o.screen ?? null, param: o.param ?? null, action: null }
   phone.run = (code, family = null) => runScript(phone, code, family)
   return phone
 }
@@ -132,6 +132,7 @@ async function runScript(phone, code, family) {
         centerAlignContent: method('centerAlignContent', [], () => { data.align = 'center' }),
         bottomAlignContent: method('bottomAlignContent', [], () => { data.align = 'bottom' }),
       })
+      m.setAction = phone.old ? undefined : method('setAction', [opt(str), opt(v => !!v && typeof v === 'object' && text(v.id))], (title, options) => { data.action = title ? { title, id: options?.id } : null })
     } else {
       data.axis = 'v'
       for (const f of ['Small', 'Medium', 'Large', 'ExtraLarge', 'AccessoryRectangular', 'AccessoryInline', 'AccessoryCircular']) {
@@ -219,7 +220,7 @@ async function runScript(phone, code, family) {
       complete: method('Script.complete', [], () => { out.completed = true }),
       name: method('Script.name', [], () => 'ตารางงาน'),
     }),
-    args: thing('args', {}, {}, { widgetParameter: () => (family === null ? null : phone.param) }),
+    args: thing('args', {}, {}, { widgetParameter: () => (family === null ? null : phone.param), widgetAction: () => (family === null || phone.old ? null : phone.action) }),
     config: thing('config', {}, {}, {
       ...flag('runsInApp', family === null), ...flag('runsInWidget', family !== null), ...flag('runsFromHomeScreen', false),
       ...flag('runsInAccessoryWidget', String(family).startsWith('accessory')), ...flag('widgetFamily', family),

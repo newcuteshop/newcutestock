@@ -46,7 +46,13 @@
   // ok = ล่าสุด · old = งานชุดที่จำไว้ (ต่อเซิร์ฟเวอร์ไม่ได้) · off = โค้ดถูกยกเลิก · denied = บัญชีไม่มีสิทธิ์แล้ว · down = ต่อไม่ได้และไม่มีชุดที่จำไว้
   let state = 'down'
   let data = null
+  // แตะ ↻ (Scriptable 1.8): รันโค้ดนี้ 1 รอบ แล้ววาดใหม่อีก 1 รอบทันที → รอบวาดใช้งานที่รอบแรกเพิ่งดึงมา ไม่ต้องถามเซิร์ฟเวอร์ซ้ำ
+  const tapped = !!args.widgetAction
   try {
+    const c = !tapped && !config.runsInApp && fm.fileExists(file) ? parse(fm.readString(file)) : null
+    if (c && Math.abs(now - c.tap) < 10000 && Array.isArray(c.jobs) && c.from <= today && today <= c.to) { data = { at: c.at, from: c.from, to: c.to, jobs: c.jobs }; state = 'ok' }
+  } catch (e) { /* อ่านไม่ได้ = ดึงใหม่ตามปกติ */ }
+  if (!data) try {
     const r = new Request(`${BASE}/api/day/widget`)
     r.headers = { Authorization: `Bearer ${KEY}` }
     r.timeoutInterval = 10
@@ -55,6 +61,7 @@
     // เชื่อเฉพาะคำตอบของระบบเรา: หน้า error ของโฮสต์ (401/403 ที่ไม่ใช่ JSON ของเรา) = ต่อไม่ได้ ไม่ใช่ถูกยกเลิก
     if (j && status === 200 && j.ok === true && Array.isArray(j.jobs)) {
       data = { at: now, from: String(j.from), to: String(j.to), jobs: j.jobs.map(jobOf).filter(Boolean) }
+      if (tapped) data.tap = now
       state = 'ok'
     } else if (j && j.ok === false && (status === 401 || status === 403)) {
       state = status === 401 ? 'off' : 'denied'
@@ -69,7 +76,7 @@
     }
   } catch (e) { /* อ่าน/เขียนไฟล์ในเครื่องไม่ได้ = แค่ไม่มีชุดสำรอง */ }
 
-  // ทุกครั้งที่ทำงาน (ในแอปหรือบน widget) = ให้รอบถัดไปมาเอาโค้ดชุดใหม่ ไม่ต้องรอครบ 1 ชม. ของตัวโหลด (ชุดเดิมยังเก็บไว้เป็นตัวสำรอง — ดู lib/agendaWidgetCode.ts)
+  // ทุกครั้งที่ทำงาน (ในแอปหรือบน widget) = ให้รอบถัดไปมาเอาโค้ดชุดใหม่ ไม่ต้องรอครบ 1 ชม. ของตัวโหลด (แตะ ↻ = เว้นรอบวาดที่ตามมาทันที จะได้ขึ้นเร็ว) (ชุดเดิมยังเก็บไว้เป็นตัวสำรอง — ดู lib/agendaWidgetCode.ts)
   // ห้ามทำเฉพาะตอนรันในแอป: คู่มือไม่รับรองว่าแอปกับ widget ใช้โฟลเดอร์เดียวกัน — 24/12/2569 เครื่องหนึ่งค้างโค้ดเก่าเป็นชั่วโมง แตะแล้วเจอหน้ารหัส
   // ในแอป = ทุกขนาด · บน widget = ไฟล์ของขนาดตัวเองเท่านั้น (หน่วยความจำของ widget มีจำกัด)
   try {
@@ -78,7 +85,7 @@
       const path = fm.joinPath(dir, name)
       if (!name.startsWith('newcute-agenda-code-') || !fm.fileExists(path)) continue
       const kept = parse(fm.readString(path))
-      if (kept && kept.code && kept.at) fm.writeString(path, JSON.stringify({ at: 0, code: kept.code }))
+      if (kept && kept.code && kept.at) fm.writeString(path, JSON.stringify({ at: tapped ? now - 3590 * 1000 : 0, code: kept.code }))
     }
   } catch (e) { /* แค่ต้องรอครบชั่วโมงเหมือนเดิม */ }
 
@@ -681,8 +688,8 @@
     else {
       // งานเยอะ = บีบทีละขั้นจนงานของวันลงครบ: การ์ดปกติ → 2 บรรทัดชิดขึ้น → บรรทัดเดียว (ปฏิทินยังครบเดือน)
       // → ซ่อนสัปดาห์ที่ผ่านไปแล้วทีละแถว → สัปดาห์ท้ายๆ → ไม่มีปฏิทิน (จอ 440×956 ลงได้ 22 งาน)
-      // น้ำหนัก: 24/12/2569 เครื่องจริงทั้งสองขึ้นปกติที่ 150–154 ชิ้น → ห้ามเกิน LIMIT (ชุดทดสอบนับจริง)
-      const LIMIT = wideBox ? 180 : 156
+      // น้ำหนัก: 24/12/2569 เครื่องจริงทั้งสองขึ้นปกติที่ 150–154 ชิ้น → ห้ามเกิน LIMIT (ชุดทดสอบนับจริง ; 157 = เดิม 156 + กล่องของ ↻)
+      const LIMIT = wideBox ? 181 : 157
       const thisWeek = Math.floor((msOf(today) - msOf(first)) / DAY / 7)
       const views = [whole]
       if (!wideBox) {
@@ -694,7 +701,7 @@
         const n = v[1] - v[0]
         const cellMin = tall && kind !== FULL ? 28 : MIN
         const space = wideBox ? room : under - (n ? CAL + n * cellMin + SPACE : 0)
-        const got = lay(groups, space, kind, LIMIT - (wideBox ? 15 : 10) - (oldAt ? 2 : 0) - (n ? 19 + 15 * n : 0), loose)
+        const got = lay(groups, space, kind, LIMIT - (wideBox ? 16 : 11) - (oldAt ? 2 : 0) - (n ? 19 + 15 * n : 0), loose)
         return got && { v, cellMin, got }
       }
       const usual = attempt(whole, FULL)
@@ -734,7 +741,13 @@
     const left = wideBox ? box(outer, 0, 0, true) : w
 
     const head = box(left, 0, HEAD)
-    const titleText = say(head, `${(oldAt && wide < 330 ? MONTHS2 : MONTHS)[+month.slice(5, 7) - 1]} ${+month.slice(0, 4) + 543}`, F.bold(tall ? 21 : 17), INK)
+    // แตะชื่อเดือน ↻ = ดึงงานล่าสุดแล้ววาดใหม่ทันทีโดยไม่เปิดแอป (แอป Scriptable ก่อน 1.8 ไม่มีคำสั่งนี้ = ไม่โชว์ ↻ ; แบบสำรอง 1/2/5 ห้ามหนักขึ้น จึงไม่มี)
+    let hit = head
+    try {
+      const b = level || typeof head.setAction !== 'function' ? null : box(head, 0, HEAD)
+      if (b) { hit = b; b.setAction('อัปเดตงานล่าสุด', { id: 'refresh' }) }
+    } catch (e) { /* ใช้ปุ่มไม่ได้ = ชื่อเดือนเฉยๆ */ }
+    const titleText = say(hit, `${(oldAt && wide < 330 ? MONTHS2 : MONTHS)[+month.slice(5, 7) - 1]} ${+month.slice(0, 4) + 543}${hit === head ? '' : ' ↻'}`, F.bold(tall ? 21 : 17), INK)
     if (oldAt) titleText.minimumScaleFactor = 0.68 // มี "ข้อมูลเมื่อ …" มาแบ่งที่: ย่อตัวหนังสือ (จอแคบใช้ชื่อเดือนย่อ) ไม่ตัดท้าย
     head.addSpacer()
     if (oldAt) { say(head, oldText(false), F.plain(11), GRAY); head.addSpacer(8) }
