@@ -4,7 +4,7 @@ import { Check } from 'lucide-react'
 import { STEPS, type WizardStep } from './model'
 
 // แถบขั้นตอนของฟอร์มการจอง
-// มือถือ: "ขั้นที่ 2 จาก 4 · เลือกชุด" + แถบความคืบหน้า 4 ช่อง (ไม่มีที่พอสำหรับชื่อทุกขั้น)
+// มือถือ/แท็บเล็ต: "ขั้นที่ 2 จาก 4 · เลือกชุด" + แถบความคืบหน้า 4 ช่อง (ไม่มีที่พอสำหรับชื่อทุกขั้น)
 // จอกว้าง: ชื่อทุกขั้นเรียงกัน — ขั้นที่ไปได้กดข้ามได้ (สร้างใหม่: ย้อนกลับได้ทุกขั้น ไปข้างหน้าได้เฉพาะขั้นที่ผ่านแล้ว)
 export default function Stepper({
   step,
@@ -18,8 +18,8 @@ export default function Stepper({
   const current = STEPS.find(s => s.n === step) ?? STEPS[0]
   return (
     <nav aria-label="ขั้นตอนการจอง" className="card px-4 py-3 sm:px-5">
-      {/* มือถือ */}
-      <div className="md:hidden space-y-2">
+      {/* มือถือ/แท็บเล็ต */}
+      <div className="lg:hidden space-y-2">
         <p className="text-sm text-gray-600">
           ขั้นที่ <span className="font-semibold text-gray-900 tabular-nums">{step}</span> จาก {STEPS.length}
           <span className="text-gray-300"> · </span>
@@ -33,7 +33,7 @@ export default function Stepper({
       </div>
 
       {/* จอกว้าง */}
-      <ol className="hidden md:flex items-center gap-2">
+      <ol className="hidden lg:flex items-center gap-2">
         {STEPS.map((s, i) => {
           const done = s.n < step
           const active = s.n === step

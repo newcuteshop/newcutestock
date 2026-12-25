@@ -139,8 +139,8 @@ export default function CrewClient({
 
   return (
     <div className="space-y-4 sm:space-y-6">
-      <div className="page-header">
-        <div className="min-w-0">
+      <div className="page-header sm:flex-wrap">
+        <div className="min-w-0 sm:flex-1 sm:basis-64">
           <h1 className="page-title">ทีมงาน</h1>
           <p className="page-subtitle">
             {manager

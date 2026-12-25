@@ -128,7 +128,8 @@ export default function EnvelopeDesk({ book, compact = false }: { book: EnvBookS
   async function submit() {
     if (busyRef.current || readOnly || !event) return
     if (!giver) {
-      setMsg({ tone: 'err', text: 'กรุณาใส่ชื่อผู้ให้ซอง' })
+      // พิมพ์ชื่อ/ยอดแล้ว = มีคำบอกเหนือปุ่มอยู่แล้ว ไม่ขึ้นซ้ำสองข้อความ
+      setMsg(query.trim() || amountText ? null : { tone: 'err', text: 'กรุณาใส่ชื่อผู้ให้ซอง' })
       giverRef.current?.focus()
       return
     }
@@ -305,6 +306,11 @@ export default function EnvelopeDesk({ book, compact = false }: { book: EnvBookS
           </button>
         )}
         <DialogMessage tone={msg?.tone ?? 'err'} text={msg?.text ?? ''} />
+        {!giver && !readOnly && !busy && (query.trim() || amountText) && (
+          <p role="status" className="text-sm text-amber-800">
+            {query.trim() ? 'ยังไม่ได้เลือกผู้ให้ซอง — แตะชื่อในรายการด้านบน หรือแตะ "ไม่มีในรายชื่อ — บันทึกชื่อ…"' : 'ใส่ชื่อผู้ให้ซองก่อน'}
+          </p>
+        )}
         <button type="submit" className="btn-primary h-14 w-full text-lg" disabled={busy || readOnly || !giver || loading}>
           {busy ? <Loader2 {...ICON_SM} className="animate-spin" /> : <Mail {...ICON_SM} />}
           บันทึกซอง

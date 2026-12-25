@@ -52,7 +52,7 @@ export function PlanBar({ percent, label, className }: { percent: number | null;
       aria-valuemax={100}
       aria-valuenow={percent ?? undefined}
     >
-      <div className={clsx('h-full rounded-full', p >= 100 ? 'bg-green-500' : 'bg-brand-500')} style={{ width: `${p}%` }} />
+      <div className={clsx('grow-x h-full rounded-full', p >= 100 ? 'bg-green-500' : 'bg-brand-500')} style={{ width: `${p}%` }} />
     </div>
   )
 }

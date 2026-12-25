@@ -45,6 +45,8 @@ export default function OnsiteTab({ active }: { active: boolean }): JSX.Element 
   const [mode, setMode] = useState<'checkin' | 'envelope'>('checkin')
   const book = useEnvelopeBook(event?.id ?? '', active && mode === 'envelope')
   const [toast, setToast] = useToast()
+  // แตะโต๊ะ = รายชื่อของโต๊ะขึ้นใต้ช่องค้นหา (อยู่เหนือกระดานโต๊ะ) → เลื่อนจอไปให้เห็น
+  const searchRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     if (active) setPollMs(POLL_MS)
@@ -163,8 +165,7 @@ export default function OnsiteTab({ active }: { active: boolean }): JSX.Element 
           </p>
         )}
 
-        <Counters c={counts} />
-
+        <div ref={searchRef} className="scroll-mt-16">
         <CheckinSearch
           query={query}
           onQuery={q => { setQuery(q); setTableSel(null) }}
@@ -177,10 +178,18 @@ export default function OnsiteTab({ active }: { active: boolean }): JSX.Element 
           onScan={() => setScanning(true)}
           onWalkin={() => setWalkin(true)}
         />
+        </div>
+
+        <Counters c={counts} />
 
         <section className="space-y-2" aria-label="กระดานโต๊ะ">
           <h3 className="section-title">โต๊ะ (มาแล้ว/ที่นั่ง)</h3>
-          <TableBoard tables={tables} arrived={arrived} selected={tableSel} onSelect={id => { setTableSel(id); if (id) setQuery('') }} />
+          <TableBoard tables={tables} arrived={arrived} selected={tableSel} onSelect={id => {
+            setTableSel(id)
+            if (!id) return
+            setQuery('')
+            window.requestAnimationFrame(() => searchRef.current?.scrollIntoView({ block: 'start' }))
+          }} />
         </section>
         </>)}
       </div>

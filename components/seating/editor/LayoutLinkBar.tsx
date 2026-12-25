@@ -26,7 +26,7 @@ export default function LayoutLinkBar({
       <div className="alert-info flex-wrap items-center" role="status">
         <Link2 {...ICON_SM} />
         <p className="min-w-0 flex-1 break-words">
-          ผังของงานนี้ผูกกับผังสถานที่ <span className="font-semibold">{venueName}</span> — หน้านี้ไว้ดูรายชื่อแขกตามโต๊ะ ;
+          ผังของงานนี้ผูกกับผังสถานที่ <span className="font-semibold">{venueName}</span> — หน้านี้ไว้ดูและจัดแขกตามโต๊ะ ·{' '}
           {canManage ? <>แก้ผังได้ที่เมนู &quot;ผังสถานที่&quot; เท่านั้น (แก้แล้วงานนี้เปลี่ยนตามทันที)</> : 'ถ้าต้องแก้ผัง ให้แจ้งผู้จัดการ'}
         </p>
         {canManage && (

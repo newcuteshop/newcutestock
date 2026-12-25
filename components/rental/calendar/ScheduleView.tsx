@@ -250,7 +250,11 @@ export default function ScheduleView({
                   <button
                     key={k}
                     type="button"
-                    onClick={() => setSelected(k)}
+                    onClick={() => {
+                      setSelected(k)
+                      // รายการของวันอยู่ใต้ตาราง (จอเตี้ยมองไม่เห็น) → เลื่อนไปหา ; รอเฟรมถัดไปให้เป็นรายการของวันใหม่ก่อน ; เห็นอยู่แล้ว = ไม่เลื่อน
+                      requestAnimationFrame(() => document.getElementById('schedule-day')?.scrollIntoView({ block: 'nearest' }))
+                    }}
                     aria-pressed={isSel}
                     aria-label={`${formatThaiDayLong(k)}${isToday ? ' (วันนี้)' : ''} ${summary || 'ไม่มีงาน'}`}
                     className={clsx(
@@ -298,7 +302,7 @@ export default function ScheduleView({
           </section>
 
           {/* ===== จอกว้าง: รายการของวันที่เลือก ===== */}
-          <section className="hidden md:block card overflow-hidden" aria-live="polite" aria-labelledby="schedule-day-title">
+          <section id="schedule-day" className="hidden md:block card overflow-hidden" aria-live="polite" aria-labelledby="schedule-day-title">
             <div className="card-header">
               <h2 id="schedule-day-title" className="section-title">
                 <CalendarDays {...ICON} />

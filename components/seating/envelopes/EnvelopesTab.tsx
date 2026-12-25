@@ -94,8 +94,6 @@ export default function EnvelopesTab({ active }: { active: boolean }): JSX.Eleme
         </p>
       )}
 
-      {book.status === 'ready' && book.view === 'manager' && <ManagerCard eventId={event.id} archived={event.archived} book={book} onToast={t => setToast(t)} />}
-
       {book.status === 'ready' && (
         <>
           <div role="group" aria-label="ส่วนของแท็บจัดการซอง" className="grid grid-cols-2 gap-1 rounded-xl border border-gray-200 bg-white p-1 sm:grid-cols-4">
@@ -120,6 +118,8 @@ export default function EnvelopesTab({ active }: { active: boolean }): JSX.Eleme
           )}
         </>
       )}
+
+      {book.status === 'ready' && book.view === 'manager' && <ManagerCard eventId={event.id} archived={event.archived} book={book} onToast={t => setToast(t)} />}
 
       {printOpen && !own && <EnvPrintDialog book={book} onClose={() => setPrintOpen(false)} />}
       <PageToast toast={toast} onClose={() => setToast(null)} />

@@ -266,8 +266,8 @@ export async function saveOptions(channelId: string, options: ChannelOptionsInpu
     }
     const channel = await getChannel(id)
     const caps = PLATFORM_META[channel.platform].capabilities
-    if (clean.push_stock === true && !caps.pushStock) fail(`ยังไม่รองรับการส่งสต๊อกไป ${label(channel.platform)} ในรอบนี้ (รออนุมัติ API)`)
-    if (clean.pull_orders === true && !caps.pullOrders) fail(`ยังไม่รองรับการดึงออเดอร์จาก ${label(channel.platform)} ในรอบนี้`)
+    if (clean.push_stock === true && !caps.pushStock) fail(`ตอนนี้ยังไม่รองรับการส่งสต๊อกไป ${label(channel.platform)} (รออนุมัติ API)`)
+    if (clean.pull_orders === true && !caps.pullOrders) fail(`ตอนนี้ยังไม่รองรับการดึงออเดอร์จาก ${label(channel.platform)}`)
     const res = await sessionRpc<ChannelJson & { enqueued?: number }>('save_channel_options', {
       p_channel_id: id, p_options: clean, p_display_name: name,
     })
@@ -336,7 +336,7 @@ export async function autoMatch(channelId: string, opts?: { refetch?: boolean })
     const refetch = typeof opts?.refetch === 'boolean' ? opts.refetch : caps.catalog
     let fetched = 0
     if (refetch) {
-      if (!caps.catalog) fail(`ยังดึงรายการสินค้าจาก ${label(channel.platform)} ไม่ได้ในรอบนี้`)
+      if (!caps.catalog) fail(`ตอนนี้ยังดึงรายการสินค้าจาก ${label(channel.platform)} ไม่ได้`)
       if (channel.status !== 'connected' && channel.status !== 'error' && channel.status !== 'paused') {
         fail('กด "ทดสอบการเชื่อมต่อ" ให้ผ่านก่อน แล้วค่อยดึงรายการสินค้า')
       }

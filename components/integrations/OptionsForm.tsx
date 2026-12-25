@@ -43,7 +43,7 @@ function pushReason(c: ChannelJson): string {
   const meta = PLATFORM_META[c.platform]
   if (meta.capabilities.pushStock && c.db_capabilities.push_stock) return ''
   if (meta.phase === 'fallback') return 'ช่องทางนี้ไม่มี API ส่งสต๊อก — ใช้ "ส่งออก CSV สต๊อก" หรือลิงก์ฟีดแทน'
-  if (meta.phase === 'auth_only') return 'รออนุมัติ API — เปิดส่งสต๊อกได้ในรอบถัดไป'
+  if (meta.phase === 'auth_only') return 'ตอนนี้ยังส่งสต๊อกอัตโนมัติไม่ได้ (รออนุมัติ API) — ใช้ส่งออก CSV สต๊อกแทน'
   return 'แพลตฟอร์มนี้ส่งสต๊อกผ่าน API ไม่ได้'
 }
 function pullReason(c: ChannelJson): string {
@@ -51,7 +51,7 @@ function pullReason(c: ChannelJson): string {
   if (meta.capabilities.pullOrders && c.db_capabilities.pull_orders) return ''
   if (c.platform === 'meta') return 'Facebook/IG ในไทยไม่มีระบบออเดอร์ให้ดึง — ขายผ่านแชตให้บันทึกที่หน้าขาย'
   if (meta.phase === 'fallback') return 'ช่องทางนี้ไม่มี API ออเดอร์ — ใช้ "นำเข้า CSV ออเดอร์" แทน'
-  if (meta.phase === 'auth_only') return 'รออนุมัติ API — เปิดดึงออเดอร์ได้ในรอบถัดไป'
+  if (meta.phase === 'auth_only') return 'ตอนนี้ยังดึงออเดอร์อัตโนมัติไม่ได้ (รออนุมัติ API) — ใช้นำเข้า CSV ออเดอร์แทน'
   return 'แพลตฟอร์มนี้ดึงออเดอร์ผ่าน API ไม่ได้'
 }
 

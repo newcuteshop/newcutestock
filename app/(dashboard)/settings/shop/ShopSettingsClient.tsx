@@ -266,7 +266,7 @@ export default function ShopSettingsClient({
           )}
         </div>
         <div className="page-actions">
-          <button type="button" onClick={startTestPrint} className="btn-secondary w-full sm:w-auto">
+          <button type="button" onClick={startTestPrint} className="btn-secondary w-full sm:w-auto sm:whitespace-nowrap">
             <Printer {...ICON_SM} />
             ทดสอบพิมพ์
           </button>

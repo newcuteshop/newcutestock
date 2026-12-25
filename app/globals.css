@@ -1197,6 +1197,24 @@ html[data-nav='mini'] { --nav-w: calc(4.75rem + max(0px, env(safe-area-inset-lef
   50% { opacity: 0.55; }
 }
 
+/* ===== ตัวเลขวิ่ง + กราฟวิ่งของรายงาน (components/motion) =====
+   ค่าเริ่มต้นของทุกคลาส = เห็นตัวเลข/แถบจริงเต็มที่ ; การเคลื่อนไหวเป็นแค่ช่วงเปิดหน้า (ไม่วนซ้ำ) */
+.cu { font-variant-numeric: tabular-nums; }
+/* โหลดหน้าเต็ม: รอสคริปต์ไม่เกิน 0.7 วิ แล้วโผล่เอง (สคริปต์มาถึงก่อน = data-cu="on") */
+.cu[data-cu=''] { animation: cu-wait 0.7s step-end backwards; }
+@keyframes cu-wait { from { opacity: 0; } }
+/* แถบ: เปิดจากซ้ายไปขวา / แท่ง: เปิดจากล่างขึ้นบน — ไล่ทีละแถวด้วย --i */
+.grow-x { animation: grow-x 0.9s cubic-bezier(0.2, 0.8, 0.25, 1) calc(var(--i, 0) * 60ms + 80ms) backwards; transition: width 0.7s cubic-bezier(0.2, 0.8, 0.25, 1); }
+.grow-y { animation: grow-y 0.9s cubic-bezier(0.2, 0.8, 0.25, 1) calc(var(--i, 0) * 40ms + 80ms) backwards; transition: height 0.7s cubic-bezier(0.2, 0.8, 0.25, 1); }
+.rise-in { animation: fade-up 0.45s cubic-bezier(0.2, 0.8, 0.25, 1) calc(var(--i, 0) * 60ms) backwards; }
+@keyframes grow-x { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 0 0 0); } }
+@keyframes grow-y { from { clip-path: inset(100% 0 0 0); } to { clip-path: inset(0 0 0 0); } }
+[data-wait] .grow-x, [data-wait] .grow-y, [data-wait] .rise-in { animation-play-state: paused; }
+/* พิมพ์: ตัวเลขและแถบเต็มเสมอ */
+@media print {
+  .cu, .cu[data-cu=''], .grow-x, .grow-y, .rise-in { animation: none !important; }
+}
+
 /* เครื่องตั้งค่า "ลดการเคลื่อนไหว" — หยุดทุกอย่างและตัดทรานซิชัน (เว้นไอคอนหมุน "กำลังโหลด" ให้ยังเห็นว่ากำลังทำงาน) */
 @media (prefers-reduced-motion: reduce) {
   *:not(.animate-spin),

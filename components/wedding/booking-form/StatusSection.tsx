@@ -124,7 +124,7 @@ export default function StatusSection({
         </div>
       )}
 
-      <hr className="divider !my-0" />
+      <hr className="divider" />
 
       <div className="space-y-3">
         <p className="flex items-center gap-2 text-sm font-semibold text-gray-900">

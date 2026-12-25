@@ -6,11 +6,12 @@
 import {
   Chart as ChartJS, CategoryScale, LinearScale, BarElement, Tooltip, Legend,
 } from 'chart.js'
-import { useEffect, useLayoutEffect, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Bar } from 'react-chartjs-2'
 import { baht } from '@/lib/format'
 import { num } from '@/lib/money'
 import { cssColor } from '@/lib/shopTheme'
+import { barAnimation, barGradient, useChartReplay } from '@/components/motion/chartMotion'
 
 ChartJS.register(CategoryScale, LinearScale, BarElement, Tooltip, Legend)
 
@@ -30,6 +31,7 @@ export interface IncomeBucket {
 function chartColors() {
   return {
     bar: cssColor('--c-brand-400', '#A8D9EC'),
+    barStrong: cssColor('--c-brand-600', '#2A7B9E'),
     barHover: cssColor('--c-brand-500', '#92CFE6'),
     negative: cssColor('--c-gray-500', '#51636E'),
     grid: cssColor('--c-gray-150', '#EBF1F4'),
@@ -68,8 +70,12 @@ function useShopChartColors(): ChartColors {
 export default function IncomeChart({ buckets, ariaLabel }: { buckets: readonly IncomeBucket[]; ariaLabel: string }) {
   const font = themeFont('Prompt, sans-serif')
   const CHART = useShopChartColors()
+  const ref = useRef<ChartJS<'bar'>>(null)
+  useChartReplay(ref)
+  const animation = useMemo(() => barAnimation(buckets.length), [buckets.length])
   return (
     <Bar
+      ref={ref}
       aria-label={ariaLabel}
       role="img"
       data={{
@@ -77,7 +83,7 @@ export default function IncomeChart({ buckets, ariaLabel }: { buckets: readonly 
         datasets: [{
           label: 'รายรับสุทธิ (บาท)',
           data: buckets.map(b => b.net),
-          backgroundColor: buckets.map(b => (b.net < 0 ? CHART.negative : CHART.bar)),
+          backgroundColor: ctx => ((buckets[ctx.dataIndex]?.net ?? 0) < 0 ? CHART.negative : barGradient(ctx, CHART.bar, CHART.barStrong)),
           hoverBackgroundColor: buckets.map(b => (b.net < 0 ? CHART.negative : CHART.barHover)),
           borderRadius: 4,
           borderSkipped: 'start',
@@ -87,7 +93,7 @@ export default function IncomeChart({ buckets, ariaLabel }: { buckets: readonly 
       options={{
         responsive: true,
         maintainAspectRatio: false,
-        animation: false,
+        animation,
         plugins: {
           legend: { display: false },
           tooltip: {

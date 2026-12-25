@@ -283,7 +283,7 @@ function PhaseNote({ platform }: { platform: Platform }) {
     return (
       <p className="flex items-start gap-1.5 text-sm text-amber-800">
         <Hourglass size={16} strokeWidth={2} aria-hidden="true" className="mt-0.5 shrink-0" />
-        <span className="min-w-0">รออนุมัติ API จากแพลตฟอร์ม — รอบนี้เชื่อมร้านได้ ส่งสต๊อก/ดึงออเดอร์อัตโนมัติรอบถัดไป (ใช้ CSV ไปก่อน)</span>
+        <span className="min-w-0">ตอนนี้เชื่อมร้านได้อย่างเดียว ยังส่งสต๊อก/ดึงออเดอร์อัตโนมัติไม่ได้ (รออนุมัติ API) — ระหว่างนี้ใช้ไฟล์ CSV</span>
       </p>
     )
   }

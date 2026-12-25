@@ -3,12 +3,12 @@ export default function Loading() {
   return (
     <div className="space-y-4 sm:space-y-6" role="status" aria-busy="true">
       <span className="sr-only">กำลังโหลด...</span>
-      <div className="page-header">
-        <div className="min-w-0 space-y-2">
+      <div className="page-header sm:flex-wrap">
+        <div className="min-w-0 space-y-2 sm:flex-1 sm:basis-64">
           <div className="skeleton h-7 sm:h-8 w-32" />
           <div className="skeleton h-4 w-72 max-w-full" />
         </div>
-        <div className="flex flex-col gap-2 sm:flex-row">
+        <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
           {[0, 1, 2].map(i => <div key={i} className="skeleton h-11 w-full sm:w-48 rounded-lg" />)}
         </div>
       </div>

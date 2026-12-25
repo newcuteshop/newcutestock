@@ -116,7 +116,7 @@ export default function ShareBookingCard({
           <div className="flex items-center gap-2">
             <input
               id="rs-share-url"
-              className="input min-w-0 flex-1 font-mono text-sm"
+              className="input min-w-0 flex-1 font-mono text-base md:text-sm"
               readOnly
               value={url}
               placeholder="กำลังสร้างลิงก์..."

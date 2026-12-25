@@ -101,7 +101,7 @@ export default function VenuesClient({ venues: initial }: { venues: SeatVenue[] 
           <p className="page-subtitle">ผังต้นแบบสำหรับสร้างงาน — งานที่ผูกไว้เปลี่ยนตามเมื่อแก้ที่นี่ งานอื่นไม่กระทบ</p>
         </div>
         <div className="page-actions">
-          <button type="button" className="btn-primary" onClick={() => setCreating(true)}>
+          <button type="button" className="btn-primary whitespace-nowrap" onClick={() => setCreating(true)}>
             <Plus {...ICON_SM} />สร้างผังใหม่
           </button>
         </div>

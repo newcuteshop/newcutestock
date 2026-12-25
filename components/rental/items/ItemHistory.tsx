@@ -17,6 +17,8 @@ import {
   STATUS_CHIP, STATUS_LABELS, rentRevenueLabel, rentalDays, sizeLabel,
   type RentalBookingStatus, type RentalCondition, type RentalItemStats, type RentalLineStatus,
 } from '@/lib/rental'
+import CountUp from '@/components/motion/CountUp'
+import GrowBar from '@/components/motion/GrowBar'
 
 const PAGE = 30
 const LOAD_TIMEOUT_MS = 20000
@@ -156,23 +158,24 @@ export default function ItemHistory({
       {canManage && <><div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         <div className="panel px-3 py-2.5">
           <p className="text-xs text-gray-500">ถูกจองทั้งหมด</p>
-          <p className="money text-lg text-gray-900">{stats.bookings_total.toLocaleString('en-US')} ครั้ง</p>
+          <p className="money text-lg text-gray-900"><CountUp text={`${stats.bookings_total.toLocaleString('en-US')} ครั้ง`} /></p>
         </div>
         <div className="panel px-3 py-2.5">
           {/* 11/12/2569 (fix-24): หลังรัน fix-24 = หลังหักส่วนลดของการจอง ; ยังไม่รัน = ยอดตามราคาชุด (ป้ายบอกตามจริง) */}
           <p className="text-xs text-gray-500">{rentRevenueLabel(stats.revenue_gross !== null)}</p>
-          <p className="money text-lg text-gray-900">{baht(stats.revenue_total)}</p>
+          <p className="money text-lg text-gray-900"><CountUp text={baht(stats.revenue_total)} /></p>
           {stats.revenue_gross !== null && stats.revenue_gross - stats.revenue_total >= 0.005 && (
             <p className="text-[11px] text-gray-500">ก่อนหักส่วนลด {baht(stats.revenue_gross)}</p>
           )}
         </div>
         <div className="panel px-3 py-2.5">
           <p className="text-xs text-gray-500">วันที่ถูกเช่า (90 วัน)</p>
-          <p className="money text-lg text-gray-900">{stats.days_rented_90d.toLocaleString('en-US')} วัน</p>
+          <p className="money text-lg text-gray-900"><CountUp text={`${stats.days_rented_90d.toLocaleString('en-US')} วัน`} /></p>
         </div>
         <div className="panel px-3 py-2.5">
           <p className="text-xs text-gray-500">อัตราการถูกเช่า (90 วัน)</p>
-          <p className="money text-lg text-gray-900">{utilization}%</p>
+          <p className="money text-lg text-gray-900"><CountUp text={`${utilization}%`} /></p>
+          <div className="mt-1.5"><GrowBar pct={Number(utilization)} trackClass="h-1.5 bg-gray-150" /></div>
         </div>
       </div>
       <p className="text-xs text-gray-500">รายได้นับเฉพาะการจองที่ลูกค้ารับชุดไปแล้ว · อัตราการถูกเช่า = วันที่ถูกเช่า ÷ (90 วัน × ชิ้นที่ใช้งาน {activeUnits} ชิ้น)</p></>}

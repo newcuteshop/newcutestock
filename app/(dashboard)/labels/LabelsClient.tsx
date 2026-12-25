@@ -623,7 +623,7 @@ export default function LabelsClient({ products }: { products: LabelProduct[] })
                 <button key={p.id} type="button" onClick={() => addRow(p)}
                   className="w-full text-left px-4 sm:px-5 py-3 min-h-[60px] [@media(hover:hover)]:hover:bg-gray-50 active:bg-gray-100 focus-visible:outline-offset-[-3px] transition-colors flex items-center gap-3 2xl:!border-b 2xl:border-gray-150 2xl:odd:border-r">
                   <div className="flex-1 min-w-0">
-                    <p className="font-semibold text-gray-900 text-sm truncate">{productLabel(p)}</p>
+                    <p className="font-semibold text-gray-900 text-sm break-words">{productLabel(p)}</p>
                     <p className="text-xs text-gray-500 truncate mt-0.5">
                       {codeOf(p) || 'ไม่มีรหัส'} · {baht(Number(p.sell_price))}
                     </p>
@@ -709,7 +709,7 @@ export default function LabelsClient({ products }: { products: LabelProduct[] })
               <div key={p.id} className="panel p-3">
                 <div className="flex items-start gap-2">
                   <div className="flex-1 min-w-0 pt-1 pl-1">
-                    <p className="text-sm font-semibold text-gray-900 truncate">{label}</p>
+                    <p className="text-sm font-semibold text-gray-900 break-words">{label}</p>
                     <p className="text-xs text-gray-500 truncate">{codeOf(p) || 'ไม่มีรหัส'} · {baht(Number(p.sell_price))}</p>
                   </div>
                   <button type="button" onClick={() => removeRow(p.id)} disabled={generating}

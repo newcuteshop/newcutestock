@@ -199,7 +199,7 @@ export default function ChargeDialog({
           onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); void submit() } }}
         />
         <p className={clsx('field-hint', amount.trim() !== '' && !amountOk && 'text-red-700 font-medium')}>
-          {amount.trim() !== '' && !amountOk ? 'กรอกจำนวนเงินมากกว่า 0' : 'ยอดนี้บวกเข้ายอดรวมของการจอง — หักจากเงินประกันได้ที่ปุ่ม "รายการเงิน"'}
+          {amount.trim() !== '' && !amountOk ? 'กรอกจำนวนเงินมากกว่า 0' : 'ยอดนี้บวกเข้ายอดรวมของการจอง — หักจากเงินประกันได้ที่ปุ่ม "รับ / คืนเงิน"'}
         </p>
       </div>
     </DialogShell>

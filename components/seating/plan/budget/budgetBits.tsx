@@ -132,7 +132,7 @@ export function Bar({ pct, tone = 'brand', label }: { pct: number; tone?: 'brand
       aria-hidden={label ? undefined : true}
     >
       <div
-        className={clsx('h-2 rounded-full', tone === 'red' ? 'bg-red-500' : tone === 'green' ? 'bg-green-500' : 'bg-brand-500')}
+        className={clsx('grow-x h-2 rounded-full', tone === 'red' ? 'bg-red-500' : tone === 'green' ? 'bg-green-500' : 'bg-brand-500')}
         style={{ width: `${w}%` }}
       />
     </div>

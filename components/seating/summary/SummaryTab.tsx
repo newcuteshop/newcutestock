@@ -18,6 +18,8 @@ import StatusControl from './StatusControl'
 import DangerZone from './DangerZone'
 import PostEvent from './PostEvent'
 import { eventStats } from './stats'
+import CountUp from '@/components/motion/CountUp'
+import GrowBar from '@/components/motion/GrowBar'
 
 const RSVP_ORDER: SeatRsvp[] = ['yes', 'pending', 'maybe', 'no']
 
@@ -41,7 +43,8 @@ export default function SummaryTab({ active }: { active: boolean }): JSX.Element
   const rsvpUrl = event.slug && event.rsvp_open_enabled ? seatAbsUrl(base, seatRsvpPath(event.slug)) : ''
   const after = event.event_date <= bangkokTodayKey()
   const seatable = stats.assignedPeople + stats.unassignedPeople
-  const pct = seatable > 0 ? Math.round((stats.assignedPeople / seatable) * 100) : 0
+  // ยังเหลือคนไม่มีโต๊ะ = ไม่ขึ้น 100% (กติกาเดียวกับการ์ดงาน — assignedPct)
+  const pct = seatable <= 0 ? 0 : stats.unassignedPeople > 0 ? Math.min(99, Math.round((stats.assignedPeople / seatable) * 100)) : 100
 
   async function copy(url: string, what: string) {
     const ok = await copyText(url)
@@ -156,7 +159,7 @@ export default function SummaryTab({ active }: { active: boolean }): JSX.Element
         </h2>
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
           <Stat label="แขก (ไม่นับที่ตอบไม่มา)" value={`${stats.people} คน`} sub={`ผู้ใหญ่ ${stats.adults} · เด็ก ${stats.kids}`} />
-          <Stat label="จัดโต๊ะแล้ว" value={`${pct}%`} sub={`${stats.assignedPeople} คน · ยังไม่มีโต๊ะ ${stats.unassignedPeople} คน`} />
+          <Stat label="จัดโต๊ะแล้ว" value={`${pct}%`} sub={`${stats.assignedPeople} จาก ${seatable} คน · ยังไม่มีโต๊ะ ${stats.unassignedPeople} คน`} pct={pct} />
           <Stat label="โต๊ะ" value={`${stats.tables} โต๊ะ`} sub={`${stats.seats} ที่ · ใช้ ${stats.seated} · ว่าง ${stats.free}`} />
           <Stat label="เช็คอินแล้ว" value={`${stats.checkedPeople} คน`} sub={`${stats.checkedParties} รายชื่อ · walk-in ${stats.walkins} รายชื่อ`} />
         </div>
@@ -213,11 +216,12 @@ export default function SummaryTab({ active }: { active: boolean }): JSX.Element
   )
 }
 
-function Stat({ label, value, sub }: { label: string; value: string; sub: string }) {
+function Stat({ label, value, sub, pct }: { label: string; value: string; sub: string; pct?: number }) {
   return (
     <div className="stat-card p-3">
       <p className="text-sm text-gray-600">{label}</p>
-      <p className="text-xl font-bold text-gray-900">{value}</p>
+      <p className="text-xl font-bold text-gray-900"><CountUp text={value} /></p>
+      {pct !== undefined && <GrowBar pct={pct} trackClass="h-1.5 bg-gray-150" barClass={pct >= 100 ? 'bg-green-500' : 'bg-brand-500'} />}
       <p className="text-xs text-gray-600 break-words">{sub}</p>
     </div>
   )

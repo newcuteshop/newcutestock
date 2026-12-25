@@ -348,7 +348,7 @@ export default function SettleDialog({
       )}
       <p className="flex items-start gap-1.5 text-xs text-gray-500">
         <Info {...ICON_XS} className="mt-0.5 shrink-0" />
-        แต่ละขั้นออกใบเสร็จแยก (พิมพ์ได้จากรายการเงินของการจอง) · ต้องการยอดอื่นให้ใช้ปุ่ม "รายการเงิน"
+        แต่ละขั้นออกใบเสร็จแยก (พิมพ์ได้จากรายการเงินของการจอง) · ต้องการยอดอื่นให้ใช้ปุ่ม "รับ / คืนเงิน"
       </p>
     </DialogShell>
   )

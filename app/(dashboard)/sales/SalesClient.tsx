@@ -1336,13 +1336,14 @@ export default function SalesClient({
           </Link>
         </div>
         <div className="table-wrap">
-          <table className="table-soft min-w-[480px]">
+          <table className="table-soft sm:min-w-[480px]">
             <thead>
               <tr>
                 <th>เลขที่</th>
-                <th>ช่องทาง</th>
+                <th className="px-2 sm:px-4">ชำระ / ช่องทาง</th>
                 <th className="text-right">ยอดสุทธิ</th>
-                <th className="text-right">เวลา</th>
+                {/* มือถือ: เวลาอยู่ใต้เลขที่บิลแทน (คอลัมน์นี้เคยหลุดขอบจอ) */}
+                <th className="hidden text-right sm:table-cell">เวลา</th>
               </tr>
             </thead>
             <tbody>
@@ -1365,16 +1366,17 @@ export default function SalesClient({
                       >
                         {s.sale_no}
                       </button>
+                      <span className="block font-sans text-gray-500 tabular-nums sm:hidden">{formatThaiDateTime(s.created_at)}</span>
                       {status.key !== 'normal' && (
                         <span className={`${status.chipClass} mt-1 flex w-fit font-sans`} title={voided ? 'คืนสต๊อกแล้ว ไม่นับในยอดขาย' : undefined}>
                           {status.label}
                         </span>
                       )}
                     </td>
-                    <td className="text-gray-600 whitespace-nowrap">
+                    <td className="px-2 text-gray-600 whitespace-nowrap sm:px-4">
                       {s.payment_method === 'marketplace' ? (
                         // บิลจากออเดอร์แพลตฟอร์ม: ลูกค้าจ่ายผ่านแพลตฟอร์ม — แสดงชื่อแพลตฟอร์มแทน (คอลัมน์ไม่กว้างเกินจอมือถือ)
-                        <span className="inline-flex items-center gap-1.5 whitespace-nowrap" title={PAYMENT_LABELS.marketplace}>
+                        <span className="inline-flex items-center gap-1.5 whitespace-normal sm:whitespace-nowrap" title={PAYMENT_LABELS.marketplace}>
                           <ShoppingBag {...ICON_SM} className="text-brand-600" />
                           {channel || PAYMENT_LABELS.marketplace}
                         </span>
@@ -1390,7 +1392,7 @@ export default function SalesClient({
                         {baht(toNum(s.net_amount))}
                       </span>
                     </td>
-                    <td className="text-right text-gray-500 text-xs whitespace-nowrap tabular-nums">
+                    <td className="hidden text-right text-gray-500 text-xs whitespace-nowrap tabular-nums sm:table-cell">
                       {formatThaiDateTime(s.created_at)}
                     </td>
                   </tr>

@@ -4,6 +4,7 @@
 // เลขบัตรในรายการแสดงแบบปิดเหลือ 4 ตัวท้ายเสมอ (เลขเต็มดูได้เฉพาะหน้ารายละเอียดลูกค้า)
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
+import { useRouter } from 'next/navigation'
 import clsx from 'clsx'
 import { Ban, ChevronRight, Contact, Loader2, RefreshCw, Search, SearchX, UserPlus, X, XCircle } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
@@ -39,6 +40,7 @@ function toStatus(v: unknown): RentalBookingStatus {
 }
 
 export default function CustomersClient() {
+  const router = useRouter()
   const supabase = useMemo(() => createClient(), [])
   const [input, setInput] = useState('')
   const [search, setSearch] = useState('')
@@ -275,8 +277,8 @@ export default function CustomersClient() {
           </div>
         ) : (
           <>
-            {/* มือถือ: แถวเรียงลงมา */}
-            <ul className="md:hidden divide-y divide-gray-150">
+            {/* มือถือ/แท็บเล็ต: แถวเรียงลงมา */}
+            <ul className="w1150:hidden divide-y divide-gray-150">
               {rows.map(c => {
                 const s = summaries.get(c.id)
                 return (
@@ -303,6 +305,18 @@ export default function CustomersClient() {
                             {s.due > 0.005 && <span className="font-medium text-amber-800"> · ค้างชำระ {baht(s.due)}</span>}
                           </p>
                         )}
+                        {/* แท็บเล็ต: ข้อมูลที่เหลือของตาราง (มือถือเปิดดูในหน้าลูกค้า) */}
+                        <p className="hidden md:flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-gray-500">
+                          <span className="chip">{SOURCE_LABELS[c.source]}</span>
+                          {maskIdCard(c.id_card_no) && <span>เลขบัตร <span className="font-mono">{maskIdCard(c.id_card_no)}</span></span>}
+                          {s?.last && (
+                            <span className="inline-flex items-center gap-1.5">
+                              จองล่าสุด <span className="font-mono">{s.last.booking_no}</span>
+                              <span className={STATUS_CHIP[s.last.status]}>{statusLabel(s.last.status)}</span>
+                            </span>
+                          )}
+                          {s && s.open > 0 && <span className="tabular-nums">กำลังดำเนินการ {s.open}</span>}
+                        </p>
                       </div>
                       <ChevronRight {...ICON_SM} className="mt-1 shrink-0 text-gray-400" />
                     </Link>
@@ -312,7 +326,7 @@ export default function CustomersClient() {
             </ul>
 
             {/* จอกว้าง: ตาราง */}
-            <div className="hidden md:block table-wrap">
+            <div className="hidden w1150:block table-wrap">
               <table className="table-soft min-w-[760px]">
                 <thead>
                   <tr>
@@ -328,9 +342,10 @@ export default function CustomersClient() {
                   {rows.map(c => {
                     const s = summaries.get(c.id)
                     return (
-                      <tr key={c.id}>
+                      // คลิกตรงไหนของแถวก็เปิดลูกค้า (กำลังลากเลือกข้อความ เช่น เบอร์โทร = ไม่เปิด) — ลิงก์ที่ชื่อไว้ให้คีย์บอร์ด/เปิดแท็บใหม่
+                      <tr key={c.id} className="cursor-pointer" onClick={() => { if (window.getSelection()?.toString()) return; router.push(customerHref(c.id)) }}>
                         <td className="min-w-[180px]">
-                          <Link href={customerHref(c.id)} prefetch={false} className="font-medium text-gray-900 underline-offset-4 [@media(hover:hover)]:hover:underline break-words">
+                          <Link href={customerHref(c.id)} prefetch={false} onClick={e => e.stopPropagation()} className="font-medium text-gray-900 underline-offset-4 [@media(hover:hover)]:hover:underline break-words">
                             {c.name}
                           </Link>
                           <div className="mt-1 flex flex-wrap gap-1">

@@ -76,7 +76,7 @@ export default async function (t) {
     const html = await render(h(RsvpSummary, { parties, totals, facets: { ...ux.WORK_FACETS }, onPick() {} }))
     const v = text(html)
     t.ok(/แขกทั้งหมด 9 คน/.test(v), `แขกทั้งหมด 9 คน (ไม่นับรอตรวจ) — ${v.slice(0, 200)}`)
-    t.ok(/ไม่นับไม่มา 8 คน/.test(v), 'ไม่นับไม่มา 8 คน')
+    t.ok(/ตัดคนไม่มาแล้ว เหลือ 8 คน/.test(v), 'ตัดคนไม่มาแล้ว เหลือ 8 คน')
     t.ok(/มา 5\b/.test(v), 'มา 5 คน')
     t.ok(/ไม่มา 1\b/.test(v), 'ไม่มา 1 คน')
     t.ok(/ยังไม่ตอบ 3\b/.test(v), 'ยังไม่ตอบ 3 คน (สมปอง 1 + ชูใจ 2)')

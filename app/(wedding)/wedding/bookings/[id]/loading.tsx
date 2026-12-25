@@ -5,8 +5,8 @@ export default function Loading() {
       <span className="sr-only">กำลังโหลดงาน...</span>
       <div className="space-y-2">
         <div className="skeleton h-5 w-28" />
-        <div className="page-header">
-          <div className="min-w-0 space-y-2">
+        <div className="page-header sm:flex-wrap">
+          <div className="min-w-0 space-y-2 sm:flex-1 sm:basis-64">
             <div className="flex flex-wrap gap-2">
               <div className="skeleton h-5 w-40 max-w-full" />
               <div className="skeleton h-6 w-24 rounded-full" />
@@ -17,6 +17,7 @@ export default function Loading() {
           <div className="flex gap-2">
             <div className="skeleton h-11 w-28 rounded-lg" />
             <div className="skeleton h-11 w-32 rounded-lg" />
+            <div className="skeleton h-11 w-11 rounded-lg" />
           </div>
         </div>
       </div>

@@ -1220,7 +1220,7 @@ export default function BookingForm({
                 ))}
               </ul>
             )}
-            <hr className="divider !my-0" />
+            <hr className="divider" />
             {quoteErrorBox}
             {summaryNode}
           </div>

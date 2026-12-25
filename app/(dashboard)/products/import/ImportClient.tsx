@@ -532,24 +532,30 @@ export default function ImportClient({ canStock }: { canStock: boolean }) {
             </button>
 
             <div className="space-y-2">
-              <p className="text-sm font-semibold text-gray-900">ชื่อคอลัมน์ที่ใช้ได้</p>
-              <ul className="rounded-lg border border-gray-200 divide-y divide-gray-150 text-sm">
-                {COLUMN_HELP.map(c => (
-                  <li key={c.field} className="px-3.5 py-2.5">
-                    <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                      <span className="font-semibold text-gray-900">{FIELD_LABEL[c.field]}</span>
-                      {c.required && <span className="chip-outline">จำเป็น</span>}
-                      <span className="text-xs text-gray-500 break-words">
-                        หรือ {FIELD_ALIASES[c.field].filter(a => normHeader(a) !== normHeader(FIELD_LABEL[c.field])).join(', ')}
-                      </span>
-                    </p>
-                    {c.note && <p className="text-xs text-gray-600 mt-0.5 break-words">{c.note}</p>}
+              {/* พับไว้ก่อน — รายการยาว บนมือถือ/iPad เคยดันช่องเลือกไฟล์ลงไปไกลเกือบ 2 หน้าจอ */}
+              <details className="group panel px-3">
+                <summary className="flex min-h-[44px] cursor-pointer select-none items-center justify-between gap-2 text-sm font-semibold text-brand-700 [&::-webkit-details-marker]:hidden">
+                  {`ชื่อคอลัมน์ที่ใช้ได้ (${COLUMN_HELP.length} คอลัมน์)`}
+                  <ChevronDown size={18} strokeWidth={1.9} aria-hidden="true" className="shrink-0 transition-transform group-open:rotate-180" />
+                </summary>
+                <ul className="border-t border-gray-200 divide-y divide-gray-200 text-sm">
+                  {COLUMN_HELP.map(c => (
+                    <li key={c.field} className="py-2.5">
+                      <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                        <span className="font-semibold text-gray-900">{FIELD_LABEL[c.field]}</span>
+                        {c.required && <span className="chip-outline">จำเป็น</span>}
+                        <span className="text-xs text-gray-500 break-words">
+                          หรือ {FIELD_ALIASES[c.field].filter(a => normHeader(a) !== normHeader(FIELD_LABEL[c.field])).join(', ')}
+                        </span>
+                      </p>
+                      {c.note && <p className="text-xs text-gray-600 mt-0.5 break-words">{c.note}</p>}
+                    </li>
+                  ))}
+                  <li className="py-2.5 text-xs text-gray-500">
+                    คอลัมน์ <span className="font-medium text-gray-700">สถานะ</span> และคอลัมน์อื่นที่ไม่รู้จัก ระบบข้ามให้ · ตัวพิมพ์เล็ก/ใหญ่และช่องว่างในหัวตารางไม่มีผล
                   </li>
-                ))}
-                <li className="px-3.5 py-2.5 text-xs text-gray-500">
-                  คอลัมน์ <span className="font-medium text-gray-700">สถานะ</span> และคอลัมน์อื่นที่ไม่รู้จัก ระบบข้ามให้ · ตัวพิมพ์เล็ก/ใหญ่และช่องว่างในหัวตารางไม่มีผล
-                </li>
-              </ul>
+                </ul>
+              </details>
               {!canStock && (
                 <p className="flex items-start gap-1.5 text-xs text-amber-800">
                   <AlertTriangle {...ICON_XS} className="mt-px shrink-0" />
@@ -758,8 +764,8 @@ export default function ImportClient({ canStock }: { canStock: boolean }) {
             </div>
           ) : (
             <>
-              {/* มือถือ: รายการเรียงลงมา */}
-              <ul className="md:hidden divide-y divide-gray-150 border-t border-gray-200">
+              {/* มือถือ / iPad แนวตั้ง: รายการเรียงลงมา */}
+              <ul className="lg:hidden divide-y divide-gray-150 border-t border-gray-200">
                 {visible.map(r => (
                   <li key={`${r.row}-${r.sku ?? ''}`} className={`px-4 py-3 space-y-1.5 ${r.action === 'error' ? 'bg-red-50/40' : ''}`}>
                     <div className="flex items-center gap-2 flex-wrap">
@@ -773,8 +779,8 @@ export default function ImportClient({ canStock }: { canStock: boolean }) {
                 ))}
               </ul>
 
-              {/* แท็บเล็ต/คอม: ตาราง */}
-              <div className="hidden md:block table-wrap border-t border-gray-200">
+              {/* คอม / iPad แนวนอน (lg+): ตาราง */}
+              <div className="hidden lg:block table-wrap border-t border-gray-200">
                 <table className="table-soft min-w-[720px]">
                   <thead>
                     <tr>

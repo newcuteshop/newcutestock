@@ -17,6 +17,7 @@ import {
 import { fmtCount, telHref, wedBookingHref, wedNewBookingHref } from '@/components/wedding/money/wedRpc'
 import CustomerForm from './CustomerForm'
 import { customerTitle, facebookHref, instagramHref, lineHref } from './customerModel'
+import CountUp from '@/components/motion/CountUp'
 
 function Row({ label, children }: { label: string; children: React.ReactNode }) {
   return (
@@ -100,8 +101,8 @@ export default function CustomerDetailClient({
 
   return (
     <div className="space-y-4 sm:space-y-6">
-      <div className="page-header">
-        <div className="min-w-0">
+      <div className="page-header sm:flex-wrap">
+        <div className="min-w-0 sm:flex-1 sm:basis-64">
           <Link href="/wedding/customers" className="link -mt-2 text-sm">
             <ArrowLeft {...ICON_SM} />
             กลับไปรายชื่อลูกค้า
@@ -164,7 +165,7 @@ export default function CustomerDetailClient({
             <div className="stat-card">
               <p className="stat-label">งานทั้งหมด</p>
               <p className="stat-value">
-                <span className="whitespace-nowrap">{fmtCount(c.totals.bookings)}</span> <span className="stat-sub">งาน</span>
+                <CountUp className="whitespace-nowrap" text={fmtCount(c.totals.bookings)} /> <span className="stat-sub">งาน</span>
               </p>
               {activeCount > 0 && <p className="stat-sub">กำลังดำเนินการ {fmtCount(activeCount)}</p>}
             </div>
@@ -174,12 +175,12 @@ export default function CustomerDetailClient({
             </div>
             <div className="stat-card">
               <p className="stat-label">มูลค่างานรวม</p>
-              <p className="stat-value"><span className="whitespace-nowrap">{baht(c.totals.grand_total)}</span></p>
+              <p className="stat-value"><CountUp className="whitespace-nowrap" text={baht(c.totals.grand_total)} /></p>
               <p className="stat-sub">ไม่นับงานที่ยกเลิก</p>
             </div>
             <div className={clsx('stat-card', c.totals.due > 0.005 && 'border-amber-200')}>
               <p className="stat-label">ชำระแล้ว</p>
-              <p className="stat-value"><span className="whitespace-nowrap">{baht(c.totals.paid)}</span></p>
+              <p className="stat-value"><CountUp className="whitespace-nowrap" text={baht(c.totals.paid)} /></p>
               {c.totals.due > 0.005 && <p className="stat-sub font-medium text-amber-800">ค้างชำระ {baht(c.totals.due)}</p>}
             </div>
           </div>
@@ -296,13 +297,14 @@ export default function CustomerDetailClient({
                 </div>
               ) : (
                 <>
-                  <ul className="md:hidden divide-y divide-gray-150">
+                  {/* แถวเรียงลงมาจนถึงจอ 1799: ตั้งแต่ 1280 การ์ดนี้กว้างแค่ 3 ใน 5 ของหน้า ตาราง (720-870px) ถูกตัดช่องค้างชำระ */}
+                  <ul className="w1800:hidden divide-y divide-gray-150">
                     {c.bookings.map(b => (
                       <li key={b.id}>
                         <Link
                           href={wedBookingHref(b.id)}
                           prefetch={false}
-                          className="flex min-h-[56px] items-center gap-3 px-4 py-3 transition-colors active:bg-gray-100"
+                          className="flex min-h-[56px] items-center gap-3 px-4 py-3 transition-colors active:bg-gray-100 sm:px-5 [@media(hover:hover)]:hover:bg-gray-50"
                         >
                           <div className="min-w-0 flex-1 space-y-1">
                             <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
@@ -323,7 +325,7 @@ export default function CustomerDetailClient({
                       </li>
                     ))}
                   </ul>
-                  <div className="hidden md:block table-wrap">
+                  <div className="hidden w1800:block table-wrap">
                     <table className="table-soft min-w-[640px]">
                       <thead>
                         <tr>

@@ -20,6 +20,7 @@ import {
 import { Bar, DialogError, dialogErr, type DialogErr } from '../budget/budgetBits'
 import { readCount } from '../budget/budgetUi'
 import { PLAN_GUEST_SIDES, planGuestSummary } from './guestSummary'
+import CountUp from '@/components/motion/CountUp'
 
 /** งานที่ยังไม่เสร็จ (todo/doing) เรียงตามวันครบกำหนด → ลำดับ — ไม่เกิน n รายการ */
 export function nextTasks(tasks: readonly PlanTask[], n = 5): PlanTask[] {
@@ -85,7 +86,7 @@ export default function OverviewPanel({ event, data, locked, run, notify, partie
               <div className="space-y-1">
                 <div className="flex items-baseline justify-between gap-2">
                   <p className="text-sm text-gray-700">เสร็จ {COUNT_FMT(tasks.done)} จาก {COUNT_FMT(tasks.countable)} งาน</p>
-                  <p className="text-lg font-semibold tabular-nums text-gray-900">{tasks.percent === null ? '—' : `${tasks.percent}%`}</p>
+                  <p className="text-lg font-semibold tabular-nums text-gray-900"><CountUp text={tasks.percent === null ? '—' : `${tasks.percent}%`} /></p>
                 </div>
                 <Bar pct={tasks.percent ?? 0} tone={tasks.percent === 100 ? 'green' : 'brand'} label={`เช็คลิสต์เสร็จ ${tasks.percent ?? 0}%`} />
               </div>
@@ -95,7 +96,7 @@ export default function OverviewPanel({ event, data, locked, run, notify, partie
                   return (
                     <li key={p.period} className="rounded-lg border border-gray-200 px-3 py-2 space-y-1">
                       <div className="flex items-center justify-between gap-2 text-sm">
-                        <span className="min-w-0 truncate text-gray-800">{def?.label ?? p.period}</span>
+                        <span className="min-w-0 break-words text-gray-800">{def?.label ?? p.period}</span>
                         <span className="tabular-nums text-gray-700">{COUNT_FMT(p.done)}/{COUNT_FMT(p.countable)}</span>
                       </div>
                       <Bar pct={p.percent ?? 0} tone={p.overdue > 0 ? 'red' : p.percent === 100 ? 'green' : 'brand'} label={`${def?.label ?? p.period} ${p.percent ?? 0}%`} />
@@ -236,9 +237,9 @@ export default function OverviewPanel({ event, data, locked, run, notify, partie
 
 function Stat({ label, value, sub, red }: { label: string; value: string; sub?: string; red?: boolean }) {
   return (
-    <div className="stat-card">
+    <div className="stat-card justify-start">
       <p className="stat-label">{label}</p>
-      <p className={clsx('stat-value tabular-nums break-words', red && 'text-red-700')}>{value}</p>
+      <p className={clsx('stat-value tabular-nums break-words', red && 'text-red-700')}><CountUp text={value} /></p>
       {sub && <p className={clsx('stat-sub', red && 'text-red-700')}>{sub}</p>}
     </div>
   )
@@ -248,8 +249,23 @@ function Mini({ label, value, sub, tone }: { label: string; value: string; sub?:
   return (
     <div className="rounded-lg border border-gray-200 px-3 py-2">
       <p className="text-xs text-gray-600">{label}</p>
-      <p className={clsx('font-semibold tabular-nums', tone === 'green' ? 'text-green-800' : tone === 'red' ? 'text-red-700' : 'text-gray-900')}>{value}</p>
+      <p className={clsx('font-semibold tabular-nums', tone === 'green' ? 'text-green-800' : tone === 'red' ? 'text-red-700' : 'text-gray-900')}><CountUp text={value} /></p>
       {sub && <p className="text-xs text-gray-600">{sub}</p>}
+    </div>
+  )
+}
+
+function AnswerBar({ yes, no, wait }: { yes: number; no: number; wait: number }) {
+  const all = yes + no + wait
+  if (all <= 0) return null
+  const part = (n: number) => ({ width: `${(n / all) * 100}%` })
+  return (
+    <div className="h-2 w-full overflow-hidden rounded-full bg-gray-100" aria-hidden="true">
+      <div className="grow-x flex h-full gap-0.5">
+        {yes > 0 && <span className="h-full rounded-full bg-green-500" style={part(yes)} />}
+        {no > 0 && <span className="h-full rounded-full bg-red-500" style={part(no)} />}
+        {wait > 0 && <span className="h-full rounded-full bg-gray-300" style={part(wait)} />}
+      </div>
     </div>
   )
 }
@@ -270,6 +286,8 @@ function GuestCard({ guests, locked, onQuota }: { guests: PlanGuestSummary; lock
               เชิญ {COUNT_FMT(s.people)} คน{s.quota !== null ? ` / โควตา ${COUNT_FMT(s.quota)}` : ''}
               {s.over !== null && s.over > 0 && <span className="ml-1 font-semibold text-red-700">เกิน {COUNT_FMT(s.over)}</span>}
             </p>
+            {/* สัดส่วนคำตอบ: เขียว = มา · แดง = ไม่มา · เทา = ยังไม่ตอบ (ตัวเลขอยู่บรรทัดล่าง) */}
+            <AnswerBar yes={s.yes} no={s.no} wait={s.pending + s.maybe} />
             <p className="text-xs tabular-nums text-gray-600">
               มา {COUNT_FMT(s.yes)} · ไม่มา {COUNT_FMT(s.no)} · ยังไม่ตอบ {COUNT_FMT(s.pending + s.maybe)} · {COUNT_FMT(s.parties)} รายชื่อ
             </p>

@@ -1,7 +1,7 @@
 // ===== ชนิดเอกสารของร้าน b.oncloud ที่ส่งเป็นรูปให้ลูกค้า/ทีมงาน (DocumentCenter) =====
 // ไฟล์นี้ไม่มี JSX/hook — ใช้ได้ทั้ง server และ client
 import { bangkokTodayKey, formatThaiDate } from '@/lib/format'
-import { sessionsByDate, type WedBooking, type WedPayment, type WedSession } from '@/lib/wedding'
+import { sessionsByDate, type WedBooking, type WedDeliverableStatus, type WedPayment, type WedSession } from '@/lib/wedding'
 
 /**
  * confirmation    = ใบยืนยันการจอง (แบบฟอร์มของร้าน: ลูกค้า วันงาน รายการบริการ เงื่อนไข สรุปยอด ช่องลงชื่อ)
@@ -32,6 +32,14 @@ export const DOC_KIND_HINTS: Readonly<Record<DocKind, string>> = {
   receipt: 'รายการรับเงิน/คืนเงิน 1 รายการ',
   schedule: 'เวลา สถานที่ กำหนดการวันงาน',
   delivery: 'ชิ้นงานและลิงก์ส่งงาน',
+}
+
+/** สถานะผลงานที่คู่บ่าวสาวเห็น (หน้าติดตามงาน + เอกสารสรุปการส่งงาน) — หลังร้านใช้ DELIVERABLE_STATUS_LABELS ตามเดิม */
+export const PUBLIC_DELIVERABLE_LABEL: Readonly<Record<WedDeliverableStatus, string>> = {
+  pending: 'รอเริ่มตัดต่อ',
+  editing: 'กำลังตัดต่อ',
+  review: 'ร้านกำลังตรวจงาน',
+  delivered: 'ส่งแล้ว',
 }
 
 /** คำในชื่อไฟล์รูป (ละตินล้วน — ชื่อไฟล์ภาษาไทยบันทึก/แชร์ไม่ได้ในบางเครื่อง) */

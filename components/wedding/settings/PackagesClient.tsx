@@ -22,8 +22,8 @@ export default function PackagesClient({
 
   return (
     <div className="space-y-4 sm:space-y-6">
-      <div className="page-header">
-        <div className="min-w-0">
+      <div className="page-header sm:flex-wrap">
+        <div className="min-w-0 sm:flex-1 sm:basis-64">
           <h1 className="page-title">แพ็กเกจ &amp; บริการเสริม</h1>
           <p className="page-subtitle">ราคา ชั่วโมงทำงาน ทีมงาน และงานที่ลูกค้าจะได้รับ — ใช้เป็นค่าตั้งต้นตอนสร้างงาน</p>
         </div>

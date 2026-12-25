@@ -34,7 +34,7 @@ export default async function RentalCalendarPage({
         <div className="page-actions">
           <Link href="/rental/bookings/new" className="btn-primary">
             <Plus {...ICON_SM} />
-            จองชุดใหม่
+            สร้างการจอง
           </Link>
         </div>
       </div>

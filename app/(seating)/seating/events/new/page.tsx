@@ -15,7 +15,7 @@ import NewEventForm from '@/components/seating/events/NewEventForm'
 export const dynamic = 'force-dynamic'
 
 const TITLE = 'สร้างงานใหม่'
-const SUBTITLE = 'ชื่อบ่าวสาว → วันเวลา → เริ่มจากผังร้าน / ห้องเปล่า / คัดลอกงานเดิม'
+const SUBTITLE = 'ชื่อบ่าวสาว → วันเวลา → เริ่มจากผังสถานที่ / ห้องเปล่า / คัดลอกงานเดิม'
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 export async function generateMetadata(): Promise<Metadata> {

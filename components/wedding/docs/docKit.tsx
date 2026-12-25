@@ -16,11 +16,11 @@ import { formatThaiDate, formatThaiDateTime } from '@/lib/format'
 import { formatPromptPayId, isValidPromptPayId } from '@/lib/promptpay'
 import {
   INSTALLMENT_STATUS_LABELS, amountDueNow, crewDisplayName, crewRoleLabel, formatPhone, sessionTimeText, callTimeText,
-  deliverableStatusLabel, termsLines, wedDepositPercentOfAmount,
+  termsLines, wedDepositPercentOfAmount,
   type WedBankAccount, type WedBooking, type WedDeliverableStatus, type WedInstallmentStatus, type WedSession,
   type WedSettings,
 } from '@/lib/wedding'
-import { balanceDueDeferred, deferredDueText, installmentDeferred } from './docKinds'
+import { PUBLIC_DELIVERABLE_LABEL, balanceDueDeferred, deferredDueText, installmentDeferred } from './docKinds'
 
 export type DocMode = 'image' | 'print'
 
@@ -851,5 +851,5 @@ export function deliverableTone(s: WedDeliverableStatus, overdue: boolean): stri
 }
 
 export function deliverableStatusText(s: WedDeliverableStatus, overdue: boolean): string {
-  return s !== 'delivered' && overdue ? `${deliverableStatusLabel(s)} (เลยกำหนด)` : deliverableStatusLabel(s)
+  return s !== 'delivered' && overdue ? `${PUBLIC_DELIVERABLE_LABEL[s]} (เลยกำหนด)` : PUBLIC_DELIVERABLE_LABEL[s]
 }

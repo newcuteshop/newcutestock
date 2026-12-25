@@ -26,6 +26,7 @@ import { rpcWithTimeout, wedCalendarHref, wedErrorText, wedNewBookingHref } from
 import {
   BookingMiniRows, ConflictRows, DeliverableDueRows, InstallmentDueRows, NextSessionsList,
 } from './DashboardLists'
+import CountUp from '@/components/motion/CountUp'
 
 // กลับมาที่แท็บนานกว่านี้ → โหลดข้อมูลใหม่เงียบๆ
 const STALE_MS = 60000
@@ -78,7 +79,7 @@ function StatLink({
       </div>
       <div className="min-w-0">
         <p className={clsx('stat-value', danger && 'text-red-700')}>
-          <span className="whitespace-nowrap">{value}</span>
+          <CountUp className="whitespace-nowrap" text={value} />
           {unit && <span className="stat-sub"> {unit}</span>}
         </p>
         {note && <p className="stat-sub mt-1">{note}</p>}
@@ -91,7 +92,7 @@ function MonthNumber({ label, value, note }: { label: string; value: string; not
   return (
     <div className="panel px-3 py-2.5">
       <p className="text-xs text-gray-500">{label}</p>
-      <p className="money text-lg text-gray-900 whitespace-nowrap">{value}</p>
+      <p className="money text-lg text-gray-900 whitespace-nowrap"><CountUp text={value} /></p>
       {note && <p className="text-[11px] text-gray-500">{note}</p>}
     </div>
   )
@@ -263,7 +264,7 @@ export default function WeddingDashboard({
           </button>
           <input
             type="date"
-            className="input min-w-0 flex-1 tabular-nums"
+            className="input min-w-0 flex-1 tabular-nums sm:w-44 sm:flex-none"
             value={day}
             onChange={e => { if (e.target.value) changeDay(e.target.value) }}
             aria-label="เลือกวัน"
@@ -276,7 +277,7 @@ export default function WeddingDashboard({
             <RefreshCw {...ICON_SM} className={loading ? 'animate-spin' : undefined} />
           </button>
         </div>
-        <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center justify-between gap-2 sm:justify-start">
           <p id="wed-dash-day-caption" className="min-w-0 text-sm text-gray-600">{formatThaiDayLong(day)}</p>
           {!isToday && (
             <button type="button" onClick={() => changeDay(bangkokTodayKey())} className="btn-ghost shrink-0 px-3 text-sm">

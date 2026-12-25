@@ -275,7 +275,7 @@ export default function PrintTab({ active }: { active: boolean }): JSX.Element {
       )}
 
       <div className="lift-scroll -mx-1 overflow-x-auto px-1">
-        <div className="flex gap-2" role="group" aria-label="เลือกเอกสาร">
+        <div className="flex gap-2 sm:flex-wrap" role="group" aria-label="เลือกเอกสาร">
           {DOCS.map(d => {
             const Icon = d.icon
             return (
@@ -404,7 +404,7 @@ export default function PrintTab({ active }: { active: boolean }): JSX.Element {
           </>
         )}
 
-        <div className="flex flex-col gap-2 border-t border-gray-150 pt-3 sm:flex-row sm:items-center">
+        <div className="flex flex-col gap-2 border-t border-gray-150 pt-3 lg:flex-row lg:items-center">
           <button
             type="button"
             className="btn-primary"
@@ -414,7 +414,7 @@ export default function PrintTab({ active }: { active: boolean }): JSX.Element {
             {qrFailed ? <AlertTriangle {...ICON_SM} /> : printing || refreshing || !docReady ? <Loader2 {...ICON_SM} className="animate-spin" /> : <Printer {...ICON_SM} />}
             {refreshing ? 'กำลังอัปเดตข้อมูล...' : qrFailed ? 'QR ยังไม่พร้อม — กด "ลองสร้าง QR อีกครั้ง" ด้านบน' : !docReady ? 'กำลังเตรียม QR...' : 'พิมพ์ / บันทึกเป็น PDF'}
           </button>
-          {imageDoc && <ImageExportBar exp={exp} disabled={!docReady} className="sm:flex-1 lg:max-w-xl" />}
+          {imageDoc && <ImageExportBar exp={exp} disabled={!docReady} className="lg:flex-1 lg:max-w-xl" />}
         </div>
         {stale && !refreshing && (
           <p role="alert" className="alert-warn">

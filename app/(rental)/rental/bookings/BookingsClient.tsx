@@ -653,7 +653,7 @@ export default function BookingsClient({
         ) : (
           <>
             {/* มือถือ/แท็บเล็ต: การ์ดเรียงลงมา แตะทั้งการ์ดเพื่อเปิดการจอง */}
-            <ul className="lg:hidden divide-y divide-gray-150">
+            <ul className="xl:hidden divide-y divide-gray-150">
               {rows.map(r => {
                 const kn = keyNote(r)
                 const mn = moneyNote(r)
@@ -670,15 +670,19 @@ export default function BookingsClient({
                           {r.source === 'online' && (
                             <span className="chip-outline"><Globe size={12} strokeWidth={2} aria-hidden="true" />ออนไลน์</span>
                           )}
+                          {r.source !== 'online' && r.source !== 'walkin' && (
+                            <span className="chip-outline hidden md:inline-flex">{SOURCE_LABELS[r.source]}</span>
+                          )}
                         </div>
                         <p className="text-sm font-medium text-gray-900 break-words">
                           {r.customer_name || '-'}
                           {r.customer_blacklisted && <span className="badge-out ml-1.5 align-middle"><Ban size={12} strokeWidth={2} aria-hidden="true" />บัญชีดำ</span>}
-                          {r.customer_phone && <span className="font-normal text-gray-500 tabular-nums"> · {formatPhone(r.customer_phone)}</span>}
+                          {r.customer_phone && <>{' '}<span className="font-normal text-gray-500 tabular-nums whitespace-nowrap">· {formatPhone(r.customer_phone)}</span></>}
                         </p>
                         <p className="text-xs text-gray-600 tabular-nums">
                           รับ {formatThaiDate(r.pickup_date)} → คืน {formatThaiDate(r.return_date)}
                           <span className="text-gray-400"> ({rentalDays(r.pickup_date, r.return_date)} วัน)</span>
+                          {r.pickup_time && <span className="hidden md:inline"> · รับ {r.pickup_time} น.</span>}
                         </p>
                         <p className="text-xs text-gray-500 break-words">{itemsText(r.items)}</p>
                         {kn && (
@@ -687,10 +691,11 @@ export default function BookingsClient({
                             {kn.text}
                           </p>
                         )}
+                        {/* ข้อความเงินอยู่ฝั่งซ้าย: ยาวได้ถึง ~180px ถ้าอยู่ขวาจะบีบเบอร์/วันที่จนหักกลาง */}
+                        {mn && <p className={clsx('text-xs font-medium tabular-nums', toneClass(mn.tone))}>{mn.text}</p>}
                       </div>
                       <div className="shrink-0 text-right space-y-0.5">
                         <p className={clsx('money', r.status === 'cancelled' || r.status === 'expired' ? 'text-gray-400' : 'text-gray-900')}>{baht(r.grand_total)}</p>
-                        {mn && <p className={clsx('text-xs font-medium tabular-nums', toneClass(mn.tone))}>{mn.text}</p>}
                         <ChevronRight {...ICON_XS} className="ml-auto mt-1 text-gray-300" />
                       </div>
                     </Link>
@@ -700,7 +705,7 @@ export default function BookingsClient({
             </ul>
 
             {/* จอกว้าง: ตาราง */}
-            <div className="hidden lg:block table-wrap">
+            <div className="hidden xl:block table-wrap">
               <table className="table-soft min-w-[900px]">
                 <thead>
                   <tr>

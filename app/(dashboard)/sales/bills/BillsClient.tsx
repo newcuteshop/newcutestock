@@ -17,6 +17,7 @@ import { billStatus, qtyLinesOf, type SaleDetail, type ShopSettings } from '@/li
 import { PAYMENT_METHOD_LABELS, saleChannelLabel } from '@/lib/integrations/labels'
 import BillDetailDialog from '@/components/pos/BillDetailDialog'
 import MigrationNotice from '@/components/pos/MigrationNotice'
+import CountUp from '@/components/motion/CountUp'
 
 type StatusFilter = 'all' | 'normal' | 'voided' | 'returned'
 // รุ่นฐานข้อมูล: 4 = มี refunded_amount (fix-04) · 3 = มี channel/voided_at (fix-03) · 0 = ตารางเดิม
@@ -427,15 +428,16 @@ export default function BillsClient({
 
       {/* ===== ยอดรวมของวัน (เฉพาะบิลที่โหลดครบ) ===== */}
       {showTotals && (
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3" aria-live="polite">
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+          <span className="sr-only" aria-live="polite">บิลขาย {totals.bills.toLocaleString('th-TH')} บิล ยอดขายสุทธิ {baht(totals.net)}</span>
           <div className="stat-card">
             <p className="stat-label">บิลขาย</p>
-            <p className="stat-value"><span className="whitespace-nowrap">{totals.bills.toLocaleString('th-TH')}</span> <span className="stat-sub">บิล</span></p>
+            <p className="stat-value"><CountUp className="whitespace-nowrap" text={totals.bills.toLocaleString('th-TH')} /> <span className="stat-sub">บิล</span></p>
           </div>
           <div className="stat-card">
             <p className="stat-label">ยอดขายสุทธิ</p>
             <div>
-              <p className="stat-value"><span className="whitespace-nowrap">{baht(totals.net)}</span></p>
+              <p className="stat-value"><CountUp className="whitespace-nowrap" text={baht(totals.net)} /></p>
               {totals.refunds > 0 && (
                 <p className="stat-sub mt-1">หลังหักคืน <span className="whitespace-nowrap">{baht(round2(totals.net - totals.refunds))}</span></p>
               )}
@@ -444,13 +446,13 @@ export default function BillsClient({
           {level === 4 && (
             <div className="stat-card">
               <p className="stat-label">{isToday ? 'คืนเงิน (บิลของวันนี้)' : 'คืนเงิน (บิลของวันที่เลือก)'}</p>
-              <p className="stat-value"><span className="whitespace-nowrap">{baht(totals.refunds)}</span></p>
+              <p className="stat-value"><CountUp className="whitespace-nowrap" text={baht(totals.refunds)} /></p>
             </div>
           )}
           {level >= 3 && (
             <div className="stat-card">
               <p className="stat-label">บิลที่ยกเลิก</p>
-              <p className="stat-value"><span className="whitespace-nowrap">{totals.voided.toLocaleString('th-TH')}</span> <span className="stat-sub">บิล</span></p>
+              <p className="stat-value"><CountUp className="whitespace-nowrap" text={totals.voided.toLocaleString('th-TH')} /> <span className="stat-sub">บิล</span></p>
             </div>
           )}
         </div>
@@ -505,13 +507,15 @@ export default function BillsClient({
             <p className="empty-state-title break-words">
               {searching
                 ? `ไม่พบบิลที่ตรงกับ "${search}"`
-                : status === 'all' ? 'ไม่มีบิลในวันนี้' : 'ไม่มีบิลตามสถานะที่เลือกในวันนี้'}
+                : status === 'all'
+                  ? (isToday ? 'ไม่มีบิลในวันนี้' : 'ไม่มีบิลในวันที่เลือก')
+                  : (isToday ? 'ไม่มีบิลตามสถานะที่เลือกในวันนี้' : 'ไม่มีบิลตามสถานะที่เลือกในวันนั้น')}
             </p>
           </div>
         ) : (
           <>
-            {/* มือถือ: แถวเรียงลงมา แตะทั้งแถวเพื่อดูรายละเอียด */}
-            <ul className="md:hidden divide-y divide-gray-150">
+            {/* มือถือ / iPad แนวตั้ง: แถวเรียงลงมา แตะทั้งแถวเพื่อดูรายละเอียด */}
+            <ul className="lg:hidden divide-y divide-gray-150">
               {rows.map(r => {
                 const st = rowStatus(r)
                 const voided = !!r.voided_at
@@ -541,8 +545,8 @@ export default function BillsClient({
               })}
             </ul>
 
-            {/* จอกว้าง: ตาราง */}
-            <div className="hidden md:block table-wrap">
+            {/* จอกว้าง (lg+): ตาราง — iPad แนวตั้งมีที่ราว 530px ตารางจะโดนตัดคอลัมน์ท้าย */}
+            <div className="hidden lg:block table-wrap">
               <table className="table-soft min-w-[640px]">
                 <thead>
                   <tr>

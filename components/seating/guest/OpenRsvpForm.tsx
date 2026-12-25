@@ -120,7 +120,7 @@ export default function OpenRsvpForm({ slug }: { slug: string }) {
 
   if (done) {
     return (
-      <Notice tone="ok" title={tf('open_done')} role="status">
+      <Notice tone="ok" title={tf(status === 'no' ? 'open_done_no' : 'open_done')} role="status">
         <a href={guestEventPath(slug)} className={BTN_PRIMARY}>{t('back_event')}</a>
         <button type="button" className={BTN_SECONDARY} onClick={resetForAnother}>{tf('open_another')}</button>
       </Notice>

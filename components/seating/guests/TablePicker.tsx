@@ -66,6 +66,7 @@ import {
 import { partyLabel, partyWords } from './partyBits'
 import TablePick3d, { pick3dAvailable, savedPickView, savePickView, type PickView } from './TablePick3d'
 import type { TableInfo, TableInfoSet } from './TableButton'
+import CountUp from '@/components/motion/CountUp'
 
 /** สีเดียวกับในผัง: PICK_COLOR (โต๊ะที่เลือก) / PICK_TAKEN (เก้าอี้มีคน) ของ lib/seatingMap3d.ts — ไม่ import ไฟล์ฉากทั้งไฟล์มาที่นี่ (ชุดทดสอบเทียบให้) */
 export const PICK_COLOR_UI = '#1D4ED8'
@@ -574,8 +575,8 @@ export default function TablePicker({
         </div>
       )}
 
-      <div className="flex items-center gap-2">
-        <div className="relative min-w-0 flex-1">
+      <div className={clsx('flex items-center gap-2', browse && 'flex-wrap sm:flex-nowrap')}>
+        <div className={clsx('relative min-w-0 flex-1', browse && 'basis-full sm:basis-0')}>
           <Search {...ICON_SM} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-gray-500" />
           <input
             type="search"
@@ -955,7 +956,7 @@ function SeatStats({ s }: { s: SeatTotals }) {
             <p className="min-h-[2.75em] min-w-0 text-xs font-semibold leading-snug text-white sm:min-h-0 sm:text-sm">{c.label}</p>
             <c.Icon aria-hidden="true" className="hidden h-5 w-5 shrink-0 opacity-90 sm:block" strokeWidth={2.25} />
           </div>
-          <p className="text-2xl font-bold leading-tight tabular-nums sm:mt-1 sm:text-4xl">{num(c.n)}</p>
+          <p className="text-2xl font-bold leading-tight tabular-nums sm:mt-1 sm:text-4xl"><CountUp text={num(c.n)} /></p>
           <p className="mt-0.5 text-[11px] leading-snug text-white sm:text-xs">
             <span className="sm:hidden">{c.short}</span>
             <span className="hidden sm:inline">{c.sub}</span>
@@ -964,7 +965,7 @@ function SeatStats({ s }: { s: SeatTotals }) {
           {c.bar !== null && (
             <div aria-hidden="true" className="mt-auto pt-2">
               <div className="h-1.5 overflow-hidden rounded-full" style={{ backgroundColor: 'rgba(255,255,255,.28)' }}>
-                <div className="h-full rounded-full bg-white" style={{ width: `${c.bar}%` }} />
+                <div className="grow-x h-full rounded-full bg-white" style={{ width: `${c.bar}%` }} />
               </div>
             </div>
           )}
@@ -1380,7 +1381,7 @@ function Tile({
         <span className="shrink-0 text-xs font-semibold tabular-nums" style={{ color: st.text }}>{seated}/{t.seats}</span>
       </span>
       <span aria-hidden="true" className="block h-1.5 w-full overflow-hidden rounded-full bg-gray-150">
-        <span className="block h-full rounded-full" style={{ width: `${fillPct(seated, t.seats)}%`, backgroundColor: st.rim }} />
+        <span className="grow-x block h-full rounded-full" style={{ width: `${fillPct(seated, t.seats)}%`, backgroundColor: st.rim }} />
       </span>
       <span className={clsx('flex w-full items-center gap-1 text-xs', warn ? 'font-semibold text-red-700' : 'text-gray-600')}>
         <span className="min-w-0 truncate">{status}</span>

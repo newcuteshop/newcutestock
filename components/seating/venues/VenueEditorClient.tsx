@@ -131,7 +131,7 @@ export default function VenueEditorClient({ venue: initial }: { venue: SeatVenue
           </p>
         </div>
         <div className="page-actions">
-          <button type="button" className="btn-secondary" onClick={() => setEditInfo(true)}>
+          <button type="button" className="btn-secondary whitespace-nowrap" onClick={() => setEditInfo(true)}>
             <Pencil {...ICON_SM} />ข้อมูลผัง
           </button>
         </div>

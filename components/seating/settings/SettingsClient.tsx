@@ -157,7 +157,7 @@ export default function SettingsClient({ initial }: { initial: SeatSettings }) {
 
       <section className="card space-y-3 p-4 sm:p-6" aria-labelledby="st-def-h">
         <h2 id="st-def-h" className="section-title">ค่าเริ่มต้นของงานใหม่</h2>
-        <div className="grid gap-3 sm:grid-cols-3">
+        <div className="grid gap-3 sm:grid-cols-3 sm:items-end">
           <div>
             <label htmlFor="st-win" className="field-label">เปิดหน้าแขกหลังวันงาน (วัน)</label>
             <input id="st-win" className="input" inputMode="numeric" value={form.default_window_days} onChange={e => set('default_window_days', e.target.value.replace(/\D+/g, ''))} disabled={busy} />

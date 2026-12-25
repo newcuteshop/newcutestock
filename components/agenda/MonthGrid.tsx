@@ -109,7 +109,12 @@ export default function MonthGrid({ month, today, day, jobsOf, onDay, onMonth, o
               </span>
               <span className="agd-chips">
                 {shown.map(j => (
-                  <span key={j.id} className={clsx('agd-chip', j.done && 'agd-off')} style={colorVars(j.color)}>
+                  <span
+                    key={j.id}
+                    title={j.start ? `${j.start} ${j.title}` : j.title}
+                    className={clsx('agd-chip', j.done && 'agd-off')}
+                    style={colorVars(j.color)}
+                  >
                     {j.start && <b>{j.start}</b>} {j.title}
                   </span>
                 ))}

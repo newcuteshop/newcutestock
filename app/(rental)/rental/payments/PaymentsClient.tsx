@@ -26,6 +26,8 @@ import {
 import { isFreshSlipUrl, signSlipUrls, type SignedSlipUrl } from '@/components/rental/money/slipUrls'
 import SlipReviewDialog, { type SlipReviewResult } from '@/components/rental/money/SlipReviewDialog'
 import PaymentsDayPrint from '@/components/rental/money/PaymentsDayPrint'
+import CountUp from '@/components/motion/CountUp'
+import GrowBar from '@/components/motion/GrowBar'
 
 // หน้าการเงินร้านเช่าชุด: (1) รายการรับ-จ่ายเงินของวัน + ยอดรวมตามวิธี/ประเภท + พิมพ์สรุป 80 มม.
 //                        (2) สลิปโอนเงินจากหน้าจองออนไลน์ที่รอตรวจ → อนุมัติ/ปฏิเสธ
@@ -71,7 +73,7 @@ function StatCard({ label, value, sub, icon: Icon, hot }: {
         <span className={clsx('icon-bubble', hot && 'icon-bubble-strong')}><Icon {...ICON} /></span>
       </div>
       <p className="stat-value">
-        <span className="whitespace-nowrap">{value}</span>
+        <CountUp className="whitespace-nowrap" text={value} />
         {sub && <span className={clsx('stat-sub', hot && 'text-gray-600')}> <span className="whitespace-nowrap">· {sub}</span></span>}
       </p>
     </div>
@@ -374,6 +376,7 @@ export default function PaymentsClient({
   const visibleRows = shown ? rows.filter(r => matchFilter(r, filter)) : []
   const isToday = day === todayKey
   const methodsShown = RENTAL_CASH_METHODS.filter(m => m === 'cash' || totals.by_method[m].count > 0)
+  const methodInTotal = RENTAL_CASH_METHODS.reduce((s, m) => s + Math.max(0, totals.by_method[m].in), 0)
   const kindsShown = RENTAL_PAYMENT_KINDS.filter(k => totals.by_kind[k].count > 0)
 
   function startPrint() {
@@ -390,7 +393,7 @@ export default function PaymentsClient({
           <p className="page-subtitle">รายการรับ-จ่ายเงินประจำวัน ตรวจสลิปโอนเงินจากลูกค้า และพิมพ์สรุปยอด</p>
         </div>
         {tab === 'day' && (
-        <div className="page-actions">
+        <div className="page-actions sm:shrink-0">
           <button
             type="button"
             onClick={startPrint}
@@ -543,7 +546,8 @@ export default function PaymentsClient({
           ) : (
             <div aria-busy={loading} className={clsx('space-y-4 sm:space-y-6', loading && 'opacity-60')}>
               {/* การ์ดสรุป */}
-              <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4 xl:gap-6" aria-live="polite">
+              <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4 xl:gap-6">
+                <span className="sr-only" aria-live="polite">เงินเข้า {baht(totals.cash_in)} เงินออก {baht(totals.cash_out)} เงินเข้าสุทธิ {signedBaht(totals.net)}</span>
                 <StatCard label="เงินเข้า" value={baht(totals.cash_in)} sub={`${fmtCount(totals.count)} รายการ`} icon={ArrowDownLeft} />
                 <StatCard label="เงินออก" value={baht(totals.cash_out)} icon={ArrowUpRight} />
                 <StatCard label="รายได้ค่าเช่าสุทธิ" value={signedBaht(totals.rent_income)} sub="ไม่รวมเงินประกัน" icon={TrendingUp} />
@@ -557,7 +561,32 @@ export default function PaymentsClient({
                     <Banknote {...ICON} />
                     แยกตามวิธีชำระ
                   </h2>
-                  <div className="table-wrap">
+                  {/* มือถือ: แถวละวิธี ยอดสุทธิอยู่ขวาเสมอ (ตาราง 4 คอลัมน์กว้างเกินจอเมื่อยอดมีเศษสตางค์) */}
+                  <ul className="sm:hidden divide-y divide-gray-150">
+                    {methodsShown.map(m => {
+                      const t = totals.by_method[m]
+                      return (
+                        <li key={m} className="space-y-0.5 py-2.5">
+                          <div className="flex items-baseline justify-between gap-3 text-sm">
+                            <span className="min-w-0 text-gray-900">
+                              {METHOD_LABELS[m]}
+                              <span className="ml-1 text-xs text-gray-500 tabular-nums">({fmtCount(t.count)})</span>
+                            </span>
+                            <span className={clsx('shrink-0 font-semibold tabular-nums whitespace-nowrap', t.net < 0 ? 'text-red-700' : 'text-gray-900')}>
+                              <span className="mr-1.5 text-xs font-normal text-gray-500">สุทธิ</span>
+                              {signedBaht(t.net)}
+                            </span>
+                          </div>
+                          <p className="text-xs text-gray-500 tabular-nums">
+                            <span className="whitespace-nowrap">เข้า {baht(t.in)}</span>
+                            {' · '}
+                            <span className="whitespace-nowrap">ออก {t.out > 0 ? `-${baht(t.out)}` : baht(0)}</span>
+                          </p>
+                        </li>
+                      )
+                    })}
+                  </ul>
+                  <div className="hidden sm:block table-wrap">
                     <table className="table-soft min-w-[320px]">
                       <thead>
                         <tr>
@@ -568,18 +597,19 @@ export default function PaymentsClient({
                         </tr>
                       </thead>
                       <tbody>
-                        {methodsShown.map(m => {
+                        {methodsShown.map((m, i) => {
                           const t = totals.by_method[m]
                           return (
                             <tr key={m}>
                               <td className="whitespace-nowrap">
                                 {METHOD_LABELS[m]}
                                 <span className="ml-1 text-xs text-gray-500 tabular-nums">({fmtCount(t.count)})</span>
+                                <span className="mt-1.5 block max-w-[9rem]"><GrowBar index={i} trackClass="h-1.5 bg-gray-150" pct={methodInTotal > 0 ? (t.in / methodInTotal) * 100 : 0} /></span>
                               </td>
                               <td className="text-right tabular-nums whitespace-nowrap">{baht(t.in)}</td>
                               <td className="text-right tabular-nums whitespace-nowrap">{t.out > 0 ? `-${baht(t.out)}` : baht(0)}</td>
                               <td className={clsx('text-right font-semibold tabular-nums whitespace-nowrap', t.net < 0 ? 'text-red-700' : 'text-gray-900')}>
-                                {signedBaht(t.net)}
+                                <CountUp text={signedBaht(t.net)} />
                               </td>
                             </tr>
                           )
@@ -666,8 +696,8 @@ export default function PaymentsClient({
                   </div>
                 ) : (
                   <>
-                    {/* มือถือ: แตะทั้งแถว → หน้าการจอง */}
-                    <ul className="md:hidden divide-y divide-gray-150">
+                    {/* มือถือ/แท็บเล็ต: แตะทั้งแถว → หน้าการจอง */}
+                    <ul className="w1150:hidden divide-y divide-gray-150">
                       {visibleRows.map(p => (
                         <li key={p.id}>
                           <PaymentMobileRow p={p} />
@@ -676,7 +706,7 @@ export default function PaymentsClient({
                     </ul>
 
                     {/* จอกว้าง: ตาราง */}
-                    <div className="hidden md:block table-wrap">
+                    <div className="hidden w1150:block table-wrap">
                       <table className="table-soft min-w-[760px]">
                         <thead>
                           <tr>
@@ -701,7 +731,7 @@ export default function PaymentsClient({
                                 {p.booking ? (
                                   <Link
                                     href={`/rental/bookings/${encodeURIComponent(p.booking.id)}`}
-                                    className="link font-mono text-xs"
+                                    className="link font-mono text-xs lg:min-h-0"
                                   >
                                     {p.booking.booking_no}
                                   </Link>
@@ -882,7 +912,7 @@ export default function PaymentsClient({
 
 // สลิปที่อนุมัติทีหลัง → slipApprovedLater ใน moneyRows (12/12/2569 ใช้ร่วมกับใบสรุปประจำวัน)
 
-// แถวรายการเงินบนมือถือ — มีการจอง = ทั้งแถวเป็นลิงก์ไปหน้าการจอง
+// แถวรายการเงินบนมือถือ/แท็บเล็ต — มีการจอง = ทั้งแถวเป็นลิงก์ไปหน้าการจอง
 function PaymentMobileRow({ p }: { p: PaymentRow }) {
   const body = (
     <>
@@ -891,10 +921,11 @@ function PaymentMobileRow({ p }: { p: PaymentRow }) {
           {PAYMENT_KIND_LABELS[p.kind]}
           <span className="text-gray-500"> · {METHOD_LABELS[p.method]}</span>
         </p>
-        <p className="text-xs text-gray-500 tabular-nums break-all">
+        <p className="text-xs text-gray-500 tabular-nums break-words">
           {formatThaiTime(paymentMoneyTime(p))}
           {p.receipt_no ? ` · ${p.receipt_no}` : ''}
           {slipApprovedLater(p) ? ` · แจ้งเมื่อ ${formatThaiDateTime(p.created_at)}` : ''}
+          {p.created_by_name ? ` · ${p.created_by_name}` : p.status === 'confirmed' ? '' : ' · ลูกค้า (ออนไลน์)'}
         </p>
         {p.booking && (
           <p className="text-xs text-gray-600 break-words">

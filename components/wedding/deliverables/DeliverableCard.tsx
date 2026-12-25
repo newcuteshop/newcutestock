@@ -144,20 +144,20 @@ export default function DeliverableCard({
             type="button"
             onClick={() => onMove(next.to)}
             disabled={off}
-            className="btn-soft min-w-0 flex-[2_1_7.5rem] px-3 text-sm"
+            className="btn-soft min-w-0 flex-[2_1_7rem] px-3 text-sm"
           >
             {busy ? <Loader2 {...ICON_XS} className="animate-spin" /> : <ArrowRight {...ICON_XS} />}
             <span className="truncate">{busy ? 'กำลังบันทึก...' : next.label}</span>
           </button>
         ) : (
-          <span className="min-w-0 flex-[2_1_7.5rem] text-xs text-gray-500">
+          <span className="min-w-0 flex-[2_1_7rem] text-xs text-gray-500">
             {busy ? 'กำลังบันทึก...' : 'ส่งงานแล้ว'}
           </span>
         )}
         <label className="sr-only" htmlFor={`deliv-status-${item.id}`}>เปลี่ยนสถานะ {item.name}</label>
         <select
           id={`deliv-status-${item.id}`}
-          className="input min-w-0 flex-[1_1_7.5rem] !pl-3"
+          className="input min-w-0 flex-[1_1_7rem] !pl-3"
           value={item.status}
           disabled={off}
           onChange={e => {

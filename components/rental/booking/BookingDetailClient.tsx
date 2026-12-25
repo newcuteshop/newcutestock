@@ -41,6 +41,7 @@ import ReasonDialog from './ReasonDialog'
 import ReturnItemsDialog from './ReturnItemsDialog'
 import SettleDialog from './SettleDialog'
 import SlipReviewDialog from './SlipReviewDialog'
+import SectionLink from '@/components/SectionLink'
 import {
   absoluteUrl, allowedPaymentKinds, bookingFlags, callRpc, copyText, depositOutstanding, maxPaymentAmount, payDepositFirst, runBookingWrite,
   securityShort, statusAtLeast,
@@ -267,10 +268,9 @@ export default function BookingDetailClient({
               {booking.event_date ? ` · วันงาน ${formatThaiDate(booking.event_date)}` : ''}
             </p>
           </div>
-          <div className="page-actions">
-            <button type="button" className="btn-secondary" onClick={manualReload} disabled={reloading}>
+          <div className="page-actions sm:shrink-0">
+            <button type="button" className="btn-icon" aria-label="โหลดใหม่" title="โหลดใหม่" onClick={manualReload} disabled={reloading}>
               {reloading ? <Loader2 {...ICON_SM} className="animate-spin" /> : <RefreshCw {...ICON_SM} />}
-              โหลดใหม่
             </button>
             {flags.edit && (
               <Link href={`/rental/bookings/${booking.id}/edit`} className="btn-secondary">
@@ -618,7 +618,7 @@ function NextStep({ booking: b, now, pickupWarnings }: { booking: RentalBooking;
               <p>ถือชุดไว้ถึง {formatThaiDateTime(b.expires_at)}{now !== null ? ` · ${hoursLeft(b.expires_at, now)}` : ''}</p>
             )}
             <p>{m.deposit_met ? 'ได้รับมัดจำครบแล้ว — กด "ยืนยันการจอง"' : `ยังไม่ได้รับมัดจำ ${baht(dep)} (มัดจำ ${baht(m.deposit_required)})`}</p>
-            {m.pending_review_total > 0 && <p className="font-medium">มีสลิปรอตรวจ {baht(m.pending_review_total)} — ตรวจที่รายการเงิน</p>}
+            {m.pending_review_total > 0 && <p className="font-medium">มีสลิปรอตรวจ {baht(m.pending_review_total)} — <SectionLink href="#bk-payments-section" className="underline underline-offset-2">ไปตรวจสลิป</SectionLink></p>}
           </div>
         </div>
       )
@@ -641,7 +641,7 @@ function NextStep({ booking: b, now, pickupWarnings }: { booking: RentalBooking;
             {soft.length > 0
               ? <ul className="list-disc pl-4">{soft.map(w => <li key={w}>{w}</li>)}</ul>
               : blockers.length === 0 && <p>พร้อมส่งมอบ — ยอดและเงินประกันครบ</p>}
-            {m.pending_review_total > 0 && <p className="font-medium">มีสลิปรอตรวจ {baht(m.pending_review_total)}</p>}
+            {m.pending_review_total > 0 && <p className="font-medium">มีสลิปรอตรวจ {baht(m.pending_review_total)} — <SectionLink href="#bk-payments-section" className="underline underline-offset-2">ไปตรวจสลิป</SectionLink></p>}
           </div>
         </div>
       )
@@ -775,7 +775,7 @@ function ActionButtons({
             {payKinds.map(k => (
               <button key={k} type="button" className="btn-soft" onClick={() => onOpen({ kind: 'pay', payKind: k })}>
                 <Wallet {...ICON_SM} />
-                <span className="min-w-0 truncate">{payLabel[k]}</span>
+                <span className="min-w-0 whitespace-normal break-words leading-snug">{payLabel[k]}</span>
               </button>
             ))}
           </div>

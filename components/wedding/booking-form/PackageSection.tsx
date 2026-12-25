@@ -239,7 +239,7 @@ export default function PackageSection({
         </div>
       )}
 
-      <hr className="divider !my-0" />
+      <hr className="divider" />
 
       {/* ===== บริการเสริม ===== */}
       <div className="space-y-2">

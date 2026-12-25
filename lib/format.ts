@@ -24,13 +24,14 @@ export function productLabel(p: { name: string } & VariantLike): string {
 // ===== เงิน =====
 const bahtFormatter = new Intl.NumberFormat('th-TH', { maximumFractionDigits: 2 })
 
-/** '฿1,234' / '฿1,234.5' / '-฿50' ; null หรือ NaN -> '฿0' */
+/** '฿1,234' / '฿1,234.50' / '-฿50' ; null หรือ NaN -> '฿0' (มีเศษสตางค์ = แสดงครบสองหลักเสมอ) */
 export function baht(n: number | null | undefined): string {
   if (n === null || n === undefined) return '฿0'
   const v = Number(n) // กันกรณีฐานข้อมูลส่ง numeric มาเป็นสตริง
   if (!Number.isFinite(v)) return '฿0'
-  const text = bahtFormatter.format(Math.abs(v))
-  if (text === '0') return '฿0'
+  const raw = bahtFormatter.format(Math.abs(v))
+  if (raw === '0') return '฿0'
+  const text = /\.\d$/.test(raw) ? `${raw}0` : raw // เติมศูนย์จากข้อความ ไม่ปัดเศษใหม่
   return v < 0 ? `-฿${text}` : `฿${text}`
 }
 

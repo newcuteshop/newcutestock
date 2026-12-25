@@ -64,7 +64,7 @@ export default function EventsClient({
     return (
       <div className="card empty-state">
         <p className="empty-state-title">ยังไม่มีงาน</p>
-        <p>สร้างงานแรกจากผังร้านได้ในไม่ถึง 1 นาที</p>
+        <p>สร้างงานแรกจากผังสถานที่ได้ในไม่ถึง 1 นาที</p>
         <Link href="/seating/events/new" className="btn-primary mt-2">
           <PlusCircle {...ICON_SM} />
           สร้างงานแรก

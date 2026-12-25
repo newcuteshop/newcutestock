@@ -154,7 +154,7 @@ const TableCard = memo(function TableCard({
       </button>
       {t.fill && st && t.fill.seats > 0 && (
         <div aria-hidden="true" className="h-2 overflow-hidden rounded-full bg-gray-100">
-          <div className="h-full rounded-full" style={{ width: `${fillPct(t.fill.fill, t.fill.seats)}%`, backgroundColor: st.rim }} />
+          <div className="grow-x h-full rounded-full" style={{ width: `${fillPct(t.fill.fill, t.fill.seats)}%`, backgroundColor: st.rim }} />
         </div>
       )}
       {numbered && t.item?.seatno && (

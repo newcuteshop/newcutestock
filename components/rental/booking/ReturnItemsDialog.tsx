@@ -236,7 +236,8 @@ export default function ReturnItemsDialog({
           />
           <p className="field-hint">
             {lateDays > 0
-              ? perDay > 0 ? `แนะนำ ${lateDays} วัน × ${baht(perDay)} = ${baht(suggestedLate)} (แก้ได้ / ใส่ 0 = ไม่คิด)` : 'ร้านตั้งไว้ไม่คิดค่าปรับคืนช้า'
+              ? perDay > 0 ? `แนะนำ ${lateDays} วัน × ${baht(perDay)} = ${baht(suggestedLate)} (แก้ได้ / ใส่ 0 = ไม่คิด)`
+                : settings.late_fee_mode === 'per_day_item' ? 'ชุดนี้ตั้งค่าเช่าวันเพิ่มไว้ 0 จึงไม่มีค่าปรับแนะนำ — ใส่ยอดเองได้' : 'ร้านตั้งไว้ไม่คิดค่าปรับคืนช้า'
               : 'คืนตรงเวลา'}
             {lateText !== null && (
               <button type="button" className="link ml-2" onClick={() => setLateText(null)} disabled={busy}>ใช้ค่าแนะนำ</button>

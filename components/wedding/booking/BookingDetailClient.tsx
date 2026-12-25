@@ -218,8 +218,8 @@ export default function BookingDetailClient({
           <ArrowLeft {...ICON_SM} />
           งานทั้งหมด
         </Link>
-        <div className="page-header">
-          <div className="min-w-0 space-y-1.5">
+        <div className="page-header sm:flex-wrap">
+          <div className="min-w-0 space-y-1.5 sm:flex-1 sm:basis-64">
             <div className="flex flex-wrap items-center gap-2">
               <span className="font-mono text-sm text-gray-600 break-all">{booking.booking_no || 'งาน'}</span>
               <span className={WED_STATUS_CHIP[booking.status]}>{booking.status_label}</span>
@@ -236,10 +236,6 @@ export default function BookingDetailClient({
             </p>
           </div>
           <div className="page-actions">
-            <button type="button" className="btn-secondary" onClick={manualReload} disabled={reloading}>
-              {reloading ? <Loader2 {...ICON_SM} className="animate-spin" /> : <RefreshCw {...ICON_SM} />}
-              โหลดใหม่
-            </button>
             {editHref && (
               <Link href={editHref} className="btn-secondary">
                 <Pencil {...ICON_SM} />
@@ -249,6 +245,9 @@ export default function BookingDetailClient({
             <button type="button" className="btn-primary" onClick={() => setDocs({})}>
               <Send {...ICON_SM} />
               ส่งเอกสาร
+            </button>
+            <button type="button" className="btn-icon" onClick={manualReload} disabled={reloading} aria-label="โหลดใหม่" title="โหลดใหม่">
+              {reloading ? <Loader2 {...ICON_SM} className="animate-spin" /> : <RefreshCw {...ICON_SM} />}
             </button>
           </div>
         </div>
@@ -1043,7 +1042,8 @@ function ActionButtons({
   } else if (a.can_confirm) {
     main.push(confirm)
   }
-  if (a.can_mark_shot) main.push({ key: 'shot', label: 'บันทึกถ่ายเสร็จ', icon: <Camera {...ICON_SM} />, onClick: act('mark_shot') })
+  // ยังไม่ถึงวันงาน (มีคำเตือนจากฐานข้อมูล) → อยู่กลุ่มปุ่มรอง กันกดผิด ; ถึงวันแล้วกลับเป็นปุ่มหลักเอง
+  if (a.can_mark_shot) (b.actions.block_reasons.mark_shot_warning ? secondary : main).push({ key: 'shot', label: 'บันทึกถ่ายเสร็จ', icon: <Camera {...ICON_SM} />, onClick: act('mark_shot') })
   if (a.can_mark_delivered) main.push({ key: 'delivered', label: 'บันทึกส่งงานแล้ว', icon: <Send {...ICON_SM} />, onClick: act('mark_delivered') })
   if (a.can_complete) main.push({ key: 'complete', label: 'ปิดงาน', icon: <CheckCircle2 {...ICON_SM} />, onClick: act('complete') })
   // ถ่ายเสร็จแต่ยังไม่บันทึกส่งงาน + ยอดลงตัว → ปิดงานแบบบังคับได้ (มีคำเตือน)
@@ -1101,9 +1101,15 @@ function ActionButtons({
           <p className="section-kicker mb-1.5">เงิน</p>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
             {payKinds.map(k => (
-              <button key={k} type="button" className="btn-soft" onClick={() => onOpen({ kind: 'pay', payKind: k })}>
+              <button
+                key={k}
+                type="button"
+                // ไม่มีขั้นต่อไปให้กด แต่ยังค้างเงิน → รับชำระเป็นปุ่มหลัก
+                className={!primary && k === 'payment' && b.money.due > EPS ? 'btn-primary sm:col-span-2' : 'btn-soft'}
+                onClick={() => onOpen({ kind: 'pay', payKind: k })}
+              >
                 <Wallet {...ICON_SM} />
-                <span className="min-w-0 truncate">{payLabel[k]}</span>
+                <span className="min-w-0 whitespace-normal break-words leading-snug">{payLabel[k]}</span>
               </button>
             ))}
           </div>

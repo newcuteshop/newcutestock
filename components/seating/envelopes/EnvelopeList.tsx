@@ -20,6 +20,7 @@ import VoidEnvelopeDialog from './VoidEnvelopeDialog'
 import EnvHistoryDialog from './EnvHistoryDialog'
 import { downloadEnvCsv } from './envCsv'
 import { ENV_SIDES, canEditEnvelope } from './envUi'
+import CountUp from '@/components/motion/CountUp'
 
 const PAGE = 200
 const FILTERS: EnvFilter[] = ['all', 'groom', 'bride', 'both', 'cash', 'transfer', 'other', 'no_amount', 'mine', 'void']
@@ -210,7 +211,7 @@ function Stat({ label, value, sub }: { label: string; value: string; sub: string
   return (
     <div className="stat-card p-3">
       <p className="text-sm text-gray-600">{label}</p>
-      <p className="text-xl font-bold tabular-nums text-gray-900">{value}</p>
+      <p className="text-xl font-bold tabular-nums text-gray-900"><CountUp text={value} /></p>
       <p className="text-xs text-gray-600 break-words">{sub}</p>
     </div>
   )
@@ -225,7 +226,7 @@ function AllTotals({ book }: { book: EnvBookState }) {
     <section className="space-y-3" aria-label="ยอดรวมซอง">
       <div className="card p-4">
         <p className="text-sm text-gray-600">รวมทั้งหมด</p>
-        <p className="text-3xl font-extrabold tabular-nums text-gray-900">{envBaht(t.sum ?? 0)}</p>
+        <p className="text-3xl font-extrabold tabular-nums text-gray-900"><CountUp text={envBaht(t.sum ?? 0)} /></p>
         <p className="text-sm text-gray-700">
           {t.count.toLocaleString('en-US')} ซอง · ไม่ระบุยอด {t.no_amount}
           {t.avg !== null ? ` · เฉลี่ย ${envBaht(t.avg)} ต่อซอง (คิดเฉพาะซองที่ใส่ยอด)` : ''}

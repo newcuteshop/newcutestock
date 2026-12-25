@@ -211,11 +211,11 @@ export default async function (t) {
     t.eq(c.people - c.noArrived, c.total - c.no, 'ไม่นับไม่มา − ตอบไม่มาแต่มาแล้ว = ทั้งหมด − ไม่มา')
     const v = text(await render(h(RsvpSummary, { parties: rows, totals: U.facetCounts(rows, U.ALL_FACETS), facets: { ...U.ALL_FACETS }, onPick() {} })))
     t.ok(v.includes('แขกทั้งหมด 16 คน') && v.includes('ไม่มา 5 คน'), `การ์ดตัวเลขเดิม — ${v.slice(0, 160)}`)
-    t.ok(v.includes('ไม่นับไม่มา 13 คน (รวมตอบไม่มาแต่เช็คอินแล้ว 2 คน)'), 'บอกที่มาของส่วนต่าง')
+    t.ok(v.includes('ตัดคนไม่มาแล้ว เหลือ 13 คน (รวมตอบไม่มาแต่เช็คอินแล้ว 2 คน)'), 'บอกที่มาของส่วนต่าง')
     const plain = rows.filter(p => p.id !== A.id)
     t.eq(U.rsvpCounts(plain).noArrived, 0, 'ไม่มีคนตอบไม่มาแต่มาแล้ว')
     const v2 = text(await render(h(RsvpSummary, { parties: plain, totals: U.facetCounts(plain, U.ALL_FACETS), facets: { ...U.ALL_FACETS }, onPick() {} })))
-    t.ok(v2.includes(`ไม่นับไม่มา ${U.rsvpCounts(plain).people} คน`) && !v2.includes('รวมตอบไม่มา'), 'ข้อความเดิมทุกตัวอักษร')
+    t.ok(v2.includes(`ตัดคนไม่มาแล้ว เหลือ ${U.rsvpCounts(plain).people} คน`) && !v2.includes('รวมตอบไม่มา'), 'ข้อความเดิมทุกตัวอักษร')
   })
 
   t.test('รอบ 2: แท็บสรุป — รอตรวจที่เช็คอินแล้วนับในแขก/ยังไม่มีโต๊ะ ตรงกับแท็บแขก ; ยังไม่มา = เดิม', async () => {

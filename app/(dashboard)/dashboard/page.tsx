@@ -1,7 +1,7 @@
 import Link from 'next/link'
 import { redirect } from 'next/navigation'
 import {
-  AlertTriangle, ArrowDownToLine, ArrowRight, Calculator, ChevronRight, Coins, Lock, Package, Plus, ReceiptText, ScanBarcode, ShoppingBag, Users,
+  AlertTriangle, ArrowDownToLine, ArrowRight, Calculator, ChevronDown, ChevronRight, Coins, Lock, Package, Plus, ReceiptText, ScanBarcode, ShoppingBag, Users,
   type LucideIcon,
 } from 'lucide-react'
 import { createClient } from '@/lib/supabase/server'
@@ -12,6 +12,8 @@ import { isMissingSalesColumn } from '@/lib/salesCompat'
 import { isMigrationMissing } from '@/lib/migration'
 import { num, round2, sumBy } from '@/lib/money'
 import { ICON, ICON_SM } from '@/components/theme/icons'
+import CountUp from '@/components/motion/CountUp'
+import SectionLink from '@/components/SectionLink'
 
 type ProductRow = {
   id: string
@@ -57,7 +59,7 @@ function StatCardView({ card, wide }: { card: StatCard; wide: boolean }) {
         <p className="stat-value">
           {/* ตัวเลขห้ามแยกบรรทัดกลางจำนวน (อ่านเป็นยอดอื่นได้) — หน่วย/บิลขึ้นบรรทัดใหม่ได้
               แต่ "· 7 บิล" ต้องไปทั้งก้อน (การ์ดครึ่งจอมือถือเคยเหลือ "บิล" ตกบรรทัดเดียว) */}
-          <span className="whitespace-nowrap">{card.value}</span>
+          <CountUp className="whitespace-nowrap" text={card.value} />
           {card.unit && <span className={`stat-sub ${card.hot ? 'text-gray-600' : ''}`}> {card.unit}</span>}
           {card.sub && <span className={`stat-sub ${card.hot ? 'text-gray-600' : ''}`}> <span className="whitespace-nowrap">· {card.sub}</span></span>}
         </p>
@@ -66,9 +68,28 @@ function StatCardView({ card, wide }: { card: StatCard; wide: boolean }) {
     </>
   )
   const cls = `stat-card ${card.hot ? 'stat-card-hot' : ''} ${wide ? 'col-span-2 lg:col-span-1' : ''}`
-  return card.href
-    ? <Link href={card.href} className={`${cls} card-hover`}>{body}</Link>
-    : <div className={cls}>{body}</div>
+  if (!card.href) return <div className={cls}>{body}</div>
+  // '#...' = เลื่อนไปส่วนในหน้านี้ (สต๊อกใกล้หมด)
+  return card.href.startsWith('#')
+    ? <SectionLink href={card.href} className={`${cls} card-hover`}>{body}</SectionLink>
+    : <Link href={card.href} className={`${cls} card-hover`}>{body}</Link>
+}
+
+// ชื่อ/SKU + คงเหลือ/ขั้นต่ำ ของแถวสต๊อกใกล้หมด (ใช้ทั้ง 5 แถวแรกและส่วน "ดูอีก N รายการ")
+function LowStockInfo({ item }: { item: ProductRow }) {
+  const qty = num(item.stock_qty)
+  return (
+    <>
+      <div className="min-w-0 flex-1">
+        <p className="font-medium text-gray-900 text-sm break-words">{productLabel(item)}</p>
+        <p className="text-xs text-gray-500 truncate">SKU: {item.sku}</p>
+      </div>
+      <div className="text-right shrink-0">
+        <p className="font-semibold tabular-nums text-red-700">{qty <= 0 ? 'หมด' : `${qty.toLocaleString('en-US')} ชิ้น`}</p>
+        <p className="text-xs text-gray-500 tabular-nums">ขั้นต่ำ: {num(item.min_stock).toLocaleString('en-US')}</p>
+      </div>
+    </>
+  )
 }
 
 export default async function DashboardPage() {
@@ -154,6 +175,9 @@ export default async function DashboardPage() {
     .filter(p => num(p.stock_qty) <= num(p.min_stock))
     .sort((a, b) => num(a.stock_qty) - num(b.stock_qty))
   const lowStockTop = lowStock.slice(0, 5)
+  // ที่เหลือพับไว้ใต้ 5 แถวแรก — ใส่ไม่เกิน 100 แถว (ร้านที่ใกล้หมดเป็นพัน หน้าภาพรวมต้องไม่หน่วง)
+  const lowStockMore = lowStock.slice(5, 105)
+  const lowStockUnlisted = lowStock.length - lowStockTop.length - lowStockMore.length
 
   // กดรายการสต๊อกใกล้หมด → หน้าแก้ไขสินค้า (ลิงก์ใช้รหัส "แบบ" = group_id ไม่ใช่รหัสไซส์)
   // ดึงแยกเฉพาะ 5 รายการที่โชว์ และอ่านไม่ได้ก็แค่ไม่มีลิงก์ — หน้าภาพรวมต้องไม่พังเพราะส่วนนี้
@@ -177,7 +201,7 @@ export default async function DashboardPage() {
     statCards.push({
       label: 'สินค้าทั้งหมด',
       value: totalProducts.toLocaleString('en-US'),
-      unit: 'รายการ',
+      unit: 'SKU',
       icon: Package,
       bubble: '',
       href: permissions.products ? '/products' : null,
@@ -200,7 +224,7 @@ export default async function DashboardPage() {
       unit: 'รายการ',
       icon: AlertTriangle,
       bubble: 'icon-bubble-warn',
-      href: permissions.stock ? '/stock' : permissions.reports ? '/reports' : null,
+      href: lowStock.length > 0 ? '#low-stock' : null,
     })
   }
   if (canSeeSales) {
@@ -228,7 +252,6 @@ export default async function DashboardPage() {
   if (!canSeeStock && permissions.labels) quickActions.push({ href: '/labels', label: 'พิมพ์บาร์โค้ด', icon: ScanBarcode, variant: 'btn-primary' })
   if (!canSeeStock && permissions.users) quickActions.push({ href: '/users', label: 'จัดการผู้ใช้', icon: Users, variant: 'btn-secondary' })
 
-  const lowStockHref = permissions.stock ? '/stock' : permissions.reports ? '/reports' : null
   // คอมจอกว้าง (xl+): ทำรายการด่วน (1 ส่วน) กับ สต๊อกใกล้หมด (2 ส่วน) วางข้างกัน — มีแค่อย่างเดียวให้เต็มแถว
   const sideBySide = quickActions.length > 0 && lowStockTop.length > 0
 
@@ -272,8 +295,8 @@ export default async function DashboardPage() {
 
           {/* Low Stock Warning */}
           {lowStockTop.length > 0 && (
-            <section className={`card overflow-hidden ${sideBySide ? 'xl:col-span-2' : 'xl:col-span-3'}`}>
-              {/* มือถือ: ลิงก์ "ดูทั้งหมด" อยู่ขวาเสมอ — จำนวนรายการขึ้นบรรทัดใหม่ใต้หัวข้อแทน */}
+            <section id="low-stock" tabIndex={-1} className={`card overflow-hidden scroll-mt-4 outline-none focus:border-brand-400 ${sideBySide ? 'xl:col-span-2' : 'xl:col-span-3'}`}>
+              {/* มือถือ: ลิงก์ "ไปรับสินค้าเข้า" อยู่ขวาเสมอ — จำนวนรายการขึ้นบรรทัดใหม่ใต้หัวข้อแทน */}
               <div className="card-header">
                 <h2 className="section-title min-w-0 flex-wrap gap-y-0">
                   {/* ไอคอนเตือนสีอำพัน (ชนะสีโรสโกลด์อัตโนมัติของ .section-title) */}
@@ -281,29 +304,17 @@ export default async function DashboardPage() {
                   สินค้าสต๊อกใกล้หมด
                   <span className="text-sm font-normal text-gray-500">({lowStock.length.toLocaleString('en-US')} รายการ)</span>
                 </h2>
-                {lowStockHref && (
-                  <Link href={lowStockHref} className="link shrink-0 text-sm">
-                    ดูทั้งหมด
+                {permissions.stock && (
+                  <Link href="/stock?action=in" className="link shrink-0 text-sm">
+                    ไปรับสินค้าเข้า
                     <ArrowRight {...ICON_SM} />
                   </Link>
                 )}
               </div>
               <div className="divide-y divide-gray-150">
                 {lowStockTop.map(item => {
-                  const qty = num(item.stock_qty)
                   const groupId = groupIdOf.get(item.id)
-                  const body = (
-                    <>
-                      <div className="min-w-0 flex-1">
-                        <p className="font-medium text-gray-900 text-sm break-words">{productLabel(item)}</p>
-                        <p className="text-xs text-gray-500 truncate">SKU: {item.sku}</p>
-                      </div>
-                      <div className="text-right shrink-0">
-                        <p className="font-semibold tabular-nums text-red-700">{qty <= 0 ? 'หมด' : `${qty.toLocaleString('en-US')} ชิ้น`}</p>
-                        <p className="text-xs text-gray-500 tabular-nums">ขั้นต่ำ: {num(item.min_stock).toLocaleString('en-US')}</p>
-                      </div>
-                    </>
-                  )
+                  const body = <LowStockInfo item={item} />
                   return groupId ? (
                     <Link
                       key={item.id}
@@ -321,6 +332,26 @@ export default async function DashboardPage() {
                   )
                 })}
               </div>
+              {lowStockMore.length > 0 && (
+                <details className="group border-t border-gray-150">
+                  <summary className="flex min-h-[44px] cursor-pointer select-none items-center justify-between gap-2 px-4 text-sm font-semibold text-brand-700 focus-visible:outline-offset-[-3px] sm:px-5 [&::-webkit-details-marker]:hidden">
+                    ดูอีก {(lowStock.length - lowStockTop.length).toLocaleString('en-US')} รายการ
+                    <ChevronDown {...ICON_SM} className="shrink-0 transition-transform group-open:rotate-180" />
+                  </summary>
+                  <div className="divide-y divide-gray-150 border-t border-gray-150">
+                    {lowStockMore.map(item => (
+                      <div key={item.id} className="flex items-center justify-between gap-3 px-4 py-3 sm:px-5">
+                        <LowStockInfo item={item} />
+                      </div>
+                    ))}
+                    {lowStockUnlisted > 0 && (
+                      <p className="px-4 py-3 text-sm text-gray-500 sm:px-5">
+                        แสดงเฉพาะที่เหลือน้อยที่สุดก่อน ยังมีอีก {lowStockUnlisted.toLocaleString('en-US')} รายการ
+                      </p>
+                    )}
+                  </div>
+                </details>
+              )}
             </section>
           )}
         </div>

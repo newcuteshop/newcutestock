@@ -6,11 +6,12 @@
 import {
   Chart as ChartJS, CategoryScale, LinearScale, BarElement, Tooltip, Legend,
 } from 'chart.js'
-import { useEffect, useLayoutEffect, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Bar } from 'react-chartjs-2'
 import { baht } from '@/lib/format'
 import { num } from '@/lib/money'
 import { cssColor } from '@/lib/shopTheme'
+import { barAnimation, barGradient, useChartReplay } from '@/components/motion/chartMotion'
 
 ChartJS.register(CategoryScale, LinearScale, BarElement, Tooltip, Legend)
 
@@ -63,8 +64,12 @@ function useShopChartColors(): ChartColors {
 export default function WedIncomeChart({ buckets, ariaLabel }: { buckets: readonly WedIncomeBucket[]; ariaLabel: string }) {
   const font = themeFont('Prompt, sans-serif')
   const C = useShopChartColors()
+  const ref = useRef<ChartJS<'bar'>>(null)
+  useChartReplay(ref)
+  const animation = useMemo(() => barAnimation(buckets.length), [buckets.length])
   return (
     <Bar
+      ref={ref}
       aria-label={ariaLabel}
       role="img"
       data={{
@@ -72,7 +77,7 @@ export default function WedIncomeChart({ buckets, ariaLabel }: { buckets: readon
         datasets: [{
           label: 'รายรับสุทธิ (บาท)',
           data: buckets.map(b => b.net),
-          backgroundColor: buckets.map(b => (b.net < 0 ? C.negative : C.bar)),
+          backgroundColor: ctx => ((buckets[ctx.dataIndex]?.net ?? 0) < 0 ? C.negative : barGradient(ctx, C.bar, C.barBorder)),
           hoverBackgroundColor: buckets.map(b => (b.net < 0 ? C.negative : C.barHover)),
           borderColor: buckets.map(b => (b.net < 0 ? C.negative : C.barBorder)),
           borderWidth: 1,
@@ -84,7 +89,7 @@ export default function WedIncomeChart({ buckets, ariaLabel }: { buckets: readon
       options={{
         responsive: true,
         maintainAspectRatio: false,
-        animation: false,
+        animation,
         plugins: {
           legend: { display: false },
           tooltip: {

@@ -309,7 +309,7 @@ export default function CalendarClient({
           <button
             type="button"
             onClick={() => setPickerOpen(true)}
-            className="flex min-h-[44px] min-w-0 flex-1 items-center justify-center gap-1 rounded-lg px-2 text-base sm:text-lg font-semibold text-gray-900 active:bg-gray-100 [@media(hover:hover)]:hover:bg-gray-50"
+            className="flex min-h-[44px] min-w-0 flex-1 items-center justify-center gap-1 rounded-lg px-1 text-[15px] sm:px-2 sm:text-lg font-semibold text-gray-900 active:bg-gray-100 [@media(hover:hover)]:hover:bg-gray-50"
             aria-label={`เดือน${monthLabel(month)} — กดเพื่อเลือกเดือนอื่น`}
           >
             {/* จอแคบ (มือถือ) = เดือนย่อ + ปี พ.ศ. ให้เห็นครบ ; sm ขึ้นไป = ชื่อเดือนเต็ม */}

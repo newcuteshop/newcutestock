@@ -56,7 +56,7 @@ export default async function BookingsPage({
           <h1 className="page-title">{TITLE}</h1>
           <p className="page-subtitle">{SUBTITLE}</p>
         </div>
-        <div className="page-actions">
+        <div className="page-actions sm:shrink-0">
           <Link href="/rental/calendar" className="btn-secondary">
             <CalendarDays {...ICON_SM} />
             ปฏิทิน

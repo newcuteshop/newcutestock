@@ -201,7 +201,7 @@ export default function GuestMap3d({
           </Boundary>
         )}
       </div>
-      <p className="mt-1.5 text-center text-xs text-gray-500">{t('map_hint_3d')}</p>
+      <p className="mt-1.5 hidden text-center text-xs text-gray-500 [@media(pointer:coarse)]:block">{t('map_hint_3d')}</p>
     </div>
   )
 }

@@ -349,7 +349,7 @@ export function DeliverablesCard({
                       <label htmlFor={`${selectBase}-${d.id}`} className="sr-only">สถานะของ {d.name}</label>
                       <select
                         id={`${selectBase}-${d.id}`}
-                        className="input min-h-[44px] w-auto py-1.5 pr-8 text-sm"
+                        className="input min-h-[44px] w-auto py-1.5 pr-8"
                         value={d.status}
                         disabled={busy}
                         onChange={e => void change(d, e.target.value as WedDeliverableStatus)}

@@ -284,7 +284,7 @@ export default function PaymentDialog({
 
   if (shownKinds.length === 0) {
     return (
-      <DialogShell title="รายการเงิน" subtitle={`การจอง ${booking.booking_no}`} icon={<Wallet {...ICON_SM} />} onClose={onClose}
+      <DialogShell title="รับ / คืนเงิน" subtitle={`การจอง ${booking.booking_no}`} icon={<Wallet {...ICON_SM} />} onClose={onClose}
         footer={<button type="button" className="btn-secondary w-full" onClick={onClose}>ปิด</button>}
       >
         <DialogMessage tone="info" text="ตอนนี้ไม่มีรายการเงินที่บันทึกได้ (ไม่มียอดค้าง/เงินประกันที่ต้องรับหรือคืน)" />
@@ -295,7 +295,7 @@ export default function PaymentDialog({
 
   return (
     <DialogShell
-      title="รายการเงิน"
+      title="รับ / คืนเงิน"
       subtitle={`การจอง ${booking.booking_no} · ${booking.customer.name}`}
       icon={<Wallet {...ICON_SM} />}
       busy={busy}

@@ -382,7 +382,7 @@ export default function FilterBar({
           </Row>
         )}
         {others.length > 0 && (
-          <Row label="อื่นๆ" className={clsx(!openMore && 'hidden sm:flex', 'xl:col-span-2')}>
+          <Row label="อื่นๆ" className={clsx(!openMore && 'hidden sm:flex', '2xl:col-span-2')}>
             {others.map(c => (
               <FacetChip key={c.value} def={c} on={facets.other === c.value} n={facetPeople(counts, 'other', c.value)}
                 onClick={() => set('other', facets.other === c.value ? 'none' : c.value)} />

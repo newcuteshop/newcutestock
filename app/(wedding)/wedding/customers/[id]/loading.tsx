@@ -3,8 +3,8 @@ export default function Loading() {
   return (
     <div className="space-y-4 sm:space-y-6" role="status" aria-busy="true">
       <span className="sr-only">กำลังโหลด...</span>
-      <div className="page-header">
-        <div className="min-w-0 space-y-2">
+      <div className="page-header sm:flex-wrap">
+        <div className="min-w-0 space-y-2 sm:flex-1 sm:basis-64">
           <div className="skeleton h-5 w-40" />
           <div className="skeleton h-7 sm:h-8 w-56 max-w-full" />
           <div className="skeleton h-5 w-48 max-w-full" />

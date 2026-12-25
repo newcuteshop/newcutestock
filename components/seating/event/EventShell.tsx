@@ -129,7 +129,7 @@ function ShellInner({ eventId, initialTab }: { eventId: string; initialTab: Seat
     if (!event) return
     const url = seatAbsUrl(seatBaseUrl(settings), seatEventPath(event.slug))
     const ok = await copyText(url)
-    setCopyMsg(ok ? 'คัดลอกลิงก์หน้าแขกแล้ว' : 'คัดลอกไม่สำเร็จ — กดค้างที่ลิงก์เพื่อคัดลอกเอง')
+    setCopyMsg(ok ? 'คัดลอกลิงก์หน้าแขกแล้ว' : 'คัดลอกไม่สำเร็จ — เปิดแท็บ "สรุป & ตั้งค่างาน" แล้วกดค้างที่ลิงก์เพื่อคัดลอกเอง')
     window.setTimeout(() => setCopyMsg(null), 4000)
   }
 
@@ -162,12 +162,12 @@ function ShellInner({ eventId, initialTab }: { eventId: string; initialTab: Seat
         </div>
         <div className="page-actions">
           {canOpenGuest && (
-            <a href={seatEventPath(event.slug)} className="btn-secondary">
+            <a href={seatEventPath(event.slug)} className="btn-secondary whitespace-nowrap">
               <ExternalLink {...ICON_SM} />
               เปิดหน้าแขก
             </a>
           )}
-          <button type="button" className="btn-secondary" onClick={() => void copyGuestLink()} disabled={!event.slug}>
+          <button type="button" className="btn-secondary whitespace-nowrap" onClick={() => void copyGuestLink()} disabled={!event.slug}>
             <Copy {...ICON_SM} />
             คัดลอกลิงก์หน้าแขก
           </button>

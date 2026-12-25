@@ -134,7 +134,7 @@ export default function CredentialsForm({ channel, encKeyOk }: { channel: Channe
         <div className="alert-info">
           <ShieldCheck size={18} strokeWidth={1.9} aria-hidden="true" />
           <p className="min-w-0">
-            รอบนี้ {meta.label}: เชื่อมร้านและต่ออายุ token ได้ แต่ยังไม่ส่งสต๊อก/ดึงออเดอร์อัตโนมัติ (รออนุมัติ API)
+            ตอนนี้ {meta.label}: เชื่อมร้านและต่ออายุ token ได้ แต่ยังไม่ส่งสต๊อก/ดึงออเดอร์อัตโนมัติ (รออนุมัติ API)
             — ระหว่างนี้ใช้ ส่งออก CSV สต๊อก / นำเข้า CSV ออเดอร์ ด้านล่างไปก่อน
           </p>
         </div>

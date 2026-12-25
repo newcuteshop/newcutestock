@@ -34,8 +34,8 @@ export default function RsvpSummary({
   const cards: Card[] = [
     {
       key: 'total', label: 'แขกทั้งหมด', tone: 'neutral', icon: Users, value: facetPeople(totals, 'rsvp', 'all'),
-      // 11/12/2569 ตอบไม่มาแต่เช็คอินแล้ว = นั่งจริง (นับใน "ไม่นับไม่มา" ด้วย) → บอกจำนวนไว้ ไม่ให้งงว่าทำไม ทั้งหมด − ไม่มา ไม่เท่ากับตัวเลขนี้
-      hint: `ไม่นับไม่มา ${c.people} คน` + (c.noArrived > 0 ? ` (รวมตอบไม่มาแต่เช็คอินแล้ว ${c.noArrived} คน)` : ''), facets: ALL_FACETS,
+      // 11/12/2569 ตอบไม่มาแต่เช็คอินแล้ว = นั่งจริง (นับใน "ตัดคนไม่มาแล้ว" ด้วย) → บอกจำนวนไว้ ไม่ให้งงว่าทำไม ทั้งหมด − ไม่มา ไม่เท่ากับตัวเลขนี้
+      hint: `ตัดคนไม่มาแล้ว เหลือ ${c.people} คน` + (c.noArrived > 0 ? ` (รวมตอบไม่มาแต่เช็คอินแล้ว ${c.noArrived} คน)` : ''), facets: ALL_FACETS,
     },
     { key: 'yes', label: 'มา', tone: 'yes', icon: Check, value: facetPeople(totals, 'rsvp', 'yes'), facets: { ...ALL_FACETS, rsvp: 'yes' } },
     { key: 'no', label: 'ไม่มา', tone: 'no', icon: X, value: facetPeople(totals, 'rsvp', 'no'), facets: { ...ALL_FACETS, rsvp: 'no' } },
@@ -64,17 +64,17 @@ export default function RsvpSummary({
             type="button"
             aria-pressed={on}
             onClick={() => onPick(k.facets)}
-            title={k.key === 'total' ? `ผู้ใหญ่ ${c.adults} · เด็ก ${c.kids} (ไม่นับไม่มา)` : undefined}
+            title={k.key === 'total' ? `ผู้ใหญ่ ${c.adults} · เด็ก ${c.kids} (ตัดคนที่ตอบไม่มาแล้ว)` : undefined}
             className={clsx(
               'relative flex min-h-[72px] min-w-0 flex-col items-start rounded-xl border px-3 py-2 text-left transition-colors',
               on ? tone.on : 'border-gray-200 bg-white active:bg-gray-100 [@media(hover:hover)]:hover:bg-gray-50',
             )}
           >
-            <span className="flex w-full min-w-0 items-center gap-1.5">
+            <span className="flex min-h-[32px] w-full min-w-0 items-center gap-1.5 w1400:min-h-0">
               <span aria-hidden="true" className={clsx('inline-grid h-6 w-6 shrink-0 place-items-center rounded-md border', tone.chip)}>
                 <Icon size={14} strokeWidth={2.5} />
               </span>
-              <span className={clsx('min-w-0 truncate text-xs leading-5', on ? 'font-semibold' : 'text-gray-600')}>{k.label}</span>
+              <span className={clsx('min-w-0 break-words text-xs leading-4', on ? 'font-semibold' : 'text-gray-600')}>{k.label}</span>
             </span>
             <span className="mt-1 text-lg font-bold leading-snug text-gray-900 tabular-nums">
               {k.value} <span className="text-sm font-semibold">คน</span>

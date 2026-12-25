@@ -221,7 +221,7 @@ export default function MoneySection({
       </MoreFields>
 
       <div className="lg:hidden">
-        <hr className="divider !mt-0" />
+        <hr className="divider mb-4" />
         {summary}
       </div>
     </FormSection>

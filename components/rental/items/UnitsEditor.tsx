@@ -318,8 +318,8 @@ function UnitRow({
       )}
       aria-label={`ชิ้น ${label} ไซส์ ${sizeLabel(u.size)}`}
     >
-      <div className="grid grid-cols-2 gap-2 md:grid-cols-[minmax(0,1.25fr)_minmax(0,0.75fr)_minmax(0,1fr)_minmax(0,1.5fr)_auto] md:items-start">
-        <div className="col-span-2 min-w-0 md:col-span-1">
+      <div className="grid grid-cols-2 gap-2 w1150:grid-cols-[minmax(0,1.25fr)_minmax(0,0.75fr)_minmax(0,1fr)_minmax(0,1.5fr)_auto] w1150:items-start">
+        <div className="col-span-2 min-w-0 w1150:col-span-1">
           <label htmlFor={codeId} className="field-label">รหัสชิ้น</label>
           <div className="flex gap-2">
             <input
@@ -336,8 +336,8 @@ function UnitRow({
               aria-invalid={errFor(codeId) ? true : undefined}
               onChange={e => onChange({ code: e.target.value })}
             />
-            {/* มือถือ: ปุ่มเอาออกอยู่ข้างรหัสชิ้น (จอกว้างอยู่ท้ายแถว) */}
-            {!readOnly && <span className="md:hidden">{removeButton}</span>}
+            {/* มือถือ/แท็บเล็ต: ปุ่มเอาออกอยู่ข้างรหัสชิ้น (จอกว้างอยู่ท้ายแถว) */}
+            {!readOnly && <span className="w1150:hidden">{removeButton}</span>}
           </div>
         </div>
         <div className="min-w-0">
@@ -367,7 +367,7 @@ function UnitRow({
             {RENTAL_UNIT_STATUSES.map(s => <option key={s} value={s}>{STATUS_OPTIONS[s]}</option>)}
           </select>
         </div>
-        <div className="col-span-2 min-w-0 md:col-span-1">
+        <div className="col-span-2 min-w-0 w1150:col-span-1">
           <label htmlFor={noteId} className="field-label">หมายเหตุสภาพ</label>
           <input
             id={noteId}
@@ -381,7 +381,7 @@ function UnitRow({
             onChange={e => onChange({ note: e.target.value })}
           />
         </div>
-        {!readOnly && <div className="hidden md:flex md:pt-[1.625rem]">{removeButton}</div>}
+        {!readOnly && <div className="hidden w1150:flex w1150:pt-[1.625rem]">{removeButton}</div>}
       </div>
 
       {[codeId, sizeId, noteId].map(id => errFor(id) && (

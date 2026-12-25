@@ -105,7 +105,7 @@ export default function NewEventForm({
       event_date: date, start_time: time || null,
     }
     if (source === 'venue') {
-      if (!venueId) { setErr({ text: 'เลือกผังร้านก่อน', tone: 'err' }); return }
+      if (!venueId) { setErr({ text: 'เลือกผังสถานที่ก่อน', tone: 'err' }); return }
       p.venue_id = venueId
       p.layout_linked = canManage && linkVenue
     } else if (source === 'copy') {
@@ -152,7 +152,7 @@ export default function NewEventForm({
       if (ev.layout_linked || unlinked) {
         try {
           window.sessionStorage.setItem(seatLinkFlashKey(ev.id), ev.layout_linked
-            ? `สร้างงานแล้ว และผูกผังกับผังร้าน "${ev.layout_venue_name ?? ''}" ไว้${unlinked ? ` — งาน ${briefLine(unlinked)} เลิกผูกแล้ว (ผังของงานนั้นไม่เปลี่ยน)` : ''}`
+            ? `สร้างงานแล้ว และผูกผังกับผังสถานที่ "${ev.layout_venue_name ?? ''}" ไว้${unlinked ? ` — งาน ${briefLine(unlinked)} เลิกผูกแล้ว (ผังของงานนั้นไม่หาย แต่จะแก้ผังไม่ได้จนกว่าจะผูกใหม่)` : ''}`
             : `สร้างงานแล้ว (ไม่ผูกผัง)`)
         } catch {
           // sessionStorage ใช้ไม่ได้ — ข้ามข้อความฝาก (แถบสถานะในแท็บผังยังบอกการผูกอยู่)
@@ -167,7 +167,7 @@ export default function NewEventForm({
   }
 
   const SOURCES: { key: Source; label: string }[] = [
-    { key: 'venue', label: 'ผังร้าน' },
+    { key: 'venue', label: 'ผังสถานที่' },
     { key: 'blank', label: 'ห้องเปล่า' },
     { key: 'copy', label: 'คัดลอกจากงานเดิม' },
   ]
@@ -181,7 +181,7 @@ export default function NewEventForm({
       {loadError && (
         <p role="alert" className="alert-warn">
           <AlertTriangle {...ICON_SM} />
-          <span className="min-w-0 break-words">โหลดผังร้าน/งานเดิมไม่ครบ: {loadError}</span>
+          <span className="min-w-0 break-words">โหลดผังสถานที่/งานเดิมไม่ครบ: {loadError}</span>
         </p>
       )}
 
@@ -229,9 +229,9 @@ export default function NewEventForm({
 
         {source === 'venue' && (
           sortedVenues.length === 0 ? (
-            <p className="text-sm text-gray-600">ยังไม่มีผังร้าน — เลือก &quot;ห้องเปล่า&quot; แล้ววาดผังเองได้</p>
+            <p className="text-sm text-gray-600">{canManage ? 'ยังไม่มีผังสถานที่ — สร้างผังที่เมนูผังสถานที่ก่อน' : 'ยังไม่มีผังสถานที่ — แจ้งผู้จัดการให้สร้างผังก่อน'}</p>
           ) : (
-            <ul className="grid grid-cols-1 gap-2 sm:grid-cols-2" aria-label="ผังร้าน">
+            <ul className="grid grid-cols-1 gap-2 sm:grid-cols-2" aria-label="ผังสถานที่">
               {sortedVenues.map(v => (
                 <li key={v.id}>
                   <button
@@ -258,7 +258,7 @@ export default function NewEventForm({
         {source === 'venue' && sortedVenues.length > 0 && (() => {
           const sel = sortedVenues.find(v => v.id === venueId) ?? null
           if (!canManage) {
-            return <p className="field-hint">ผังของงานคัดลอกจากผังร้าน — ถ้าต้องแก้ผัง ให้แจ้งผู้จัดการ (ผู้จัดการผูกให้งานเปลี่ยนตามได้ในแท็บผังภาพรวมงาน)</p>
+            return <p className="field-hint">ผังของงานคัดลอกจากผังสถานที่ — ถ้าต้องแก้ผัง ให้แจ้งผู้จัดการ (ผู้จัดการผูกให้งานเปลี่ยนตามได้ในแท็บผังภาพรวมงาน)</p>
           }
           return (
             <div className="space-y-2">
@@ -266,12 +266,12 @@ export default function NewEventForm({
                 <input type="checkbox" className="h-5 w-5 shrink-0" checked={linkVenue} onChange={e => setLinkVenue(e.target.checked)} disabled={busy} />
                 <span className="min-w-0">
                   <Link2 {...ICON_SM} className="mr-1 inline-block align-[-3px]" aria-hidden="true" />
-                  ผูกผังของงานกับผังร้านนี้ — แก้ฝั่งไหน อีกฝั่งเปลี่ยนตาม (ผังตรงกันตลอด)
+                  ผูกผังของงานกับผังสถานที่นี้ — แก้ผังที่เมนูผังสถานที่ แล้วงานนี้เปลี่ยนตามทันที
                 </span>
               </label>
               {linkVenue && sel?.linked_event && (
                 <p className="alert-warn text-sm">
-                  ผังร้านนี้ผูกกับงาน {briefLine(sel.linked_event)} อยู่ — ผังร้านผูกได้ทีละงาน สร้างงานนี้แล้วงานนั้นจะเลิกผูก (ผังของงานนั้นไม่เปลี่ยน) ถ้าไม่ต้องการ ให้เอาติ๊กออก
+                  ผังสถานที่นี้ผูกกับงาน {briefLine(sel.linked_event)} อยู่ — ผังสถานที่ผูกได้ทีละงาน สร้างงานนี้แล้วงานนั้นจะเลิกผูก (ผังของงานนั้นไม่หาย แต่จะแก้ผังไม่ได้จนกว่าจะผูกใหม่) ถ้าไม่ต้องการ ให้เอาติ๊กออก
                 </p>
               )}
             </div>

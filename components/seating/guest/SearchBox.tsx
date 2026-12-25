@@ -77,11 +77,11 @@ export default function SearchBox({
         />
         <button type="submit" className={`${BTN_PRIMARY} shrink-0`} disabled={busy}>
           <Icon name="search" />
-          <span>{busy ? t('searching') : t('search_button')}</span>
+          <span>{t('search_button')}</span>
         </button>
       </div>
       <p id="seat-q-hint" className={`mt-1.5 text-sm ${short ? 'text-red-700' : 'text-gray-500'}`} aria-live="polite">
-        {t('search_min')}
+        {busy && !short ? t('searching') : t('search_min')}
       </p>
     </form>
   )

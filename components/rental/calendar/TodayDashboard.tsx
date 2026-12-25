@@ -26,6 +26,7 @@ import MigrationNotice from '@/components/pos/MigrationNotice'
 import BookingMiniList, { miniDone } from './BookingMiniList'
 import { WRITE_TIMEOUT_MS, bookingHref, rentalErrorText, rpcWithTimeout, serverAnswered } from './rpc'
 import { useNow } from './useNow'
+import CountUp from '@/components/motion/CountUp'
 
 // กลับมาที่แท็บนานกว่านี้ → โหลดข้อมูลใหม่เงียบๆ (งานของวันเปลี่ยนตลอด: ลูกค้ามารับ/คืน, สลิปเข้า)
 const STALE_MS = 60000
@@ -82,7 +83,7 @@ function StatLink({
       </div>
       <div className="min-w-0">
         <p className={clsx('stat-value', danger && 'text-red-700')}>
-          <span className="whitespace-nowrap">{value}</span>
+          <CountUp className="whitespace-nowrap" text={value} />
           {unit && <span className="stat-sub"> {unit}</span>}
         </p>
         {note && <p className="stat-sub mt-1">{note}</p>}
@@ -258,7 +259,7 @@ export default function TodayDashboard({
         <div className="page-actions">
           <Link href="/rental/bookings/new" className="btn-primary">
             <Plus {...ICON_SM} />
-            จองชุดใหม่
+            สร้างการจอง
           </Link>
           <Link href="/rental/calendar" className="btn-secondary">
             <CalendarDays {...ICON_SM} />
@@ -275,7 +276,7 @@ export default function TodayDashboard({
           </button>
           <input
             type="date"
-            className="input min-w-0 flex-1 tabular-nums"
+            className="input min-w-0 flex-1 tabular-nums sm:w-44 sm:flex-none"
             value={day}
             onChange={e => { if (e.target.value) changeDay(e.target.value) }}
             aria-label="เลือกวัน"
@@ -294,7 +295,7 @@ export default function TodayDashboard({
             <RefreshCw {...ICON_SM} className={loading ? 'animate-spin' : undefined} />
           </button>
         </div>
-        <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center justify-between gap-2 sm:justify-start">
           <p id="today-day-caption" className="min-w-0 text-sm text-gray-600">{formatThaiDayLong(day)}</p>
           {!isToday && (
             <button type="button" onClick={() => changeDay(bangkokTodayKey())} className="btn-ghost shrink-0 px-3 text-sm">
@@ -511,16 +512,16 @@ export default function TodayDashboard({
                   <div className="grid grid-cols-2 gap-2">
                     <div className="panel px-3 py-2">
                       <p className="text-xs text-gray-500">เงินเข้า</p>
-                      <p className="money text-base text-green-800 whitespace-nowrap">{baht(shown.money_today.cash_in)}</p>
+                      <p className="money text-base text-green-800 whitespace-nowrap"><CountUp text={baht(shown.money_today.cash_in)} /></p>
                     </div>
                     <div className="panel px-3 py-2">
                       <p className="text-xs text-gray-500">เงินออก (คืนเงิน)</p>
-                      <p className="money text-base text-red-700 whitespace-nowrap">{baht(shown.money_today.cash_out)}</p>
+                      <p className="money text-base text-red-700 whitespace-nowrap"><CountUp text={baht(shown.money_today.cash_out)} /></p>
                     </div>
                   </div>
                   <div className="flex items-baseline justify-between gap-3 border-b border-gray-150 pb-2">
                     <span className="text-sm font-medium text-gray-700">สุทธิ</span>
-                    <span className="money text-lg text-gray-900 whitespace-nowrap">{baht(net)}</span>
+                    <span className="money text-lg text-gray-900 whitespace-nowrap"><CountUp text={baht(net)} /></span>
                   </div>
                   {/* ยอดแยกช่องทางจากฐานข้อมูลเป็นยอดสุทธิ (เข้า − ออก) ของช่องทางนั้น → รวมกันได้เท่ากับ "สุทธิ" ด้านบน */}
                   <p className="text-xs font-medium text-gray-500">สุทธิแยกตามช่องทาง</p>
@@ -528,7 +529,7 @@ export default function TodayDashboard({
                     {RENTAL_CASH_METHODS.map(m => (
                       <div key={m} className="flex items-baseline justify-between gap-3">
                         <dt className="text-gray-600">{METHOD_LABELS[m]}</dt>
-                        <dd className="money text-gray-900 whitespace-nowrap">{baht(shown.money_today.by_method[m])}</dd>
+                        <dd className="money text-gray-900 whitespace-nowrap"><CountUp text={baht(shown.money_today.by_method[m])} /></dd>
                       </div>
                     ))}
                   </dl>
@@ -545,7 +546,7 @@ export default function TodayDashboard({
                     <span className="icon-bubble"><ShieldCheck {...ICON} /></span>
                   </div>
                   <div className="min-w-0">
-                    <p className="stat-value"><span className="whitespace-nowrap">{baht(shown.security_held_total)}</span></p>
+                    <p className="stat-value"><CountUp className="whitespace-nowrap" text={baht(shown.security_held_total)} /></p>
                     <p className="stat-sub mt-1">รวมทุกการจอง (ต้องคืนหรือหักเมื่อปิดงาน)</p>
                   </div>
                 </div>

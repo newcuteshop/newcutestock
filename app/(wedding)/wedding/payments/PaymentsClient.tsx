@@ -9,7 +9,7 @@ import {
 import { createClient } from '@/lib/supabase/client'
 import { ICON, ICON_SM, ICON_XS } from '@/components/theme/icons'
 import {
-  addDaysToKey, baht, bangkokTodayKey, formatThaiDate, formatThaiDateTime, formatThaiDayLong, formatThaiTime, isDayKey,
+  addDaysToKey, baht, bangkokDateKey, bangkokTodayKey, formatThaiDate, formatThaiDateTime, formatThaiDayLong, formatThaiTime, isDayKey,
 } from '@/lib/format'
 import { fetchAllRows } from '@/lib/fetchAllRows'
 import { isMigrationMissing } from '@/lib/migration'
@@ -27,6 +27,8 @@ import {
 } from '@/components/wedding/money/paymentRows'
 import WedPaymentsPrint from '@/components/wedding/money/WedPaymentsPrint'
 import SlipViewDialog from '@/components/wedding/money/SlipViewDialog'
+import CountUp from '@/components/motion/CountUp'
+import GrowBar from '@/components/motion/GrowBar'
 
 // หน้าการเงินร้าน b.oncloud:
 //   (1) รายการรับ-คืนเงินของวัน/เดือน (ตามวันที่เงินเข้า paid_on) + ยอดรวมตามวิธี/รายการ + พิมพ์สรุป 80 มม.
@@ -68,10 +70,12 @@ function StatCard({ label, value, sub, icon: Icon, hot }: {
         <span className={clsx('stat-label min-w-0 pt-1', hot && 'text-gray-600')}>{label}</span>
         <span className={clsx('icon-bubble', hot && 'icon-bubble-strong')}><Icon {...ICON} /></span>
       </div>
-      <p className="stat-value">
-        <span className="whitespace-nowrap">{value}</span>
-        {sub && <span className={clsx('stat-sub', hot && 'text-gray-600')}> <span className="whitespace-nowrap">· {sub}</span></span>}
-      </p>
+      <div className="min-w-0">
+        <p className="stat-value">
+          <CountUp className="whitespace-nowrap" text={value} />
+        </p>
+        {sub && <p className={clsx('stat-sub mt-1', hot && 'text-gray-600')}>{sub}</p>}
+      </div>
     </div>
   )
 }
@@ -99,6 +103,24 @@ function AmountText({ p, className }: { p: WedPaymentRow; className?: string }) 
     >
       {!p.voided_at && n > 0 ? '+' : ''}{baht(n)}
     </span>
+  )
+}
+
+// บรรทัด "รับ … · คืน …" กับยอดสุทธิชิดขวา ของแถวบนมือถือ (จอกว้างเป็นตาราง)
+function InOutText({ inAmount, outAmount }: { inAmount: number; outAmount: number }) {
+  return (
+    <p className="text-xs text-gray-600 tabular-nums">
+      <span className="whitespace-nowrap">รับ {baht(inAmount)}</span> · <span className="whitespace-nowrap">คืน {outAmount > 0 ? `-${baht(outAmount)}` : baht(0)}</span>
+    </p>
+  )
+}
+
+function NetFigure({ net, children }: { net: number; children: ReactNode }) {
+  return (
+    <p className="shrink-0 whitespace-nowrap text-right">
+      <span className="block text-xs text-gray-500">สุทธิ</span>
+      <span className={clsx('text-sm font-semibold tabular-nums', net < 0 ? 'text-red-700' : 'text-gray-900')}>{children}</span>
+    </p>
   )
 }
 
@@ -278,6 +300,7 @@ export default function PaymentsClient({
   const isCurrent = mode === 'day' ? day === today : month === thisMonth
   const periodText = mode === 'day' ? formatThaiDayLong(day) : thaiMonthYear(month)
   const methodsShown = WED_PAYMENT_METHODS.filter(m => m === 'cash' || totals.by_method[m].count > 0)
+  const methodInTotal = WED_PAYMENT_METHODS.reduce((s, m) => s + Math.max(0, totals.by_method[m].in), 0)
   const purposesShown = WED_PAYMENT_PURPOSES.filter(p => totals.by_purpose[p].count > 0)
   const months = useMemo(() => {
     const list = recentMonths(thisMonth, 36)
@@ -296,8 +319,8 @@ export default function PaymentsClient({
 
   return (
     <div className="space-y-4 sm:space-y-6">
-      <div className="page-header">
-        <div className="min-w-0">
+      <div className="page-header sm:flex-wrap">
+        <div className="min-w-0 sm:flex-1 sm:basis-64">
           <h1 className="page-title">การเงิน</h1>
           <p className="page-subtitle">{canSeeMonth ? 'รายการรับ-คืนเงินรายวัน/รายเดือน งวดที่ต้องตามเก็บ และพิมพ์สรุปยอด' : 'รายการรับ-คืนเงินรายวัน งวดที่ต้องตามเก็บ และพิมพ์สรุปยอด'}</p>
         </div>
@@ -487,7 +510,8 @@ export default function PaymentsClient({
       ) : (
         <div aria-busy={loading} className={clsx('space-y-4 sm:space-y-6', loading && 'opacity-60')}>
           {/* การ์ดสรุป */}
-          <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4 xl:gap-6" aria-live="polite">
+          <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4 xl:gap-6">
+            <span className="sr-only" aria-live="polite">รับชำระ {baht(totals.payments.amount)} คืนเงิน {baht(totals.refunds.amount)} รับสุทธิ {baht(totals.net)}</span>
             <StatCard label="รับชำระ" value={baht(totals.payments.amount)} sub={`${fmtCount(totals.payments.count)} รายการ`} icon={ArrowDownLeft} />
             <StatCard label="คืนเงิน" value={baht(totals.refunds.amount)} sub={totals.refunds.count > 0 ? `${fmtCount(totals.refunds.count)} รายการ` : undefined} icon={ArrowUpRight} />
             <StatCard label={mode === 'day' ? 'เงินสดเข้าลิ้นชัก' : 'เงินสดสุทธิ'} value={baht(totals.by_method.cash.net)} icon={Banknote} />
@@ -501,7 +525,28 @@ export default function PaymentsClient({
                 <Banknote {...ICON} />
                 แยกตามวิธีชำระ
               </h2>
-              <div className="table-wrap">
+              {/* มือถือ และจอ 1024-1279 (สองการ์ดเคียงกัน เหลือช่องละ ~316px): แถวเรียงลงมา — ตารางกว้างเกิน ช่องสุทธิหลุดขอบ */}
+              <ul className="divide-y divide-gray-150 sm:hidden lg:block xl:hidden">
+                {methodsShown.map((m, i) => {
+                  const t = totals.by_method[m]
+                  return (
+                    <li key={m} className="space-y-1.5 py-2.5 first:pt-0 last:pb-0">
+                      <div className="flex items-center justify-between gap-3">
+                        <div className="min-w-0 space-y-0.5">
+                          <p className="text-sm text-gray-900">
+                            {WED_METHOD_LABELS[m]}
+                            <span className="ml-1 text-xs text-gray-500 tabular-nums">({fmtCount(t.count)} รายการ)</span>
+                          </p>
+                          <InOutText inAmount={t.in} outAmount={t.out} />
+                        </div>
+                        <NetFigure net={t.net}><CountUp text={baht(t.net)} /></NetFigure>
+                      </div>
+                      <GrowBar index={i} trackClass="h-1.5 bg-gray-150" pct={methodInTotal > 0 ? (t.in / methodInTotal) * 100 : 0} />
+                    </li>
+                  )
+                })}
+              </ul>
+              <div className="hidden table-wrap sm:block lg:hidden xl:block">
                 <table className="table-soft min-w-[320px]">
                   <thead>
                     <tr>
@@ -512,18 +557,19 @@ export default function PaymentsClient({
                     </tr>
                   </thead>
                   <tbody>
-                    {methodsShown.map(m => {
+                    {methodsShown.map((m, i) => {
                       const t = totals.by_method[m]
                       return (
                         <tr key={m}>
                           <td className="whitespace-nowrap">
                             {WED_METHOD_LABELS[m]}
                             <span className="ml-1 text-xs text-gray-500 tabular-nums">({fmtCount(t.count)})</span>
+                            <span className="mt-1.5 block max-w-[9rem]"><GrowBar index={i} trackClass="h-1.5 bg-gray-150" pct={methodInTotal > 0 ? (t.in / methodInTotal) * 100 : 0} /></span>
                           </td>
                           <td className="text-right tabular-nums whitespace-nowrap">{baht(t.in)}</td>
                           <td className="text-right tabular-nums whitespace-nowrap">{t.out > 0 ? `-${baht(t.out)}` : baht(0)}</td>
                           <td className={clsx('text-right font-semibold tabular-nums whitespace-nowrap', t.net < 0 ? 'text-red-700' : 'text-gray-900')}>
-                            {baht(t.net)}
+                            <CountUp text={baht(t.net)} />
                           </td>
                         </tr>
                       )
@@ -588,7 +634,24 @@ export default function PaymentsClient({
               {totals.by_day.length === 0 ? (
                 <p className="px-4 py-4 text-sm text-gray-500 sm:px-5">ไม่มีรายการเงินในเดือนนี้</p>
               ) : (
-                <div className="table-wrap">
+                <>
+                <ul className="sm:hidden divide-y divide-gray-150">
+                  {[...totals.by_day].reverse().map(d => (
+                    <li key={d.day} className="flex items-center justify-between gap-3 px-4 py-2.5">
+                      <div className="min-w-0">
+                        <p className="flex flex-wrap items-center gap-x-1.5">
+                          <button type="button" onClick={() => go('day', d.day)} className="link -my-1.5 tabular-nums">
+                            {formatThaiDate(d.day)}
+                          </button>
+                          <span className="text-xs text-gray-500 tabular-nums">({fmtCount(d.count)} รายการ)</span>
+                        </p>
+                        <InOutText inAmount={d.in} outAmount={d.out} />
+                      </div>
+                      <NetFigure net={d.net}>{baht(d.net)}</NetFigure>
+                    </li>
+                  ))}
+                </ul>
+                <div className="hidden sm:block table-wrap">
                   <table className="table-soft min-w-[420px]">
                     <thead>
                       <tr>
@@ -603,7 +666,7 @@ export default function PaymentsClient({
                       {[...totals.by_day].reverse().map(d => (
                         <tr key={d.day}>
                           <td className="whitespace-nowrap">
-                            <button type="button" onClick={() => go('day', d.day)} className="link tabular-nums">
+                            <button type="button" onClick={() => go('day', d.day)} className="link tabular-nums lg:min-h-0">
                               {formatThaiDate(d.day)}
                             </button>
                           </td>
@@ -618,6 +681,7 @@ export default function PaymentsClient({
                     </tbody>
                   </table>
                 </div>
+                </>
               )}
             </section>
           )}
@@ -649,20 +713,23 @@ export default function PaymentsClient({
               </div>
             ) : (
               <>
-                {/* มือถือ */}
-                <ul className="md:hidden divide-y divide-gray-150">
+                {/* มือถือ + แท็บเล็ต (ตาราง 820px ไม่พอดีเนื้อหาข้างแถบเมนูจนถึงจอ 1280) — ข้อมูลครบเท่าตาราง */}
+                <ul className="xl:hidden divide-y divide-gray-150">
                   {visibleRows.map(p => (
-                    <li key={p.id} className="flex items-start gap-3 px-4 py-3">
+                    <li key={p.id} className="flex items-start gap-3 px-4 py-3 sm:px-5">
                       <div className="min-w-0 flex-1 space-y-0.5">
                         <p className="text-sm text-gray-900">
                           {WED_PAYMENT_KIND_LABELS[p.kind]}
                           {p.purpose && <span className="text-gray-600"> ({WED_PURPOSE_LABELS[p.purpose]})</span>}
                           <span className="text-gray-500"> · {WED_METHOD_LABELS[p.method]}</span>
                         </p>
-                        <p className="text-xs text-gray-500 tabular-nums break-all">
+                        <p className="text-xs text-gray-500 tabular-nums break-words">
                           {mode === 'month' && p.paid_on ? `${formatThaiDate(p.paid_on)} · ` : ''}
-                          บันทึก {formatThaiTime(p.created_at)}
-                          {p.receipt_no ? ` · ${p.receipt_no}` : ''}
+                          <span className="inline-block">
+                            บันทึก {mode === 'day' || bangkokDateKey(p.created_at) === p.paid_on ? formatThaiTime(p.created_at) : formatThaiDateTime(p.created_at)}
+                          </span>
+                          {p.receipt_no && <> · <span className="inline-block">{p.receipt_no}</span></>}
+                          {p.created_by_name && <> · <span className="inline-block">โดย {p.created_by_name}</span></>}
                         </p>
                         {p.booking_id && (
                           // เลขที่งานห้ามหักกลาง (ชื่อคู่ยาวๆ ขึ้นบรรทัดใหม่แทน) · แตะได้สูง 44px
@@ -672,6 +739,7 @@ export default function PaymentsClient({
                           </Link>
                         )}
                         {p.voided_at && p.void_reason && <p className="text-xs text-gray-500 break-words">เหตุผลยกเลิก: {p.void_reason}</p>}
+                        {p.note && <p className="text-xs text-gray-500 break-words">{p.note}</p>}
                         {p.slip_path && (
                           <button type="button" onClick={() => setSlipRow(p)} className="btn-ghost -ml-2 px-2 text-xs">
                             <ImageIcon {...ICON_XS} />
@@ -688,7 +756,7 @@ export default function PaymentsClient({
                 </ul>
 
                 {/* จอกว้าง */}
-                <div className="hidden md:block table-wrap">
+                <div className="hidden xl:block table-wrap">
                   <table className="table-soft min-w-[820px]">
                     <thead>
                       <tr>

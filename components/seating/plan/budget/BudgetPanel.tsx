@@ -23,6 +23,7 @@ import { downloadPlanBudgetCsv, downloadPlanPaymentsCsv } from './budgetCsv'
 import BudgetPrintDialog from './BudgetPrintDialog'
 import CategoryBudgetsDialog from './CategoryBudgetsDialog'
 import PaymentList from './PaymentList'
+import CountUp from '@/components/motion/CountUp'
 
 type Dlg = 'total' | 'cats' | 'print' | null
 
@@ -75,7 +76,7 @@ export default function BudgetPanel(props: PlanBudgetProps) {
           <div className="min-w-0">
             <p className="stat-label">งบประมาณตั้งต้น</p>
             <p className="text-2xl font-semibold tabular-nums text-gray-900">
-              {money.budget_total === null ? 'ยังไม่ตั้ง' : planMoney(money.budget_total)}
+              <CountUp text={money.budget_total === null ? 'ยังไม่ตั้ง' : planMoney(money.budget_total)} />
             </p>
             {data.book.budget_at && (
               <p className="text-xs text-gray-600">ตั้งล่าสุดโดย {data.book.budget_by_name ?? '-'} เมื่อ {formatThaiDateTime(data.book.budget_at)}</p>
@@ -172,7 +173,7 @@ function Mini({ label, value, red, sub }: { label: string; value: string; red?: 
   return (
     <div className="rounded-lg border border-gray-200 px-3 py-2">
       <p className="text-xs text-gray-600">{label}</p>
-      <p className={clsx('font-semibold tabular-nums whitespace-nowrap', red ? 'text-red-700' : 'text-gray-900')}>{value}</p>
+      <p className={clsx('font-semibold tabular-nums whitespace-nowrap', red ? 'text-red-700' : 'text-gray-900')}><CountUp text={value} /></p>
       {sub && <p className={clsx('text-xs', red ? 'text-red-700' : 'text-gray-600')}>{sub}</p>}
     </div>
   )

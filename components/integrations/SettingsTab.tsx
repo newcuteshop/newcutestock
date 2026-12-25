@@ -75,7 +75,7 @@ function StatusCard({ channel, nowMs }: { channel: ChannelJson; nowMs: number })
       )}
       {meta.phase === 'auth_only' && (
         <p className="text-sm text-amber-800">
-          รออนุมัติ API จากแพลตฟอร์ม — รอบนี้เชื่อมร้านได้ แต่ยังไม่ส่งสต๊อก/ดึงออเดอร์อัตโนมัติ
+          รออนุมัติ API จากแพลตฟอร์ม — ตอนนี้เชื่อมร้านได้ แต่ยังไม่ส่งสต๊อก/ดึงออเดอร์อัตโนมัติ
         </p>
       )}
 

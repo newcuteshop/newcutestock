@@ -24,6 +24,8 @@ import {
 import ConfirmDialog from '@/components/integrations/ConfirmDialog'
 import PrintPortal from '@/components/pos/PrintPortal'
 import DaySummaryPrint, { cashDiffText, type DayCashDraft } from '@/components/pos/DaySummaryPrint'
+import CountUp from '@/components/motion/CountUp'
+import GrowBar from '@/components/motion/GrowBar'
 
 // เพดานเดียวกับ close_day (numeric(10,2))
 const MAX_MONEY = 99999999.99
@@ -142,7 +144,7 @@ function StatCard({ label, value, unit, sub, icon: Icon, hot }: {
         <span className={clsx('icon-bubble', hot && 'icon-bubble-strong')}><Icon {...ICON} /></span>
       </div>
       <p className="stat-value">
-        <span className="whitespace-nowrap">{value}</span>
+        <CountUp className="whitespace-nowrap" text={value} />
         {unit && <span className="stat-sub"> {unit}</span>}
         {sub && <span className={clsx('stat-sub', hot && 'text-gray-600')}> <span className="whitespace-nowrap">· {sub}</span></span>}
       </p>
@@ -610,7 +612,7 @@ export default function CloseClient({
                   {' — '}
                   {isToday
                     ? 'เมื่อปิดร้าน นับเงินสดในลิ้นชัก กรอกด้านล่าง แล้วกด "ปิดยอดวันนี้"'
-                    : 'วันนี้ยังไม่มีการบันทึกปิดยอด ปิดยอดย้อนหลังได้จากด้านล่าง'}
+                    : 'วันที่เลือกยังไม่มีการบันทึกปิดยอด ปิดยอดย้อนหลังได้จากด้านล่าง'}
                 </p>
               </div>
             ) : shown.changed_since_close ? (
@@ -902,17 +904,20 @@ export default function CloseClient({
                         </tr>
                       </thead>
                       <tbody>
-                        {methods.map(m => (
+                        {methods.map((m, i) => (
                           <tr key={m}>
-                            <td className="font-medium text-gray-900">{PAYMENT_METHOD_LABELS[m]}</td>
+                            <td className="font-medium text-gray-900">
+                              {PAYMENT_METHOD_LABELS[m]}
+                              <span className="mt-1.5 block max-w-[11rem]"><GrowBar index={i} trackClass="h-1.5 bg-gray-150" pct={shown.net > 0 ? (Math.max(0, shown.by_method[m].amount) / shown.net) * 100 : 0} /></span>
+                            </td>
                             <td className="text-right tabular-nums text-gray-700">{fmtInt(shown.by_method[m].count)}</td>
-                            <td className="money whitespace-nowrap text-right text-gray-900">{baht(shown.by_method[m].amount)}</td>
+                            <td className="money whitespace-nowrap text-right text-gray-900"><CountUp text={baht(shown.by_method[m].amount)} /></td>
                           </tr>
                         ))}
                         <tr className="bg-gray-50">
                           <td className="font-semibold text-gray-900">รวม</td>
                           <td className="text-right font-semibold tabular-nums text-gray-900">{fmtInt(shown.bills)}</td>
-                          <td className="money whitespace-nowrap text-right text-gray-900">{baht(shown.net)}</td>
+                          <td className="money whitespace-nowrap text-right text-gray-900"><CountUp text={baht(shown.net)} /></td>
                         </tr>
                       </tbody>
                     </table>
@@ -1024,7 +1029,7 @@ export default function CloseClient({
         ) : (
           <>
             {/* มือถือ / iPad แนวตั้ง: แถวเรียงลงมา แตะเพื่อเปิดวันนั้น */}
-            <ul className="divide-y divide-gray-150 md:hidden">
+            <ul className="divide-y divide-gray-150 lg:hidden">
               {closings.map(c => (
                 <li key={c.day}>
                   <button
@@ -1043,7 +1048,7 @@ export default function CloseClient({
                         ควรมี {baht(c.expected_cash)} · นับได้ {baht(c.counted_cash)}
                       </p>
                       <p className="text-xs text-gray-500">
-                        ครั้งที่ {fmtInt(c.revision)}{c.closed_by_name ? ` · ${c.closed_by_name}` : ''}
+                        ครั้งที่ {fmtInt(c.revision)}{c.closed_by_name ? ` · ${c.closed_by_name}` : ''} · {formatThaiDateTime(c.closed_at)}
                       </p>
                     </div>
                     <span className={clsx('money shrink-0 whitespace-nowrap text-sm', diffTextClass(c.cash_diff))}>
@@ -1055,7 +1060,7 @@ export default function CloseClient({
             </ul>
 
             {/* คอม: ตาราง */}
-            <div className="table-wrap hidden md:block">
+            <div className="table-wrap hidden lg:block">
               <table className="table-soft min-w-[640px]">
                 <thead>
                   <tr>

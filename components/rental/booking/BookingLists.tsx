@@ -35,7 +35,7 @@ export function PaymentsCard({
 }) {
   const list = [...booking.payments].sort((a, b) => (a.created_at < b.created_at ? 1 : a.created_at > b.created_at ? -1 : 0))
   return (
-    <section className="card" aria-labelledby="bk-payments" id="bk-payments-section">
+    <section className="card scroll-mt-4" aria-labelledby="bk-payments" id="bk-payments-section">
       <div className="card-header">
         <h2 id="bk-payments" className="section-title">
           <Receipt {...ICON} />

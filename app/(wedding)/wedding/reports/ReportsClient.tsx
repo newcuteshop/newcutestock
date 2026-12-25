@@ -20,6 +20,9 @@ import WedExportButton from '@/components/wedding/money/WedExportButton'
 import { addMonths } from '@/components/wedding/money/paymentRows'
 import { REPORT_PRESETS, matchPreset, presetRange, reportRangeProblem } from '@/components/wedding/money/reportRange'
 import { fmtCount, rpcWithTimeout, wedErrorText } from '@/components/wedding/money/wedRpc'
+import CountUp from '@/components/motion/CountUp'
+import GrowBar from '@/components/motion/GrowBar'
+import InView from '@/components/motion/InView'
 
 // รายงานร้าน b.oncloud (wed_report — เฉพาะผู้จัดการ):
 //   รายรับ = เงินที่รับจริงตามวันที่รับ/คืนเงิน (paid_on) ไม่นับรายการที่ยกเลิก · งานในช่วง = งานที่วันงานแรกอยู่ในช่วง
@@ -62,35 +65,32 @@ function StatCard({ label, value, sub, icon: Icon, hot, tone }: {
         <span className={clsx('stat-label min-w-0 pt-1', hot && 'text-gray-600')}>{label}</span>
         <span className={clsx('icon-bubble', hot && 'icon-bubble-strong')}><Icon {...ICON} /></span>
       </div>
-      <p className={clsx('stat-value', tone === 'neg' && 'text-red-700')}>
-        <span className="whitespace-nowrap">{value}</span>
-        {sub && <span className={clsx('stat-sub', hot && 'text-gray-600')}> <span className="whitespace-nowrap">· {sub}</span></span>}
-      </p>
+      <div className="min-w-0">
+        <p className={clsx('stat-value', tone === 'neg' && 'text-red-700')}>
+          <CountUp className="whitespace-nowrap" text={value} />
+        </p>
+        {sub && <p className={clsx('stat-sub mt-1', hot && 'text-gray-600')}>{sub}</p>}
+      </div>
     </div>
   )
 }
 
 // แถบสัดส่วนแนวนอน (ไม่ใช้สีอย่างเดียว — ตัวเลขอยู่ข้างแถบเสมอ) · ขอบ brand-600 ให้แถบสีอ่อนเห็นชัดบนพื้นเทา
-function ShareBar({ pct }: { pct: number }) {
-  const w = Math.max(0, Math.min(100, Number.isFinite(pct) ? pct : 0))
-  return (
-    <span className="block h-2 w-full overflow-hidden rounded-full bg-gray-150" aria-hidden="true">
-      <span className={clsx('block h-full rounded-full bg-brand-400', w > 0 && 'border border-brand-600')} style={{ width: `${w}%` }} />
-    </span>
-  )
+function ShareBar({ pct, index }: { pct: number; index?: number }) {
+  return <GrowBar pct={pct} index={index} barClass={clsx('bg-brand-400', pct > 0 && 'border border-brand-600')} />
 }
 
-function ShareRow({ label, value, pct, showPct }: { label: string; value: string; pct: number; showPct: boolean }) {
+function ShareRow({ label, value, pct, showPct, index }: { label: string; value: string; pct: number; showPct: boolean; index?: number }) {
   return (
     <li className="space-y-1">
       <div className="flex items-baseline justify-between gap-3 text-sm">
         <span className="min-w-0 text-gray-700 break-words">{label}</span>
         <span className="shrink-0 whitespace-nowrap">
-          <span className="font-semibold tabular-nums text-gray-900">{value}</span>
+          <CountUp className="font-semibold text-gray-900" text={value} />
           {showPct && <span className="ml-1 text-xs text-gray-500 tabular-nums">{pct.toFixed(0)}%</span>}
         </span>
       </div>
-      <ShareBar pct={pct} />
+      <ShareBar pct={pct} index={index} />
     </li>
   )
 }
@@ -209,12 +209,12 @@ export default function ReportsClient({
 
   return (
     <div className="space-y-4 sm:space-y-6">
-      <div className="page-header">
-        <div className="min-w-0">
+      <div className="page-header sm:flex-wrap">
+        <div className="min-w-0 sm:flex-1 sm:basis-64">
           <h1 className="page-title">รายงาน</h1>
           <p className="page-subtitle">รายรับ งานตามสถานะ/ช่องทาง/แพ็กเกจ ต้นทุนทีมงาน กำไร และส่งออกไฟล์ Excel</p>
         </div>
-        <div className="page-actions">
+        <div className="page-actions sm:justify-start">
           <WedExportButton kind="bookings" label="ส่งออกงาน (Excel)" fromKey={range.from} toKey={range.to} disabled={exportDisabled} onResult={exportResult('งาน')} />
           <WedExportButton kind="payments" label="ส่งออกรายการเงิน (Excel)" fromKey={range.from} toKey={range.to} disabled={exportDisabled} onResult={exportResult('รายการเงิน')} />
           <WedExportButton kind="crew_fees" label="ส่งออกค่าตัวทีม (Excel)" fromKey={range.from} toKey={range.to} disabled={exportDisabled} onResult={exportResult('ค่าตัวทีม')} />
@@ -352,19 +352,19 @@ export default function ReportsClient({
             <dl className="grid grid-cols-1 gap-2 sm:grid-cols-3">
               <div className="panel p-3">
                 <dt className="text-sm text-gray-600">มูลค่างานที่ยังไม่ถึงวันงาน (ล็อกคิว/ยืนยันแล้ว)</dt>
-                <dd className="money text-lg text-gray-900">{baht(view.upcoming_value)}</dd>
+                <dd className="money text-lg text-gray-900"><CountUp text={baht(view.upcoming_value)} /></dd>
               </div>
               <div className="panel p-3">
                 <dt className="text-sm text-gray-600">ยอดค้างรับจากลูกค้า (งานที่ยังไม่ปิด)</dt>
                 <dd className={clsx('money text-lg', view.outstanding_due_total > 0 ? 'text-amber-800' : 'text-gray-900')}>
-                  {baht(view.outstanding_due_total)}
+                  <CountUp text={baht(view.outstanding_due_total)} />
                 </dd>
                 {view.outstanding_due_total > 0 && <Link href="/wedding/payments" className="link text-sm">ดูงวดที่ต้องตามเก็บ</Link>}
               </div>
               <div className="panel p-3">
                 <dt className="text-sm text-gray-600">รับเงินเกิน (ต้องคืนลูกค้า)</dt>
                 <dd className={clsx('money text-lg', view.overpaid_total > 0 ? 'text-red-700' : 'text-gray-900')}>
-                  {baht(view.overpaid_total)}
+                  <CountUp text={baht(view.overpaid_total)} />
                 </dd>
               </div>
             </dl>
@@ -389,8 +389,24 @@ export default function ReportsClient({
                   <div className="relative m-4 h-56 sm:m-5 sm:h-72">
                     <WedIncomeChart buckets={buckets} ariaLabel={`กราฟรายรับสุทธิรายเดือน ช่วง ${rangeText} รวม ${baht(view.income.total_net)}`} />
                   </div>
-                  {/* ตัวเลขเดียวกับกราฟเป็นตาราง (อ่านด้วยโปรแกรมอ่านจอ/ดูตัวเลขชัด) */}
-                  <div className="table-wrap border-t border-gray-150">
+                  {/* ตัวเลขเดียวกับกราฟเป็นตาราง (อ่านด้วยโปรแกรมอ่านจอ/ดูตัวเลขชัด) — มือถือเป็นแถว ยอดสุทธิไม่หลุดขอบจอ */}
+                  <ul className="sm:hidden divide-y divide-gray-150 border-t border-gray-150">
+                    {buckets.map(b => (
+                      <li key={b.key} className="flex items-center justify-between gap-3 px-4 py-2.5">
+                        <div className="min-w-0 space-y-0.5">
+                          <p className="text-sm text-gray-900">{b.title}</p>
+                          <p className="text-xs text-gray-600 tabular-nums">
+                            <span className="whitespace-nowrap">รับ {baht(b.payment)}</span> · <span className="whitespace-nowrap">คืน {b.refund > 0 ? `-${baht(b.refund)}` : baht(0)}</span>
+                          </p>
+                        </div>
+                        <p className="shrink-0 whitespace-nowrap text-right">
+                          <span className="block text-xs text-gray-500">สุทธิ</span>
+                          <span className={clsx('text-sm font-semibold tabular-nums', b.net < 0 ? 'text-red-700' : 'text-gray-900')}>{baht(b.net)}</span>
+                        </p>
+                      </li>
+                    ))}
+                  </ul>
+                  <div className="hidden sm:block table-wrap border-t border-gray-150">
                     <table className="table-soft min-w-[360px]">
                       <thead>
                         <tr>
@@ -427,12 +443,13 @@ export default function ReportsClient({
                   แยกตามวิธีชำระ
                 </h2>
               </div>
-              <ul className="space-y-3 p-4 sm:p-5">
-                {WED_PAYMENT_METHODS.map(m => {
+              <InView as="ul" className="space-y-3 p-4 sm:p-5">
+                {WED_PAYMENT_METHODS.map((m, i) => {
                   const v = view.income.by_method[m]
                   return (
                     <ShareRow
                       key={m}
+                      index={i}
                       label={WED_METHOD_LABELS[m]}
                       value={baht(v)}
                       pct={totals.methodTotal > 0 ? (Math.max(0, v) / totals.methodTotal) * 100 : 0}
@@ -440,15 +457,16 @@ export default function ReportsClient({
                     />
                   )
                 })}
-              </ul>
+              </InView>
               <div className="border-t border-gray-150 p-4 sm:p-5">
                 <h3 className="mb-3 text-sm font-semibold text-gray-900">รับชำระแยกตามรายการ</h3>
-                <ul className="space-y-3">
-                  {WED_PAYMENT_PURPOSES.map(p => {
+                <InView as="ul" className="space-y-3">
+                  {WED_PAYMENT_PURPOSES.map((p, i) => {
                     const v = view.income.by_purpose[p]
                     return (
                       <ShareRow
                         key={p}
+                        index={i}
                         label={WED_PURPOSE_LABELS[p]}
                         value={baht(v)}
                         pct={totals.purposeTotal > 0 ? (Math.max(0, v) / totals.purposeTotal) * 100 : 0}
@@ -456,7 +474,7 @@ export default function ReportsClient({
                       />
                     )
                   })}
-                </ul>
+                </InView>
               </div>
             </section>
           </div>
@@ -472,18 +490,19 @@ export default function ReportsClient({
                 {WED_BOOKING_STATUSES.map(s => (
                   <div key={s} className="panel p-3">
                     <dt className="text-xs text-gray-600">{WED_STATUS_LABELS[s]}</dt>
-                    <dd className="money text-lg text-gray-900">{fmtCount(view.bookings.by_status[s])}</dd>
+                    <dd className="money text-lg text-gray-900"><CountUp text={fmtCount(view.bookings.by_status[s])} /></dd>
                   </div>
                 ))}
               </dl>
               <div className="space-y-3">
                 <h3 className="text-sm font-semibold text-gray-900">ลูกค้ามาจากช่องทาง</h3>
-                <ul className="space-y-2.5">
-                  {WED_SOURCES.map(k => {
+                <InView as="ul" className="space-y-2.5">
+                  {WED_SOURCES.map((k, i) => {
                     const n = view.bookings.by_source[k]
                     return (
                       <ShareRow
                         key={k}
+                        index={i}
                         label={WED_SOURCE_LABELS[k]}
                         value={fmtCount(n)}
                         pct={totals.sourceTotal > 0 ? (n / totals.sourceTotal) * 100 : 0}
@@ -491,7 +510,7 @@ export default function ReportsClient({
                       />
                     )
                   })}
-                </ul>
+                </InView>
               </div>
             </section>
 
@@ -510,7 +529,7 @@ export default function ReportsClient({
                   <p className="empty-state-title">ยังไม่มีงานที่ยืนยันในช่วงนี้</p>
                 </div>
               ) : (
-                <ul className="space-y-3 p-4 sm:p-5">
+                <InView as="ul" className="space-y-3 p-4 sm:p-5">
                   {view.bookings.by_package.map((p, i) => (
                     <li key={`${p.package_name}-${i}`} className="space-y-1">
                       <div className="flex items-baseline justify-between gap-3 text-sm">
@@ -519,14 +538,14 @@ export default function ReportsClient({
                           {p.package_name}
                         </span>
                         <span className="shrink-0 whitespace-nowrap">
-                          <span className="font-semibold tabular-nums text-gray-900">{baht(p.value)}</span>
+                          <CountUp className="font-semibold text-gray-900" text={baht(p.value)} />
                           <span className="ml-1 text-xs text-gray-500 tabular-nums">{fmtCount(p.count)} งาน</span>
                         </span>
                       </div>
-                      <ShareBar pct={totals.packageValue > 0 ? (p.value / totals.packageValue) * 100 : 0} />
+                      <ShareBar pct={totals.packageValue > 0 ? (p.value / totals.packageValue) * 100 : 0} index={i} />
                     </li>
                   ))}
-                </ul>
+                </InView>
               )}
               <p className="border-t border-gray-150 px-4 py-3 text-xs text-gray-500 sm:px-5">
                 นับงานที่ล็อกคิว/ยืนยันแล้วขึ้นไป (ไม่นับสอบถาม/ยกเลิก) · มูลค่า = ยอดสุทธิของงาน
@@ -546,28 +565,28 @@ export default function ReportsClient({
             <dl className="grid grid-cols-2 gap-2 p-4 sm:grid-cols-4 sm:p-5">
               <div className="panel p-3">
                 <dt className="text-xs text-gray-600">ค่าตัวทีมในช่วง</dt>
-                <dd className="money text-lg text-gray-900">{baht(view.crew.cost_total)}</dd>
+                <dd className="money text-lg text-gray-900"><CountUp text={baht(view.crew.cost_total)} /></dd>
               </div>
               <div className="panel p-3">
                 <dt className="text-xs text-gray-600">จ่ายแล้ว</dt>
-                <dd className="money text-lg text-gray-900">{baht(view.crew.paid_total)}</dd>
+                <dd className="money text-lg text-gray-900"><CountUp text={baht(view.crew.paid_total)} /></dd>
               </div>
               <div className="panel p-3">
                 <dt className="text-xs text-gray-600">ยังไม่จ่าย</dt>
-                <dd className={clsx('money text-lg', totals.crewUnpaid > 0 ? 'text-amber-800' : 'text-gray-900')}>{baht(totals.crewUnpaid)}</dd>
+                <dd className={clsx('money text-lg', totals.crewUnpaid > 0 ? 'text-amber-800' : 'text-gray-900')}><CountUp text={baht(totals.crewUnpaid)} /></dd>
               </div>
               <div className="panel p-3">
                 <dt className="text-xs text-gray-600">กำไรขั้นต้น</dt>
-                <dd className={clsx('money text-lg', view.profit_total < 0 ? 'text-red-700' : 'text-gray-900')}>{baht(view.profit_total)}</dd>
+                <dd className={clsx('money text-lg', view.profit_total < 0 ? 'text-red-700' : 'text-gray-900')}><CountUp text={baht(view.profit_total)} /></dd>
               </div>
             </dl>
             {view.crew.by_crew.length === 0 ? (
               <p className="border-t border-gray-150 px-4 py-4 text-sm text-gray-500 sm:px-5">ไม่มีคิวงานที่ลงทีมในช่วงนี้</p>
             ) : (
               <>
-                <ul className="md:hidden divide-y divide-gray-150 border-t border-gray-150">
+                <ul className="lg:hidden divide-y divide-gray-150 border-t border-gray-150">
                   {view.crew.by_crew.map(c => (
-                    <li key={c.crew_id || c.name} className="flex items-start justify-between gap-3 px-4 py-3">
+                    <li key={c.crew_id || c.name} className="flex items-start justify-between gap-3 px-4 py-3 sm:px-5">
                       <div className="min-w-0">
                         <p className="text-sm font-medium text-gray-900 break-words">{crewDisplayName(c)}</p>
                         <p className="text-xs text-gray-600 tabular-nums">{fmtCount(c.sessions)} คิว · จ่ายแล้ว {baht(c.paid)}</p>
@@ -579,7 +598,7 @@ export default function ReportsClient({
                     </li>
                   ))}
                 </ul>
-                <div className="hidden md:block table-wrap border-t border-gray-150">
+                <div className="hidden lg:block table-wrap border-t border-gray-150">
                   <table className="table-soft min-w-[560px]">
                     <thead>
                       <tr>

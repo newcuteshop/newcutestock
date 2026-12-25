@@ -33,6 +33,7 @@ import ItemCalendar from './ItemCalendar'
 import ItemHistory from './ItemHistory'
 import { useRentalItemImages } from './useRentalItemImages'
 import { rentPriceText } from './itemList'
+import { parseMoneyInput } from '@/lib/money'
 import {
   type ItemFormState, type ItemFormUnit, type SaveItemPayload,
   MAX_BUFFER_DAYS, MAX_ITEM_CODE, MAX_ITEM_COLOR, MAX_ITEM_DESCRIPTION, MAX_ITEM_NAME, MAX_TAGS, MAX_TAG_LEN,
@@ -822,6 +823,9 @@ export default function ItemEditor({
               />
               {errLine('ri-extra')}
               {!errText('ri-extra') && <p className="field-hint">ใช้คิดค่าเช่าเกินวัน และค่าปรับคืนช้า (ถ้าตั้งค่าร้านแบบคิดต่อวันต่อชุด)</p>}
+              {!readOnly && !form.isAccessory && prices !== null && prices.extra === 0 && (!form.extraDayPrice.trim() || parseMoneyInput(form.extraDayPrice) === 0) && (
+                <p className="mt-1 text-xs font-medium text-amber-800">0 = เช่ากี่วันก็ราคาเดิม{settings.late_fee_mode === 'per_day_item' ? ' และคืนช้าไม่มีค่าปรับ' : ''}</p>
+              )}
             </div>
             <div className="min-w-0">
               <label htmlFor="ri-deposit" className="field-label">ค่าประกันชุด (บาท)</label>

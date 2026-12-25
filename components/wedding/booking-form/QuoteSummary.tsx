@@ -113,7 +113,7 @@ export default function QuoteSummary({
           </>
         )}
       </dl>
-      <hr className="divider !my-0" />
+      <hr className="divider" />
       <dl className="space-y-1.5 text-sm">
         <Row label="มัดจำเพื่อยืนยันงาน" value={baht(m.deposit_required)} hint={depositHint} />
         {m.balance_due_date && (

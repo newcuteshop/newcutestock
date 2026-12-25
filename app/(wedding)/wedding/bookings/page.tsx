@@ -68,8 +68,8 @@ export default async function WeddingBookingsPage({
 
   return (
     <div className="space-y-4 sm:space-y-6">
-      <div className="page-header">
-        <div className="min-w-0">
+      <div className="page-header sm:flex-wrap">
+        <div className="min-w-0 sm:flex-1 sm:basis-64">
           <h1 className="page-title">{TITLE}</h1>
           <p className="page-subtitle">{SUBTITLE}</p>
         </div>

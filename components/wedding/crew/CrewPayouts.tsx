@@ -23,6 +23,7 @@ import type { ToastValue } from '@/components/wedding/settings/PageToast'
 import { callRpc, copyText, wedErrorText } from '@/components/wedding/settings/wedRpc'
 import CrewAvatar from './CrewAvatar'
 import { addMonths, lineKey, monthOf, monthRange, payoutLineText, shortDay } from './crewModel'
+import CountUp from '@/components/motion/CountUp'
 
 const MAX_DAYS = 366
 const MARK_CHUNK = 500
@@ -81,7 +82,7 @@ function StatCard({ label, value, icon: Icon, tone }: { label: string; value: st
           <Icon {...ICON} />
         </span>
       </div>
-      <p className="stat-value"><span className="whitespace-nowrap">{value}</span></p>
+      <p className="stat-value"><CountUp className="whitespace-nowrap" text={value} /></p>
     </div>
   )
 }

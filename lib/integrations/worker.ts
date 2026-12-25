@@ -324,7 +324,7 @@ export async function runWorker(opts: RunWorkerOptions, depsIn: Partial<WorkerDe
     if (!c) return done('ignored', 'ไม่พบช่องทางนี้')
     if (c.status === 'disconnected' || c.status === 'pending_approval') return done('ignored', 'ช่องทางไม่ได้เชื่อมต่ออยู่')
     const caps = PLATFORM_META[c.platform].capabilities
-    if (!caps.pullOrders) return done('ignored', `ยังไม่รองรับออเดอร์ ${platformLabel(c.platform)} ในรอบนี้`)
+    if (!caps.pullOrders) return done('ignored', `ตอนนี้ยังไม่รองรับออเดอร์ ${platformLabel(c.platform)}`)
     if (!store.liteOptions(c).pull_orders) return done('ignored', 'ช่องทางปิด "ดึงออเดอร์" อยู่')
     const adapter = d.getAdapter(c.platform)
     if (!adapter.eventToActions) return done('ignored', 'ช่องทางนี้ไม่รับ event')
@@ -498,7 +498,7 @@ export async function runWorker(opts: RunWorkerOptions, depsIn: Partial<WorkerDe
       if (!jobs.length) break
       let results: PushResult[]
       if (!caps.pushStock || !adapter.pushStock) {
-        const why = new PlatformError('unsupported', `ยังไม่รองรับการส่งสต๊อกไป ${platformLabel(c.platform)} ในรอบนี้ (รออนุมัติ API)`)
+        const why = new PlatformError('unsupported', `ตอนนี้ยังส่งสต๊อกไป ${platformLabel(c.platform)} อัตโนมัติไม่ได้ (รออนุมัติ API)`)
         results = jobs.map(job => pushFail(job, why))
       } else {
         let ctx: AdapterContext | null = null

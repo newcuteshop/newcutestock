@@ -52,7 +52,7 @@ export default function VenueCard({
         <p className="text-sm text-gray-600">{`โต๊ะ ${venue.tables} · ที่นั่ง ${venue.seats} · ห้อง ${venue.layout.room.w} × ${venue.layout.room.d} ม.`}</p>
         <p className="text-xs text-gray-500">แก้ล่าสุด {formatThaiDate(venue.updated_at)}</p>
       </div>
-      <div className="mt-auto grid grid-cols-2 gap-2 sm:grid-cols-4">
+      <div className="mt-auto grid grid-cols-2 gap-2">
         <Link href={`/seating/venues/${venue.id}`} className="btn-primary px-2"><Pencil {...ICON_SM} />แก้ไข</Link>
         <button type="button" className="btn-secondary px-2" onClick={onCopy} disabled={off}>
           {busy === 'copy' ? <Loader2 {...ICON_SM} className="animate-spin" /> : <Copy {...ICON_SM} />}ทำสำเนา

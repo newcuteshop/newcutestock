@@ -21,6 +21,9 @@ import MigrationNotice from '@/components/pos/MigrationNotice'
 import IncomeChart, { type IncomeBucket } from '@/components/rental/money/IncomeChart'
 import RentalExportButton from '@/components/rental/money/RentalExportButton'
 import { fmtCount, rentalErrorText } from '@/components/rental/money/moneyRows'
+import CountUp from '@/components/motion/CountUp'
+import GrowBar from '@/components/motion/GrowBar'
+import InView from '@/components/motion/InView'
 
 // รายงานร้านเช่าชุด (rental_report): รายรับตามวันที่รับเงินจริง (เงินประกันรับ/คืนไม่นับเป็นรายได้ · หักเงินประกันนับเป็นรายได้วันที่หัก)
 // ช่วงวันที่ไม่เกิน 1 ปี · กราฟ ≤ 62 วัน = รายวัน, ยาวกว่านั้น = รายเดือน (แท่งรายวันเกินร้อยแท่งอ่านไม่ออกบนมือถือ)
@@ -150,7 +153,7 @@ function StatCard({ label, value, sub, icon: Icon, hot, wide }: {
         <span className={clsx('icon-bubble', hot && 'icon-bubble-strong')}><Icon {...ICON} /></span>
       </div>
       <p className="stat-value">
-        <span className="whitespace-nowrap">{value}</span>
+        <CountUp className="whitespace-nowrap" text={value} />
         {sub && <span className={clsx('stat-sub', hot && 'text-gray-600')}> <span className="whitespace-nowrap">· {sub}</span></span>}
       </p>
     </div>
@@ -158,13 +161,8 @@ function StatCard({ label, value, sub, icon: Icon, hot, wide }: {
 }
 
 // แถบสัดส่วนแนวนอน (ไม่ใช้สีอย่างเดียว — ตัวเลขอยู่ข้างแถบเสมอ)
-function ShareBar({ pct }: { pct: number }) {
-  const w = Math.max(0, Math.min(100, Number.isFinite(pct) ? pct : 0))
-  return (
-    <span className="block h-2 w-full overflow-hidden rounded-full bg-gray-150" aria-hidden="true">
-      <span className="block h-full rounded-full bg-brand-400" style={{ width: `${w}%` }} />
-    </span>
-  )
+function ShareBar({ pct, index }: { pct: number; index?: number }) {
+  return <GrowBar pct={pct} index={index} />
 }
 
 export default function ReportsClient({
@@ -291,12 +289,12 @@ export default function ReportsClient({
 
   return (
     <div className="space-y-4 sm:space-y-6">
-      <div className="page-header">
+      <div className="page-header sm:flex-col sm:items-stretch lg:flex-row lg:items-end">
         <div className="min-w-0">
           <h1 className="page-title">รายงานร้านเช่า</h1>
           <p className="page-subtitle">รายรับ การจอง ชุดยอดนิยม และส่งออกข้อมูลเป็นไฟล์ Excel</p>
         </div>
-        <div className="page-actions">
+        <div className="page-actions sm:justify-start lg:shrink-0 lg:justify-end">
           <RentalExportButton
             kind="bookings"
             label="ส่งออกการจอง (Excel)"
@@ -472,24 +470,24 @@ export default function ReportsClient({
             <dl className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
               <div className="panel p-3">
                 <dt className="text-sm text-gray-600">เงินประกันที่ร้านถืออยู่</dt>
-                <dd className="money text-lg text-gray-900">{baht(view.security_held_total)}</dd>
+                <dd className="money text-lg text-gray-900"><CountUp text={baht(view.security_held_total)} /></dd>
               </div>
               <div className="panel p-3">
                 <dt className="text-sm text-gray-600">ยอดค้างชำระรวม (การจองที่ยังไม่ปิด)</dt>
                 <dd className={clsx('money text-lg', view.outstanding_due_total > 0 ? 'text-red-700' : 'text-gray-900')}>
-                  {baht(view.outstanding_due_total)}
+                  <CountUp text={baht(view.outstanding_due_total)} />
                 </dd>
               </div>
               <div className="panel p-3">
                 <dt className="text-sm text-gray-600">รับเงินเกิน (ต้องคืนลูกค้า)</dt>
                 <dd className={clsx('money text-lg', view.overpaid_total > 0 ? 'text-red-700' : 'text-gray-900')}>
-                  {baht(view.overpaid_total)}
+                  <CountUp text={baht(view.overpaid_total)} />
                 </dd>
               </div>
               <div className="panel p-3">
                 <dt className="text-sm text-gray-600">เกินกำหนดคืนชุด</dt>
                 <dd className={clsx('money text-lg', view.overdue_count > 0 ? 'text-red-700' : 'text-gray-900')}>
-                  {fmtCount(view.overdue_count)} <span className="text-sm font-normal text-gray-600">รายการ</span>
+                  <CountUp text={fmtCount(view.overdue_count)} /> <span className="text-sm font-normal text-gray-600">รายการ</span>
                 </dd>
                 {view.overdue_count > 0 && (
                   <Link href="/rental/bookings?tab=overdue" className="link text-sm">ดูรายการเกินกำหนดคืน</Link>
@@ -533,8 +531,8 @@ export default function ReportsClient({
                   แยกตามวิธีชำระ
                 </h2>
               </div>
-              <ul className="space-y-3 p-4 sm:p-5">
-                {RENTAL_CASH_METHODS.map(m => {
+              <InView as="ul" className="space-y-3 p-4 sm:p-5">
+                {RENTAL_CASH_METHODS.map((m, i) => {
                   const v = view.income.by_method[m]
                   const pct = totals.methodTotal > 0 ? (Math.max(0, v) / totals.methodTotal) * 100 : 0
                   return (
@@ -542,11 +540,11 @@ export default function ReportsClient({
                       <div className="flex items-baseline justify-between gap-3 text-sm">
                         <span className="text-gray-700">{METHOD_LABELS[m]}</span>
                         <span className="whitespace-nowrap">
-                          <span className={clsx('font-semibold tabular-nums', v < 0 ? 'text-red-700' : 'text-gray-900')}>{baht(v)}</span>
+                          <span className={clsx('font-semibold tabular-nums', v < 0 ? 'text-red-700' : 'text-gray-900')}><CountUp text={baht(v)} /></span>
                           {totals.methodTotal > 0 && <span className="ml-1 text-xs text-gray-500 tabular-nums">{pct.toFixed(0)}%</span>}
                         </span>
                       </div>
-                      <ShareBar pct={pct} />
+                      <ShareBar pct={pct} index={i} />
                     </li>
                   )
                 })}
@@ -558,15 +556,15 @@ export default function ReportsClient({
                       <div className="flex items-baseline justify-between gap-3 text-sm">
                         <span className="text-gray-700">หักจากเงินประกัน</span>
                         <span className="whitespace-nowrap">
-                          <span className="font-semibold tabular-nums text-gray-900">{baht(v)}</span>
+                          <CountUp className="font-semibold text-gray-900" text={baht(v)} />
                           {totals.methodTotal > 0 && <span className="ml-1 text-xs text-gray-500 tabular-nums">{pct.toFixed(0)}%</span>}
                         </span>
                       </div>
-                      <ShareBar pct={pct} />
+                      <ShareBar pct={pct} index={RENTAL_CASH_METHODS.length} />
                     </li>
                   )
                 })()}
-              </ul>
+              </InView>
             </section>
           </div>
 
@@ -592,7 +590,7 @@ export default function ReportsClient({
               </div>
             ) : (
               <>
-                <ol className="md:hidden divide-y divide-gray-150">
+                <ol className="w1150:hidden divide-y divide-gray-150">
                   {view.items.map((it, i) => (
                     <li key={it.item_id || `${it.code}-${i}`} className="space-y-1.5 px-4 py-3">
                       <div className="flex items-start justify-between gap-3">
@@ -603,16 +601,19 @@ export default function ReportsClient({
                           </p>
                           <p className="font-mono text-xs text-gray-500 break-all">{it.code}</p>
                         </div>
-                        <span className="money shrink-0 text-gray-900">{baht(it.rent_revenue)}</span>
+                        <CountUp className="money shrink-0 text-gray-900" text={baht(it.rent_revenue)} />
                       </div>
                       <p className="text-xs text-gray-600 tabular-nums">
                         เช่า {fmtCount(it.bookings)} ครั้ง · {fmtCount(it.days_rented)} วัน · ใช้งาน {it.utilization_pct.toFixed(0)}%
+                        {it.rent_revenue_gross !== null && it.rent_revenue_gross - it.rent_revenue >= 0.005 && (
+                          <>{' · '}<span className="whitespace-nowrap">ก่อนหักส่วนลด {baht(it.rent_revenue_gross)}</span></>
+                        )}
                       </p>
-                      <ShareBar pct={it.utilization_pct} />
+                      <ShareBar pct={it.utilization_pct} index={i} />
                     </li>
                   ))}
                 </ol>
-                <div className="hidden md:block table-wrap">
+                <div className="hidden w1150:block table-wrap">
                   <table className="table-soft min-w-[680px]">
                     <thead>
                       <tr>
@@ -624,18 +625,18 @@ export default function ReportsClient({
                         <th className="w-48">อัตราการใช้งาน</th>
                       </tr>
                     </thead>
-                    <tbody>
+                    <InView as="tbody">
                       {view.items.map((it, i) => (
                         <tr key={it.item_id || `${it.code}-${i}`}>
                           <td className="text-gray-500 tabular-nums">{i + 1}</td>
-                          <td>
+                          <td className="min-w-[180px]">
                             <span className="block font-medium text-gray-900 break-words">{it.name}</span>
                             <span className="block font-mono text-xs text-gray-500">{it.code}</span>
                           </td>
                           <td className="text-right tabular-nums">{fmtCount(it.bookings)}</td>
                           <td className="text-right tabular-nums">{fmtCount(it.days_rented)}</td>
                           <td className="text-right font-semibold tabular-nums whitespace-nowrap">
-                            {baht(it.rent_revenue)}
+                            <CountUp text={baht(it.rent_revenue)} />
                             {it.rent_revenue_gross !== null && it.rent_revenue_gross - it.rent_revenue >= 0.005 && (
                               <span className="block text-xs font-normal text-gray-500">ก่อนหักส่วนลด {baht(it.rent_revenue_gross)}</span>
                             )}
@@ -643,12 +644,12 @@ export default function ReportsClient({
                           <td>
                             <div className="flex items-center gap-2">
                               <span className="w-12 shrink-0 text-right text-xs tabular-nums text-gray-700">{it.utilization_pct.toFixed(0)}%</span>
-                              <ShareBar pct={it.utilization_pct} />
+                              <ShareBar pct={it.utilization_pct} index={i} />
                             </div>
                           </td>
                         </tr>
                       ))}
-                    </tbody>
+                    </InView>
                   </table>
                 </div>
               </>
@@ -676,14 +677,14 @@ export default function ReportsClient({
                 ].map(s => (
                   <div key={s.label} className="panel p-3">
                     <dt className="text-xs text-gray-600">{s.label}</dt>
-                    <dd className="money text-lg text-gray-900">{fmtCount(s.value)}</dd>
+                    <dd className="money text-lg text-gray-900"><CountUp text={fmtCount(s.value)} /></dd>
                   </div>
                 ))}
               </dl>
               <div className="space-y-3">
                 <h3 className="text-sm font-semibold text-gray-900">ช่องทางที่ลูกค้าจอง</h3>
-                <ul className="space-y-2.5">
-                  {RENTAL_SOURCES.map(k => {
+                <InView as="ul" className="space-y-2.5">
+                  {RENTAL_SOURCES.map((k, i) => {
                     const n = view.bookings.by_source[k]
                     const pct = totals.sourceTotal > 0 ? (n / totals.sourceTotal) * 100 : 0
                     return (
@@ -691,15 +692,15 @@ export default function ReportsClient({
                         <div className="flex items-baseline justify-between gap-3 text-sm">
                           <span className="text-gray-700">{SOURCE_LABELS[k]}</span>
                           <span className="whitespace-nowrap tabular-nums">
-                            <span className="font-semibold text-gray-900">{fmtCount(n)}</span>
+                            <CountUp className="font-semibold text-gray-900" text={fmtCount(n)} />
                             {totals.sourceTotal > 0 && <span className="ml-1 text-xs text-gray-500">{pct.toFixed(0)}%</span>}
                           </span>
                         </div>
-                        <ShareBar pct={pct} />
+                        <ShareBar pct={pct} index={i} />
                       </li>
                     )
                   })}
-                </ul>
+                </InView>
               </div>
             </section>
 
@@ -719,7 +720,7 @@ export default function ReportsClient({
                 <hr className="divider !my-2" />
                 <div className="flex items-baseline justify-between gap-3">
                   <span className="font-semibold text-gray-900">รวม</span>
-                  <span className="money text-base text-gray-900">{baht(totals.charges)}</span>
+                  <span className="money text-base text-gray-900"><CountUp text={baht(totals.charges)} /></span>
                 </div>
               </div>
               <p className="flex items-start gap-1.5 text-xs text-gray-500">

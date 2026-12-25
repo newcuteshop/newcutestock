@@ -4,6 +4,7 @@
 // ผลการบันทึกของ rental_save_customer ไม่มีรายการจอง → คงประวัติการจองเดิมไว้ (การแก้ข้อมูลลูกค้าไม่เปลี่ยนการจอง)
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
+import { useRouter } from 'next/navigation'
 import clsx from 'clsx'
 import {
   ArrowLeft, Ban, CalendarPlus, CheckCircle2, ChevronRight, ClipboardList, Contact, Eye, EyeOff, Info, Mail, MessageCircle,
@@ -17,6 +18,7 @@ import {
 } from '@/lib/rental'
 import { bookingHref, telHref } from '@/components/rental/calendar/rpc'
 import CustomerForm from './CustomerForm'
+import CountUp from '@/components/motion/CountUp'
 
 function lineHref(lineId: string): string {
   // ลิงก์เพิ่มเพื่อนด้วย LINE ID (ไอดีที่ขึ้นต้น @ = บัญชีทางการ ใช้ได้เหมือนกัน)
@@ -41,6 +43,7 @@ export default function CustomerDetailClient({
   canManage: boolean
   savedNotice: 'new' | 'again' | null
 }) {
+  const router = useRouter()
   const [customer, setCustomer] = useState<RentalCustomer>(initial)
   const [editing, setEditing] = useState(false)
   const [showId, setShowId] = useState(false)
@@ -133,20 +136,20 @@ export default function CustomerDetailClient({
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
             <div className="stat-card">
               <p className="stat-label">การจองทั้งหมด</p>
-              <p className="stat-value"><span className="whitespace-nowrap">{c.stats.bookings.toLocaleString('th-TH')}</span> <span className="stat-sub">ครั้ง</span></p>
+              <p className="stat-value"><CountUp className="whitespace-nowrap" text={c.stats.bookings.toLocaleString('th-TH')} /> <span className="stat-sub">ครั้ง</span></p>
             </div>
             <div className="stat-card">
               <p className="stat-label">เช่าเสร็จสิ้น</p>
-              <p className="stat-value"><span className="whitespace-nowrap">{c.stats.completed.toLocaleString('th-TH')}</span> <span className="stat-sub">ครั้ง</span></p>
+              <p className="stat-value"><CountUp className="whitespace-nowrap" text={c.stats.completed.toLocaleString('th-TH')} /> <span className="stat-sub">ครั้ง</span></p>
             </div>
             <div className={clsx('stat-card', c.stats.cancelled_no_show > 0 && 'border-amber-200')}>
               <p className="stat-label">ยกเลิก / ไม่มารับ</p>
-              <p className="stat-value"><span className="whitespace-nowrap">{c.stats.cancelled_no_show.toLocaleString('th-TH')}</span> <span className="stat-sub">ครั้ง</span></p>
+              <p className="stat-value"><CountUp className="whitespace-nowrap" text={c.stats.cancelled_no_show.toLocaleString('th-TH')} /> <span className="stat-sub">ครั้ง</span></p>
             </div>
             <div className="stat-card">
               <p className="stat-label">ยอดชำระรวม</p>
               <div>
-                <p className="stat-value"><span className="whitespace-nowrap">{baht(c.stats.total_paid)}</span></p>
+                <p className="stat-value"><CountUp className="whitespace-nowrap" text={baht(c.stats.total_paid)} /></p>
                 {openDue > 0.005 && <p className="stat-sub mt-1 font-medium text-amber-800">ค้างชำระ {baht(openDue)}</p>}
               </div>
             </div>
@@ -248,7 +251,8 @@ export default function CustomerDetailClient({
                 </div>
               ) : (
                 <>
-                  <ul className="md:hidden divide-y divide-gray-150">
+                  {/* ต่ำกว่า 1400px = การ์ด (ตั้งแต่ xl หน้านี้แบ่ง 2 คอลัมน์ ตารางจึงต้องการจอกว้างกว่าหน้าอื่น) */}
+                  <ul className="w1400:hidden divide-y divide-gray-150">
                     {c.bookings.map(b => (
                       <li key={b.id}>
                         <Link
@@ -272,7 +276,7 @@ export default function CustomerDetailClient({
                       </li>
                     ))}
                   </ul>
-                  <div className="hidden md:block table-wrap">
+                  <div className="hidden w1400:block table-wrap">
                     <table className="table-soft min-w-[600px]">
                       <thead>
                         <tr>
@@ -285,9 +289,9 @@ export default function CustomerDetailClient({
                       </thead>
                       <tbody>
                         {c.bookings.map(b => (
-                          <tr key={b.id}>
+                          <tr key={b.id} className="cursor-pointer" onClick={() => { if (window.getSelection()?.toString()) return; router.push(bookingHref(b.id)) }}>
                             <td className="whitespace-nowrap">
-                              <Link href={bookingHref(b.id)} prefetch={false} className="font-mono text-xs text-brand-700 underline-offset-4 [@media(hover:hover)]:hover:underline">
+                              <Link href={bookingHref(b.id)} prefetch={false} onClick={e => e.stopPropagation()} className="font-mono text-xs text-brand-700 underline-offset-4 [@media(hover:hover)]:hover:underline">
                                 {b.booking_no}
                               </Link>
                             </td>

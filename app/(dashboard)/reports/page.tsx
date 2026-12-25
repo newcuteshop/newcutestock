@@ -92,7 +92,7 @@ export default async function ReportsPage() {
           </p>
         </div>
         <div className="page-actions">
-          <ExportSalesButton />
+          <ExportSalesButton className="sm:whitespace-nowrap" />
         </div>
       </div>
       <ReportsClient

@@ -19,7 +19,7 @@ import {
   type WedBookingStatus, type WedPublicBooking, type WedPublicSession,
 } from '@/lib/wedding'
 import CopyButton from '@/components/book/CopyButton'
-import { balanceDueDeferred, deferredDueText, finalDueDate, installmentDeferred } from '@/components/wedding/docs/docKinds'
+import { PUBLIC_DELIVERABLE_LABEL, balanceDueDeferred, deferredDueText, finalDueDate, installmentDeferred } from '@/components/wedding/docs/docKinds'
 import ContactButtons from '@/components/book/ContactButtons'
 import { fetchWeddingPortal } from './api'
 import PortalShell from './PortalShell'
@@ -411,7 +411,7 @@ function Deliverables({ booking: b }: { booking: WedPublicBooking }) {
                   {d.name}
                   {d.qty > 1 || d.unit ? <span className="font-normal text-gray-600"> · {d.qty}{d.unit ? ` ${d.unit}` : ''}</span> : null}
                 </p>
-                <span className={DELIVERABLE_STATUS_CHIP[d.status]}>{d.status_label}</span>
+                <span className={DELIVERABLE_STATUS_CHIP[d.status]}>{PUBLIC_DELIVERABLE_LABEL[d.status]}</span>
               </div>
               <p className="text-xs text-gray-600">
                 {d.status === 'delivered'

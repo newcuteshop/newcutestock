@@ -199,7 +199,7 @@ export default function PackagesManager({
             </button>
           </div>
         ) : (
-          <ul className="grid grid-cols-1 gap-3 md:grid-cols-2 2xl:grid-cols-3" aria-label="รายการแพ็กเกจ">
+          <ul className="grid grid-cols-1 gap-3 lg:grid-cols-2 2xl:grid-cols-3" aria-label="รายการแพ็กเกจ">
             {list.map((p, i) => {
               const facts = packageFacts(p)
               const showAll = expanded[p.id] === true
@@ -256,7 +256,7 @@ export default function PackagesManager({
                       <p className="text-xs text-amber-800">ยังไม่ได้กำหนดงานที่ส่ง — งานที่ใช้แพ็กเกจนี้ต้องเพิ่มรายการส่งงานเอง</p>
                     )}
                   </div>
-                  <div className="flex items-center justify-between gap-1 border-t border-gray-150 px-2 py-1.5">
+                  <div className="flex flex-wrap items-center justify-between gap-1 border-t border-gray-150 px-2 py-1.5">
                     <div className="flex items-center">
                       <button
                         type="button"

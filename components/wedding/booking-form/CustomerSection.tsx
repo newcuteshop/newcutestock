@@ -500,7 +500,7 @@ export default function CustomerSection({
         </div>
       )}
 
-      <hr className="divider !my-0" />
+      <hr className="divider" />
 
       {/* ===== ชื่อคู่บ่าวสาว (แสดงบนเอกสารทุกใบ) ===== */}
       <Field

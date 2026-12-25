@@ -243,7 +243,7 @@ export function MoneyCard({ booking, onOpenPayment }: { booking: RentalBooking; 
         {onOpenPayment && (
           <button type="button" className="btn-soft min-h-[40px] px-3 text-sm" onClick={onOpenPayment}>
             <Wallet {...ICON_XS} />
-            รายการเงิน
+            รับ / คืนเงิน
           </button>
         )}
       </div>
@@ -290,7 +290,7 @@ export function MoneyCard({ booking, onOpenPayment }: { booking: RentalBooking; 
             className={clsx('font-semibold', dueTone === 'due' ? 'text-red-700' : dueTone === 'over' ? 'text-amber-800' : 'text-gray-900')}
           />
           {dueTone === 'ended' && m.paid > 0.005 && (
-            <Row label="เงินที่ร้านเก็บไว้ (มัดจำ)" sub="คืนลูกค้าได้ที่ปุ่มรายการเงิน" value={baht(m.paid)} className="font-semibold text-gray-900" />
+            <Row label="เงินที่ร้านเก็บไว้ (มัดจำ)" sub="คืนลูกค้าได้ที่ปุ่มรับ / คืนเงิน" value={baht(m.paid)} className="font-semibold text-gray-900" />
           )}
         </dl>
 

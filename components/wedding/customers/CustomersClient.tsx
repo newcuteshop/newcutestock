@@ -32,6 +32,7 @@ interface Summary {
   due: number
   /** วันงาน (วันคิวสุดท้าย) ล่าสุดของงานที่ไม่ยกเลิก */
   lastEvent: string | null
+  /** งานของ lastEvent (วันงานกับงานในแถวเดียวกันต้องเป็นงานเดียวกัน) ; ไม่มีวันงานเลย = งานที่สร้างล่าสุด */
   last: { booking_no: string; status: WedBookingStatus; couple_names: string } | null
 }
 
@@ -126,14 +127,17 @@ export default function CustomersClient() {
           const d = num(r.due)
           if (d > 0.005) s.due = round2(s.due + d)
         }
+        const info = {
+          booking_no: typeof r.booking_no === 'string' ? r.booking_no : '',
+          status,
+          couple_names: typeof r.couple_names === 'string' ? r.couple_names : '',
+        }
         const ev = status !== 'cancelled' ? dayKeyOf(r.last_session_date) : null
-        if (ev && (!s.lastEvent || ev > s.lastEvent)) s.lastEvent = ev
-        if (!s.last) {
-          s.last = {
-            booking_no: typeof r.booking_no === 'string' ? r.booking_no : '',
-            status,
-            couple_names: typeof r.couple_names === 'string' ? r.couple_names : '',
-          }
+        if (ev && (!s.lastEvent || ev > s.lastEvent)) {
+          s.lastEvent = ev
+          s.last = info
+        } else if (!s.last) {
+          s.last = info
         }
       }
       setSummaries(prev => {
@@ -290,8 +294,8 @@ export default function CustomersClient() {
           </div>
         ) : (
           <>
-            {/* มือถือ: แถวเรียงลงมา */}
-            <ul className="md:hidden divide-y divide-gray-150">
+            {/* มือถือ + แท็บเล็ต: แถวเรียงลงมา (ตาราง 760px ไม่พอดีเนื้อหาข้างแถบเมนูจนถึงจอ 1280) — แท็บเล็ตข้อมูลครบเท่าตาราง */}
+            <ul className="xl:hidden divide-y divide-gray-150">
               {rows.map(c => {
                 const s = summaries.get(c.id)
                 return (
@@ -299,7 +303,7 @@ export default function CustomersClient() {
                     <Link
                       href={wedCustomerHref(c.id)}
                       prefetch={false}
-                      className="flex min-h-[56px] items-start gap-3 px-4 py-3 transition-colors active:bg-gray-100"
+                      className="flex min-h-[56px] items-start gap-3 px-4 py-3 transition-colors active:bg-gray-100 sm:px-5 [@media(hover:hover)]:hover:bg-gray-50"
                     >
                       <div className="min-w-0 flex-1 space-y-1">
                         <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
@@ -314,9 +318,18 @@ export default function CustomersClient() {
                         {s && (
                           <p className="text-xs text-gray-500 tabular-nums">
                             {s.count > 0
-                              ? <>งาน {fmtCount(s.count)} งาน{s.lastEvent ? ` · วันงานล่าสุด ${formatThaiDate(s.lastEvent)}` : ''}</>
+                              ? <>งาน {fmtCount(s.count)} งาน{s.active > 0 && <span className="hidden md:inline"> (กำลังดำเนินการ {fmtCount(s.active)})</span>}{s.lastEvent ? ` · วันงานล่าสุด ${formatThaiDate(s.lastEvent)}` : ''}</>
                               : 'ยังไม่มีงาน'}
                             {s.due > 0.005 && <span className="font-medium text-amber-800"> · ค้างชำระ {baht(s.due)}</span>}
+                          </p>
+                        )}
+                        {/* แท็บเล็ต: ข้อมูลที่เหลือของตาราง (มือถือเปิดดูในหน้าลูกค้า — แถวสั้น เห็นหลายคนต่อจอ) */}
+                        {s?.last && (
+                          <p className="hidden md:flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-gray-500">
+                            <span className="whitespace-nowrap">งานล่าสุด</span>
+                            <span className="font-mono text-gray-700">{s.last.booking_no}</span>
+                            <span className={WED_STATUS_CHIP[s.last.status]}>{WED_STATUS_SHORT[s.last.status]}</span>
+                            <span className="min-w-0 break-words">{s.last.couple_names}</span>
                           </p>
                         )}
                       </div>
@@ -328,7 +341,7 @@ export default function CustomersClient() {
             </ul>
 
             {/* จอกว้าง: ตาราง */}
-            <div className="hidden md:block table-wrap">
+            <div className="hidden xl:block table-wrap">
               <table className="table-soft min-w-[760px]">
                 <thead>
                   <tr>
