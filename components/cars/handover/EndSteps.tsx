@@ -146,7 +146,7 @@ export function FinishedView({ r, car, boot, staff, just, onRental }: { r: Renta
         {staff && <Link href={`/cars/rentals/${r.id}`} className="btn-secondary min-h-[52px]"><KeyRound {...ICON_SM} />เปิดใบเช่า</Link>}
       </div>
       {doc && <CarDocDialog kind={doc.kind} payment={doc.payment} rental={r} car={car} settings={boot.settings} onClose={() => setDoc(null)} />}
-      {pay && <PayDialog rental={r} settings={boot.settings} today={boot.today} manager={boot.manager} onClose={() => void closePay()} onSaved={v => { setPay(false); onRental(v) }} />}
+      {pay && <PayDialog rental={r} settings={boot.settings} today={boot.today} manager={boot.manager} driver={!staff} onClose={() => void closePay()} onSaved={v => { setPay(false); onRental(v) }} />}
     </div>
   )
 }

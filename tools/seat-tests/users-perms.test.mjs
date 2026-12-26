@@ -179,4 +179,21 @@ export default async function (t) {
     const ui = t.readText('app/(dashboard)/users/UsersClient.tsx')
     t.ok(/const perms = rawPermissions\(u\)\s+return PERM_KEYS\.every/.test(ui) && ui.includes('const currentPermissions = normalizePermissions(callerPermissions)'))
   })
+
+  t.test('ผู้ใช้ใหม่เริ่มจากไม่มีสิทธิ์ · ปุ่มชุดพนักงาน NEWCUTE · ทางลัดไปแต่ละร้าน', () => {
+    const src = t.readText('app/(dashboard)/users/UsersClient.tsx')
+    t.ok(/const newForm = [^\n]*permissions: \{ \.\.\.NO_PERMISSIONS \}/.test(src) && src.includes("editing.role === 'admin' ? { ...NO_PERMISSIONS }"), 'เพิ่มคนใหม่/ลดจาก Admin = ปิดหมด')
+    t.eq(KEYS.filter(k => T.DEFAULT_PERMISSIONS[k]), ['products', 'stock', 'sales', 'labels', 'reports'], 'ชุดพนักงานไม่มีจัดการผู้ใช้และคืนเงิน')
+    const btn = 'เปิดชุดพนักงาน', on = { onStaffSet() {} }
+    t.eq([draw(perms(), 'staff', on), draw(perms('car_drive'), 'staff', on), draw(perms('sales'), 'staff', on), draw(perms())].map(x => x.includes(btn)), [true, true, false, false])
+    const html = renderToStaticMarkup(createElement(PermissionSwitches, { permissions: perms('car_drive'), role: 'staff', isDisabled: () => false, whyDisabled: () => null, onToggle() {} }))
+    for (const s of SHOPS) t.ok(html.includes(`data-shop="${s}"`), `มีจุดให้เลื่อนไป ${s}`)
+    t.eq(html.split('เปิดสิทธิ์แล้ว').length - 1, 1)
+  })
+
+  t.test('คำอธิบายบอกเรื่องเงินและข้อมูลส่วนตัวครบ (ตรวจกับฐานข้อมูลจริง 26/12)', () => {
+    const D = T.PERMISSION_DETAILS
+    for (const [k, words] of Object.entries({ sales: ['ส่วนลด', 'ปิดยอด'], refunds: ['ทุกบิล', 'Admin'], users: ['รหัสผ่าน', 'ไม่เกินของตัวเอง'], rental: ['ส่วนลด', 'เลขบัตร'], wedding: ['ส่วนลด', 'แพ็กเกจ'],
+      seating: ['ลบแขก'], car_drive: ['เลขบัตร', 'ช่วงนี้'], car: ['คืนเงิน', 'เลขบัตร', 'ส่วนลด'], car_manage: ['บัญชีรับเงิน', 'ลบข้อมูลบัตร', 'ของคนอื่น'] })) for (const w of words) t.ok(D[k].includes(w), `${k}: ${w}`)
+  })
 }

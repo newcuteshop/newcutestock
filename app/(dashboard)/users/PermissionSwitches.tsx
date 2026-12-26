@@ -1,9 +1,10 @@
 'use client'
-import { Crown, Lock } from 'lucide-react'
+import { useRef } from 'react'
+import { Check, Crown, Lock } from 'lucide-react'
 import { ICON_SM, ICON_XS } from '@/components/theme/icons'
 import { commonMenus, menuCount, menusOfPermission, visibleNavItems } from '@/components/layout/Sidebar'
 import {
-  type Permissions, PERMISSION_DETAILS, PERMISSION_GROUPS, PERMISSION_LABELS, PERMISSION_NEEDS, SHOP_PERMISSION_KEYS,
+  type Permissions, DEFAULT_PERMISSIONS, PERMISSION_DETAILS, PERMISSION_GROUPS, PERMISSION_LABELS, PERMISSION_NEEDS, SHOP_PERMISSION_KEYS,
 } from '@/types'
 
 // สวิตช์สิทธิ์ในหน้าจัดการผู้ใช้ แยกกลุ่มตามร้าน
@@ -11,28 +12,44 @@ import {
 type Key = keyof Permissions
 
 export default function PermissionSwitches({
-  permissions, role, isDisabled, whyDisabled, onToggle,
+  permissions, role, isDisabled, whyDisabled, onToggle, onStaffSet,
 }: {
   permissions: Permissions
   role: 'admin' | 'staff'
   isDisabled: (key: Key) => boolean
   whyDisabled: (key: Key) => string | null
   onToggle: (key: Key) => void
+  onStaffSet?: () => void // เปิดชุดพนักงาน NEWCUTE ในครั้งเดียว
 }) {
+  const box = useRef<HTMLDivElement>(null)
+  const isOpen = (shop: (typeof PERMISSION_GROUPS)[number]['shop']) => role === 'admin' || SHOP_PERMISSION_KEYS[shop].some(k => permissions[k])
   return (
-    <div className="space-y-5">
+    <div className="space-y-5" ref={box}>
+      {/* 6 ร้านยาวหลายจอ: แตะชื่อร้านแล้วเลื่อนไปที่สวิตช์ของร้านนั้น */}
+      <nav aria-label="ไปที่ร้าน" className="flex flex-wrap gap-2">
+        {PERMISSION_GROUPS.map(({ shop, title }) => (
+          <button key={shop} type="button" className={`btn-secondary px-3 text-sm ${isOpen(shop) ? 'border-brand-400 text-brand-800' : ''}`}
+            onClick={() => box.current?.querySelector(`[data-shop="${shop}"]`)?.scrollIntoView({ block: 'start', behavior: 'smooth' })}>
+            {isOpen(shop) && <Check {...ICON_XS} />}
+            {title.replace(/ \(.*/, '')}
+            {isOpen(shop) && <span className="sr-only"> เปิดสิทธิ์แล้ว</span>}
+          </button>
+        ))}
+      </nav>
       {PERMISSION_GROUPS.map(({ shop, title, keys }) => {
-        const open = role === 'admin' || SHOP_PERMISSION_KEYS[shop].some(k => permissions[k])
-        const seen = open ? visibleNavItems(permissions, role, shop).length : 0
+        const seen = isOpen(shop) ? visibleNavItems(permissions, role, shop).length : 0
         const { everyone, adminOnly } = commonMenus(shop)
         return (
-          <div key={shop} role="group" aria-label={title}>
+          <div key={shop} data-shop={shop} role="group" aria-label={title} className="scroll-mt-20">
             <div className="mb-2 flex items-baseline justify-between gap-3">
               <p aria-hidden="true" className="section-kicker min-w-0">{title}</p>
               <p className={`shrink-0 text-xs tabular-nums ${seen ? 'font-semibold text-brand-700' : 'text-gray-500'}`}>
                 {seen ? `เห็น ${seen} จาก ${menuCount(shop)} เมนู` : 'ไม่เห็นร้านนี้'}
               </p>
             </div>
+            {shop === 'newcute' && onStaffSet && !keys.some(k => DEFAULT_PERMISSIONS[k] && permissions[k]) && (
+              <button type="button" className="btn-dashed mb-2 w-full" onClick={onStaffSet}>เปิดชุดพนักงาน (สินค้า สต๊อก ขาย บาร์โค้ด รายงาน)</button>
+            )}
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-2">
               {keys.map(key => {
                 const disabled = isDisabled(key)

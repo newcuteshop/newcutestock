@@ -11,7 +11,7 @@ import { CAR_PAY_METHOD_LABEL, sumLines, type CarPayMethod, type Rental } from '
 import { baht } from '@/lib/format'
 import { isValidPromptPayId, promptPayPayload } from '@/lib/promptpay'
 import { BigTick, MarkList, Note, newMark, type StepProps } from './parts'
-import { cashDeposit, cashKey, energyWord, meterOf, returnMoney, type Cash } from './model'
+import { cashDeposit, cashKey, energyWord, meterOf, returnMoney, shopLines, type Cash } from './model'
 
 export function DamageStep({ x, patch, queue }: StepProps) {
   const { d, r } = x
@@ -63,7 +63,8 @@ const Sum = ({ label, value, strong }: { label: string; value: string; strong?: 
 export function ChargeStep({ x, patch, onBusy }: StepProps) {
   const { d, r, car, s } = x
   const m = returnMoney(d, r, car, s)
-  const [more, setMore] = useState(d.lines.length > 0)
+  const fixed = x.driver ? shopLines(d) : [], own = d.lines.filter(l => !fixed.includes(l)) // คนส่งรถแก้บรรทัดที่ร้านใส่ไม่ได้
+  const [more, setMore] = useState(own.length > 0)
   const presets = [{ name: 'ค่าทำความสะอาด', amount: s.clean_fee }, { name: 'ค่ากำจัดกลิ่นบุหรี่', amount: s.smoke_fee }].filter(p => p.amount > 0)
   // แบต/น้ำมันกลับมาน้อยกว่าตอนส่ง แต่ร้านไม่ได้ตั้งราคาต่อ 1% ไว้: เตือนให้ใส่ค่าเติมตามจริง
   const word = energyWord(car.fuel), had = r.out_info?.energy, got = meterOf('done', d, r, car).energy
@@ -107,7 +108,8 @@ export function ChargeStep({ x, patch, onBusy }: StepProps) {
             <button type="button" className="btn-secondary mt-2 w-full" onClick={() => { setMore(true); patch({ lines: [...d.lines.filter(l => l.name.trim() || l.amount.trim()), newLine(`ค่าเติม${word} ${short}%`)] }) }}>ใส่ค่าเติม{word}</button>
           </Note>
         )}
-        {more || d.lines.length > 0 ? <LinesEditor lines={d.lines} onChange={lines => patch({ lines })} presets={presets} /> : <button type="button" className="btn-dashed w-full" onClick={() => setMore(true)}>เพิ่มค่าทำความสะอาด ค่ากลิ่นบุหรี่ หรืออื่นๆ</button>}
+        {fixed.map(l => <div key={l.key} className="panel flex justify-between gap-3 p-3"><span className="min-w-0 text-gray-900"><span className="block break-words">{l.name}</span><span className="block text-sm text-gray-600">ร้านใส่ไว้ แก้ได้ที่ร้าน</span></span><span className="money whitespace-nowrap font-semibold">{baht(Number(l.amount))}</span></div>)}
+        {more || own.length > 0 ? <LinesEditor lines={own} onChange={lines => patch({ lines: [...fixed, ...lines] })} presets={presets} /> : <button type="button" className="btn-dashed w-full" onClick={() => setMore(true)}>เพิ่มค่าทำความสะอาด ค่ากลิ่นบุหรี่ หรืออื่นๆ</button>}
       </section>
       {m.error && <Note tone="err">{m.error}</Note>}
       <dl className="panel p-4 text-gray-800" aria-live="polite">

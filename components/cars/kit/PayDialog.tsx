@@ -16,8 +16,10 @@ import PhotoPicker from './Photos'
 import { Field } from './ui'
 
 type Money = Pick<Rental, 'status' | 'due' | 'paid' | 'held' | 'deposit'>
-/** ยอดสูงสุดของแต่ละชนิด (ตรงกับที่ฐานข้อมูลตรวจ) */
-export function payMax(r: Money, kind: CarPayKind): number {
+/** ยอดสูงสุดของแต่ละชนิด (ตรงกับที่ฐานข้อมูลตรวจ) ; driver = มีแค่สิทธิ์ส่ง-รับรถ (car__drive_pay ใน fix-43) */
+export function payMax(r: Money, kind: CarPayKind, driver = false): number {
+  if (driver && kind === 'refund') return Math.max(0, round2(-r.due))
+  if (driver && (kind === 'deposit_out' || kind === 'deposit_use') && r.status !== 'done') return 0
   if (kind === 'rent') return Math.max(0, r.due)
   if (kind === 'refund') return Math.max(0, r.paid)
   if (kind === 'deposit_out') return Math.max(0, r.held)
@@ -25,9 +27,9 @@ export function payMax(r: Money, kind: CarPayKind): number {
   return 9999999
 }
 /** ชนิดที่ทำได้ตอนนี้ */
-export function payKinds(r: Money): CarPayKind[] {
+export function payKinds(r: Money, driver = false): CarPayKind[] {
   const all: CarPayKind[] = ['rent', 'deposit_in', 'deposit_use', 'deposit_out', 'refund']
-  return all.filter(k => (k === 'deposit_in' ? r.status !== 'cancelled' && r.status !== 'done' : payMax(r, k) > 0))
+  return all.filter(k => (k === 'deposit_in' ? r.status !== 'cancelled' && r.status !== 'done' : payMax(r, k, driver) > 0))
 }
 function firstAmount(r: Money, kind: CarPayKind, s: CarSettings): number {
   if (kind === 'rent') return r.status === 'hold' ? Math.min(payMax(r, kind), s.booking_money || payMax(r, kind)) : payMax(r, kind)
@@ -36,17 +38,18 @@ function firstAmount(r: Money, kind: CarPayKind, s: CarSettings): number {
   return payMax(r, kind)
 }
 
-export default function PayDialog({ rental, settings, today: loaded, manager, initialKind, onClose, onSaved }: {
+export default function PayDialog({ rental, settings, today: loaded, manager, driver = false, initialKind, onClose, onSaved }: {
   rental: Rental
   settings: CarSettings
   today: string
   manager: boolean
+  driver?: boolean
   initialKind?: CarPayKind
   onClose(): void
   onSaved(r: Rental): void
 }) {
   const id = useRef(newUuid()).current
-  const kinds = useMemo(() => payKinds(rental), [rental])
+  const kinds = useMemo(() => payKinds(rental, driver), [rental, driver])
   const [kind, setKind] = useState<CarPayKind>(initialKind && kinds.includes(initialKind) ? initialKind : kinds[0] ?? 'rent')
   const text = (k: CarPayKind) => { const n = firstAmount(rental, k, settings); return n > 0 ? String(n) : '' }
   const [amount, setAmount] = useState(() => text(kind))
@@ -60,7 +63,7 @@ export default function PayDialog({ rental, settings, today: loaded, manager, in
   const [error, setError] = useState('')
 
   const n = parseMoneyInput(amount)
-  const max = payMax(rental, kind)
+  const max = payMax(rental, kind, driver)
   const bad = amount.trim() === '' ? '' : n === null || n <= 0 ? 'ใส่จำนวนเงินเป็นตัวเลขมากกว่า 0' : n > max + 0.004 ? `ไม่เกิน ${baht(max)}` : ''
   const receive = kind === 'rent' || kind === 'deposit_in'
   const cashless = kind === 'deposit_use'

@@ -1,9 +1,9 @@
-// supabase-fix-39 ถึง 42 — ร้านเช่ารถ: สิทธิ์ กันจองซ้อน รับ-คืนรถ สัญญา เงินประกัน รายงาน
+// supabase-fix-39 ถึง 43 — ร้านเช่ารถ: สิทธิ์ กันจองซ้อน รับ-คืนรถ สัญญา เงินประกัน รายงาน
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { REPO, loadSqlFile, eq, ok, money, expectErr, uuid } from '../run.mjs';
 
-const FILES = ['39-cars', '40-cars-rent', '41-cars-flow', '42-cars-report'].map((f) => `supabase-fix-${f}.sql`);
+const FILES = ['39-cars', '40-cars-rent', '41-cars-flow', '42-cars-report', '43-cars-driver'].map((f) => `supabase-fix-${f}.sql`);
 const RATES = [{ min: 1, price: 2500 }, { min: 4, price: 2300 }, { min: 8, price: 2200 }, { min: 15, price: 2000 }];
 const H = 3600e3;
 const at = (h) => new Date(Date.now() + h * H).toISOString();
@@ -38,7 +38,7 @@ export function register(test) {
     for (const [i, f] of FILES.entries()) {
       const res = ctx.loadResults[f];
       const rows = res[res.length - 1].rows;
-      eq(rows.length, i === 2 ? 3 : 2, f);
+      eq(rows.length, [2, 2, 3, 2, 4][i], f);
       for (const r of rows) eq(r['ผล'], 'ถูกต้อง', `${f} ${r['รายการ']}`);
       ok(Buffer.byteLength(await readFile(path.join(REPO, f), 'utf8')) < 16000, `${f} ใหญ่เกิน 16,000 ไบต์`);
     }

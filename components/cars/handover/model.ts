@@ -88,6 +88,12 @@ export function syncLines(d: Draft, r: Pick<Rental, 'charges'>): Draft {
   return { ...d, base: now, lines: [...lines, ...added.map(l => ({ key: newUuid(), name: l.name, amount: String(l.amount) }))] }
 }
 
+/** บรรทัดที่ร้านใส่ไว้ในใบเช่า (คนส่งรถดูได้อย่างเดียว) */
+export function shopLines(d: Pick<Draft, 'base' | 'lines'>): TextLine[] {
+  const left = [...d.base]
+  return d.lines.filter(l => { const i = left.findIndex(b => b.name === l.name && String(b.amount) === l.amount); if (i >= 0) left.splice(i, 1); return i >= 0 })
+}
+
 type Store = Pick<Storage, 'getItem' | 'setItem' | 'removeItem' | 'key' | 'length'>
 const PREFIX = 'car-handover:'
 const keyOf = (id: string, mode: Mode) => `${PREFIX}${id}:${mode}`
@@ -245,7 +251,8 @@ export const depositShort = (r: Pick<RentalRow, 'deposit' | 'held'>): number => 
 export const oweKey = (r: Pick<RentalRow, 'due' | 'deposit' | 'held'>): string => `${Math.max(0, round2(r.due))}|${depositShort(r)}`
 
 // ---------- ข้อมูลที่ส่งบันทึก + สิ่งที่ยังขาด ----------
-export interface Ctx { mode: Mode; d: Draft; r: Rental; car: Car; s: CarSettings; now: number }
+/** driver = มีแค่สิทธิ์ส่ง-รับรถ : แก้ของที่ร้านใส่ไว้และย้อนเวลาเกิน 1 วันไม่ได้ (car_move ใน fix-43) */
+export interface Ctx { mode: Mode; d: Draft; r: Rental; car: Car; s: CarSettings; now: number; driver?: boolean }
 /** สิ่งที่ลูกค้าเห็นตอนเซ็น ; เปลี่ยนหลังเซ็น = ลายเซ็นเดิมใช้ไม่ได้ */
 export function signKey({ mode, d, r, car, s }: Ctx): string {
   const bad = d.checks.filter(c => !c.ok).map(c => `${c.name}:${c.note ?? ''}`)
@@ -280,6 +287,7 @@ export function problems(x: Ctx): Problem[] {
   if ((mode === 'done' || d.day || d.time) && atMs === null) add(timeStep, 'ใส่วันและเวลาให้ครบ', true)
   else if (atMs !== null && atMs > now + 14 * 60_000) add(timeStep, 'เวลาเป็นเวลาล่วงหน้า', true)
   else if (mode === 'done' && atMs !== null && r.out_at && atMs < Date.parse(r.out_at)) add('meter', `เวลาคืนก่อนเวลาส่งรถ (${carWhen(r.out_at, true)})`, true)
+  else if (mode === 'done' && x.driver && atMs !== null && atMs < now - 24 * 3600_000) add('meter', 'เวลาคืนย้อนหลังเกิน 1 วัน ให้พนักงานร้านเป็นคนบันทึก', true)
   if (mode === 'out' && (atMs ?? now) >= Date.parse(r.end_at)) add('finish', 'เลยกำหนดคืนของใบนี้แล้ว ให้ร้านแก้วันเช่าก่อน', true)
   if (m.error) add('meter', m.error, true)
   else if (m.odo === null || m.energy === null) add('meter', [m.odo === null && 'ใส่เลขไมล์', m.energy === null && `ใส่ระดับ${energyWord(car.fuel)}`].filter(Boolean).join(' และ'))

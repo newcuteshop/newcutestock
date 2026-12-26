@@ -233,7 +233,7 @@ export default function RentalDetailClient({ boot, initial, canManage, me }: { b
           }}
         >
           <p>รายการยังอยู่ให้ดูย้อนหลัง แต่ไม่นับในยอดเงินอีก</p>
-          {!canManage && <p>พนักงานยกเลิกได้เฉพาะรายการที่ลงวันนี้</p>}
+          {!canManage && <p>พนักงานยกเลิกได้เฉพาะรายการที่ตัวเองลงวันนี้</p>}
         </ReasonDialog>
       )}
       <ConfirmDialog open={open?.k === 'confirm'} title="ยืนยันการจองโดยไม่รับมัดจำ" confirmLabel="ยืนยันการจอง" busy={busy === 'act'} onCancel={close} onConfirm={() => void act(() => move('booked'), 'ยืนยันการจองแล้ว')}>

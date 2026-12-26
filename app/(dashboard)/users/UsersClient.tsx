@@ -16,6 +16,7 @@ import {
   PERMISSION_GROUPS,
   PERMISSION_NEEDS,
   togglePermission,
+  countAccessibleShops,
   normalizePermissions,
 } from '@/types'
 import { formatThaiDateTime, thaiError } from '@/lib/format'
@@ -56,11 +57,8 @@ function grantable(callerIsAdmin: boolean, callerPerms: Permissions, key: keyof 
   return callerIsAdmin || (key !== 'users' && callerPerms[key])
 }
 
-function newForm(callerIsAdmin: boolean, callerPerms: Permissions): UserForm {
-  const permissions: Permissions = { ...DEFAULT_PERMISSIONS }
-  for (const key of PERM_KEYS) permissions[key] = permissions[key] && grantable(callerIsAdmin, callerPerms, key)
-  return { login: '', password: '', fullName: '', role: 'staff', permissions }
-}
+// ผู้ใช้ใหม่ยังไม่มีสิทธิ์อะไร — เลือกเปิดเองทีละร้าน (กันพนักงานร้านอื่นติดสิทธิ์ NEWCUTE ไปด้วย)
+const newForm = (): UserForm => ({ login: '', password: '', fullName: '', role: 'staff', permissions: { ...NO_PERMISSIONS } })
 
 // บัญชีที่ต้องใช้อีเมลเต็มตอน login (อีเมลโดเมนอื่น ไม่ใช่ชื่อผู้ใช้ @newcute.com)
 function isExternalEmail(email: string | null | undefined): boolean {
@@ -124,7 +122,7 @@ export default function UsersClient({
   }
 
   function openCreate() {
-    setEditing(newForm(callerIsAdmin, currentPermissions))
+    setEditing(newForm())
     setError('')
     setSuccess('')
     setShowPassword(false)
@@ -256,8 +254,8 @@ export default function UsersClient({
       permissions:
         role === 'admin'
           ? { ...ADMIN_PERMISSIONS }
-          // ลดจาก admin → staff: เริ่มจากสิทธิ์พื้นฐาน (ไม่มี "จัดการผู้ใช้") แล้วค่อยติ๊กเพิ่ม
-          : editing.role === 'admin' ? { ...DEFAULT_PERMISSIONS } : { ...editing.permissions },
+          // ลดจาก admin → staff: ปิดหมดก่อน แล้วค่อยเปิดเฉพาะร้านที่ทำ
+          : editing.role === 'admin' ? { ...NO_PERMISSIONS } : { ...editing.permissions },
     })
   }
 
@@ -278,6 +276,13 @@ export default function UsersClient({
     const on = !editing.permissions[key]
     const permissions = togglePermission(editing.permissions, key, on)
     setEditing({ ...editing, permissions })
+  }
+
+  // ชุดพนักงาน NEWCUTE ที่คนกดให้ได้ (ว่าง = ไม่มีปุ่ม)
+  const staffSet = PERM_KEYS.filter(k => DEFAULT_PERMISSIONS[k] && !permDisabled(k))
+  function openStaffSet() {
+    if (!editing) return
+    setEditing({ ...editing, permissions: staffSet.reduce((p, k) => togglePermission(p, k, true), editing.permissions) })
   }
 
   // สรุปในรายชื่อ: แยกร้านละบรรทัด (มีสิทธิ์ผู้จัดการแล้วไม่ต้องบอกพนักงานซ้ำ)
@@ -596,6 +601,7 @@ export default function UsersClient({
                     isDisabled={permDisabled}
                     whyDisabled={whyPermDisabled}
                     onToggle={togglePerm}
+                    onStaffSet={staffSet.length > 1 ? openStaffSet : undefined}
                   />
                 </div>
               </div>
@@ -616,6 +622,12 @@ export default function UsersClient({
                 <p role="status" className="alert-ok font-medium">
                   <CheckCircle2 {...ICON_SM} />
                   <span className="min-w-0">{success}</span>
+                </p>
+              )}
+              {!error && !success && editing.role === 'staff' && countAccessibleShops('staff', editing.permissions) === 0 && (
+                <p className="alert-warn">
+                  <AlertTriangle {...ICON_SM} />
+                  <span className="min-w-0">ยังไม่ได้เปิดสิทธิ์ร้านไหน คนนี้จะเข้าสู่ระบบได้แต่ไม่เห็นร้านใดเลย</span>
                 </p>
               )}
               {/* ปุ่มหลักอยู่ขวาสุด (ยกเลิก → บันทึก) */}

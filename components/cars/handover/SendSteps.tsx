@@ -154,7 +154,7 @@ export function PayStep({ x, patch, boot, onRental }: StepProps) {
           <BigTick on={d.moneyOk === key} onToggle={() => patch({ moneyOk: d.moneyOk === key ? '' : key })} title="ให้รถไปก่อน ทั้งที่ยังเก็บเงินไม่ครบ" sub={[due > 0.005 && `ค่าเช่าค้าง ${baht(due)}`, short > 0.005 && `ประกันขาด ${baht(short)}`].filter(Boolean).join(' · ')} />
         </section>
       )}
-      {kind && <PayDialog rental={r} settings={s} today={boot.today} manager={boot.manager} initialKind={kind} onClose={() => void closePay()} onSaved={v => { setKind(null); onRental(v) }} />}
+      {kind && <PayDialog rental={r} settings={s} today={boot.today} manager={boot.manager} driver={x.driver} initialKind={kind} onClose={() => void closePay()} onSaved={v => { setKind(null); onRental(v) }} />}
     </div>
   )
 }

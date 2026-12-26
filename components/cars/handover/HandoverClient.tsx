@@ -105,7 +105,7 @@ function Wizard({ mode, rental: r, car, boot, staff, onRental, onFinish }: {
     ? { photos: [...v.photos.filter(p => p.spot !== to.slice(5)), { spot: to.slice(5), path }] }
     : { marks: v.marks.map(m => (`mark:${m.key}` === to ? { ...m, photos: [...m.photos, path] } : m)) }))
 
-  const x: Ctx = useMemo(() => ({ mode, d, r, car, s: boot.settings, now: clock }), [mode, d, r, car, boot.settings, clock])
+  const x: Ctx = useMemo(() => ({ mode, d, r, car, s: boot.settings, now: clock, driver: !staff }), [mode, d, r, car, boot.settings, clock, staff])
   const left = useMemo(() => problems(x), [x])
   const step = d.step, at = steps.indexOf(step), here = left.filter(p => p.step === step)
 
