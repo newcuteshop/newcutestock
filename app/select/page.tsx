@@ -7,6 +7,7 @@ import { displayLogin } from '@/lib/auth/credentials'
 import { loadRentalShopName } from '@/lib/rental'
 import { loadWeddingBrand } from '@/lib/weddingServer'
 import { loadSeatingBrand } from '@/lib/seatingServer'
+import { loadCarBrand } from '@/lib/carsServer'
 import LogoutButton from './LogoutButton'
 import ShopPicker from './ShopPicker'
 
@@ -14,10 +15,10 @@ export const metadata: Metadata = { title: 'เลือกร้าน' }
 // สิทธิ์ของผู้ใช้เปลี่ยนได้ตลอด (และหน้านี้ redirect ตามสิทธิ์) — ห้ามแคช
 export const dynamic = 'force-dynamic'
 
-// หน้าเลือกร้านหลังเข้าสู่ระบบ (ระบบมี 5 ร้าน: NEWCUTE / ร้านเช่าชุด / ร้าน b.oncloud คอนเทนต์งานแต่ง / ร้านผังงานแต่ง / ตารางงานของฉัน):
-// - เข้าได้ตั้งแต่ 2 ร้าน → การ์ดเฉพาะร้านที่เข้าได้ (ชื่อร้านเช่า/b.oncloud/ผังงานแต่ง จากการตั้งค่าของร้านนั้น ห้าม hardcode)
+// หน้าเลือกร้านหลังเข้าสู่ระบบ (ระบบมี 6 ร้าน: NEWCUTE / ร้านเช่าชุด / ร้าน b.oncloud คอนเทนต์งานแต่ง / ร้านผังงานแต่ง / ตารางงานของฉัน / ร้านเช่ารถ):
+// - เข้าได้ตั้งแต่ 2 ร้าน → การ์ดเฉพาะร้านที่เข้าได้ (ชื่อร้านเช่าชุด/b.oncloud/ผังงานแต่ง/เช่ารถ จากการตั้งค่าของร้านนั้น ห้าม hardcode)
 //   การ์ดทุกใบ + หัวเรื่อง + ปุ่มออกจากระบบ อยู่ในจอเดียว ไม่ต้องเลื่อน (ShopPicker.tsx + select.css)
-// - เข้าได้ร้านเดียว → พาเข้าร้านนั้นทันที (/dashboard, /rental, /wedding, /seating หรือ /agenda)
+// - เข้าได้ร้านเดียว → พาเข้าร้านนั้นทันที (/dashboard, /rental, /wedding, /seating, /agenda หรือ /cars)
 // - ยังไม่มีสิทธิ์ร้านไหนเลย → การ์ดแจ้ง "ยังไม่ได้รับสิทธิ์" + ปุ่มออกจากระบบ
 export default async function SelectShopPage() {
   const session = await getSession()
@@ -33,10 +34,11 @@ export default async function SelectShopPage() {
   // โหลดชื่อ + โลโก้เฉพาะร้านที่เข้าได้ (ไม่มีสิทธิ์ = ไม่อ่าน ; อ่านไม่ได้ = ชื่อเริ่มต้น ไม่ทำให้หน้านี้พัง)
   // NEWCUTE / ตารางงานของฉัน ชื่อคงที่ ไม่ต้องอ่าน
   const supabase = createClient()
-  const [rentalName, wedding, seating] = await Promise.all([
+  const [rentalName, wedding, seating, car] = await Promise.all([
     access.rental ? loadRentalShopName(supabase) : Promise.resolve(''),
     access.wedding ? loadWeddingBrand(supabase) : Promise.resolve({ shopName: '', logoUrl: '' }),
     access.seating ? loadSeatingBrand(supabase) : Promise.resolve({ shopName: '', logoUrl: '' }),
+    access.car ? loadCarBrand(supabase) : Promise.resolve({ shopName: '', logoUrl: '' }),
   ])
   return (
     <ShopPicker
@@ -47,6 +49,8 @@ export default async function SelectShopPage() {
       weddingLogoUrl={wedding.logoUrl}
       seatingName={seating.shopName}
       seatingLogoUrl={seating.logoUrl}
+      carName={car.shopName}
+      carLogoUrl={car.logoUrl}
       logout={<LogoutButton className="sel-logout" />}
     />
   )

@@ -1,0 +1,106 @@
+// ปฏิทินรถ: คิดว่าแต่ละวันรถคันไหนว่างช่วงไหน + งานออก/คืนรถของวัน (ใช้ร่วมกับหน้าภาพรวม) — ไม่แตะฐานข้อมูล
+import { carWhen, dayPriceFor, findClash, occupiedRange, rentDays, rentalFlag, rentalTotal, toBkkParts, type Car, type CarBlock, type CarSettings, type RentalRow } from '@/lib/cars'
+import { addDaysToKey, daysBetweenKeys } from '@/lib/format'
+import { weekdayDayLabel } from '@/components/rental/calendar/dates'
+
+export interface CalData { now: string; rows: RentalRow[]; blocks: CarBlock[] }
+export function parseCal(raw: unknown): CalData {
+  const o = (raw && typeof raw === 'object' ? raw : {}) as Partial<CalData>
+  return { now: typeof o.now === 'string' ? o.now : '', rows: Array.isArray(o.rows) ? o.rows : [], blocks: Array.isArray(o.blocks) ? o.blocks : [] }
+}
+
+export const timeOf = (at: string | number) => toBkkParts(at).time
+/** เวลาเริ่ม-จบของวันตามเวลาไทย (มิลลิวินาที) */
+export function dayBounds(day: string): [number, number] {
+  const a = Date.parse(`${day}T00:00:00+07:00`)
+  return [a, a + 86_400_000]
+}
+export const newRentalHref = (car: string, from: string, to?: string, fromTime?: string, toTime?: string) =>
+  `/cars/rentals/new?car=${car}&from=${from}${to ? `&to=${to}` : ''}${fromTime ? `&from_time=${fromTime}` : ''}${toTime ? `&to_time=${toTime}` : ''}`
+
+/** งานรถออก/รถคืนของวันนั้น เรียงตามเวลา (งานที่ทำแล้วใช้เวลาจริง) */
+export interface CarEvent { key: string; kind: 'out' | 'in'; at: number; done: boolean; row: RentalRow; place: string; staff: string }
+export function eventsOf(rows: readonly RentalRow[], day: string): CarEvent[] {
+  const list: CarEvent[] = []
+  for (const row of rows) {
+    if (row.status === 'cancelled') continue
+    const out = row.out_at ?? row.start_at, back = row.in_at ?? row.end_at
+    if (toBkkParts(out).day === day) list.push({ key: `${row.id}-out`, kind: 'out', at: Date.parse(out), done: row.out_at !== null, row, place: row.pickup_place, staff: row.send_by })
+    // ยังไม่ได้มัดจำ = ยังไม่แน่ว่าจะเช่า จึงยังไม่นับงานรับคืน
+    if (row.status !== 'hold' && toBkkParts(back).day === day) list.push({ key: `${row.id}-in`, kind: 'in', at: Date.parse(back), done: row.in_at !== null, row, place: row.return_place, staff: row.take_by })
+  }
+  return list.sort((a, b) => a.at - b.at)
+}
+
+export interface DayItem { key: string; from: number; to: number; row?: RentalRow; block?: CarBlock }
+export interface CarDay {
+  items: DayItem[]
+  gaps: [number, number][] // ช่วงว่างที่เหลือของวัน (ครึ่งชั่วโมงขึ้นไป ไม่นับเวลาที่ผ่านไปแล้ว)
+  open: boolean            // ว่างถึงสิ้นวัน = เริ่มเช่าวันนั้นได้
+}
+export function carDay(carId: string, day: string, rows: readonly RentalRow[], blocks: readonly CarBlock[], now: number): CarDay {
+  const [a, z] = dayBounds(day), tonight = dayBounds(toBkkParts(now).day)[1]
+  const items: DayItem[] = blocks.filter(b => b.car_id === carId).map(b => ({ key: b.id, from: Date.parse(b.start_at), to: Date.parse(b.end_at), block: b }))
+  for (const row of rows) {
+    const x = row.car_id === carId ? occupiedRange(row, now) : null
+    // เลยกำหนดแล้วยังไม่คืน = วันนี้ยังไม่มีรถให้เช่า (ฐานข้อมูลกันไว้แค่ถึงตอนนี้)
+    if (x) items.push({ key: row.id, from: x[0], to: rentalFlag(row, now) === 'overdue' ? Math.max(x[1], tonight) : x[1], row })
+  }
+  const list = items.filter(i => i.from < z && i.to > a).sort((p, q) => p.from - q.from)
+  const gaps: [number, number][] = []
+  let t = Math.max(a, Math.min(now, z))
+  for (const i of [...list, { from: z, to: z }]) {
+    if (i.from - t >= 1_800_000) gaps.push([t, i.from])
+    t = Math.max(t, i.to)
+  }
+  return { items: list, gaps, open: gaps.length > 0 && gaps[gaps.length - 1][1] === z }
+}
+export function gapText(d: CarDay, day: string): string {
+  const [a, z] = dayBounds(day)
+  if (d.gaps.length === 0) return 'ไม่ว่าง'
+  return `ว่าง${d.gaps.map(([s, e]) => (s === a && e === z ? 'ทั้งวัน' : e === z ? `ตั้งแต่ ${timeOf(s)}` : s === a ? `ถึง ${timeOf(e)}` : ` ${timeOf(s)} ถึง ${timeOf(e)}`)).join(' และ ')}`
+}
+/** ใบเช่านี้ทำอะไรในวันนั้น: รับรถ 10:00 / คืนรถ 14:00 / ทั้งวัน */
+export function itemText(i: DayItem, day: string, now: number): string {
+  const [a, z] = dayBounds(day)
+  if (i.row && rentalFlag(i.row, now) === 'overdue') return `เลยกำหนดคืน ${carWhen(i.row.end_at, true)}`
+  if (i.from >= a && i.to <= z) return `${timeOf(i.from)} ถึง ${timeOf(i.to)}`
+  return i.from >= a ? `รับรถ ${timeOf(i.from)}` : i.to <= z ? `คืนรถ ${timeOf(i.to)}` : `ทั้งวัน ถึง ${carWhen(new Date(i.to).toISOString(), true)}`
+}
+
+/** งดทั้งวัน = เที่ยงคืนถึงเที่ยงคืน → วันสุดท้ายที่งด ; ระบุเวลาเอง → null */
+export function wholeDays(b: Pick<CarBlock, 'start_at' | 'end_at'>): { from: string; to: string } | null {
+  const s = toBkkParts(b.start_at), e = toBkkParts(b.end_at)
+  return s.time === '00:00' && e.time === '00:00' ? { from: s.day, to: addDaysToKey(e.day, -1) } : null
+}
+export function blockWhen(b: Pick<CarBlock, 'start_at' | 'end_at'>): string {
+  const w = wholeDays(b)
+  if (!w) return `${carWhen(b.start_at, true)} ถึง ${toBkkParts(b.start_at).day === toBkkParts(b.end_at).day ? timeOf(b.end_at) : carWhen(b.end_at, true)}`
+  return w.from === w.to ? `${weekdayDayLabel(w.from)} ทั้งวัน` : `${weekdayDayLabel(w.from)} ถึง ${weekdayDayLabel(w.to)} ทั้งวัน`
+}
+
+export interface FreeCar { car: Car; days: number; price: number; total: number; no: string; warn: string }
+/** หารถว่าง: no = เหตุผลที่ไม่ว่าง ('' = ว่าง) ; warn = ว่างแต่ควรรู้ก่อนรับจอง ; คันที่ว่างอยู่บนสุด */
+export function findFree(cars: readonly Car[], cal: CalData, startIso: string, endIso: string, now: number, s: Pick<CarSettings, 'grace_hours' | 'buffer_hours'>): FreeCar[] {
+  const from = Date.parse(startIso), to = Date.parse(endIso), pad = s.buffer_hours * 3600_000
+  const days = rentDays(startIso, endIso, s.grace_hours)
+  return cars.filter(c => c.status !== 'off').map(car => {
+    const price = dayPriceFor(car.rates, days)
+    const hit = findClash(car.id, from, to, cal.rows, cal.blocks, now)
+    const near = hit ? null : findClash(car.id, from - pad, to + pad, cal.rows, cal.blocks, now)
+    const late = cal.rows.find(r => r.car_id === car.id && rentalFlag(r, now) === 'overdue')
+    const till = hit?.row ? occupiedRange(hit.row, now)?.[1] : null
+    return {
+      car, days, price, total: rentalTotal({ days, day_price: price, discount: 0, extras: [] }),
+      no: hit?.row ? `ติดคิว ${hit.row.code} ${hit.row.name} ถึง ${carWhen(till ? new Date(till).toISOString() : hit.row.end_at, true)}`
+        : hit?.block ? `งดให้เช่า ${hit.block.reason} ${blockWhen(hit.block)}`.replace(/ {2,}/g, ' ')
+        : car.status === 'repair' ? 'สถานะซ่อม/งดให้เช่า เปลี่ยนได้ที่เมนูรถ' : '',
+      warn: late ? `คันนี้ยังไม่ได้คืน เลยกำหนดตั้งแต่ ${carWhen(late.end_at, true)}` : near ? `มีคิวติดกัน เหลือเวลาเตรียมรถไม่ถึง ${s.buffer_hours} ชม.` : '',
+    }
+  }).sort((a, b) => Number(a.no !== '') - Number(b.no !== ''))
+}
+/** ช่วงวันที่ต้องอ่านเพื่อหารถว่าง: รวมวันนี้ด้วยถ้าไม่เกินเพดาน 100 วัน (จะได้รู้ว่าคันไหนยังไม่คืน) */
+export function searchRange(from: string, to: string, today: string): { p_from: string; p_to: string } {
+  const a = addDaysToKey(from, -1), z = addDaysToKey(to, 1)
+  return { p_from: today < a && daysBetweenKeys(today, z) <= 100 ? today : a, p_to: z }
+}

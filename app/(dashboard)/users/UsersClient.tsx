@@ -15,6 +15,7 @@ import {
   PERMISSION_LABELS,
   PERMISSION_GROUPS,
   PERMISSION_NEEDS,
+  togglePermission,
   normalizePermissions,
 } from '@/types'
 import { formatThaiDateTime, thaiError } from '@/lib/format'
@@ -275,11 +276,7 @@ export default function UsersClient({
   function togglePerm(key: keyof Permissions) {
     if (!editing || permDisabled(key)) return
     const on = !editing.permissions[key]
-    const permissions = { ...editing.permissions, [key]: on }
-    // สิทธิ์คู่กัน: เปิดผู้จัดการ/คืนสินค้า → เปิดสิทธิ์พื้นของมันด้วย ; ปิดสิทธิ์พื้น → ปิดตัวที่ต้องใช้มันด้วย
-    const base = PERMISSION_NEEDS[key]
-    if (on && base) permissions[base] = true
-    if (!on) for (const k of PERM_KEYS) if (PERMISSION_NEEDS[k] === key) permissions[k] = false
+    const permissions = togglePermission(editing.permissions, key, on)
     setEditing({ ...editing, permissions })
   }
 

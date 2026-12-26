@@ -1,0 +1,45 @@
+// ข้อมูลหน้าสัญญา: ชุดเดียวใช้ทั้งกระดาษ (ContractDoc) และจอมือถือที่ลูกค้าอ่านก่อนเซ็น (ContractSign) → สองที่ตรงกันเสมอ
+import { CAR_PAY_METHOD_LABEL, type Car, type CarPayKind, type CarSettings, type Rental } from '@/lib/cars'
+import { buildContractSnap, type ContractSnap, type SnapRow } from '@/lib/carsContract'
+import { baht } from '@/lib/format'
+
+/** สัญญา + สิ่งที่แบบสัญญา สคบ. ให้มีเพิ่ม: สถานที่ทำสัญญา และวิธีชำระเงิน (สัญญาเก่าที่ไม่มีสองช่องนี้ยังเปิดได้) */
+export interface DocSnap extends ContractSnap { place?: string; pay?: SnapRow[] }
+
+export function makeDocSnap(r: Rental, car: Car, s: CarSettings, place = ''): DocSnap {
+  const how = (kind: CarPayKind) => Array.from(new Set(r.payments.filter(p => p.kind === kind && !p.void_at).map(p => CAR_PAY_METHOD_LABEL[p.method]))).join(', ')
+  const got = (n: number, kind: CarPayKind) => `${baht(n)}${how(kind) && ` (${how(kind)})`}`
+  const any = 'ชำระด้วยเงินสด เงินโอน หรือบัตรเครดิต'
+  const pay: SnapRow[] = [
+    { label: 'ค่าเช่าที่ชำระแล้ว', value: r.paid > 0 ? got(r.paid, 'rent') : 'ยังไม่ได้ชำระ' },
+    { label: 'ค่าเช่าที่เหลือ', value: r.due > 0.005 ? `${baht(r.due)} ${any}` : 'ไม่มี' },
+    { label: 'การวางเงินประกัน', value: r.deposit <= 0 ? 'ไม่เรียกเงินประกัน' : r.held > 0 ? `รับแล้ว ${got(r.held, 'deposit_in')}${r.held < r.deposit ? ` เหลือ ${baht(r.deposit - r.held)}` : ''}` : any },
+  ]
+  const bank = s.banks.filter(b => b.no.trim()).map(b => `${b.bank} ${b.no} ${b.name}`.trim())
+  if (bank.length > 0) pay.push({ label: 'บัญชีรับโอน', value: bank.join(' / ') })
+  return { ...buildContractSnap(r, car, s), place: place.trim(), pay }
+}
+
+export function snapParts(s: DocSnap): { title: string; rows: SnapRow[] }[] {
+  const drivers = s.drivers.map((d, i) => ({ label: `คนที่ ${i + 1}`, value: [d.name, d.phone && `โทร ${d.phone}`, d.license_no && `ใบขับขี่เลขที่ ${d.license_no}`].filter(Boolean).join(' · ') }))
+  return [
+    { title: 'ผู้ให้เช่า', rows: [{ label: 'ชื่อ', value: s.shop.name }, ...s.shop.rows] },
+    { title: 'ผู้เช่า', rows: [{ label: 'ชื่อ', value: s.customer.name }, ...s.customer.rows] },
+    ...(drivers.length > 0 ? [{ title: 'ผู้ขับที่ระบุชื่อเพิ่ม', rows: drivers }] : []),
+    { title: 'รถที่เช่า', rows: [{ label: 'ยี่ห้อ รุ่น', value: s.car.name }, ...s.car.rows] },
+    { title: 'วันเวลาและสถานที่', rows: s.rent },
+    ...(s.pay?.length ? [{ title: 'วิธีชำระเงิน', rows: s.pay }] : []),
+  ]
+}
+
+export function snapMoney(s: DocSnap): { name: string; amount: number; strong?: boolean }[] {
+  const m = s.money
+  return [
+    ...m.rows,
+    ...(m.vat ? [{ name: 'มูลค่าก่อนภาษี', amount: m.vat.base }, { name: 'ภาษีมูลค่าเพิ่ม 7%', amount: m.vat.vat }] : []),
+    { name: m.vat ? 'รวมค่าเช่าทั้งสิ้น (รวมภาษีแล้ว)' : 'รวมค่าเช่าทั้งสิ้น', amount: m.total, strong: true },
+    { name: 'เงินประกัน (ไม่ใช่ค่าเช่า ได้คืนเมื่อคืนรถ)', amount: m.deposit, strong: true },
+    { name: 'ค่าปรับคืนรถช้า ชั่วโมงละ', amount: m.late_hour },
+    { name: 'ค่าปรับคืนรถช้า วันละ', amount: m.late_day },
+  ]
+}

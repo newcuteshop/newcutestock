@@ -4,6 +4,7 @@ import clsx from 'clsx'
 import { ArrowRight, Check } from 'lucide-react'
 import type { ShopAccess } from '@/lib/auth/permissions'
 import { AGENDA_SHOP_KIND, AGENDA_SHOP_NAME } from '@/lib/agenda'
+import { CAR_SHOP_KIND } from '@/lib/cars'
 import { SEATING_SHOP_KIND } from '@/lib/seating'
 import { WEDDING_SHOP_KIND } from '@/lib/wedding'
 import BrandMark from '@/components/theme/BrandMark'
@@ -12,15 +13,16 @@ import WeddingMark from '@/components/theme/WeddingMark'
 import WeddingLogo from '@/components/theme/WeddingLogo'
 import SeatingMark from '@/components/seating/SeatingMark'
 import AgendaMark from '@/components/agenda/AgendaMark'
+import CarMark from '@/components/cars/CarMark'
 import { nameFits } from './shopName'
 import './select.css'
 
-// หน้าเลือกร้าน: การ์ดของร้านที่เข้าได้ 2–5 ร้าน — บอสสั่ง 23/12/2569 "ฟิกอยู่ในหน้าเดียว ไม่ต้องมีให้เลื่อนขึ้นลง"
-// ขนาด/การเรียงทั้งหมดอยู่ใน select.css (จอกว้าง = แถวเดียวทุกร้าน · จอตั้ง/มือถือ = แถวเต็มความกว้าง · จอเตี้ย = การ์ดเล็ก 2 แถว)
+// หน้าเลือกร้าน: การ์ดของร้านที่เข้าได้ 2–6 ร้าน — บอสสั่ง 23/12/2569 "ฟิกอยู่ในหน้าเดียว ไม่ต้องมีให้เลื่อนขึ้นลง"
+// ขนาด/การเรียงทั้งหมดอยู่ใน select.css (จอกว้าง = แถวเดียวทุกร้าน, 6 ร้านบนจอที่ไม่กว้างพอ = 3 ใบ × 2 แถว · จอตั้ง/มือถือ = แถวเต็มความกว้าง · จอเตี้ย = การ์ดเล็ก 2 คอลัมน์)
 // ไฟล์นี้ไม่อ่านฐานข้อมูล (page.tsx ส่งชื่อ/โลโก้มา) · ปุ่มออกจากระบบส่งมาเป็น logout
 
 type Shop = {
-  key: 'newcute' | 'rental' | 'wedding' | 'seating' | 'agenda'
+  key: 'newcute' | 'rental' | 'wedding' | 'seating' | 'agenda' | 'car'
   href: string
   mark: ReactNode
   name: string
@@ -30,7 +32,7 @@ type Shop = {
 }
 
 export default function ShopPicker({
-  who, access, rentalName, weddingName, weddingLogoUrl, seatingName, seatingLogoUrl, logout,
+  who, access, rentalName, weddingName, weddingLogoUrl, seatingName, seatingLogoUrl, carName, carLogoUrl, logout,
 }: {
   who: string
   access: ShopAccess
@@ -39,6 +41,8 @@ export default function ShopPicker({
   weddingLogoUrl: string
   seatingName: string
   seatingLogoUrl: string
+  carName: string
+  carLogoUrl: string
   logout: ReactNode
 }) {
   const all: Shop[] = [
@@ -84,6 +88,15 @@ export default function ShopPicker({
       name: AGENDA_SHOP_NAME,
       kind: AGENDA_SHOP_KIND,
       works: ['ปฏิทินงาน', 'จดรายละเอียด', 'ติ๊กงานเสร็จ', 'widget ไอโฟน'],
+    },
+    {
+      key: 'car',
+      href: '/cars',
+      mark: <WeddingLogo src={carLogoUrl} className="sel-logo" fallback={<CarMark size="lg" className="sel-mark" />} />,
+      name: carName,
+      // ท่อนแรกของประเภทร้าน (ที่เหลืออยู่ในงานหลักแล้ว — การ์ดแคบไม่ขึ้นบรรทัดใหม่)
+      kind: CAR_SHOP_KIND.split(' · ')[0],
+      works: ['ส่ง-รับรถ', 'สัญญาเช่า', 'ปฏิทินรถ', 'การเงิน'],
     },
   ]
   const shops = all.filter(s => access[s.key])

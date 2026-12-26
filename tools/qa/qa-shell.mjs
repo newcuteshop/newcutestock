@@ -57,7 +57,8 @@ const keyForeign = (shop) => { const f = foreignPalette(undefined, shop); return
 const KEY_FOREIGN = keyForeign('wedding');
 const KEY_FOREIGN_SEATING = keyForeign('seating');
 const KEY_FOREIGN_AGENDA = keyForeign('agenda');
-// หน้าร้านผังงานแต่ง (data-shop='seating') ตรวจสีของ 3 ร้านอื่น ; ตารางงาน (data-shop='agenda') ตรวจสีของ 4 ร้านอื่น ; หน้าอื่นตรวจแบบเดิม (สีของ NEWCUTE + ร้านเช่า)
+const KEY_FOREIGN_CAR = keyForeign('car');
+// หน้าร้านผังงานแต่ง (data-shop='seating') ตรวจสีของ 3 ร้านอื่น ; ตารางงาน (data-shop='agenda') ตรวจสีของ 4 ร้านอื่น ; ร้านเช่ารถ (data-shop='car') ตรวจสีของ 5 ร้านอื่น ; หน้าอื่นตรวจแบบเดิม (สีของ NEWCUTE + ร้านเช่า)
 const shopOf = (page) => page.eval(`document.documentElement.getAttribute('data-shop')`);
 
 export async function login(page, base, user = 'boss') {
@@ -117,16 +118,16 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     async idle() { return cur.idle(); },
     async media(c) { await cur.emulateMedia(c.media); return true; },
     async upload(c) { await cur.uploadFile(c.selector, c.file); return true; },
-    async shot(c) { const f = path.join(qa.out, `${c.name}.png`); const shop = await shopOf(cur); await cur.screenshot(f, { fullPage: c.full !== false }); return { file: f, foreignPixels: pixelScan(f, shop === 'seating' ? KEY_FOREIGN_SEATING : shop === 'agenda' ? KEY_FOREIGN_AGENDA : KEY_FOREIGN) }; },
+    async shot(c) { const f = path.join(qa.out, `${c.name}.png`); const shop = await shopOf(cur); await cur.screenshot(f, { fullPage: c.full !== false }); return { file: f, foreignPixels: pixelScan(f, shop === 'seating' ? KEY_FOREIGN_SEATING : shop === 'agenda' ? KEY_FOREIGN_AGENDA : shop === 'car' ? KEY_FOREIGN_CAR : KEY_FOREIGN) }; },
     // checks.mjs โหลดใหม่ทุกครั้ง (แก้ตัวตรวจได้โดยไม่ต้องเปิดชุด QA ใหม่)
-    async check() { const m = await import('./checks.mjs?t=' + Date.now()); const shop = await shopOf(cur); return m.pageChecks(cur, { foreign: m.foreignPalette(undefined, shop === 'seating' || shop === 'agenda' ? shop : 'wedding') }); },
+    async check() { const m = await import('./checks.mjs?t=' + Date.now()); const shop = await shopOf(cur); return m.pageChecks(cur, { foreign: m.foreignPalette(undefined, shop === 'seating' || shop === 'agenda' || shop === 'car' ? shop : 'wedding') }); },
     async issues(c) { const i = cur.issues.slice(); if (c.clear) cur.issues.length = 0; return i; },
     async mockErrors(c) { const e = qa.mock.stats.errors.slice(); if (c.clear) qa.mock.stats.errors.length = 0; return e; },
     async downloads() { return qa.browser.downloads; },
     async waitDownload(c) { return qa.browser.waitDownload(c.from ?? 0, c.timeout ?? 30000); },
     async rpc(c) { return qa.seed.users[c.user || 'boss'].rpc(c.fn, c.args || {}); },
     async sql(c) { return qa.mock.asOwnerQuery(c.sql, c.params || []); },
-    async seed() { return { today: qa.seed.today, capDay: qa.seed.capDay, summary: qa.seed.summary, ids: Object.fromEntries(Object.entries(qa.seed.bookings).map(([k, b]) => [k, b.id])), tokens: qa.seed.tokens, customers: qa.seed.customers.map((x) => x.id), crew: qa.seed.crew.map((x) => x.id), seating: qa.seed.seating }; },
+    async seed() { return { today: qa.seed.today, cars: qa.seed.cars, capDay: qa.seed.capDay, summary: qa.seed.summary, ids: Object.fromEntries(Object.entries(qa.seed.bookings).map(([k, b]) => [k, b.id])), tokens: qa.seed.tokens, customers: qa.seed.customers.map((x) => x.id), crew: qa.seed.crew.map((x) => x.id), seating: qa.seed.seating }; },
     async log(c) { const s = qa.servers[c.i ?? 0]; return s.log().slice(-(c.n ?? 3000)); },
   };
   const srv = http.createServer(async (req, res) => {

@@ -1,11 +1,12 @@
 /*
   ================= หน้าเลือกร้าน (/select) =================
   บอสสั่ง 23/12/2569: "ฟิกอยู่ในหน้าเดียว ไม่ต้องมีให้เลื่อนขึ้นลง" (เดิม 24/11/2569: "ใหญ่เกือบเต็มจอ เห็นเด่นชัด")
-  → หัวเรื่อง + การ์ดทุกใบ (2–5 ร้าน) + ปุ่มออกจากระบบ อยู่ในจอเดียวเสมอ ทุกขนาดจอ/แนว
-  - 3 แบบ เลือกจากขนาดและสัดส่วนจอ:
+  → หัวเรื่อง + การ์ดทุกใบ (2–6 ร้าน) + ปุ่มออกจากระบบ อยู่ในจอเดียวเสมอ ทุกขนาดจอ/แนว
+  - 4 แบบ เลือกจากขนาดและสัดส่วนจอ:
       แถวยาว (ค่าเริ่มต้น: มือถือ/แท็บเล็ตแนวตั้ง)  การ์ดเต็มความกว้างเรียงลง สูงเท่ากัน: โลโก้ | ชื่อ + ประเภท | ลูกศร
       การ์ดเล็ก (มือถือแนวนอน / หน้าต่างเตี้ย)       2 คอลัมน์ หัวเรื่องกับปุ่มออกจากระบบอยู่บรรทัดเดียวกัน
       การ์ดสูง (คอม / iPad แนวนอน)                  แถวเดียวทุกร้าน: โลโก้ / ชื่อ / ประเภท / งานหลัก / ปุ่ม ตรงแถวกันทุกใบ (subgrid)
+      การ์ดสูง 3 × 2 (6 ร้าน บนจอกว้างไม่ถึง 1280)     แถวเดียวแล้วการ์ดผอมเกินไป → 2 แถว: โลโก้ / ชื่อ / ประเภท / ปุ่ม (ไม่มีงานหลัก)
   - ขนาดทุกอย่างคิดจากความสูงจอที่ใช้ได้จริง (--sel-u = 1% ของความสูงหลังหักขอบ/รอยบาก) และความกว้างการ์ด (cqi = 1% ของ .sel-list)
     --sel-h = ความสูงการ์ด = ที่เหลือหลังหักหัวเรื่อง/ปุ่ม/ระยะห่างพอดี (แก้ขนาดหัวเรื่อง/ปุ่ม/ระยะห่างต้องแก้ที่ตัวแปร ไม่งั้นผลรวมเกินจอ)
   - ชื่อร้าน: เลือกแบบที่ใหญ่กว่าระหว่าง "บรรทัดเดียว" (--sel-one) กับ "2 บรรทัด" (--sel-two) — ความกว้างเป็น em จาก shopName.ts
@@ -156,6 +157,13 @@
 .sel-foot .sel-logout { min-height: var(--sel-foot); padding-block: 0; font-size: clamp(0.9375rem, calc(var(--sel-u) * 2), 1.5rem); }
 .sel-foot .sel-logout > svg { width: 1.15em; height: 1.15em; }
 
+/* ---------- 6 ร้าน บนมือถือจอเตี้ย (iPhone SE รุ่นแรก / ตอนแถบที่อยู่เว็บโผล่): ตัดบรรทัด "สวัสดี" + ขอบการ์ดบางลง ---------- */
+@media (max-height: 600px) and (max-aspect-ratio: 1/1) {
+  .sel[data-n='6'] { --sel-hello: 0px; --sel-before: 6px; --sel-gap: 7px; }
+  .sel[data-n='6'] .sel-hello { display: none; }
+  .sel[data-n='6'] .sel-card { --sel-mark: clamp(34px, calc(var(--sel-h) * 0.6), 4rem); --sel-cap-two: calc(var(--sel-h) * 0.2); padding-block: 8px 2px; }
+}
+
 /* ---------- แท็บเล็ตแนวตั้ง: แถวยาวมีปุ่มเต็ม "เข้าสู่ร้าน" ---------- */
 @media (min-width: 700px) and (min-height: 700px) {
   .sel-card { --sel-go: clamp(8.75rem, calc(var(--sel-cw) * 0.2), 12rem); --sel-arrow: clamp(44px, calc(var(--sel-h) * 0.36), 4rem); }
@@ -184,7 +192,8 @@
   }
   .sel[data-n='3'],
   .sel[data-n='4'] { --sel-rows: 2; }
-  .sel[data-n='5'] { --sel-rows: 3; }
+  .sel[data-n='5'],
+  .sel[data-n='6'] { --sel-rows: 3; }
   .sel-head { grid-area: head; text-align: left; }
   .sel-hello { display: none; }
   .sel-foot { grid-area: foot; }
@@ -268,4 +277,44 @@
 }
 @media (min-width: 960px) and (min-height: 575px) and (max-height: 699px) and (min-aspect-ratio: 23/20) {
   .sel[data-n] { --sel-mark-u: 17; --sel-work-gap: calc(var(--sel-u) * 0.4); }
+}
+
+/* ---------- 6 ร้าน บนจอนอนที่กว้างไม่ถึง 1280 (iPad แนวนอน / หน้าต่างแคบ): 3 ใบ × 2 แถว ---------- */
+@media (min-width: 960px) and (max-width: 1279.98px) and (min-height: 575px) and (min-aspect-ratio: 23/20) {
+  .sel[data-n='6'] {
+    --sel-title: clamp(1.75rem, calc(var(--sel-u) * 5.2), 3.5rem);
+    --sel-gap: clamp(10px, calc(var(--sel-u) * 1.9), 20px);
+    --sel-cols: 3;
+    --sel-rows: 2;
+    --sel-h: min(var(--sel-row), 32vw);
+  }
+  .sel[data-n='6'] .sel-list {
+    min-height: 0;
+    grid-template-rows: none;
+    grid-auto-rows: minmax(min-content, var(--sel-h));
+    gap: var(--sel-gap);
+  }
+  .sel[data-n='6'] .sel-item { grid-area: auto; display: flex; }
+  .sel[data-n='6'] .sel-card {
+    --sel-pad: clamp(12px, calc(var(--sel-cw) * 0.06), 24px);
+    --sel-mark: clamp(48px, calc(var(--sel-h) * 0.37 - 20px), 9rem);
+    --sel-cap-one: min(calc(var(--sel-h) * 0.12), 2.5rem);
+    --sel-cap-two: min(calc(var(--sel-h) * 0.092), 2rem);
+    grid-row: auto;
+    /* โลโก้รับที่ว่างที่เหลือ → ชื่อ/ประเภท/ปุ่ม อยู่แนวเดียวกันทุกใบในแถว */
+    grid-template: minmax(var(--sel-mark), 1fr) auto auto auto / minmax(0, 1fr);
+    padding: calc(6px + var(--sel-h) * 0.04) var(--sel-pad) clamp(10px, calc(var(--sel-h) * 0.05), 18px);
+  }
+  .sel[data-n='6'] .sel-name { margin-top: calc(var(--sel-h) * 0.025); }
+  .sel[data-n='6'] .sel-kind {
+    min-height: 1.35em;
+    margin-top: 0.15em;
+    font-size: clamp(0.875rem, min(calc(var(--sel-h) * 0.066), calc(var(--sel-room) / 8.6)), 1.375rem);
+  }
+  .sel[data-n='6'] .sel-works { display: none; }
+  .sel[data-n='6'] .sel-go {
+    min-height: clamp(44px, calc(var(--sel-h) * 0.17), 3.75rem);
+    margin-top: clamp(6px, calc(var(--sel-h) * 0.04), 16px);
+    font-size: clamp(1rem, calc(var(--sel-h) * 0.066), 1.375rem);
+  }
 }

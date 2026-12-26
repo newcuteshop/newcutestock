@@ -1,0 +1,156 @@
+// ===== ร้านเช่ารถ: หน้าพนักงานส่ง-รับรถ (ไม่แตะเน็ต/ฐานข้อมูล ; ชื่อ เบอร์ ทะเบียนแต่งขึ้น) =====
+// วิธีรัน:  node tools/seat-tests/run.mjs cars-handover
+import path from 'node:path'
+import { createRequire, registerHooks } from 'node:module'
+import { pathToFileURL } from 'node:url'
+import { installTsxHooks } from './lib/tsx-hooks.mjs'
+
+const js = code => ({ url: 'data:text/javascript,' + encodeURIComponent(code), format: 'module', shortCircuit: true })
+
+export default async function (t) {
+  installTsxHooks()
+  registerHooks({
+    resolve(s, ctx, next) {
+      if (/\/(components|app|lib)\//.test(ctx.parentURL ?? '')) {
+        if (s === 'next/link') return next(pathToFileURL(path.join(t.repo, 'node_modules/next/link.js')).href, ctx)
+        if (s === 'next/dynamic') return js('export default()=>()=>null')
+        if (s === 'next/navigation') return js('export const useRouter=()=>({refresh(){},push(){}})')
+        if (s === '@/lib/supabase/client') return js('export const createClient=()=>({})')
+      }
+      return next(s, ctx)
+    },
+  })
+  const require = createRequire(path.join(t.repo, 'package.json'))
+  const { createElement: h } = require('react')
+  const { renderToStaticMarkup } = require('react-dom/server')
+  const html = (C, p) => renderToStaticMarkup(h(C, p)).replace(/<!-- -->/g, '')
+  const L = await t.load('lib/cars.ts'), M = await t.load('components/cars/handover/model.ts')
+  const { default: List } = await t.load('components/cars/handover/HandoverList.tsx')
+  const { default: Client } = await t.load('components/cars/handover/HandoverClient.tsx')
+  const End = await t.load('components/cars/handover/EndSteps.tsx'), Steps = await t.load('components/cars/handover/CarSteps.tsx')
+  const Send = await t.load('components/cars/handover/SendSteps.tsx'), Back = await t.load('components/cars/handover/ReturnSteps.tsx')
+
+  const T = (d, tm = '10:00') => L.fromBkkParts(`2026-12-${d}`, tm), now = Date.parse(T(26, '12:00'))
+  const car = { id: '1', plate: '1กข 1234', brand: 'ทดสอบ', model: 'รุ่นหนึ่ง', color: '', fuel: 'ev', gear: 'auto', seats: 5, rates: [], deposit: 5000, photos: [], status: 'ready', odo: 1000 }
+  const boot = (o = {}) => L.parseCarBoot({ now: T(26, '12:00'), today: '2026-12-26', manager: false, me: 'สมชาย ใจดี', settings: { min_photos: 2, grace_hours: 1, energy_fee: 20, clean_fee: 500, smoke_fee: 2000, photo_spots: ['ด้านหน้า', 'ด้านหลัง'], checklist: ['ยางอะไหล่', 'สายชาร์จ'], ...o.settings }, cars: [car], ...o.top })
+  const row = (id, status, from, to, o = {}) => ({ id, code: `CR-${id}`, status, car_id: '1', customer_id: 'c', name: `ลูกค้า ${id}`, phone: '0812345678', line: '', black: false, start_at: from, end_at: to, out_at: status === 'out' ? from : null, in_at: null, days: 2, total: 5000, deposit: 5000, paid: 5000, held: 5000, due: 0, contract_ok: true, hold_until: null, pickup_place: 'ที่ร้าน', return_place: 'ที่ร้าน', send_by: '', take_by: '', created_at: from, ...o })
+  const customer = { id: 'c', kind: 'person', name: 'ลูกค้า ทดสอบ', id_no: '', phone: '0812345678', line: '', address: '', contact_name: '', license_no: '', license_kind: '', license_day: null, license_exp: '2027-05-01', id_photo: null, license_photo: null, black_reason: '' }
+  const rental = (status, o = {}) => ({ ...row('r1', status, status === 'out' ? T(24) : T(26, '13:00'), status === 'out' ? T(26) : T(28, '13:00')), day_price: 2500, discount: 0, extras: [], charges: [], km_per_day: 300, over_km_fee: 5, late_fee_hour: 200, deductible: 0, drivers: [], note: '', out_info: status === 'out' ? { odo: 1000, energy: 90, checks: [{ name: 'ยางอะไหล่', ok: false, note: 'ไม่มีมาแต่แรก' }], photos: [{ spot: 'ด้านหน้า', path: 'rent/a.jpg' }], damage: 'รอยขีดซ้าย' } : null, in_info: null, cancel_reason: '', updated_at: '', customer, payments: [], contracts: [], logs: [], next: null, ...o })
+  const ctx = (mode, r, d = {}, s = boot().settings) => ({ mode, d: { ...M.newDraft(mode, r, now), ...d }, r, car, s, now })
+  const sign = x => { x.d.sign = 'data:image/png;base64,AAAAAAAAAAAAAAAAAAAA'; x.d.signFor = M.signKey(x); return x }
+  const photos = [{ spot: 'ด้านหน้า', path: 'rent/1.jpg' }, { spot: 'ด้านหลัง', path: 'rent/2.jpg' }]
+  const full = { idTicks: [...M.ID_TICKS], photos, odo: '1000', energy: '90', told: [...M.TELL_KEYS] }
+  const steps = x => [...new Set(M.problems(x).map(p => p.step))]
+  const allChecks = M.checkItems(boot().settings, 'ev').map(name => ({ name, ok: true, note: '' }))
+
+  t.test('ส่งรถ: บอกทุกขั้นที่ขาดตามลำดับ ครบแล้วตรงกับที่ฐานข้อมูลขอ', () => {
+    t.eq(steps(ctx('out', rental('booked', { contract_ok: false, due: 2500 }))), ['id', 'photos', 'meter', 'checks', 'money', 'contract', 'sign'])
+    const x = sign(ctx('out', rental('booked'), { ...full, checks: allChecks }))
+    t.eq(M.problems(x), [])
+    t.eq(L.handoverMissing('out', M.infoOf(x), true, 2), [])
+    t.eq(M.moveArgs(x).at, undefined, 'ไม่แก้เวลา = ใช้เวลาฐานข้อมูลตอนกดยืนยัน')
+    t.eq(steps({ ...x, d: { ...x.d, odo: '1005' } }), ['sign'], 'เลขเปลี่ยนหลังเซ็น ต้องเซ็นใหม่')
+    t.eq(steps(sign(ctx('out', rental('booked'), { ...full, checks: allChecks, odo: '900' }))), ['meter'], 'ต่ำกว่าเลขเดิมต้องยืนยัน')
+    t.eq(steps(sign(ctx('out', rental('booked'), { ...full, checks: allChecks, odo: '900', odoOk: '900' }))), [])
+    const owe = rental('booked', { due: 2500, held: 0 })
+    t.eq(steps(sign(ctx('out', owe, { ...full, checks: allChecks }))), ['money'])
+    t.eq(steps(sign(ctx('out', owe, { ...full, checks: allChecks, moneyOk: M.oweKey(owe) }))), [])
+    t.eq(steps(sign(ctx('out', { ...owe, due: 3000 }, { ...full, checks: allChecks, moneyOk: M.oweKey(owe) }))), ['money'], 'ยอดเปลี่ยน ต้องยืนยันใหม่')
+  })
+  t.test('ร่างในเครื่อง: เปิดกลับมาทำต่อ รหัสเงินเดิม ทิ้งเมื่อสถานะเปลี่ยน', () => {
+    const m = new Map(), store = { get length() { return m.size }, key: i => [...m.keys()][i] ?? null, getItem: k => m.get(k) ?? null, setItem: (k, v) => m.set(k, v), removeItem: k => m.delete(k) }
+    const r = rental('booked'), d = { ...M.newDraft('out', r, now), step: 'checks', odo: '1234', lines: [{ key: 'l1', name: 'ก', amount: '1' }] }
+    M.saveDraft(store, 'r1', 'out', d)
+    const back = M.loadDraft(store, 'out', r)
+    t.eq([back.step, back.odo, back.payIds.use === d.payIds.use, back.lines[0].key], ['checks', '1234', true, 'r0'])
+    t.eq([...M.pendingDrafts(store, [r], Date.now())], ['r1'])
+    t.eq([...M.pendingDrafts(store, [{ ...r, status: 'out', out_at: T(26) }], Date.now()), m.size], [0], 'ส่งไปแล้วจากเครื่องอื่น')
+    M.saveDraft(store, 'r1', 'out', d)
+    t.eq([M.loadDraft(store, 'out', { ...r, car_id: '2' }), m.size], [null, 0], 'เปลี่ยนรถ')
+    m.set('car-handover:r1:out', '{พัง')
+    t.eq(M.loadDraft(store, 'out', r), null)
+    t.eq([M.loadDraft(null, 'out', r), M.pendingDrafts(null, [r], now).size], [null, 0])
+  })
+  t.test('รับคืน: คิดค่าคืนช้า/ระยะทาง หักประกัน คืนส่วนที่เหลือ', () => {
+    const r = rental('out'), s = boot().settings
+    const m = M.returnMoney({ ...M.newDraft('done', r, now), odo: '1700', energy: '90' }, r, car, s)
+    const extra = m.charges.reduce((n, c) => n + c.amount, 0)
+    t.eq([m.auto.map(c => c.key).sort(), m.due, m.use + m.back, m.use, m.more], [['km', 'late'], extra, 5000, extra, 0])
+    t.eq(m.pay.map(p => p.kind), ['deposit_use', 'deposit_out'])
+    t.ok(extra >= 500, String(extra))
+    const off = M.returnMoney({ ...M.newDraft('done', r, now), odo: '1700', energy: '90', auto: Object.fromEntries(m.auto.map(c => [c.key, { amount: '', base: c.amount }])) }, r, car, s)
+    t.eq([off.charges, off.pay.map(p => [p.kind, p.amount])], [[], [['deposit_out', 5000]]], 'ไม่คิดสักรายการ')
+    const d = { ...M.newDraft('done', r, now), odo: '1000', energy: '90', marks: [{ key: 'm', note: 'กันชนแตก', photos: [], amount: '8000' }], auto: off.auto && Object.fromEntries(m.auto.map(c => [c.key, { amount: '', base: c.amount }])) }
+    const big = M.returnMoney(d, r, car, s), sep = M.returnMoney({ ...d, split: 'pay' }, r, car, s), later = M.returnMoney({ ...d, more: { ...d.more, later: true }, back: { ...d.back, later: true } }, r, car, s)
+    t.eq([sep.use, sep.more, sep.back, sep.pay.map(p => p.kind)], [0, big.due, 5000, ['rent', 'deposit_out']])
+    t.eq([big.use, big.more, big.back], [5000, big.due - 5000, 0])
+    t.eq(later.pay.map(p => p.kind), ['deposit_use'], 'ค้างไว้ก่อน')
+    t.eq(new Set(big.pay.map(p => p.id)).size, big.pay.length)
+    t.ok(M.returnMoney({ ...d, lines: [{ key: 'a', name: 'ก', amount: 'x' }] }, r, car, s).error)
+  })
+  t.test('รับคืน: คืนก่อนกำหนดต้องเลือกวัน เลขไมล์ถอยหลังข้ามไม่ได้ เวลาก่อนส่งไม่ได้', () => {
+    const r = rental('out', { start_at: T(25), out_at: T(25), end_at: T(30), days: 5 })
+    const x = ctx('done', r, { odo: '900' })
+    t.ok(M.problems(x).some(p => p.step === 'meter' && p.hard) && M.problems(x).some(p => p.step === 'money'))
+    t.eq(M.moveArgs({ ...x, d: { ...x.d, odo: '1100', days: 'less' } }).days, L.usedDays(r, T(26, '12:00'), 1))
+    t.eq('days' in M.moveArgs({ ...x, d: { ...x.d, odo: '1100', days: 'full' } }), false)
+    t.ok(M.problems(ctx('done', r, { day: '2026-12-24', time: '09:00' })).some(p => p.hard))
+    t.eq(M.moveArgs(x, 'ลูกค้าไม่อยู่').skip, 'ลูกค้าไม่อยู่')
+    const ok = ctx('done', rental('out'), { odo: '1100', energy: '90', photos, checks: allChecks, noDamage: true })
+    t.eq(steps(sign(ok)), ['money'], 'ต้องยืนยันยอดเงินก่อนเสมอ')
+    ok.d.moneyOk = M.cashKey(M.returnMoney(ok.d, ok.r, car, ok.s))
+    t.eq([steps(ok), L.handoverMissing('done', M.infoOf(ok), true, 2)], [[], []])
+    ok.d.back = { ...ok.d.back, method: 'cash' }
+    t.eq(steps(ok), ['money'], 'เปลี่ยนวิธีจ่าย ยืนยันใหม่')
+  })
+  t.test('ร้านแก้ค่าใช้จ่ายระหว่างรับรถ: ตามให้ทันโดยไม่แตะบรรทัดของพนักงาน', () => {
+    const r = rental('out'), fine = a => [{ name: 'ใบสั่ง', amount: a }], say = d => d.lines.map(l => [l.name, l.amount])
+    const d0 = M.newDraft('done', r, now), d1 = M.syncLines({ ...d0, lines: [{ key: 'x', name: 'ค่าล้าง', amount: '100' }] }, { charges: fine(500) })
+    t.eq([M.syncLines(d0, r) === d0, say(d1)], [true, [['ค่าล้าง', '100'], ['ใบสั่ง', '500']]])
+    const d2 = M.syncLines(d1, { charges: fine(800) })
+    t.eq([say(d2), say(M.syncLines(d2, { charges: [] })), M.syncLines(d2, { charges: fine(800) }) === d2], [[['ค่าล้าง', '100'], ['ใบสั่ง', '800']], [['ค่าล้าง', '100']], true])
+    t.eq(M.moveArgs(ctx('done', { ...r, charges: fine(800) }, { ...d2, odo: '1100', energy: '90', day: '2026-12-26', time: '10:00' })).charges.reduce((n, c) => n + c.amount, 0), 900)
+    t.eq(say(M.syncLines(d0, { charges: [{ name: 'คืนรถช้า 2 ชม.', amount: 400 }] })), [], 'ค่าปรับที่ระบบคิดเองไม่ยกมาซ้ำ')
+  })
+  t.test('รับคืน: ข้ามขั้นไม่ลงเงินที่ยังไม่ยืนยัน กติกาตามวันที่เซ็น วันเช่าที่คิดเกิน 24 ชม. และรูปขั้นต่ำมากกว่ามุม', () => {
+    const r = rental('out'), x = ctx('done', r, { odo: '1700', energy: '90' }), money = M.returnMoney(x.d, r, car, x.s)
+    const a = M.moveArgs(x, 'ลูกค้าไม่อยู่'), b = M.moveArgs({ ...x, d: { ...x.d, moneyOk: M.cashKey(money) } }, 'ลูกค้าไม่อยู่')
+    t.eq([a.pay, a.charges, b.pay.map(p => p.kind), a.info.charges], [[], money.charges, ['deposit_use', 'deposit_out'], money.charges])
+    // ช้า 2 ชม. : ตั้งค่าวันนี้ให้เกิน 1 ชม. = 1 วัน แต่ตอนส่งรถตกลงไว้ 5 ชม.
+    const now1 = boot({ settings: { late_day_after: 1 } }).settings, late = s => rr => M.returnMoney({ ...M.newDraft('done', rr, now), odo: '1100', energy: '90' }, rr, car, s).auto.find(c => c.key === 'late').amount
+    t.eq([late(now1)(r), late(now1)({ ...r, out_info: { ...r.out_info, rule: { grace_hours: 1, late_day_after: 5 } } })], [2500, 400])
+    t.eq(M.infoOf(ctx('out', rental('booked'))).rule, { grace_hours: 1, late_day_after: boot().settings.late_day_after })
+    const early = (o, day) => M.returnMoney({ ...M.newDraft('done', rental('out', o), now), day: `2026-12-${day}`, time: '10:00', odo: '1100', energy: '90' }, rental('out', o), car, boot().settings).early
+    t.eq([early({ days: 3 }, 26), early({ days: 3 }, 25), early({}, 25), early({}, 26)], [0, 2, 1, 0], 'คืนตรงเวลาไม่นับเป็นคืนก่อน')
+    const s8 = { ...boot().settings, min_photos: 4 }
+    t.eq([M.spotsFor(s8, []), M.spotsFor(boot().settings, [])], [['ด้านหน้า', 'ด้านหลัง', 'รูปเพิ่มเติม 1', 'รูปเพิ่มเติม 2'], ['ด้านหน้า', 'ด้านหลัง']])
+  })
+  t.test('หน้ารายการ: เลยเวลาก่อน ของที่ขาด งานของฉัน คนขับไม่เห็นลิงก์ที่เปิดไม่ได้', () => {
+    const rows = [row('พรุ่งนี้', 'booked', T(27), T(28)), row('เย็นนี้', 'booked', T(26, '17:00'), T(28), { contract_ok: false, due: 1500, held: 0, send_by: 'สมชาย  ใจดี', pickup_place: 'โรงแรมทดสอบ' }), row('ช้า', 'out', T(24), T(26, '09:00')), row('จบ', 'done', T(24), T(25), { out_at: T(24), in_at: T(26, '08:00') })]
+    const p = { boot: boot(), initial: { now: T(26, '12:00'), rows }, staff: false }, out = html(List, p)
+    t.ok(out.indexOf('ลูกค้า ช้า') < out.indexOf('ลูกค้า เย็นนี้') && out.indexOf('ลูกค้า เย็นนี้') < out.indexOf('ลูกค้า พรุ่งนี้'))
+    for (const s of ['เลยเวลา 1 งาน', 'ยังไม่เซ็นสัญญา', 'เก็บเงิน ฿1,500', 'เก็บประกัน ฿5,000', 'เริ่มส่งรถ', 'เริ่มรับรถคืน', 'google.com/maps', 'พรุ่งนี้', 'เสร็จแล้ววันนี้ 1 งาน', 'tel:0812345678']) t.ok(out.includes(s), s)
+    t.ok(!/href="\/cars\/(?!handover)/.test(out) && !/href="\/cars\/(?!handover)/.test(html(List, { ...p, initial: { now: p.initial.now, rows: [] } })))
+    t.ok(html(List, { ...p, staff: true, initial: { now: p.initial.now, rows: [] } }).includes('/cars/rentals/new'))
+    t.eq(M.jobsOf(rows, now, '2027-01-02').filter(j => M.isMine(j, 'สมชาย ใจดี')).map(j => j.row.id), ['เย็นนี้'])
+    t.eq([M.isMine({ by: '' }, ''), M.placeLink('https://maps.app.goo.gl/x บ้าน').href, M.placeLink('ร้าน').href, M.placeLink('javascript:alert(1)').href.startsWith('https://www.google.com/')], [false, 'https://maps.app.goo.gl/x', '', true])
+  })
+  t.test('หน้าทำงาน: โหมดตามสถานะ ทุกขั้นวาดได้แม้ยังไม่มีข้อมูล', () => {
+    const page = (r, b = boot(), staff = false) => html(Client, { initial: r, boot: b, staff })
+    t.ok(page(rental('booked')).includes('ขั้นที่ 1 จาก 8') && page(rental('out')).includes('ขั้นที่ 1 จาก 7'))
+    const done = page(rental('done', { in_at: T(26), in_info: { odo: 1500 }, held: 5000, payments: [{ id: 'p', kind: 'rent', amount: 5000, method: 'cash', at: T(24), void_at: null }] }))
+    t.ok(done.includes('รับรถคืนเรียบร้อย') && done.includes('ยังไม่ได้คืนประกัน ฿5,000') && done.includes('ใบรับเงิน') && !done.includes('/cars/rentals/'))
+    t.ok(page(rental('cancelled', { cancel_reason: 'ลูกค้าเลื่อน' }), boot(), true).includes('ลูกค้าเลื่อน'))
+    t.ok(page(rental('booked', { car_id: 'หาย' })).includes('ไม่พบรถ'))
+    const queue = { shots: [], waiting: 0, add() {}, retry() {}, drop() {} }
+    const view = (C, x, o = {}) => html(C, { x, queue, boot: boot(), patch() {}, onRental() {}, onBusy() {}, ...o })
+    const a = ctx('out', rental('hold', { due: 5000, held: 0, contract_ok: false })), b = ctx('done', rental('out', { out_info: null, payments: [{ kind: 'deposit_in', method: 'cash', void_at: null }] }))
+    for (const C of [Send.IdStep, Send.PayStep, Send.ContractStep, Steps.PhotosStep, Steps.MeterStep, Steps.ChecksStep, End.SignStep]) view(C, a)
+    for (const C of [Steps.PhotosStep, Steps.MeterStep, Steps.ChecksStep, Back.DamageStep, Back.ChargeStep, End.SignStep]) view(C, b)
+    t.ok(view(Back.ChargeStep, b).includes('กฎหมายให้คืนภายในวันที่รับรถคืน'))
+    t.ok(view(Steps.ChecksStep, ctx('done', rental('out'))).includes('มีอยู่แล้วตอนส่ง: ไม่มีมาแต่แรก'))
+    t.ok(view(End.FinishStep, a, { left: M.problems(a), go() {} }).includes('ลูกค้ายังไม่เซ็นสัญญา'))
+    t.eq(M.licenseAlert(rental('booked', { customer: { ...customer, license_exp: '2026-12-27' } }), '2026-12-26').tone, 'warn')
+    t.eq(M.licenseAlert(rental('booked', { customer: { ...customer, license_exp: '2026-12-25' } }), '2026-12-26').tone, 'err')
+  })
+}

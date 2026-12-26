@@ -41,7 +41,7 @@ node wedding-docs.mjs --booking capA --view m        # รูปเอกสา�
 echo '{"op":"goto","url":"/wedding/calendar"}' | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',async()=>console.log(await (await fetch('http://127.0.0.1:3499',{method:'POST',body:s})).text()))"
 ```
 
-ผู้ใช้ของ seed (หน้า /login: ชื่อผู้ใช้ = รหัสผ่าน): `boss` (แอดมินทุกร้าน), `wmgr` (wedding_manage), `wstaff` (wedding), `ncute` (NEWCUTE), `rent` (ร้านเช่า), `smgr` (seating_manage), `sstaff` (seating — โต๊ะลงทะเบียน), `agd` และ `agd2` (agenda — ตารางงานของฉันอย่างเดียว ; ลองใช้ตารางร่วมกัน: เข้าด้วย `boss` แล้วเพิ่มที่ /agenda/share)
+ผู้ใช้ของ seed (หน้า /login: ชื่อผู้ใช้ = รหัสผ่าน): `boss` (แอดมินทุกร้าน), `wmgr` (wedding_manage), `wstaff` (wedding), `ncute` (NEWCUTE), `rent` (ร้านเช่า), `smgr` (seating_manage), `sstaff` (seating — โต๊ะลงทะเบียน), `agd` และ `agd2` (agenda — ตารางงานของฉันอย่างเดียว ; ลองใช้ตารางร่วมกัน: เข้าด้วย `boss` แล้วเพิ่มที่ /agenda/share), `cmgr` (car_manage), `cstaff` (car — ร้านเช่ารถ), `cdrive` (car_drive — เห็นเมนูส่ง-รับรถอย่างเดียว)
 ผังงานแต่ง: `{"op":"seed"}` คืน `seating` (รหัสงาน/slug/token ของ "นุ่น" 2 คน/งานที่ปิดแล้ว) · `{"op":"anon"}` = แท็บที่ไม่ได้เข้าสู่ระบบ · `{"op":"cdp","seq":[…]}` = ส่งคำสั่ง DevTools ตรง (ลากเมาส์/นิ้ว)
 ข้อควรรู้: Chrome headless ส่งเมาส์/นิ้ว/คีย์บอร์ดให้เฉพาะแท็บที่เปิดล่าสุด — ทดสอบที่ต้องกด/พิมพ์จริงให้เปิดแท็บชื่อใหม่ก่อน (`eval` + `.click()` ใช้ได้ทุกแท็บ)
 แท็บแรกเข้าสู่ระบบผ่านหน้า /login จริง ; แท็บอื่นใช้คุกกี้เดิม + ตั้งธง `sessionStorage['newcute-entered']='1'` ก่อนโหลดหน้า

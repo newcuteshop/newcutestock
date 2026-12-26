@@ -9,6 +9,7 @@ import {
   Calculator,
   CalendarDays,
   CalendarHeart,
+  Car,
   ChevronLeft,
   Clapperboard,
   ClipboardCheck,
@@ -16,6 +17,7 @@ import {
   Contact,
   Crown,
   History,
+  KeyRound,
   LayoutDashboard,
   LogOut,
   Map as MapIcon,
@@ -42,12 +44,14 @@ import { DEFAULT_RENTAL_SHOP_NAME } from '@/lib/rental'
 import { DEFAULT_WEDDING_SHOP_NAME } from '@/lib/wedding'
 import { DEFAULT_SEATING_SHOP_NAME } from '@/lib/seating'
 import { AGENDA_SHOP_KIND, AGENDA_SHOP_NAME } from '@/lib/agenda'
+import { CAR_SHOP_KIND, DEFAULT_CAR_SHOP_NAME } from '@/lib/cars'
 import BrandMark from '@/components/theme/BrandMark'
 import RentalMark from '@/components/theme/RentalMark'
 import WeddingMark from '@/components/theme/WeddingMark'
 import WeddingLogo from '@/components/theme/WeddingLogo'
 import SeatingMark from '@/components/seating/SeatingMark'
 import AgendaMark from '@/components/agenda/AgendaMark'
+import CarMark from '@/components/cars/CarMark'
 import { ICON, ICON_SM } from '@/components/theme/icons'
 import { isNavMini, setNavMini } from '@/lib/navMini'
 import './nav.css'
@@ -55,15 +59,18 @@ import './nav.css'
 const useIsoLayoutEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect
 
 // ร้านที่เมนูชุดนี้เป็นของ — NEWCUTE (ขายเสื้อผ้า), ร้านเช่าชุด (/rental/*), ร้าน b.oncloud คอนเทนต์งานแต่ง (/wedding/*)
-// ร้านผังงานแต่ง (/seating/*) หรือตารางงานประจำตัว (/agenda/*)
-export type ShopKey = 'newcute' | 'rental' | 'wedding' | 'seating' | 'agenda'
+// ร้านผังงานแต่ง (/seating/*) ตารางงานประจำตัว (/agenda/*) หรือร้านเช่ารถ (/cars/*)
+export type ShopKey = 'newcute' | 'rental' | 'wedding' | 'seating' | 'agenda' | 'car'
 
 // ตัวเลขแจ้งเตือนบนเมนู — ไม่มี/0 = ไม่แสดง
 // ร้านเช่า: จาก rental_badges() ที่ layout ร้านเช่าโหลด
 // ร้าน b.oncloud: จาก wed_badges() ที่ layout /wedding โหลด — wed_bookings = ลูกค้าถึงวันติดตาม + ล็อกคิวจะหมดใน 24 ชม.,
 //   wed_deliverables = ชิ้นงานเลยกำหนดส่ง, wed_installments = งวดชำระเลยกำหนด
 // ร้านผังงานแต่ง: จาก seat_badges() ที่ layout /seating โหลด — seatReview = คำตอบรับจากแขกที่ยังไม่มีชื่อ (รอตรวจ)
-export type NavBadgeKey = 'pending_online' | 'slips' | 'overdue' | 'wed_bookings' | 'wed_deliverables' | 'wed_installments' | 'seatReview'
+// ร้านเช่ารถ: จาก car_badges() ที่ layout /cars โหลด — car_jobs = งานส่ง/รับรถวันนี้, car_rentals = จอง/สัญญาที่ต้องจัดการ, car_docs = เอกสารรถใกล้หมดอายุ/หมดแล้ว
+export type NavBadgeKey =
+  | 'pending_online' | 'slips' | 'overdue' | 'wed_bookings' | 'wed_deliverables' | 'wed_installments' | 'seatReview'
+  | 'car_jobs' | 'car_rentals' | 'car_docs'
 export type NavBadges = Partial<Record<NavBadgeKey, number>>
 
 // adminOnly = แสดงเฉพาะบทบาท admin (พนักงานที่มีทุกสิทธิ์ก็ไม่เห็น) ; group 'settings' = อยู่ใต้หัวข้อ "ตั้งค่า"
@@ -143,6 +150,20 @@ export const AGENDA_NAV_ITEMS: NavItem[] = [
   { href: '/agenda/connect', label: 'เชื่อม widget ไอโฟน', icon: Smartphone,   perm: null },
 ]
 
+// เมนูร้านเช่ารถ — layout /cars (app/(cars)/cars/layout.tsx) กันคนไม่มีสิทธิ์ร้านนี้ออกไปแล้ว
+// มี 3 ระดับ: ส่ง-รับรถ = ทุกคนในร้าน (perm null = คีย์แรก car_drive) · 'car' = พนักงานร้าน · 'car_manage' = ผู้จัดการ (admin ได้ทุกข้อ)
+export const CAR_NAV_ITEMS: NavItem[] = [
+  { href: '/cars',           label: 'ภาพรวมวันนี้',  icon: LayoutDashboard, perm: 'car' },
+  { href: '/cars/handover',  label: 'ส่ง-รับรถ',      icon: ClipboardCheck,  perm: null, badge: 'car_jobs' },
+  { href: '/cars/calendar',  label: 'ปฏิทินรถ',      icon: CalendarDays,    perm: 'car' },
+  { href: '/cars/rentals',   label: 'จอง/สัญญาเช่า', icon: KeyRound,        perm: 'car', badge: 'car_rentals' },
+  { href: '/cars/fleet',     label: 'รถ',            icon: Car,             perm: 'car', badge: 'car_docs' },
+  { href: '/cars/customers', label: 'ลูกค้า',         icon: Contact,         perm: 'car' },
+  { href: '/cars/money',     label: 'การเงิน',        icon: Wallet,          perm: 'car' },
+  { href: '/cars/reports',   label: 'รายงาน',         icon: BarChart3,       perm: 'car_manage' },
+  { href: '/cars/settings',  label: 'ตั้งค่าร้าน',    icon: Settings,        perm: 'car_manage', group: 'settings' },
+]
+
 // เมนูของแต่ละร้าน / หน้าแรกของแต่ละร้าน — ที่เดียว (เพิ่มร้านใหม่แล้วลืมใส่ = TypeScript เตือน)
 const SHOP_NAV: Readonly<Record<ShopKey, NavItem[]>> = {
   newcute: NAV_ITEMS,
@@ -150,6 +171,7 @@ const SHOP_NAV: Readonly<Record<ShopKey, NavItem[]>> = {
   wedding: WEDDING_NAV_ITEMS,
   seating: SEATING_NAV_ITEMS,
   agenda: AGENDA_NAV_ITEMS,
+  car: CAR_NAV_ITEMS,
 }
 const SHOP_HOME: Readonly<Record<ShopKey, string>> = {
   newcute: '/dashboard',
@@ -157,6 +179,7 @@ const SHOP_HOME: Readonly<Record<ShopKey, string>> = {
   wedding: '/wedding',
   seating: '/seating',
   agenda: '/agenda',
+  car: '/cars',
 }
 
 // props ที่ layout ส่งให้ทั้งเมนูเดสก์ท็อป (Sidebar) และมือถือ (MobileNav)
@@ -167,7 +190,7 @@ export type NavProps = {
   permissions: Permissions
   // ----- ร้าน (ไม่ส่ง = NEWCUTE แบบเดิมทุกอย่าง) -----
   shop?: ShopKey
-  shopName?: string        // ชื่อร้านจากการตั้งค่า: rental_settings.shop_name / wed_settings.shop_name (ร้าน NEWCUTE ไม่ใช้)
+  shopName?: string        // ชื่อร้านจากการตั้งค่า: rental_settings.shop_name / wed_settings.shop_name / car_brand() (ร้าน NEWCUTE ไม่ใช้)
   shopLogoUrl?: string     // ลิงก์โลโก้ที่ร้าน b.oncloud อัปโหลด (wed_settings.logo_path) — ว่าง = สัญลักษณ์เดิมของร้าน (ร้านอื่นไม่ใช้)
   canSwitchShop?: boolean  // เข้าได้ตั้งแต่ 2 ร้าน → แสดงลิงก์ "เปลี่ยนร้าน" (/select)
   badges?: NavBadges
@@ -433,6 +456,53 @@ export function ShopBrand({
           <span className="block truncate text-xs text-side-muted">{AGENDA_SHOP_KIND}</span>
         </span>
       </>
+    )
+  }
+  if (shop === 'car') {
+    // ร้านเช่ารถ: แบบเดียวกับร้านผังงานแต่ง (โลโก้ที่อัปโหลดวางบนแผ่น brand-50 มุมมน เหนือชื่อร้าน) ; ไม่มี/โหลดไม่ได้ = CarMark
+    const name = (shopName ?? '').trim() || DEFAULT_CAR_SHOP_NAME
+    const nameColor = compact ? 'text-ink' : 'text-side-ink'
+    const kindColor = compact ? 'text-gray-500' : 'text-side-muted'
+    // ช่องข้อความในเมนูข้าง/ลิ้นชักกว้าง ~155px → ใช้ 2 ท่อนแรกของประเภทร้าน (ครบทั้งบรรทัดจะโดนตัดท้ายด้วย …)
+    const kind = compact ? CAR_SHOP_KIND : CAR_SHOP_KIND.split(' · ').slice(0, 2).join(' · ')
+    const text = (
+      <span className="brand-text block min-w-0">
+        <span className={`block truncate ${title} font-extrabold leading-tight ${nameColor}`} title={name}>{name}</span>
+        <span className={`block truncate text-xs ${kindColor}`}>{kind}</span>
+      </span>
+    )
+    const plain = (
+      <>
+        <CarMark size={compact ? 'sm' : 'md'} />
+        {text}
+      </>
+    )
+    if (compact) {
+      return (
+        <WeddingLogo src={logoUrl} className="max-h-8 max-w-[56px] rounded-md" slot="h-8 w-14" fallback={plain}>
+          {img => (
+            <>
+              {img}
+              {text}
+            </>
+          )}
+        </WeddingLogo>
+      )
+    }
+    return (
+      <WeddingLogo
+        src={logoUrl}
+        className={drawer ? 'max-h-9 max-w-[112px]' : 'max-h-12 max-w-[140px]'}
+        slot={drawer ? 'h-10 rounded-lg bg-brand-50 px-1' : 'h-14 rounded-lg bg-brand-50 px-1'}
+        fallback={plain}
+      >
+        {img => (
+          <span className={`flex w-full min-w-0 flex-col items-start ${drawer ? 'gap-1.5 py-2' : 'gap-2'}`}>
+            {img}
+            {text}
+          </span>
+        )}
+      </WeddingLogo>
     )
   }
   if (shop === 'seating') {

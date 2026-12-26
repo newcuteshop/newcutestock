@@ -1,0 +1,366 @@
+// ===== ส่ง-รับรถ: ขั้นตอน ร่างที่เก็บในเครื่อง สิ่งที่ยังขาด และเงินตอนรับคืน (ฟังก์ชันล้วน มีชุดทดสอบ cars-handover) =====
+import {
+  HANDOVER_STEP_LABEL, agreedRule, carWhen, fromBkkParts, handoverMissing, rentDays, rentalTotal, returnCharges, settleDeposit, toBkkParts, usedDays,
+  type Car, type CarPayInput, type CarPayMethod, type CarSettings, type HandoverCheck, type HandoverInfo, type HandoverPhoto, type HandoverStep,
+  type MoneyLine, type Rental, type RentalRow, type RentalStatus, type SuggestedCharge,
+} from '@/lib/cars'
+import { checklistFor, photoSpotsOf } from '@/lib/carsContract'
+import { baht, formatThaiDate } from '@/lib/format'
+import { parseMoneyInput, round2 } from '@/lib/money'
+import { newUuid } from '@/lib/products'
+
+/** out = ส่งรถให้ลูกค้า · done = รับรถคืน (ชื่อเดียวกับสถานะปลายทางของ car_move) */
+export type Mode = 'out' | 'done'
+export type StepKey = 'id' | 'photos' | 'meter' | 'checks' | 'damage' | 'money' | 'contract' | 'sign' | 'finish'
+export const STEPS: Readonly<Record<Mode, readonly StepKey[]>> = {
+  out: ['id', 'photos', 'meter', 'checks', 'money', 'contract', 'sign', 'finish'],
+  done: ['meter', 'photos', 'checks', 'damage', 'money', 'sign', 'finish'],
+}
+const TITLE: Readonly<Record<StepKey, string>> = {
+  id: 'ตรวจบัตรตัวจริง', photos: 'ถ่ายรูปรถ', meter: 'เลขไมล์', checks: 'ตรวจรถและอุปกรณ์', damage: 'ความเสียหาย',
+  money: 'รับเงิน', contract: 'เซ็นสัญญา', sign: 'อธิบายและเซ็นรับรถ', finish: 'ตรวจทานและยืนยัน',
+}
+export function stepTitle(mode: Mode, step: StepKey, fuel: Car['fuel']): string {
+  if (step === 'meter') return `${mode === 'done' ? 'เวลาคืน ' : ''}เลขไมล์ และ${energyWord(fuel)}`
+  if (mode === 'done' && step === 'money') return 'คิดเงิน'
+  if (mode === 'done' && step === 'sign') return 'ลูกค้าเซ็นรับทราบ'
+  return TITLE[step]
+}
+export const energyWord = (fuel: Car['fuel']): string => (fuel === 'ev' ? 'แบตเตอรี่' : fuel === 'gas' ? 'แก๊ส' : 'น้ำมัน')
+export const modeOf = (s: RentalStatus): Mode | null => (s === 'hold' || s === 'booked' ? 'out' : s === 'out' ? 'done' : null)
+
+// ---------- ร่างในเครื่อง ----------
+/** ร่องรอยเดิม (ตอนส่ง) / ความเสียหายใหม่ (ตอนรับ) */
+export interface Mark { key: string; note: string; photos: string[]; amount: string }
+export interface Cash { method: CarPayMethod; slip: string[]; later: boolean }
+export interface TextLine { key: string; name: string; amount: string }
+export interface Draft {
+  v: 1
+  stamp: string
+  savedAt: number
+  step: StepKey
+  /** รหัสรายการเงินสร้างครั้งเดียว: กดยืนยันซ้ำหลังเน็ตหลุดไม่เกิดรายการซ้ำ */
+  payIds: Readonly<Record<'use' | 'rent' | 'out' | 'refund', string>>
+  day: string // ว่าง = เวลาที่กดยืนยัน (เฉพาะตอนส่งรถ)
+  time: string
+  odo: string
+  odoOk: string // เลขไมล์ผิดปกติที่พนักงานยืนยันแล้ว
+  energy: string
+  idTicks: string[]
+  photos: HandoverPhoto[]
+  marks: Mark[]
+  noDamage: boolean
+  checks: HandoverCheck[]
+  moneyOk: string // ยอดที่พนักงานยืนยันแล้ว: ตอนส่ง = ให้รถไปก่อนทั้งที่ค้าง · ตอนรับ = เก็บ/คืนเงินตามนี้แล้ว (ยอดเปลี่ยน = ยืนยันใหม่)
+  told: string[]
+  sign: string
+  signFor: string // ข้อมูลที่ลูกค้าเห็นตอนเซ็น : เปลี่ยนแล้วต้องเซ็นใหม่
+  lines: TextLine[]
+  base: MoneyLine[] // ค่าใช้จ่ายในใบเช่าที่ยกมาแล้ว : ร้านเพิ่ม/แก้ระหว่างทำ → syncLines ตามให้ทัน
+  auto: Partial<Record<SuggestedCharge['key'], { amount: string; base: number }>> // ที่พนักงานแก้ (ว่าง = ไม่คิด)
+  days: 'less' | 'full' | ''
+  split: 'use' | 'pay'
+  back: Cash
+  more: Cash
+}
+export const stampOf = (r: Pick<RentalRow, 'car_id' | 'out_at'>, mode: Mode): string => `${r.car_id}|${mode === 'done' ? r.out_at ?? '' : ''}`
+// ค่าปรับที่ระบบคิดให้ใหม่ทุกครั้ง (ใบที่ผู้จัดการย้อนรับคืนมีรายการเก่าติดอยู่ → ไม่ยกมา กันคิดซ้ำ)
+const AUTO_NAME = /^(คืนรถช้า|ระยะทางเกิน|แบต\/น้ำมันขาด) /
+const ownLines = (r: Pick<Rental, 'charges'>): MoneyLine[] => r.charges.filter(l => !AUTO_NAME.test(l.name))
+
+export function newDraft(mode: Mode, r: Rental, now: string | number): Draft {
+  const at = mode === 'done' ? toBkkParts(now) : { day: '', time: '' }
+  const cash = (): Cash => ({ method: 'transfer', slip: [], later: false })
+  return {
+    v: 1, stamp: stampOf(r, mode), savedAt: 0, step: STEPS[mode][0], payIds: { use: newUuid(), rent: newUuid(), out: newUuid(), refund: newUuid() },
+    day: at.day, time: at.time, odo: '', odoOk: '', energy: '', idTicks: [], photos: [], marks: [], noDamage: false, checks: [], moneyOk: '', told: [], sign: '', signFor: '',
+    lines: ownLines(r).map((l, i) => ({ key: `r${i}`, name: l.name, amount: String(l.amount) })), base: ownLines(r),
+    auto: {}, days: '', split: 'use', back: cash(), more: cash(),
+  }
+}
+
+/** ร้านแก้ค่าใช้จ่ายในใบเช่าระหว่างที่พนักงานรับรถอยู่: เพิ่ม/เอาออกตาม โดยไม่แตะบรรทัดที่พนักงานใส่เอง */
+export function syncLines(d: Draft, r: Pick<Rental, 'charges'>): Draft {
+  const now = ownLines(r), gone = [...d.base], lines = [...d.lines]
+  const added = now.filter(n => { const i = gone.findIndex(b => b.name === n.name && b.amount === n.amount); if (i >= 0) gone.splice(i, 1); return i < 0 })
+  if (added.length === 0 && gone.length === 0) return d
+  for (const g of gone) { const i = lines.findIndex(l => l.name === g.name && l.amount === String(g.amount)); if (i >= 0) lines.splice(i, 1) }
+  return { ...d, base: now, lines: [...lines, ...added.map(l => ({ key: newUuid(), name: l.name, amount: String(l.amount) }))] }
+}
+
+type Store = Pick<Storage, 'getItem' | 'setItem' | 'removeItem' | 'key' | 'length'>
+const PREFIX = 'car-handover:'
+const keyOf = (id: string, mode: Mode) => `${PREFIX}${id}:${mode}`
+/** โหมดส่วนตัวของบางเบราว์เซอร์อ่าน localStorage แล้ว throw */
+export function deviceStore(): Store | null {
+  try { return window.localStorage } catch { return null }
+}
+function read(store: Store, key: string): Draft | null {
+  try {
+    const d = JSON.parse(store.getItem(key) ?? 'null') as Draft | null
+    return d && d.v === 1 ? d : null
+  } catch { return null }
+}
+export function saveDraft(store: Store | null, id: string, mode: Mode, d: Draft): void {
+  try { store?.setItem(keyOf(id, mode), JSON.stringify({ ...d, savedAt: Date.now() })) } catch { /* ที่เก็บเต็ม: ทำงานต่อได้ แค่ปิดแล้วไม่จำ */ }
+}
+export function dropDrafts(store: Store | null, id: string): void {
+  for (const m of ['out', 'done'] as const) { try { store?.removeItem(keyOf(id, m)) } catch { /* ไม่มีอะไรต้องลบ */ } }
+}
+/** ร่างที่ค้างของใบนี้ ; ใบเช่าเปลี่ยนสถานะ/เปลี่ยนรถไปแล้ว = ทิ้งร่างเก่า */
+export function loadDraft(store: Store | null, mode: Mode, r: Rental): Draft | null {
+  if (!store) return null
+  const d = read(store, keyOf(r.id, mode))
+  if (!d || d.stamp !== stampOf(r, mode)) { dropDrafts(store, r.id); return null }
+  const out = { ...newDraft(mode, r, Date.now()), ...d }
+  // รหัสบรรทัดของ LinesEditor เริ่มนับใหม่ทุกครั้งที่เปิดหน้า → ตั้งใหม่กันซ้ำ
+  return { ...out, step: STEPS[mode].includes(out.step) ? out.step : STEPS[mode][0], lines: out.lines.map((l, i) => ({ ...l, key: `r${i}` })) }
+}
+/** ใบที่ทำค้างไว้ในเครื่องนี้ (ลบร่างที่ใช้ไม่ได้แล้วไปด้วย) */
+export function pendingDrafts(store: Store | null, rows: readonly RentalRow[], now: number): Set<string> {
+  const out = new Set<string>()
+  if (!store) return out
+  try {
+    const keys = Array.from({ length: store.length }, (_, i) => store.key(i)).filter((k): k is string => !!k && k.startsWith(PREFIX))
+    for (const k of keys) {
+      const [, id, mode] = k.split(':')
+      const d = read(store, k), row = rows.find(r => r.id === id)
+      const live = d && (row ? modeOf(row.status) === mode && stampOf(row, mode as Mode) === d.stamp : now - d.savedAt < 30 * 86_400_000)
+      if (!live) store.removeItem(k)
+      else if (row) out.add(id)
+    }
+  } catch { /* อ่านไม่ได้ = ไม่มีงานค้าง */ }
+  return out
+}
+
+// ---------- เลขไมล์ พลังงาน เวลา ----------
+const whole = (s: string): number | null => { const n = parseMoneyInput(s); return n !== null && Number.isInteger(n) && n >= 0 ? n : null }
+export const km = (n: number): string => n.toLocaleString('en-US')
+
+/** เวลาคืน/เวลาส่ง ; ว่าง = null (ใช้เวลาตอนกดยืนยัน) */
+export function handAt(d: Pick<Draft, 'day' | 'time'>, r: Pick<Rental, 'out_at' | 'status'>): string | null {
+  const iso = fromBkkParts(d.day, d.time)
+  // ช่องเวลาไม่มีวินาที: รับคืนในนาทีเดียวกับที่ส่ง ไม่ให้กลายเป็นก่อนส่ง
+  if (iso && r.status === 'out' && r.out_at && iso.slice(0, 16) === new Date(r.out_at).toISOString().slice(0, 16)) return r.out_at
+  return iso
+}
+export interface Meter { odo: number | null; energy: number | null; from: number | null; used: number | null; error: string; warn: string }
+export function meterOf(mode: Mode, d: Draft, r: Rental, car: Pick<Car, 'odo'>): Meter {
+  const odo = whole(d.odo), pct = whole(d.energy)
+  const energy = pct !== null && pct <= 100 ? pct : null
+  const from = mode === 'done' ? r.out_info?.odo ?? null : null
+  const used = odo !== null && from !== null ? odo - from : null
+  let error = '', warn = ''
+  if (d.odo.trim() && odo === null) error = 'ใส่เลขไมล์เป็นตัวเลขเต็ม ไม่มีจุด'
+  else if (used !== null && used < 0) error = `น้อยกว่าตอนส่งรถ (${km(from ?? 0)} กม.) ดูเลขบนหน้าปัดอีกครั้ง`
+  else if (d.energy.trim() && energy === null) error = 'ใส่ตัวเลข 0 ถึง 100'
+  if (odo !== null && !error) {
+    if (mode === 'out' && odo < car.odo) warn = `ต่ำกว่าเลขที่จดไว้ล่าสุด (${km(car.odo)} กม.)`
+    else if (mode === 'out' && car.odo > 0 && odo > car.odo + 3000) warn = `มากกว่าเลขที่จดไว้ล่าสุด ${km(odo - car.odo)} กม.`
+    else if (used !== null && used > 1200 * r.days) warn = `วิ่งไป ${km(used)} กม. ใน ${r.days} วัน มากผิดปกติ`
+  }
+  return { odo, energy, from, used, error, warn }
+}
+
+// ---------- รายการตรวจ ----------
+export function checkItems(s: CarSettings, fuel: Car['fuel']): string[] {
+  const list = checklistFor(s, fuel)
+  return list.length > 0 ? list : ['สภาพรถโดยรวม']
+}
+/** มุมถ่ายรูป (มุมน้อยกว่าจำนวนรูปขั้นต่ำ = เติมช่องรูปเพิ่มเติมให้ครบ) + มุมที่ถ่ายไว้แล้วแต่ถูกเอาออกจากตั้งค่าทีหลัง */
+export function spotsFor(s: CarSettings, photos: readonly HandoverPhoto[]): string[] {
+  const base = Array.from(new Set(photoSpotsOf(s)))
+  const more = Array.from({ length: Math.max(0, s.min_photos - base.length) }, (_, i) => `รูปเพิ่มเติม ${i + 1}`)
+  return Array.from(new Set([...base, ...more, ...photos.map(p => p.spot).filter(Boolean)]))
+}
+export const ID_TICKS = ['face', 'license', 'drivers'] as const
+export const TELL_KEYS = ['use', 'back', 'smoke', 'help'] as const
+export const liveMarks = (mode: Mode, d: Draft): Mark[] => (mode === 'done' && d.noDamage ? [] : d.marks.filter(m => m.note.trim() || m.photos.length > 0 || m.amount.trim()))
+
+/** ใบขับขี่หมดอายุ/ใกล้หมดก่อนวันคืน/ยังไม่ได้จด */
+export function licenseAlert(r: Pick<Rental, 'customer' | 'end_at'>, today: string): { tone: 'err' | 'warn'; text: string } | null {
+  const c = r.customer
+  if (c.kind === 'company' && !c.license_no) return null
+  if (!c.license_exp) return /ตลอดชีพ/.test(c.license_kind) ? null : { tone: 'warn', text: 'ยังไม่ได้จดวันหมดอายุใบขับขี่ ดูจากใบจริงแล้วเติมให้ครบ' }
+  if (c.license_exp < today) return { tone: 'err', text: `ใบขับขี่หมดอายุแล้วเมื่อ ${formatThaiDate(c.license_exp)} ห้ามส่งรถจนกว่าจะเห็นใบที่ยังไม่หมดอายุ` }
+  if (c.license_exp < toBkkParts(r.end_at).day) return { tone: 'warn', text: `ใบขับขี่จะหมดอายุ ${formatThaiDate(c.license_exp)} ก่อนวันคืนรถ บอกลูกค้าให้ต่ออายุก่อน` }
+  return null
+}
+
+// ---------- เงินตอนรับคืน ----------
+export interface AutoCharge extends SuggestedCharge { text: string; on: boolean }
+export interface ReturnMoney {
+  at: string | null
+  early: number // จำนวนวันที่ใช้จริง (0 = ไม่ได้คืนก่อนกำหนด)
+  days: number
+  auto: AutoCharge[]
+  damages: MoneyLine[]
+  charges: MoneyLine[]
+  total: number
+  due: number
+  held: number
+  use: number; back: number; more: number; refund: number
+  pay: CarPayInput[]
+  error: string
+}
+export function returnMoney(d: Draft, r: Rental, car: Pick<Car, 'odo'>, settings: CarSettings): ReturnMoney {
+  const s = agreedRule(r, settings), at = handAt(d, r), m = meterOf('done', d, r, car)
+  const used = at ? usedDays(r, at, s.grace_hours) : r.days
+  // วันที่ไม่ได้ใช้นับจากช่วงที่ตกลงกัน (ร้านอาจคิดเงินมากหรือน้อยกว่าจำนวน 24 ชม.)
+  const charge = at ? Math.max(used, r.days - Math.max(0, rentDays(r.start_at, r.end_at, s.grace_hours) - used)) : r.days
+  const early = charge < r.days ? charge : 0
+  const days = early > 0 && d.days === 'less' ? early : r.days
+  let error = ''
+  const auto = at ? returnCharges({ ...r, days }, { at, odo: m.odo, energy: m.energy }, s).map(c => {
+    const own = d.auto[c.key]
+    const text = own && own.base === c.amount ? own.amount : String(c.amount) // แก้เลขไมล์/เวลาแล้ว = กลับไปใช้ยอดที่คิดใหม่
+    return { ...c, text, on: text.trim() !== '' }
+  }) : []
+  const line = (name: string, text: string): MoneyLine | null => {
+    const amount = parseMoneyInput(text)
+    if (!name.trim() || amount === null || amount < 0) { error = 'รายการเงินบางบรรทัดยังไม่ครบหรือไม่ใช่ตัวเลข'; return null }
+    return { name: name.trim().slice(0, 120), amount }
+  }
+  const has = (l: MoneyLine | null): l is MoneyLine => l !== null
+  const damages = liveMarks('done', d).filter(x => x.amount.trim()).map(x => line(`ค่าเสียหาย: ${x.note.trim() || 'ดูตามรูป'}`, x.amount)).filter(has)
+  const charges = [
+    ...auto.filter(c => c.on).map(c => line(c.name, c.text)).filter(has), ...damages,
+    ...d.lines.filter(l => l.name.trim() || l.amount.trim()).map(l => line(l.name, l.amount)).filter(has),
+  ].filter(l => l.amount > 0)
+  const total = rentalTotal({ ...r, days, charges })
+  if (total < 0) error = 'ส่วนลดมากกว่าค่าเช่าหลังลดวัน เลือกคิดเต็มจำนวนวัน หรือให้ผู้จัดการแก้ส่วนลดก่อน'
+  const due = round2(total - r.paid), held = r.held
+  const x = d.split === 'use' ? settleDeposit(due, held) : { ...settleDeposit(due, 0), back: held }
+  const pay: CarPayInput[] = []
+  const add = (id: string, kind: CarPayInput['kind'], amount: number, c?: Cash) => { if (amount > 0) pay.push({ id, kind, amount, method: c?.method ?? 'other', slip: c?.slip[0] ?? null }) }
+  add(d.payIds.use, 'deposit_use', x.use)
+  if (!d.more.later || d.split === 'pay') add(d.payIds.rent, 'rent', x.more, d.more)
+  if (!d.back.later) { add(d.payIds.out, 'deposit_out', x.back, d.back); add(d.payIds.refund, 'refund', x.refund, d.back) }
+  return { at, early, days, auto, damages, charges, total, due, held, ...x, pay, error }
+}
+export const cashKey = (m: ReturnMoney): string => JSON.stringify([m.total, m.use, m.more, m.back, m.refund, m.pay.map(p => [p.kind, p.method])])
+/** ประกันก้อนที่รับเป็นเงินสด/โอน ต้องคืนในวันที่รับรถคืน (บัตรเครดิตคืนทีหลังได้) */
+export const cashDeposit = (r: Pick<Rental, 'payments'>): boolean => r.payments.some(p => p.kind === 'deposit_in' && !p.void_at && p.method !== 'card')
+export const depositShort = (r: Pick<RentalRow, 'deposit' | 'held'>): number => Math.max(0, round2(r.deposit - r.held))
+export const oweKey = (r: Pick<RentalRow, 'due' | 'deposit' | 'held'>): string => `${Math.max(0, round2(r.due))}|${depositShort(r)}`
+
+// ---------- ข้อมูลที่ส่งบันทึก + สิ่งที่ยังขาด ----------
+export interface Ctx { mode: Mode; d: Draft; r: Rental; car: Car; s: CarSettings; now: number }
+/** สิ่งที่ลูกค้าเห็นตอนเซ็น ; เปลี่ยนหลังเซ็น = ลายเซ็นเดิมใช้ไม่ได้ */
+export function signKey({ mode, d, r, car, s }: Ctx): string {
+  const bad = d.checks.filter(c => !c.ok).map(c => `${c.name}:${c.note ?? ''}`)
+  const marks = liveMarks(mode, d).map(m => `${m.note.trim()}:${m.amount.trim()}`)
+  if (mode === 'out') return JSON.stringify([d.odo.trim(), d.energy.trim(), bad, marks, r.end_at])
+  const m = returnMoney(d, r, car, s)
+  return JSON.stringify([m.at, d.odo.trim(), d.energy.trim(), bad, marks, m.charges.map(c => [c.name, c.amount]), m.days, m.total, m.use, m.back, m.more, m.refund])
+}
+export function infoOf(x: Ctx): HandoverInfo {
+  const { mode, d, r, car, s } = x, m = meterOf(mode, d, r, car), marks = liveMarks(mode, d)
+  return {
+    ...(m.odo !== null ? { odo: m.odo } : {}), ...(m.energy !== null ? { energy: m.energy } : {}),
+    checks: d.checks.map(c => ({ name: c.name, ok: c.ok, ...(c.note?.trim() ? { note: c.note.trim() } : {}) })),
+    photos: [...d.photos, ...marks.flatMap(k => k.photos.map(path => ({ spot: '', path })))],
+    damage: marks.map(k => k.note.trim() + (mode === 'done' && parseMoneyInput(k.amount) ? ` (${baht(parseMoneyInput(k.amount))})` : '')).filter(Boolean).join(' · '),
+    ...(mode === 'out' ? { id_ok: ID_TICKS.every(k => d.idTicks.includes(k)), rule: { grace_hours: s.grace_hours, late_day_after: s.late_day_after } } : {}),
+    ...(d.sign && d.signFor === signKey(x) ? { sign: d.sign } : {}),
+  }
+}
+/** hard = ข้อมูลผิด ข้ามไม่ได้แม้เป็นผู้จัดการ */
+export interface Problem { step: StepKey; text: string; hard?: true }
+const STEP_OF: Readonly<Record<HandoverStep, StepKey>> = { id: 'id', contract: 'contract', meter: 'meter', photos: 'photos', checks: 'checks', sign: 'sign' }
+
+export function problems(x: Ctx): Problem[] {
+  const { mode, d, r, car, s, now } = x
+  const out: Problem[] = []
+  const add = (step: StepKey, text: string, hard?: true) => { out.push(hard ? { step, text, hard } : { step, text }) }
+  const m = meterOf(mode, d, r, car), info = infoOf(x), at = handAt(d, r), atMs = at ? Date.parse(at) : null
+  const timeStep: StepKey = mode === 'done' ? 'meter' : 'finish'
+
+  if (mode === 'out' && !info.id_ok) add('id', `ติ๊กยืนยันอีก ${ID_TICKS.filter(k => !d.idTicks.includes(k)).length} ข้อ`)
+  if ((mode === 'done' || d.day || d.time) && atMs === null) add(timeStep, 'ใส่วันและเวลาให้ครบ', true)
+  else if (atMs !== null && atMs > now + 14 * 60_000) add(timeStep, 'เวลาเป็นเวลาล่วงหน้า', true)
+  else if (mode === 'done' && atMs !== null && r.out_at && atMs < Date.parse(r.out_at)) add('meter', `เวลาคืนก่อนเวลาส่งรถ (${carWhen(r.out_at, true)})`, true)
+  if (mode === 'out' && (atMs ?? now) >= Date.parse(r.end_at)) add('finish', 'เลยกำหนดคืนของใบนี้แล้ว ให้ร้านแก้วันเช่าก่อน', true)
+  if (m.error) add('meter', m.error, true)
+  else if (m.odo === null || m.energy === null) add('meter', [m.odo === null && 'ใส่เลขไมล์', m.energy === null && `ใส่ระดับ${energyWord(car.fuel)}`].filter(Boolean).join(' และ'))
+  else if (m.warn && d.odoOk !== String(m.odo)) add('meter', 'เลขไมล์ผิดปกติ ดูหน้าปัดอีกครั้งแล้วกดยืนยัน')
+  const shots = info.photos?.length ?? 0
+  if (shots < s.min_photos) add('photos', `ถ่ายรูปอีกอย่างน้อย ${s.min_photos - shots} รูป`)
+  const left = checkItems(s, car.fuel).filter(n => !d.checks.some(c => c.name === n)).length
+  if (left > 0) add('checks', `ตรวจอีก ${left} ข้อ`)
+  if (d.checks.some(c => !c.ok && !c.note?.trim())) add('checks', 'ข้อที่ผิดปกติ บอกสั้นๆ ว่าเป็นอย่างไร')
+  if (mode === 'out') {
+    if (!r.contract_ok) add('contract', 'ลูกค้ายังไม่เซ็นสัญญา')
+    if ((r.due > 0.005 || depositShort(r) > 0.005) && d.moneyOk !== oweKey(r)) add('money', 'ยังเก็บเงินไม่ครบ รับเงิน หรือกดยืนยันว่าให้รถไปก่อน')
+    if (d.told.length < TELL_KEYS.length) add('sign', `อธิบายลูกค้าอีก ${TELL_KEYS.length - d.told.length} เรื่อง`)
+  } else {
+    if (!d.noDamage && liveMarks(mode, d).length === 0) add('damage', 'เลือกว่ารถมีความเสียหายใหม่หรือไม่')
+    if (liveMarks(mode, d).some(k => !k.note.trim())) add('damage', 'บอกว่าเสียหายตรงไหน อย่างไร')
+    const money = returnMoney(d, r, car, s)
+    if (money.error) add('money', money.error, true)
+    if (money.early > 0 && !d.days) add('money', 'ลูกค้าคืนก่อนกำหนด เลือกว่าจะคิดกี่วัน')
+    else if (!money.error && d.moneyOk !== cashKey(money)) add('money', 'ดูยอดเงิน แล้วติ๊กยืนยันท้ายหน้า')
+  }
+  if (d.sign && !info.sign) add('sign', 'ข้อมูลเปลี่ยนหลังลูกค้าเซ็น ให้ลูกค้าดูและเซ็นใหม่')
+  // เงื่อนไขเดียวกับฐานข้อมูล: ข้อที่ยังไม่ได้บอกด้านบน
+  for (const k of handoverMissing(mode, info, r.contract_ok, s.min_photos)) if (!out.some(p => p.step === STEP_OF[k] && !(k === 'sign' && !d.sign))) add(STEP_OF[k], `ยังไม่มี${HANDOVER_STEP_LABEL[k]}`)
+  const order = STEPS[mode]
+  return out.sort((a, b) => order.indexOf(a.step) - order.indexOf(b.step))
+}
+
+/** พารามิเตอร์ของ car_move : ส่งซ้ำได้ (ฐานข้อมูลคืนผลเดิมเมื่อสถานะเปลี่ยนแล้ว) */
+export function moveArgs(x: Ctx, skip = ''): Record<string, unknown> {
+  const { mode, d, r, car, s } = x
+  const at = handAt(d, r)
+  const base = { ...(at ? { at } : {}), info: infoOf(x), ...(skip ? { skip } : {}) }
+  if (mode === 'out') return base
+  const m = returnMoney(d, r, car, s)
+  // ผู้จัดการข้ามขั้นคิดเงิน = ยังไม่มีใครยืนยันว่ารับ/คืนเงินแล้ว จึงไม่ลงรายการเงิน (ยอดค้างขึ้นเตือนต่อ)
+  return { ...base, info: { ...base.info, charges: m.charges }, charges: m.charges, pay: d.moneyOk === cashKey(m) ? m.pay : [], ...(m.days < r.days ? { days: m.days } : {}) }
+}
+
+// ---------- รายการงาน ----------
+/** ดึงย้อนหลัง 60 วันให้เห็นงานที่เลยเวลา และล่วงหน้า 7 วัน (car_calendar) */
+export const LIST_BACK = 60
+export const LIST_AHEAD = 7
+export interface JobRows { now: string; rows: RentalRow[] }
+export interface Job { row: RentalRow; mode: Mode; at: string; day: string; by: string; place: string; late: number }
+/** งานส่ง/รับที่ยังไม่ทำ ถึงวัน lastDay เรียงตามเวลา ; late = เลยเวลามากี่ ms */
+export function jobsOf(rows: readonly RentalRow[], now: number, lastDay: string): Job[] {
+  return rows.flatMap((row): Job[] => {
+    const mode = modeOf(row.status)
+    if (!mode) return []
+    const at = mode === 'out' ? row.start_at : row.end_at, day = toBkkParts(at).day
+    return day > lastDay ? [] : [{ row, mode, at, day, by: (mode === 'out' ? row.send_by : row.take_by).trim(), place: (mode === 'out' ? row.pickup_place : row.return_place).trim(), late: Math.max(0, now - Date.parse(at)) }]
+  }).sort((a, b) => Date.parse(a.at) - Date.parse(b.at))
+}
+export interface Doing { row: RentalRow; mode: Mode; at: string }
+/** ส่ง/รับเสร็จแล้ววันนี้ (ใหม่สุดก่อน) */
+export function finishedOn(rows: readonly RentalRow[], day: string): Doing[] {
+  return rows.flatMap((row): Doing[] => [
+    ...(row.out_at && toBkkParts(row.out_at).day === day ? [{ row, mode: 'out' as const, at: row.out_at }] : []),
+    ...(row.in_at && toBkkParts(row.in_at).day === day ? [{ row, mode: 'done' as const, at: row.in_at }] : []),
+  ]).sort((a, b) => Date.parse(b.at) - Date.parse(a.at))
+}
+const tidy = (s: string) => s.replace(/\s+/g, ' ').trim()
+export const isMine = (j: Pick<Job, 'by'>, me: string): boolean => tidy(j.by) !== '' && tidy(j.by) === tidy(me)
+
+/** สิ่งที่ต้องทำ/ระวังของงานนี้ */
+export function needsOf({ row, mode }: Pick<Job, 'row' | 'mode'>, now: number): { text: string; tone: 'err' | 'warn' | 'info' }[] {
+  const out: { text: string; tone: 'err' | 'warn' | 'info' }[] = []
+  if (row.black) out.push({ text: 'บัญชีดำ', tone: 'err' })
+  if (row.status === 'hold') out.push(row.hold_until && Date.parse(row.hold_until) < now ? { text: 'ล็อกคิวหมดเวลา ยังไม่ได้มัดจำ', tone: 'err' } : { text: 'ยังไม่ได้มัดจำ', tone: 'warn' })
+  if (!row.contract_ok) out.push({ text: 'ยังไม่เซ็นสัญญา', tone: mode === 'done' ? 'err' : 'warn' })
+  if (row.due > 0.005) out.push({ text: `เก็บเงิน ${baht(row.due)}`, tone: 'warn' })
+  if (row.due < -0.005) out.push({ text: `ต้องคืนเงิน ${baht(-row.due)}`, tone: 'warn' })
+  if (mode === 'out' && depositShort(row) > 0.005) out.push({ text: `เก็บประกัน ${baht(depositShort(row))}`, tone: 'warn' })
+  if (mode === 'done' && row.held > 0.005) out.push({ text: `ถือประกันอยู่ ${baht(row.held)}`, tone: 'info' })
+  return out
+}
+/** สถานที่ → ข้อความ + ลิงก์แผนที่ ('ที่ร้าน' ไม่ต้องมีลิงก์) */
+export function placeLink(place: string): { text: string; href: string } {
+  const url = place.match(/https?:\/\/[^\s<>"']+/i)?.[0] ?? ''
+  const text = place.replace(url, '').trim()
+  if (url) return { text: text || 'ตามลิงก์แผนที่', href: url }
+  return { text: text || 'ยังไม่ได้ระบุสถานที่', href: !text || /^(ที่)?ร้าน$/.test(text) ? '' : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(text)}` }
+}

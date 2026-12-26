@@ -387,6 +387,15 @@ export default async function core(t) {
       ['/widget/agenda.js', true, false, 'newcute'],
       ['/widget', false, true, 'newcute'],
       ['/widgets/x', false, true, 'newcute'],
+      // ร้านเช่ารถ (26/12/2569): หลังร้านล้วน — ทุกหน้าต้องเข้าสู่ระบบ ไม่มีหน้าสาธารณะ
+      ['/cars', false, true, 'car'],
+      ['/cars/', false, true, 'car'],
+      ['/cars/rentals/0123', false, true, 'car'],
+      ['/car', false, true, 'newcute'],
+      ['/carsx', false, true, 'newcute'],
+      ['/cars-old/x', false, true, 'newcute'],
+      ['/api/cars', false, true, 'newcute'],
+      ['/rental/items', false, true, 'rental'],
     ]
     for (const [p, pub, viaMw, theme] of cases) {
       t.eq(EG.isPublicPath(p), pub, `isPublicPath(${p})`)

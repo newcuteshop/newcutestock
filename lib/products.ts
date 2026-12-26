@@ -510,17 +510,17 @@ function extOf(type: string): CompressedImage['ext'] | null {
   return null
 }
 
-/** ย่อ + แปลงรูปที่เลือกให้พร้อมอัปโหลด (เรียกได้เฉพาะในเบราว์เซอร์) */
-export async function compressImage(file: Blob): Promise<CompressedImage> {
+/** ย่อ + แปลงรูปที่เลือกให้พร้อมอัปโหลด (เรียกได้เฉพาะในเบราว์เซอร์) ; opt = ขอบยาวสุด/คุณภาพเริ่มต้นที่ต่างจากปกติ */
+export async function compressImage(file: Blob, opt?: { edge?: number; quality?: number }): Promise<CompressedImage> {
   if (file.type && !file.type.startsWith('image/')) throw new Error('ไฟล์นี้ไม่ใช่รูปภาพ')
   const img = await loadImage(file)
   const srcW = img.naturalWidth
   const srcH = img.naturalHeight
   if (!srcW || !srcH) throw new Error(MSG_DECODE)
 
-  let edge = Math.min(MAX_IMAGE_EDGE, Math.max(srcW, srcH))
-  let qWebp = 0.8
-  let qJpeg = 0.82
+  let edge = Math.min(opt?.edge ?? MAX_IMAGE_EDGE, Math.max(srcW, srcH))
+  let qWebp = opt?.quality ?? 0.8
+  let qJpeg = opt?.quality ?? 0.82
   for (let attempt = 0; attempt < 4; attempt++) {
     const scale = edge / Math.max(srcW, srcH)
     const w = Math.max(1, Math.round(srcW * scale))

@@ -1,0 +1,174 @@
+'use client'
+// ขั้นของงานส่งรถ: ตรวจบัตรตัวจริง · รับเงิน · เซ็นสัญญา
+import { useRef, useState } from 'react'
+import { CheckCircle2, Contact, FileText, Loader2, Pencil, RotateCcw, Save, Wallet } from 'lucide-react'
+import { ICON_SM } from '@/components/theme/icons'
+import CarDialog, { DialogMessage } from '@/components/cars/kit/CarDialog'
+import PayDialog from '@/components/cars/kit/PayDialog'
+import PhotoPicker from '@/components/cars/kit/Photos'
+import { Field } from '@/components/cars/kit/ui'
+import CarDocDialog from '@/components/cars/docs/CarDocDialog'
+import ContractSign from '@/components/cars/docs/ContractSign'
+import { LICENSE_KINDS, LIFETIME_LICENSE, idWarning } from '@/components/cars/customers/customerModel'
+import { DateField } from '@/components/wedding/booking-form/fields'
+import { carWhen, type CarCustomer, type CarPayKind, type Rental } from '@/lib/cars'
+import { carRpc } from '@/lib/carsRpc'
+import { baht, formatThaiDate } from '@/lib/format'
+import { BigTick, Note, toggle, type StepProps } from './parts'
+import { ID_TICKS, depositShort, licenseAlert, oweKey } from './model'
+
+const Row = ({ label, value }: { label: string; value: string }) => (
+  <div className="flex justify-between gap-3 py-1.5"><dt className="shrink-0 text-gray-600">{label}</dt><dd className={value ? 'min-w-0 break-words text-right font-semibold text-gray-900' : 'text-amber-800'}>{value || 'ยังไม่ได้จด'}</dd></div>
+)
+
+export function IdStep({ x, patch, boot, onRental, onBusy }: StepProps) {
+  const { d, r } = x, c = r.customer
+  const [edit, setEdit] = useState(false)
+  const [fail, setFail] = useState<{ p: Record<string, string | null>; error: string } | null>(null)
+  const [saving, setSaving] = useState(false)
+  const alert = licenseAlert(r, boot.today)
+  async function savePhoto(p: Record<string, string | null>) {
+    setSaving(true)
+    setFail(null)
+    const res = await carRpc<Rental>('car_customer_docs', { p_id: r.id, p })
+    setSaving(false)
+    if (res.ok) onRental(res.data)
+    else setFail({ p, error: res.error }) // รูปขึ้นไปแล้ว เก็บ path ไว้กดบันทึกซ้ำ ไม่ต้องถ่ายใหม่
+  }
+  const tick = {
+    face: { title: 'หน้าตรงกับบัตร', sub: 'ดูบัตรประชาชนหรือพาสปอร์ตตัวจริง ไม่ใช่รูปถ่าย' },
+    license: { title: 'เห็นใบขับขี่ตัวจริง และยังไม่หมดอายุ', sub: 'ชื่อและเลขตรงกับข้อมูลด้านบน' },
+    drivers: r.drivers.length > 0
+      ? { title: `ผู้ขับร่วม ${r.drivers.length} คน มีใบขับขี่ตัวจริง`, sub: r.drivers.map(k => [k.name, k.license_no].filter(Boolean).join(' ')).join(', ') }
+      : { title: 'ลูกค้าขับเอง ไม่มีคนอื่นขับ', sub: 'ถ้ามีคนอื่นขับด้วย ให้ร้านเพิ่มชื่อในใบเช่าก่อน' },
+  }
+  return (
+    <div className="space-y-5">
+      {alert && <Note tone={alert.tone}>{alert.text}</Note>}
+      <section>
+        <dl className="panel px-3 py-1.5">
+          <Row label={c.kind === 'company' ? 'บริษัท' : 'ชื่อ'} value={c.name} />
+          {c.kind === 'company' && <Row label="ผู้ติดต่อ" value={c.contact_name} />}
+          <Row label={c.kind === 'company' ? 'เลขผู้เสียภาษี' : 'เลขบัตร'} value={c.id_no} />
+          <Row label="เลขใบขับขี่" value={c.license_no} />
+          <Row label="ชนิดใบขับขี่" value={c.license_kind} />
+          <Row label="ใบขับขี่หมดอายุ" value={c.license_kind === LIFETIME_LICENSE ? 'ตลอดชีพ' : c.license_exp ? formatThaiDate(c.license_exp) : ''} />
+        </dl>
+        <button type="button" className="btn-secondary mt-2 w-full" onClick={() => setEdit(true)}><Pencil {...ICON_SM} />เติมหรือแก้ข้อมูลจากบัตร</button>
+      </section>
+      <section className="space-y-3">
+        <Note>ก่อนถ่ายบัตร ให้ปิดช่องศาสนาและหมู่เลือดด้วยนิ้วหรือกระดาษ ถ่ายเฉพาะด้านหน้า แล้วคืนบัตรให้ลูกค้าทันที ห้ามเก็บบัตรตัวจริงไว้</Note>
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          {([['id_photo', 'รูปบัตรประชาชน/พาสปอร์ต'], ['license_photo', 'รูปใบขับขี่']] as const).map(([k, label]) => (
+            <div key={k}>
+              <span className="field-label">{label}</span>
+              <PhotoPicker folder="cust" ownerId={r.customer_id} max={1} alt={label} addLabel="ถ่ายรูป" value={c[k] ? [c[k]] : []} disabled={saving} onBusy={onBusy} onChange={v => void savePhoto({ [k]: v[0] ?? null })} />
+            </div>
+          ))}
+        </div>
+        {fail && <Note tone="err">รูปยังไม่ถูกบันทึก: {fail.error}<button type="button" className="btn-secondary mt-2 w-full" onClick={() => void savePhoto(fail.p)}><RotateCcw {...ICON_SM} />บันทึกรูปอีกครั้ง</button></Note>}
+      </section>
+      <section className="space-y-2">
+        <h3 className="section-title">ตรวจแล้วติ๊กทุกข้อ</h3>
+        {ID_TICKS.map(k => <BigTick key={k} on={d.idTicks.includes(k)} onToggle={() => patch(v => ({ idTicks: toggle(v.idTicks, k) }))} {...tick[k]} />)}
+      </section>
+      {edit && <DocsDialog rental={r} onClose={() => setEdit(false)} onSaved={v => { setEdit(false); onRental(v) }} />}
+    </div>
+  )
+}
+
+const DOC_KEYS = ['id_no', 'license_no', 'license_kind', 'license_exp', 'address'] as const
+type Docs = Record<(typeof DOC_KEYS)[number], string>
+const docsOf = (c: CarCustomer): Docs => ({ id_no: c.id_no, license_no: c.license_no, license_kind: c.license_kind, license_exp: c.license_exp ?? '', address: c.address })
+
+function DocsDialog({ rental, onClose, onSaved }: { rental: Rental; onClose(): void; onSaved(r: Rental): void }) {
+  const c = rental.customer, first = docsOf(c)
+  const [f, setF] = useState(first)
+  const [busy, setBusy] = useState(false)
+  const [msg, setMsg] = useState('')
+  const lock = useRef(false)
+  const set = (p: Partial<Docs>) => { setF(v => ({ ...v, ...p })); setMsg('') }
+  const life = f.license_kind === LIFETIME_LICENSE
+  const year = Number(f.license_exp.slice(0, 4))
+  const yearErr = f.license_exp && (year < 1950 || year > 2200) ? 'ช่องนี้ใช้ปี ค.ศ. เช่น 2026 (พ.ศ. 2569)' : ''
+  async function save() {
+    if (lock.current || yearErr) return
+    const p = Object.fromEntries(DOC_KEYS.filter(k => f[k].trim() !== first[k]).map(k => [k, k === 'license_exp' ? f[k] || null : f[k].trim()]))
+    if (life && c.license_exp) p.license_exp = null
+    if (Object.keys(p).length === 0) { onClose(); return }
+    lock.current = true
+    setBusy(true)
+    const res = await carRpc<Rental>('car_customer_docs', { p_id: rental.id, p })
+    lock.current = false
+    setBusy(false)
+    if (res.ok) onSaved(res.data)
+    else setMsg(res.error)
+  }
+  return (
+    <CarDialog title="ข้อมูลจากบัตร" subtitle={c.name} icon={<Contact {...ICON_SM} />} busy={busy} onClose={onClose} footer={
+      <>
+        <DialogMessage tone="err" text={msg} />
+        <button type="button" className="btn-primary w-full min-h-[52px]" disabled={busy || !!yearErr} onClick={() => void save()}>{busy ? <Loader2 {...ICON_SM} className="animate-spin" /> : <Save {...ICON_SM} />}บันทึก</button>
+      </>
+    }>
+      <Field label={c.kind === 'company' ? 'เลขผู้เสียภาษี' : 'เลขบัตรประชาชน/พาสปอร์ต'} hint={idWarning({ kind: c.kind, id_no: f.id_no }) || undefined}>
+        {p => <input {...p} className="input font-mono tabular-nums" autoCapitalize="characters" autoComplete="off" spellCheck={false} maxLength={30} value={f.id_no} disabled={busy} onChange={e => set({ id_no: e.target.value })} />}
+      </Field>
+      <Field label="เลขใบขับขี่">{p => <input {...p} className="input font-mono tabular-nums" autoCapitalize="characters" autoComplete="off" spellCheck={false} maxLength={30} value={f.license_no} disabled={busy} onChange={e => set({ license_no: e.target.value })} />}</Field>
+      <div>
+        <span className="field-label">ชนิดใบขับขี่</span>
+        <div className="flex flex-wrap gap-2" role="group" aria-label="ชนิดใบขับขี่">
+          {LICENSE_KINDS.map(k => <button key={k} type="button" className="chip-toggle" aria-pressed={f.license_kind === k} disabled={busy} onClick={() => set({ license_kind: k })}>{k}</button>)}
+        </div>
+      </div>
+      {!life && <DateField id="ho-license-exp" label="ใบขับขี่หมดอายุ" value={f.license_exp} disabled={busy} error={yearErr || null} onChange={v => set({ license_exp: v })} />}
+      <Field label="ที่อยู่ตามบัตร">{p => <textarea {...p} rows={3} className="input" maxLength={500} value={f.address} disabled={busy} onChange={e => set({ address: e.target.value })} />}</Field>
+    </CarDialog>
+  )
+}
+
+export function PayStep({ x, patch, boot, onRental }: StepProps) {
+  const { d, r, s } = x
+  const [kind, setKind] = useState<CarPayKind | null>(null)
+  const due = Math.max(0, r.due), short = depositShort(r), key = oweKey(r)
+  const line = (label: string, amount: number, k: CarPayKind, done: string) => (
+    <div className="panel space-y-3 p-4">
+      <div className="flex items-baseline justify-between gap-3"><span className="font-medium text-gray-700">{label}</span><span className="money text-2xl font-bold text-gray-900">{baht(amount)}</span></div>
+      {amount > 0.005 ? <button type="button" className="btn-soft w-full min-h-[52px] text-base" onClick={() => setKind(k)}><Wallet {...ICON_SM} />รับเงินก้อนนี้</button> : <p className="flex items-center gap-2 font-medium text-green-800"><CheckCircle2 {...ICON_SM} />{done}</p>}
+    </div>
+  )
+  // ปิดหน้าต่างรับเงินตอนเน็ตไม่ดี: เงินอาจลงไปแล้ว → อ่านยอดล่าสุดก่อนให้กดรับอีกครั้ง
+  async function closePay() {
+    setKind(null)
+    const res = await carRpc<Rental>('car_booking', { p_id: r.id })
+    if (res.ok) onRental(res.data)
+  }
+  return (
+    <div className="space-y-4">
+      {line('ค่าเช่าที่ยังค้าง', due, 'rent', r.total > 0 ? 'รับค่าเช่าครบแล้ว' : 'ไม่มียอดค้าง')}
+      {line('เงินประกันที่ต้องเก็บ', short, 'deposit_in', r.held > 0 ? `ถือประกันไว้แล้ว ${baht(r.held)}` : 'ใบนี้ไม่ต้องวางประกัน')}
+      {r.due < -0.005 && <Note tone="warn">ลูกค้าจ่ายเกินไว้ {baht(-r.due)} ให้ร้านคืนเงิน หรือหักตอนคืนรถ</Note>}
+      {(due > 0.005 || short > 0.005) && (
+        <section className="space-y-2">
+          <p className="text-sm text-gray-600">ปกติต้องเก็บเงินให้ครบก่อนส่งกุญแจ ถ้าตกลงกับร้านไว้แล้วจึงแตะข้อนี้</p>
+          <BigTick on={d.moneyOk === key} onToggle={() => patch({ moneyOk: d.moneyOk === key ? '' : key })} title="ให้รถไปก่อน ทั้งที่ยังเก็บเงินไม่ครบ" sub={[due > 0.005 && `ค่าเช่าค้าง ${baht(due)}`, short > 0.005 && `ประกันขาด ${baht(short)}`].filter(Boolean).join(' · ')} />
+        </section>
+      )}
+      {kind && <PayDialog rental={r} settings={s} today={boot.today} manager={boot.manager} initialKind={kind} onClose={() => void closePay()} onSaved={v => { setKind(null); onRental(v) }} />}
+    </div>
+  )
+}
+
+export function ContractStep({ x, onRental }: StepProps) {
+  const { r, car, s } = x
+  const [open, setOpen] = useState(false)
+  if (!r.contract_ok) return <ContractSign rental={r} car={car} settings={s} onSigned={onRental} onReload={onRental} />
+  const k = r.contracts[0]
+  return (
+    <div className="space-y-3">
+      <Note tone="ok"><b>เซ็นสัญญาแล้ว</b>{k && <><br />ฉบับที่ {k.no} เมื่อ {carWhen(k.created_at)} โดย {k.by_name}</>}</Note>
+      <button type="button" className="btn-secondary w-full min-h-[52px]" onClick={() => setOpen(true)}><FileText {...ICON_SM} />เปิดดูสัญญา</button>
+      {open && <CarDocDialog kind="contract" rental={r} car={car} settings={s} onClose={() => setOpen(false)} />}
+    </div>
+  )
+}

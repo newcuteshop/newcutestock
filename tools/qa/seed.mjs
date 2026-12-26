@@ -8,6 +8,8 @@
 //   smgr   ผู้จัดการผังงานแต่ง (seating_manage)   sstaff พนักงานผังงานแต่ง/โต๊ะลงทะเบียน (seating)
 //   agd    ตารางงานประจำตัวอย่างเดียว (agenda) → เข้าสู่ระบบแล้วไป /agenda ทันที
 //   agd2   เหมือน agd อีกคน — ลองใช้ตารางร่วมกัน: เข้าด้วย boss แล้วเพิ่มที่ /agenda/share
+//   cmgr   ผู้จัดการร้านเช่ารถ (car_manage)       cstaff พนักงานร้านเช่ารถ (car) → เข้าสู่ระบบแล้วไป /cars ทันที
+//   cdrive พนักงานส่ง-รับรถ (car_drive) → ไป /cars/handover เห็นเมนูเดียว
 // ผังงานแต่ง (seedSeating): งาน "ปลา & ต้น" จากผังร้านในวันสุข เผยแพร่แล้ว วันนี้ + 7, แขก 150 กลุ่ม (นุ่น 2 คนต่างฝ่าย/กลุ่ม,
 //   มีเด็ก 10, ไม่ทานหมู 12, VIP 5, ตอบรับแบบเปิดรอตรวจ 3), 6 กลุ่ม, จัดโต๊ะแล้ว 120 (โต๊ะเกิน 1 โต๊ะแบบบังคับ), เช็คอินแล้ว 20 + งานที่ผ่านไปแล้ว (ปิด)
 // b.oncloud: ตั้งค่าร้าน + พร้อมเพย์ + บัญชี 2 บัญชี, แพ็กเกจ 3, บริการเสริม 4, ทีมงาน 6, ลูกค้า 8,
@@ -16,6 +18,7 @@
 // =========================================================================
 import { randomUUID } from 'node:crypto';
 import zlib from 'node:zlib';
+import { seedCars } from './seed-cars.mjs';
 
 export function addDays(day, n) {
   const d = new Date(`${day}T00:00:00Z`);
@@ -45,6 +48,9 @@ export async function seedAll(mock) {
     sstaff: await mock.createUser({ email: 'sstaff@newcute.com', password: 'newcute:sstaff', name: 'โต๊ะลงทะเบียน 1', perms: { seating: true } }),
     agd: await mock.createUser({ email: 'agd@newcute.com', password: 'newcute:agd', name: 'พนักงานตารางงาน', perms: { agenda: true } }),
     agd2: await mock.createUser({ email: 'agd2@newcute.com', password: 'newcute:agd2', name: 'คนที่สองของตารางงาน', perms: { agenda: true } }),
+    cmgr: await mock.createUser({ email: 'cmgr@newcute.com', password: 'newcute:cmgr', name: 'ผู้จัดการเช่ารถ', perms: { car_manage: true } }),
+    cstaff: await mock.createUser({ email: 'cstaff@newcute.com', password: 'newcute:cstaff', name: 'พนักงานเช่ารถ', perms: { car: true } }),
+    cdrive: await mock.createUser({ email: 'cdrive@newcute.com', password: 'newcute:cdrive', name: 'พนักงานส่งรถ', perms: { car_drive: true } }),
   };
   const today = (await mock.asOwnerQuery(`select public.pos_bkk_today()::text as d`))[0].d;
   const T = (n) => addDays(today, n);
@@ -199,7 +205,8 @@ export async function seedAll(mock) {
   const tokens = Object.fromEntries(Object.entries(B).map(([k, b]) => [k, b.public_token]));
   const summary = Object.fromEntries(Object.entries(B).map(([k, b]) => [k, `${b.booking_no} ${b.status}`]));
   const seating = await seedSeating(mock, U, today);
-  return { users: U, today, bookings: B, tokens, summary, customers: cu, crew: cr, packages: pk, addons: ad, capDay, seating };
+  const cars = await seedCars(mock, U, today, { solidPng, addDays });
+  return { users: U, today, bookings: B, tokens, summary, customers: cu, crew: cr, packages: pk, addons: ad, capDay, seating, cars };
 }
 
 // ---------- ผังงานแต่ง (ผ่าน RPC จริงทั้งหมด) ----------

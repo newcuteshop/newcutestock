@@ -18,6 +18,7 @@ export default function ReasonDialog({
   required = true,
   placeholder,
   confirmLabel,
+  keep = 'บันทึกไว้ในประวัติการจอง',
   children,
   onClose,
   onSubmit,
@@ -31,6 +32,7 @@ export default function ReasonDialog({
   required?: boolean
   placeholder?: string
   confirmLabel: string
+  keep?: string // บอกว่าเหตุผลนี้ไปอยู่ที่ไหน
   children?: ReactNode
   onClose(): void
   onSubmit(reason: string): Promise<{ error: string; tone?: 'err' | 'warn' } | null>
@@ -108,7 +110,7 @@ export default function ReasonDialog({
           onChange={e => setReason(e.target.value)}
           onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); void submit() } }}
         />
-        <p className="field-hint">ไม่เกิน {MAX_REASON} ตัวอักษร · บันทึกไว้ในประวัติการจอง</p>
+        <p className="field-hint">ไม่เกิน {MAX_REASON} ตัวอักษร · {keep}</p>
       </div>
     </DialogShell>
   )

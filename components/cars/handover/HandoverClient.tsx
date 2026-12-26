@@ -1,0 +1,274 @@
+'use client'
+// งานส่งรถ / รับรถคืน 1 ใบ: ทีละขั้น ปุ่มใหญ่ล่างจอ จำร่างไว้ในเครื่อง แล้วบันทึกทั้งหมดในคำสั่งเดียว (car_move)
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import Link from 'next/link'
+import { useRouter } from 'next/navigation'
+import clsx from 'clsx'
+import { ArrowLeft, ArrowRight, CalendarClock, Car as CarIcon, Check, ChevronDown, FileCheck2, FileText, Loader2, MapPin, RotateCcw, SkipForward } from 'lucide-react'
+import { ICON, ICON_SM } from '@/components/theme/icons'
+import ConfirmDialog from '@/components/integrations/ConfirmDialog'
+import ReasonDialog from '@/components/rental/booking/ReasonDialog'
+import { useUnsavedGuard } from '@/components/cars/kit/useUnsavedGuard'
+import CarDocDialog, { type CarDocKind } from '@/components/cars/docs/CarDocDialog'
+import { carTitle, carWhen, toBkkParts, type Car, type CarBoot, type Rental } from '@/lib/cars'
+import { carRpc } from '@/lib/carsRpc'
+import { ChecksStep, MeterStep, PhotosStep } from './CarSteps'
+import { FinishStep, FinishedView, SignStep } from './EndSteps'
+import { ChargeStep, DamageStep } from './ReturnSteps'
+import { ContractStep, IdStep, PayStep } from './SendSteps'
+import { ContactRow, Note, type Patch, type StepProps } from './parts'
+import { STEPS, deviceStore, dropDrafts, infoOf, loadDraft, modeOf, moveArgs, newDraft, placeLink, problems, saveDraft, stepTitle, syncLines, type Ctx, type Draft, type Mode, type Problem, type StepKey } from './model'
+import { usePhotoQueue } from './usePhotoQueue'
+
+/** sent = เปิดจากรายการ "ส่งรถเสร็จแล้ววันนี้" → โชว์ผลและเอกสารของการส่ง ไม่ใช่หน้ารับคืน */
+export default function HandoverClient({ initial, boot, staff, sent = false }: { initial: Rental; boot: CarBoot; staff: boolean; sent?: boolean }) {
+  const router = useRouter()
+  const [rental, setRental] = useState(initial)
+  const [just, setJust] = useState<Mode | null>(sent && initial.status === 'out' ? 'out' : null)
+  const [note, setNote] = useState('')
+  const mode = just ? null : modeOf(rental.status)
+  const car = boot.cars.find(c => c.id === rental.car_id)
+
+  const onRental = useCallback((r: Rental) => {
+    if (modeOf(r.status) !== mode) {
+      dropDrafts(deviceStore(), r.id)
+      setNote('ใบเช่านี้ถูกบันทึกจากเครื่องอื่นไปแล้ว หน้านี้แสดงข้อมูลล่าสุด')
+    }
+    setRental(r)
+  }, [mode])
+  const onFinish = useCallback((r: Rental, m: Mode, mine: boolean) => {
+    setNote(mine ? '' : 'มีคนบันทึกใบนี้จากเครื่องอื่นไปก่อนแล้ว ข้อมูลที่กรอกในเครื่องนี้ไม่ได้ถูกใช้')
+    setRental(r)
+    setJust(m)
+    router.refresh() // ตัวเลขงานบนเมนู
+  }, [router])
+
+  return (
+    <div className="space-y-4">
+      <div className="mx-auto flex w-full max-w-2xl items-center justify-between gap-3">
+        <div className="min-w-0"><h1 className="page-title">{mode === 'out' ? 'ส่งรถ' : mode === 'done' ? 'รับรถคืน' : 'ส่ง-รับรถ'}</h1><p className="page-subtitle break-words">{rental.code} · {rental.name}</p></div>
+        {mode && <Link href="/cars/handover" className="btn-secondary shrink-0"><ArrowLeft {...ICON_SM} />งานทั้งหมด</Link>}
+      </div>
+      {note && <div className="mx-auto max-w-2xl"><Note tone="warn">{note}</Note></div>}
+      {!car ? <Note tone="err">ไม่พบรถของใบเช่านี้ โทรแจ้งร้านก่อนทำต่อ</Note>
+        : mode ? <Wizard key={mode} mode={mode} rental={rental} car={car} boot={boot} staff={staff} onRental={onRental} onFinish={onFinish} />
+        : <FinishedView r={rental} car={car} boot={boot} staff={staff} just={just} onRental={setRental} />}
+    </div>
+  )
+}
+
+const VIEWS: Readonly<Record<Exclude<StepKey, 'finish'>, (p: StepProps) => JSX.Element>> = {
+  id: IdStep, photos: PhotosStep, meter: MeterStep, checks: ChecksStep, damage: DamageStep, money: PayStep, contract: ContractStep, sign: SignStep,
+}
+
+function Wizard({ mode, rental: r, car, boot, staff, onRental, onFinish }: {
+  mode: Mode; rental: Rental; car: Car; boot: CarBoot; staff: boolean; onRental(r: Rental): void; onFinish(r: Rental, m: Mode, mine: boolean): void
+}) {
+  const steps = STEPS[mode], id = r.id
+  const [d, setD] = useState<Draft>(() => newDraft(mode, r, boot.now))
+  const [dirty, setDirty] = useState(false)
+  const [resumed, setResumed] = useState(0)
+  const [clock, setClock] = useState(() => Date.parse(boot.now))
+  const [nag, setNag] = useState<StepKey | null>(null)
+  const [ask, setAsk] = useState<'skip' | 'reset' | null>(null)
+  const [uploading, setUploading] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const lock = useRef(false)
+  const top = useRef<HTMLDivElement>(null)
+  const jump = useRef(false)
+
+  // ยังไม่ได้แตะฟอร์ม = เวลาคืนเดินตามนาฬิกา (ต้องอยู่ก่อน effect อ่านร่าง ไม่งั้นทับเวลาในร่าง)
+  useEffect(() => {
+    if (mode !== 'done' || dirty) return
+    const n = toBkkParts(clock)
+    setD(v => (v.day === n.day && v.time === n.time ? v : { ...v, day: n.day, time: n.time }))
+  }, [mode, dirty, clock])
+  // อ่านร่างหลังหน้าขึ้นแล้ว (เซิร์ฟเวอร์ไม่รู้จักที่เก็บในเครื่อง)
+  useEffect(() => {
+    const saved = loadDraft(deviceStore(), mode, r)
+    if (saved) { setD(saved); setResumed(saved.savedAt); setDirty(true) }
+    // มือถือหยุดนาฬิกาเมื่อพับจอ : กลับมาเปิดแล้วตั้งใหม่ทันที
+    const tick = () => setClock(Date.now()), t = setInterval(tick, 30_000)
+    tick()
+    document.addEventListener('visibilitychange', tick)
+    return () => { clearInterval(t); document.removeEventListener('visibilitychange', tick) }
+    // เปิดหน้าครั้งเดียว : ใบเช่าที่เปลี่ยนระหว่างทำไม่ต้องอ่านร่างใหม่
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+  // ต้องอยู่หลัง effect อ่านร่าง : ร่างเก่าอาจไม่มีค่าใช้จ่ายที่ร้านเพิ่งเพิ่ม
+  useEffect(() => { if (mode === 'done') setD(v => syncLines(v, r)) }, [mode, r])
+  useEffect(() => { if (dirty) saveDraft(deviceStore(), id, mode, d) }, [dirty, d, id, mode])
+
+  const patch: Patch = useCallback(p => { setDirty(true); setError(''); setD(v => ({ ...v, ...(typeof p === 'function' ? p(v) : p) })) }, [])
+  const queue = usePhotoQueue(id, (to, path) => patch(v => to.startsWith('spot:')
+    ? { photos: [...v.photos.filter(p => p.spot !== to.slice(5)), { spot: to.slice(5), path }] }
+    : { marks: v.marks.map(m => (`mark:${m.key}` === to ? { ...m, photos: [...m.photos, path] } : m)) }))
+
+  const x: Ctx = useMemo(() => ({ mode, d, r, car, s: boot.settings, now: clock }), [mode, d, r, car, boot.settings, clock])
+  const left = useMemo(() => problems(x), [x])
+  const step = d.step, at = steps.indexOf(step), here = left.filter(p => p.step === step)
+
+  const go = useCallback((to: StepKey, why: StepKey | null = null) => {
+    setUploading(false)
+    setNag(why)
+    jump.current = true
+    patch({ step: to })
+  }, [patch])
+  // เลื่อนหลังหน้าขั้นใหม่ขึ้นแล้ว (ความสูงด้านบนเปลี่ยน)
+  useEffect(() => {
+    if (!jump.current) return
+    jump.current = false
+    top.current?.scrollIntoView({ block: 'start' })
+    top.current?.focus({ preventScroll: true })
+  }, [step])
+  // ก่อนคิดเงินตอนรับคืนและก่อนตรวจทาน อ่านใบเช่าล่าสุด : ร้านอาจเพิ่งแก้ยอด เพิ่มใบสั่ง หรือรับเงิน
+  useEffect(() => {
+    if (step !== 'finish' && !(mode === 'done' && step === 'money')) return
+    let alive = true
+    void carRpc<Rental>('car_booking', { p_id: id }).then(res => { if (alive && res.ok) onRental(res.data) })
+    return () => { alive = false }
+  }, [step, mode, id, onRental])
+
+  /** null = เสร็จ ; ข้อความ = ยังไม่สำเร็จ */
+  async function save(skip = ''): Promise<string | null> {
+    if (lock.current) return 'กำลังบันทึก รอสักครู่'
+    if (queue.waiting > 0) return `รอส่งรูปอีก ${queue.waiting} รูปก่อน`
+    lock.current = true
+    setBusy(true)
+    setError('')
+    const res = await carRpc<Rental>('car_move', { p_id: id, p_to: mode, p: moveArgs(x, skip) })
+    // เน็ตหลุดหลังบันทึก: ดูสถานะจริงก่อนบอกว่าไม่สำเร็จ
+    const now = res.ok ? res : await carRpc<Rental>('car_booking', { p_id: id })
+    lock.current = false
+    setBusy(false)
+    if (now.ok && now.data.status === mode) {
+      dropDrafts(deviceStore(), id)
+      setDirty(false)
+      const kept = mode === 'out' ? now.data.out_info : now.data.in_info
+      onFinish(now.data, mode, (kept?.sign ?? '') === (infoOf(x).sign ?? ''))
+      return null
+    }
+    if (now.ok) onRental(now.data)
+    return res.ok ? 'สถานะใบเช่าไม่เปลี่ยน ลองกดอีกครั้ง' : res.error
+  }
+  async function confirm() {
+    if (left.length > 0) { go(left[0].step, left[0].step); return }
+    const e = await save()
+    if (e) setError(e)
+  }
+
+  const guard = useUnsavedGuard(dirty)
+  const last = step === 'finish'
+  const View = last ? null : mode === 'done' && step === 'money' ? ChargeStep : VIEWS[step]
+  const props: StepProps = { x, patch, queue, boot, onRental, onBusy: setUploading }
+  const failed = queue.shots.length - queue.waiting
+
+  return (
+    <div className="mx-auto w-full max-w-2xl space-y-4 pb-40">
+      <JobInfo key={at === 0 ? 'open' : 'fold'} mode={mode} r={r} car={car} boot={boot} open={at === 0} now={clock} />
+      {resumed > 0 && <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-brand-200 bg-brand-50 px-3 py-1 text-sm text-gray-800"><span className="min-w-0">ทำต่อจากที่ค้างไว้เมื่อ {carWhen(new Date(resumed).toISOString(), true)}</span><button type="button" className="btn-ghost" onClick={() => setAsk('reset')}><RotateCcw {...ICON_SM} />เริ่มใหม่</button></div>}
+
+      <div ref={top} tabIndex={-1} className="scroll-mt-4 outline-none">
+        <p className="font-semibold text-brand-700" aria-live="polite">ขั้นที่ {at + 1} จาก {steps.length}</p>
+        <h2 className="text-xl font-bold leading-snug text-gray-900">{stepTitle(mode, step, car.fuel)}</h2>
+        <nav aria-label="ขั้นตอน" className="mt-2 flex">
+          {steps.map((k, i) => {
+            const bad = k === 'finish' ? left.length > 0 : left.some(p => p.step === k)
+            return (
+              <button key={k} type="button" disabled={busy || uploading} onClick={() => go(k)} aria-current={k === step ? 'step' : undefined} aria-label={`ขั้นที่ ${i + 1} ${stepTitle(mode, k, car.fuel)}${bad ? '' : ' เรียบร้อย'}`} className="flex min-h-[44px] min-w-0 flex-1 items-center justify-center">
+                <span className={clsx('grid h-8 w-8 place-items-center rounded-full border text-sm font-bold tabular-nums', k === step ? 'border-brand-700 bg-brand-700 text-white' : !bad ? 'border-green-600 bg-green-50 text-green-800' : 'border-gray-300 bg-white text-gray-600')}>{!bad && k !== step ? <Check size={16} strokeWidth={2.6} aria-hidden="true" /> : i + 1}</span>
+              </button>
+            )
+          })}
+        </nav>
+      </div>
+
+      {/* หน้าเซ็นสัญญามีการ์ดของตัวเอง */}
+      <section className={step === 'contract' && !r.contract_ok ? undefined : 'card p-4 sm:p-5'} aria-label={stepTitle(mode, step, car.fuel)}>
+        <fieldset disabled={busy} className="min-w-0">
+          {View ? <View key={step} {...props} /> : <FinishStep {...props} left={left} go={k => go(k, k)} />}
+        </fieldset>
+      </section>
+      {last && boot.manager && left.length > 0 && !left.some(p => p.hard) && <button type="button" className="btn-secondary w-full min-h-[52px]" disabled={busy} onClick={() => setAsk('skip')}><SkipForward {...ICON_SM} />ข้ามขั้นที่ขาด (ผู้จัดการ)</button>}
+
+      <div className="fixed inset-x-0 bottom-0 z-20 md:left-[var(--nav-w)] bottom-bar">
+        <div className="mx-auto max-w-2xl space-y-2 px-3 pt-3 pb-[calc(0.75rem_+_env(safe-area-inset-bottom))]">
+          {error && <Note tone="err">{error}</Note>}
+          {queue.waiting > 0 && !error && <p className="flex items-center gap-2 text-sm text-gray-700" role="status"><Loader2 {...ICON_SM} className="animate-spin" />กำลังส่งรูปอีก {queue.waiting} รูป ทำขั้นต่อไปได้เลย</p>}
+          {failed > 0 && step !== 'photos' && <button type="button" className="alert-warn w-full text-left" onClick={() => go(queue.shots.find(s => s.error)?.to.startsWith('mark:') && mode === 'done' ? 'damage' : 'photos')}>มีรูปส่งไม่สำเร็จ {failed} รูป แตะเพื่อกลับไปส่งใหม่</button>}
+          {nag === step && here.length > 0 && <Todo list={here} onLater={last ? undefined : () => go(steps[at + 1])} />}
+          <div className="flex gap-2">
+            {at > 0 && <button type="button" className="btn-secondary min-h-[56px] shrink-0 px-4" disabled={busy || uploading} onClick={() => go(steps[at - 1])}><ArrowLeft {...ICON} />กลับ</button>}
+            {last ? (
+              <button type="button" className="btn-primary min-h-[56px] min-w-0 flex-1 text-base" disabled={busy || queue.waiting > 0} onClick={() => void confirm()}>
+                {busy ? <Loader2 {...ICON} className="animate-spin" /> : <Check {...ICON} />}{busy ? 'กำลังบันทึก...' : left.length > 0 ? 'ไปทำขั้นที่ขาด' : mode === 'out' ? 'ยืนยันส่งรถ' : 'ยืนยันรับรถคืน'}
+              </button>
+            ) : (
+              <button type="button" className="btn-primary min-h-[56px] min-w-0 flex-1 text-base" disabled={uploading} onClick={() => (here.length > 0 ? setNag(step) : go(steps[at + 1]))}>
+                {uploading ? 'รอรูปอัปโหลดก่อน' : <span className="min-w-0 leading-tight"><span className="block text-lg">ต่อไป</span><span className="block truncate text-xs font-normal">{stepTitle(mode, steps[at + 1], car.fuel)}</span></span>}<ArrowRight {...ICON} className="shrink-0" />
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {ask === 'skip' && (
+        <ReasonDialog title="ข้ามขั้นที่ขาด" tone="primary" icon={<SkipForward {...ICON_SM} />} label="เหตุผลที่ข้าม" confirmLabel={mode === 'out' ? 'ยืนยันส่งรถ' : 'ยืนยันรับรถคืน'} onClose={() => setAsk(null)}
+          quickReasons={['ลูกค้าไม่อยู่', 'ลูกค้าเก่า รู้จักกัน', 'ทำบนกระดาษแล้ว']} onSubmit={async reason => { const e = await save(reason); return e ? { error: e } : null }}>
+          <p>ยังขาด</p><ul className="list-disc pl-5">{left.map(p => <li key={p.step + p.text}>{p.text}</li>)}</ul>
+          {mode === 'done' && left.some(p => p.step === 'money') && <p>เงินที่ยังไม่ได้ติ๊กยืนยันจะไม่ถูกบันทึก รับหรือคืนต่อได้หลังรับรถเสร็จ</p>}
+        </ReasonDialog>
+      )}
+      <ConfirmDialog open={ask === 'reset'} title="เริ่มใหม่ทั้งหมด" confirmLabel="ล้างแล้วเริ่มใหม่" tone="danger" onCancel={() => setAsk(null)}
+        onConfirm={() => { queue.shots.forEach(s => queue.drop(s.key)); dropDrafts(deviceStore(), id); setD(newDraft(mode, r, Date.now())); setDirty(false); setResumed(0); setNag(null); setAsk(null) }}>
+        <p>รูป เลขไมล์ รายการตรวจ และลายเซ็นที่ทำค้างไว้จะหาย เงินที่รับแล้วและสัญญาที่เซ็นแล้วยังอยู่</p>
+      </ConfirmDialog>
+      <ConfirmDialog open={guard.leaveTo !== null} title={mode === 'out' ? 'ยังส่งรถไม่เสร็จ' : 'ยังรับรถคืนไม่เสร็จ'} confirmLabel="ออกไปก่อน" onConfirm={guard.leave} onCancel={guard.stay}>
+        <p>ที่ทำไว้เก็บอยู่ในเครื่องนี้ กลับมากด &quot;ทำต่อ&quot; ได้{queue.shots.length > 0 ? ` แต่รูปที่ยังส่งไม่เสร็จ ${queue.shots.length} รูปจะหาย ต้องถ่ายใหม่` : ''}</p>
+      </ConfirmDialog>
+    </div>
+  )
+}
+
+function Todo({ list, onLater }: { list: Problem[]; onLater?(): void }) {
+  return (
+    <div role="alert" className="alert-warn items-center justify-between">
+      <ul className="min-w-0 font-medium">{list.map(p => <li key={p.text} className="break-words">{p.text}</li>)}</ul>
+      {onLater && <button type="button" className="btn-secondary shrink-0 px-3" onClick={onLater}>ทำทีหลัง</button>}
+    </div>
+  )
+}
+
+/** ใคร รถคันไหน ที่ไหน เมื่อไร : เปิดเองในขั้นแรก ขั้นอื่นแตะดูได้ */
+function JobInfo({ mode, r, car, boot, open, now }: { mode: Mode; r: Rental; car: Car; boot: CarBoot; open: boolean; now: number }) {
+  const [show, setShow] = useState(open)
+  const [doc, setDoc] = useState<CarDocKind | null>(null)
+  const at = mode === 'out' ? r.start_at : r.end_at, place = mode === 'out' ? r.pickup_place : r.return_place
+  const wrongDay = mode === 'out' && toBkkParts(at).day !== toBkkParts(now).day
+  return (
+    <section className="card" aria-label="ข้อมูลงาน">
+      <button type="button" className="flex w-full min-h-[52px] items-center gap-3 px-4 py-2 text-left" aria-expanded={show} onClick={() => setShow(v => !v)}>
+        <CarIcon {...ICON} className="shrink-0 text-brand-700" /><span className="min-w-0 flex-1 break-words font-semibold text-gray-900">{carTitle(car)}</span>
+        <ChevronDown {...ICON} className={clsx('shrink-0 text-gray-500 transition-transform', show && 'rotate-180')} />
+      </button>
+      {show && (
+        <div className="space-y-3 border-t border-gray-200 p-4 text-gray-800">
+          <p className="flex items-start gap-2"><CalendarClock {...ICON_SM} className="mt-0.5 shrink-0" /><span className="min-w-0">{mode === 'out' ? 'นัดส่ง' : 'กำหนดคืน'} <b className="text-gray-900">{carWhen(at)}</b>{mode === 'out' && <><br />คืน {carWhen(r.end_at)} ({r.days} วัน)</>}</span></p>
+          <p className="flex items-start gap-2"><MapPin {...ICON_SM} className="mt-0.5 shrink-0" /><span className="min-w-0 break-words">{placeLink(place).text}</span></p>
+          <ContactRow phone={r.phone} line={r.line} place={place} />
+          {r.note && <p className="break-words text-sm">หมายเหตุ: {r.note}</p>}
+          {mode === 'done' && (r.out_info || r.contracts.length > 0) && <div className="grid grid-cols-2 gap-2">{r.out_info && <button type="button" className="btn-secondary px-2" onClick={() => setDoc('out')}><FileCheck2 {...ICON_SM} />ใบตรวจตอนส่ง</button>}{r.contracts.length > 0 && <button type="button" className="btn-secondary px-2" onClick={() => setDoc('contract')}><FileText {...ICON_SM} />สัญญา</button>}</div>}
+        </div>
+      )}
+      {(r.black || wrongDay || (mode === 'out' && car.status !== 'ready')) && (
+        <div className="space-y-2 border-t border-gray-200 p-3">
+          {r.black && <Note tone="err">ลูกค้าอยู่ในบัญชีดำ{r.customer.black_reason ? `: ${r.customer.black_reason}` : ''} โทรหาผู้จัดการก่อน</Note>}
+          {mode === 'out' && car.status !== 'ready' && <Note tone="err">รถคันนี้ตั้งสถานะไว้ว่าซ่อมหรือเลิกใช้ ยังส่งไม่ได้ ให้ร้านแก้ที่เมนูรถก่อน</Note>}
+          {wrongDay && <Note tone="warn">ใบนี้ไม่ได้นัดส่งวันนี้ ดูว่าเปิดถูกใบหรือไม่</Note>}
+        </div>
+      )}
+      {doc && <CarDocDialog kind={doc} rental={r} car={car} settings={boot.settings} onClose={() => setDoc(null)} />}
+    </section>
+  )
+}

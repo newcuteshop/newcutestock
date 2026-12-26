@@ -85,12 +85,14 @@ export async function getAdminSessionOrError(): Promise<AppSession | null> {
   }
 }
 
-// ===== ร้านเช่าชุด + ร้าน b.oncloud + ร้านผังงานแต่ง + ตารางงานประจำตัว + ตัวเลือกร้าน (/select) =====
-// ระบบมี 5 ร้านในฐานข้อมูล/ผู้ใช้ชุดเดียวกัน — สิทธิ์แยกตามร้าน (types/index.ts PERMISSION_GROUPS)
+// ===== ร้านเช่าชุด + ร้าน b.oncloud + ร้านผังงานแต่ง + ตารางงานประจำตัว + ร้านเช่ารถ + ตัวเลือกร้าน (/select) =====
+// ระบบมี 6 ร้านในฐานข้อมูล/ผู้ใช้ชุดเดียวกัน — สิทธิ์แยกตามร้าน (types/index.ts PERMISSION_GROUPS)
 // rental_manage ครอบ rental เสมอ (ตรงกับ rental_staff() ในฐานข้อมูล = has_perm('rental') หรือ has_perm('rental_manage'))
 // wedding_manage ครอบ wedding เสมอ (ตรงกับ wed_staff() ในฐานข้อมูล = has_perm('wedding') หรือ has_perm('wedding_manage'))
 // seating_manage ครอบ seating เสมอ (ตรงกับ seat_staff() ในฐานข้อมูล = has_perm('seating') หรือ has_perm('seating_manage'))
 // agenda มีคีย์เดียว (ตรงกับ has_perm('agenda') ในฟังก์ชัน agd_*) — แอดมินเข้าได้ แต่เห็นเฉพาะตารางงานของตัวเองเหมือนทุกคน
+// car_manage ครอบ car ครอบ car_drive เสมอ (ตรงกับ car_staff(ระดับ) ในฐานข้อมูล) — คนละร้านกับร้านเช่าชุด (rental)
+// car_drive (พนักงานส่ง-รับรถ) เห็นเมนูเดียว: /cars/handover
 
 type PermSource = Pick<AppSession, 'role' | 'permissions'>
 
@@ -140,12 +142,29 @@ export function isAgendaStaff(s: PermSource | null | undefined): boolean {
   return s.role === 'admin' || s.permissions.agenda === true
 }
 
+/** เข้าร้านเช่ารถได้ (อย่างน้อยเมนูส่ง-รับรถ) — admin หรือ car_drive หรือ car หรือ car_manage */
+export function isCarDriver(s: PermSource | null | undefined): boolean {
+  return isCarStaff(s) || s?.permissions.car_drive === true
+}
+
+/** พนักงานร้านเช่ารถ (จอง/สัญญา/ส่งมอบ-รับคืนรถ/รับเงิน/ค่าใช้จ่าย) — admin หรือ car หรือ car_manage */
+export function isCarStaff(s: PermSource | null | undefined): boolean {
+  if (!s) return false
+  return s.role === 'admin' || s.permissions.car === true || s.permissions.car_manage === true
+}
+
+/** ผู้จัดการร้านเช่ารถ (จัดการรถ/ราคา/ข้อสัญญา/บัญชีดำ/รายงาน/ตั้งค่า) — admin หรือ car_manage */
+export function isCarManager(s: PermSource | null | undefined): boolean {
+  if (!s) return false
+  return s.role === 'admin' || s.permissions.car_manage === true
+}
+
 /** ร้านที่ผู้ใช้เข้าได้ (ผลของ shopAccess) */
-export type ShopAccess = { newcute: boolean; rental: boolean; wedding: boolean; seating: boolean; agenda: boolean }
+export type ShopAccess = { newcute: boolean; rental: boolean; wedding: boolean; seating: boolean; agenda: boolean; car: boolean }
 
 /** ผู้ใช้นี้เข้าร้านไหนได้บ้าง — ใช้ตัดสินใจหน้า /select และการแสดงลิงก์ "เปลี่ยนร้าน" */
 export function shopAccess(s: PermSource | null | undefined): ShopAccess {
-  if (!s) return { newcute: false, rental: false, wedding: false, seating: false, agenda: false }
+  if (!s) return { newcute: false, rental: false, wedding: false, seating: false, agenda: false, car: false }
   const admin = s.role === 'admin'
   return {
     newcute: admin || NEWCUTE_KEYS.some(k => s.permissions[k] === true),
@@ -153,12 +172,13 @@ export function shopAccess(s: PermSource | null | undefined): ShopAccess {
     wedding: isWeddingStaff(s),
     seating: isSeatingStaff(s),
     agenda: isAgendaStaff(s),
+    car: isCarDriver(s),
   }
 }
 
-/** จำนวนร้านที่เข้าได้ (0–5) */
+/** จำนวนร้านที่เข้าได้ (0–6) */
 export function shopCount(access: ShopAccess): number {
-  return (access.newcute ? 1 : 0) + (access.rental ? 1 : 0) + (access.wedding ? 1 : 0) + (access.seating ? 1 : 0) + (access.agenda ? 1 : 0)
+  return (access.newcute ? 1 : 0) + (access.rental ? 1 : 0) + (access.wedding ? 1 : 0) + (access.seating ? 1 : 0) + (access.agenda ? 1 : 0) + (access.car ? 1 : 0)
 }
 
 /** แสดงลิงก์ "เปลี่ยนร้าน" (/select) ในเมนูไหม — เข้าได้ตั้งแต่ 2 ร้านขึ้นไป */
@@ -167,16 +187,17 @@ export function canSwitchShop(access: ShopAccess): boolean {
 }
 
 /**
- * หน้าแรกของร้านเดียวที่เข้าได้ ('/dashboard' | '/rental' | '/wedding' | '/seating' | '/agenda') — เข้าได้ 0 หรือหลายร้าน → null
+ * หน้าแรกของร้านเดียวที่เข้าได้ ('/dashboard' | '/rental' | '/wedding' | '/seating' | '/agenda' | '/cars') — เข้าได้ 0 หรือหลายร้าน → null
  * ใช้ในหน้า /select (ร้านเดียว = พาเข้าร้านนั้นทันที) และ layout ของร้านที่ผู้ใช้ไม่มีสิทธิ์ (พาไปร้านที่เป็นของเขา)
  */
-export function singleShopHome(access: ShopAccess): '/dashboard' | '/rental' | '/wedding' | '/seating' | '/agenda' | null {
+export function singleShopHome(access: ShopAccess): '/dashboard' | '/rental' | '/wedding' | '/seating' | '/agenda' | '/cars' | null {
   if (shopCount(access) !== 1) return null
   if (access.newcute) return '/dashboard'
   if (access.rental) return '/rental'
   if (access.wedding) return '/wedding'
   if (access.seating) return '/seating'
-  return '/agenda'
+  if (access.agenda) return '/agenda'
+  return '/cars'
 }
 
 // ใช้บนหน้า server component ของร้านเช่าชุด: ไม่ได้ login → /login, ไม่มีสิทธิ์ร้านเช่าชุด → /select
@@ -233,5 +254,27 @@ export async function requireAgenda(): Promise<AppSession> {
   const session = await getSession()
   if (!session) redirect('/login')
   if (!isAgendaStaff(session)) redirect('/select')
+  return session
+}
+
+// หน้าที่พนักงานส่ง-รับรถเข้าได้ (/cars/handover) + layout ของร้านเช่ารถ: ไม่ได้ login → /login, ไม่มีสิทธิ์ร้านเช่ารถ → /select
+export async function requireCarDriver(): Promise<AppSession> {
+  const session = await getSession()
+  if (!session) redirect('/login')
+  if (!isCarDriver(session)) redirect('/select')
+  return session
+}
+
+// หน้าของพนักงานร้านเช่ารถ: คนที่มีแค่สิทธิ์ส่ง-รับรถ → /cars/handover (เมนูเดียวของเขา)
+export async function requireCar(): Promise<AppSession> {
+  const session = await requireCarDriver()
+  if (!isCarStaff(session)) redirect('/cars/handover')
+  return session
+}
+
+// หน้าเฉพาะผู้จัดการร้านเช่ารถ (รายงาน/ตั้งค่า): เป็นพนักงานแต่ไม่ใช่ผู้จัดการ → /cars (หน้าภาพรวมวันนี้)
+export async function requireCarManager(): Promise<AppSession> {
+  const session = await requireCar()
+  if (!isCarManager(session)) redirect('/cars')
   return session
 }

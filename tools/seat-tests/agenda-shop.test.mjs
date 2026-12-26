@@ -1,5 +1,5 @@
 // ===== ร้านที่ 5 "ตารางงานของฉัน" + หน้าเลือกร้านจอเดียว (23/12/2569) =====
-// สิทธิ์/จำนวนร้าน (types/index.ts, lib/auth/permissions.ts) · ธีมคราม–ไอริสครบทุกตัวแปร + คอนทราสต์ · การ์ดหน้าเลือกร้าน 2–5 ร้าน
+// สิทธิ์/จำนวนร้าน (types/index.ts, lib/auth/permissions.ts) · ธีมคราม–ไอริสครบทุกตัวแปร + คอนทราสต์ · การ์ดหน้าเลือกร้าน 2–6 ร้าน (ร้านที่ 6 เช่ารถ: car-shop.test.mjs)
 // (ขนาดบนจอจริงวัดด้วยเบราว์เซอร์ตอนทำ — ที่นี่ตรวจโครง HTML/ตัวเลขที่ส่งให้ select.css)
 import path from 'node:path'
 import { createRequire, registerHooks } from 'node:module'
@@ -7,7 +7,7 @@ import { pathToFileURL } from 'node:url'
 import { installTsxHooks } from './lib/tsx-hooks.mjs'
 import { foreignPalette } from '../qa/checks.mjs'
 
-const SHOPS = ['newcute', 'rental', 'wedding', 'seating', 'agenda']
+const SHOPS = ['newcute', 'rental', 'wedding', 'seating', 'agenda', 'car']
 
 export default async function (t) {
   installTsxHooks()
@@ -43,19 +43,19 @@ export default async function (t) {
     t.eq(T.PERMISSION_GROUPS.find(g => g.keys.includes('agenda')), { shop: 'agenda', title: 'ตารางงานประจำตัว', keys: ['agenda'] }, 'กลุ่มตารางงานประจำตัว')
     t.eq(T.PERMISSION_LABELS.agenda, 'ตารางงานประจำตัว', 'ชื่อสิทธิ์')
     t.ok(T.PERMISSION_DETAILS.agenda.includes('ของตัวเอง') && T.PERMISSION_DETAILS.agenda.includes('ร่วมกัน'), 'บอกว่าเห็นงานของใครบ้าง')
-    t.eq(Object.keys(T.SHOP_PERMISSION_KEYS), SHOPS, 'ร้านทั้ง 5')
+    t.eq(Object.keys(T.SHOP_PERMISSION_KEYS), SHOPS, 'ร้านทั้ง 6')
     t.eq(T.SHOP_PERMISSION_KEYS.agenda, ['agenda'], 'คีย์ของร้านตารางงาน')
   })
 
   t.test('จำนวนร้าน/หน้าแรกของร้านเดียว: ฝั่งเซิร์ฟเวอร์กับเมนูฝั่งเบราว์เซอร์นับตรงกัน', () => {
-    const home = { newcute: '/dashboard', rental: '/rental', wedding: '/wedding', seating: '/seating', agenda: '/agenda' }
+    const home = { newcute: '/dashboard', rental: '/rental', wedding: '/wedding', seating: '/seating', agenda: '/agenda', car: '/cars' }
     const admin = { role: 'admin', permissions: { ...T.NO_PERMISSIONS } }
-    t.eq(T.countAccessibleShops('admin', {}), 5, 'แอดมิน 5 ร้าน (เมนู)')
-    t.eq(P.shopCount(P.shopAccess(admin)), 5, 'แอดมิน 5 ร้าน (เซิร์ฟเวอร์)')
+    t.eq(T.countAccessibleShops('admin', {}), 6, 'แอดมิน 6 ร้าน (เมนู)')
+    t.eq(P.shopCount(P.shopAccess(admin)), 6, 'แอดมิน 6 ร้าน (เซิร์ฟเวอร์)')
     t.eq([P.isAgendaStaff(admin), P.isAgendaStaff(null)], [true, false], 'แอดมินเข้าตารางงานได้ · ไม่ได้เข้าสู่ระบบ = ไม่ได้')
-    t.eq(P.shopAccess(null), { newcute: false, rental: false, wedding: false, seating: false, agenda: false }, 'ไม่มี session = ไม่มีร้าน')
-    // ทุกชุดร้านที่เป็นไปได้ (2^5) — ใช้คีย์แรกของแต่ละร้าน
-    for (let bits = 0; bits < 32; bits++) {
+    t.eq(P.shopAccess(null), { newcute: false, rental: false, wedding: false, seating: false, agenda: false, car: false }, 'ไม่มี session = ไม่มีร้าน')
+    // ทุกชุดร้านที่เป็นไปได้ (2^6) — ใช้คีย์แรกของแต่ละร้าน
+    for (let bits = 0; bits < 64; bits++) {
       const on = SHOPS.filter((_, i) => bits & (1 << i))
       const permissions = { ...T.NO_PERMISSIONS }
       for (const s of on) permissions[T.SHOP_PERMISSION_KEYS[s][0]] = true
@@ -97,7 +97,7 @@ export default async function (t) {
       return new Map([...body.matchAll(/--c-([a-z0-9-]+):\s*(url\(|\d+ \d+ \d+)/g)].map(m => [m[1], m[2]]))
     }
     const A = block('agenda')
-    for (const s of SHOPS.slice(0, 4)) t.eq([...A.keys()].sort(), [...block(s).keys()].sort(), `ตัวแปรชุดเดียวกับ ${s}`)
+    for (const s of SHOPS.filter(x => x !== 'agenda')) t.eq([...A.keys()].sort(), [...block(s).keys()].sort(), `ตัวแปรชุดเดียวกับ ${s}`)
     const lum = v => {
       const [r, g, b] = v.split(' ').map(n => { const c = n / 255; return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4 })
       return 0.2126 * r + 0.7152 * g + 0.0722 * b
@@ -129,13 +129,13 @@ export default async function (t) {
     }
   })
 
-  t.test('หน้าเลือกร้าน: การ์ดตรงตามสิทธิ์ 2–5 ใบ · ลิงก์/สี/ชื่อถูกร้าน · 1 การ์ด = 1 ลิงก์', () => {
+  t.test('หน้าเลือกร้าน: การ์ดตรงตามสิทธิ์ 2–6 ใบ · ลิงก์/สี/ชื่อถูกร้าน · 1 การ์ด = 1 ลิงก์', () => {
     const render = (on, over = {}) => renderToStaticMarkup(createElement(ShopPicker, {
       who: 'ผู้ทดสอบ', access: Object.fromEntries(SHOPS.map(s => [s, on.includes(s)])), rentalName: 'ร้านเช่าชุด', weddingName: 'b.oncloud.wedding content', weddingLogoUrl: '',
-      seatingName: 'ผังงานแต่ง', seatingLogoUrl: '', logout: createElement('button', { type: 'button' }, 'ออกจากระบบ'), ...over,
+      seatingName: 'ผังงานแต่ง', seatingLogoUrl: '', carName: 'ร้านเช่ารถ', carLogoUrl: '', logout: createElement('button', { type: 'button' }, 'ออกจากระบบ'), ...over,
     }))
-    const href = { newcute: '/dashboard', rental: '/rental', wedding: '/wedding', seating: '/seating', agenda: '/agenda' }
-    for (const on of [SHOPS, SHOPS.slice(0, 4), ['rental', 'wedding', 'agenda'], ['newcute', 'agenda']]) {
+    const href = { newcute: '/dashboard', rental: '/rental', wedding: '/wedding', seating: '/seating', agenda: '/agenda', car: '/cars' }
+    for (const on of [SHOPS, SHOPS.slice(0, 5), SHOPS.slice(0, 4), ['rental', 'wedding', 'agenda'], ['newcute', 'agenda']]) {
       const html = render(on)
       t.eq([...html.matchAll(/<li[^>]* data-shop="([a-z]+)"/g)].map(m => m[1]), on, `การ์ด ${on.length} ใบ ตามลำดับ`)
       t.eq([...html.matchAll(/<a [^>]*href="([^"]+)"/g)].map(m => m[1]), on.map(s => href[s]), `ลิงก์ ${on.length} ใบ`)

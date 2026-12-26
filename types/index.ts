@@ -112,6 +112,10 @@ export interface Permissions {
   seating_manage: boolean   // ผังสถานที่ / ตั้งค่าร้าน / เก็บถาวร-ลบงาน / เปลี่ยนลิงก์ / ลบข้อมูลส่วนตัว / ยอดซองทั้งหมด
   // ----- ตารางงานประจำตัว (supabase-fix-34-agenda.sql) — คีย์เดียว ไม่มีระดับผู้จัดการ: เห็นเฉพาะงานของตัวเอง + ของคนที่ใช้ตารางร่วมกัน (supabase-fix-35-agenda-team.sql) -----
   agenda: boolean           // ตารางงานของฉัน + เชื่อม widget ไอโฟน
+  // ----- ร้านเช่ารถ (supabase-fix-39-cars.sql) — car_manage ครอบ car ครอบ car_drive เสมอ (คนละร้านกับร้านเช่าชุด rental) -----
+  car_drive: boolean        // เมนูส่ง-รับรถอย่างเดียว: ตรวจบัตร ถ่ายรูป จดไมล์ รับเงิน ให้ลูกค้าเซ็น
+  car: boolean              // จอง / สัญญา / ส่งมอบ-รับคืนรถ / รับเงิน-คืนเงินประกัน / ค่าใช้จ่าย
+  car_manage: boolean       // เพิ่ม-แก้รถและราคา / ข้อสัญญา / บัญชีดำลูกค้า / รายงาน-กำไรต่อคัน / ตั้งค่าร้าน
 }
 
 export const DEFAULT_PERMISSIONS: Permissions = {
@@ -133,6 +137,10 @@ export const DEFAULT_PERMISSIONS: Permissions = {
   seating_manage: false,
   // ตารางงานประจำตัวเป็นอีกร้าน — ผู้ใช้ใหม่ยังไม่เห็นจนกว่าจะเปิดสิทธิ์ให้เอง
   agenda: false,
+  // ร้านเช่ารถเป็นอีกร้าน — ผู้ใช้ใหม่ยังไม่เห็นร้านนี้จนกว่าจะเปิดสิทธิ์ให้เอง
+  car_drive: false,
+  car: false,
+  car_manage: false,
 }
 
 export const ADMIN_PERMISSIONS: Permissions = {
@@ -150,6 +158,9 @@ export const ADMIN_PERMISSIONS: Permissions = {
   seating: true,
   seating_manage: true,
   agenda: true,
+  car_drive: true,
+  car: true,
+  car_manage: true,
 }
 
 // ไม่มีสิทธิ์อะไรเลย — ใช้เป็นค่าเริ่มต้นแบบ fail-closed (หาโปรไฟล์ไม่เจอ / อ่านไม่ได้)
@@ -168,6 +179,9 @@ export const NO_PERMISSIONS: Permissions = {
   seating: false,
   seating_manage: false,
   agenda: false,
+  car_drive: false,
+  car: false,
+  car_manage: false,
 }
 
 // ชื่อสิทธิ์ (สวิตช์ในหน้าจัดการผู้ใช้ + ข้อความเตือน) — สิทธิ์ที่เปิดเมนูเดียวใช้ชื่อเดียวกับเมนู
@@ -187,6 +201,9 @@ export const PERMISSION_LABELS: Record<keyof Permissions, string> = {
   seating: 'พนักงานผังงานแต่ง',
   seating_manage: 'ผู้จัดการผังงานแต่ง',
   agenda: 'ตารางงานประจำตัว',
+  car_drive: 'พนักงานส่ง-รับรถ',
+  car: 'พนักงานร้านเช่ารถ',
+  car_manage: 'ผู้จัดการร้านเช่ารถ',
 }
 
 // ทำอะไรได้บ้าง (บรรทัดเล็กใต้ชื่อสิทธิ์)
@@ -205,6 +222,9 @@ export const PERMISSION_DETAILS: Record<keyof Permissions, string> = {
   seating: 'จัดการแขก จัดที่นั่ง เช็คอิน รับซอง วางแผนงาน พิมพ์ QR · เห็นเฉพาะซองที่ตัวเองบันทึกและไม่เห็นงบ (ผู้จัดการเปิดให้เห็นทีละงานได้) · รวม-แยกโต๊ะได้ แต่เพิ่มหรือย้ายโต๊ะในผังไม่ได้',
   seating_manage: 'ทำได้ทุกอย่างของพนักงาน + แก้ผังโต๊ะ เห็นยอดซองและงบทั้งหมด เก็บหรือลบงาน เปลี่ยนลิงก์ ลบข้อมูลแขก',
   agenda: 'เห็นและแก้งานของตัวเองกับของคนที่ใช้ตารางร่วมกัน · เห็นงาน b.oncloud ด้วยถ้ามีสิทธิ์ร้านนั้น หรือใช้ตารางร่วมกับคนที่มี (ไม่เห็นยอดเงิน)',
+  car_drive: 'ส่งรถและรับรถคืนทีละขั้น ตรวจบัตร ถ่ายรูป จดไมล์ รับเงิน คืนเงินประกัน ให้ลูกค้าเซ็น · ไม่เห็นรายการจองทั้งหมด การเงิน และรายงาน',
+  car: 'ทำได้ทุกอย่างของพนักงานส่ง-รับรถ + รับจอง ทำสัญญา ดูแลลูกค้า บันทึกค่าใช้จ่าย เห็นยอดเงินรายวัน · แก้รถและราคาไม่ได้',
+  car_manage: 'ทำได้ทุกอย่างของพนักงาน + เพิ่มและแก้รถ ราคา ข้อสัญญา บัญชีดำลูกค้า เห็นกำไรต่อคัน ยกเลิกรายการเงินวันก่อน',
 }
 
 // สิทธิ์ที่ต้องมีคู่กัน: ปุ่มยกเลิกบิล/คืนสินค้าอยู่ในเมนูขาย · ผู้จัดการทำงานของพนักงานได้ทุกอย่าง
@@ -213,6 +233,8 @@ export const PERMISSION_NEEDS: Partial<Record<keyof Permissions, keyof Permissio
   rental_manage: 'rental',
   wedding_manage: 'wedding',
   seating_manage: 'seating',
+  car: 'car_drive',
+  car_manage: 'car',
 }
 
 /**
@@ -226,23 +248,36 @@ export function normalizePermissions(p: Permissions): Permissions {
     rental: p.rental || p.rental_manage,
     wedding: p.wedding || p.wedding_manage,
     seating: p.seating || p.seating_manage,
+    car: p.car || p.car_manage,
+    car_drive: p.car_drive || p.car || p.car_manage,
   }
+}
+
+/** กดสวิตช์ 1 ข้อ: เปิดผู้จัดการ/คืนสินค้า → เปิดสิทธิ์พื้นทุกชั้นด้วย ; ปิดสิทธิ์พื้น → ปิดทุกตัวที่ต้องใช้มันด้วย (ร้านเช่ารถซ้อน 3 ชั้น) */
+export function togglePermission(p: Permissions, key: keyof Permissions, on: boolean): Permissions {
+  const next = { ...p, [key]: on }
+  if (on) for (let k = PERMISSION_NEEDS[key]; k; k = PERMISSION_NEEDS[k]) next[k] = true
+  else for (const k of Object.keys(PERMISSION_NEEDS) as (keyof Permissions)[]) {
+    for (let up = PERMISSION_NEEDS[k]; up; up = PERMISSION_NEEDS[up]) if (up === key) next[k] = false
+  }
+  return next
 }
 
 // กลุ่มสวิตช์สิทธิ์ในหน้าจัดการผู้ใช้ (แยกตามร้าน) — ทุกคีย์ของ Permissions ต้องอยู่ในกลุ่มใดกลุ่มหนึ่งพอดี 1 ครั้ง
 // คีย์สิทธิ์ที่นับว่า "เข้าร้านนั้นได้" (ใช้ทั้ง lib/auth/permissions.ts shopAccess และเมนูฝั่งเบราว์เซอร์ — ที่เดียว ห้ามเขียนซ้ำ)
 // NEWCUTE รวม users (จัดการผู้ใช้อยู่ในหน้าระบบของ NEWCUTE) · admin เข้าได้ทุกร้านเสมอ (ไม่ต้องดูคีย์)
-export const SHOP_PERMISSION_KEYS: Readonly<Record<'newcute' | 'rental' | 'wedding' | 'seating' | 'agenda', readonly (keyof Permissions)[]>> = {
+export const SHOP_PERMISSION_KEYS: Readonly<Record<'newcute' | 'rental' | 'wedding' | 'seating' | 'agenda' | 'car', readonly (keyof Permissions)[]>> = {
   newcute: ['products', 'stock', 'sales', 'refunds', 'labels', 'reports', 'users'],
   rental: ['rental', 'rental_manage'],
   wedding: ['wedding', 'wedding_manage'],
   seating: ['seating', 'seating_manage'],
   agenda: ['agenda'],
+  car: ['car_drive', 'car', 'car_manage'],
 }
 
-/** จำนวนร้านที่บทบาท/สิทธิ์ชุดนี้เข้าได้ (0–5) — ฟังก์ชันล้วน ใช้ได้ทั้ง server และ client */
+/** จำนวนร้านที่บทบาท/สิทธิ์ชุดนี้เข้าได้ (0–6) — ฟังก์ชันล้วน ใช้ได้ทั้ง server และ client */
 export function countAccessibleShops(role: 'admin' | 'staff' | null | undefined, permissions: Partial<Permissions> | null | undefined): number {
-  if (role === 'admin') return 5
+  if (role === 'admin') return 6
   const p = permissions ?? {}
   return (Object.keys(SHOP_PERMISSION_KEYS) as (keyof typeof SHOP_PERMISSION_KEYS)[])
     .filter(shop => SHOP_PERMISSION_KEYS[shop].some(k => p[k] === true)).length
@@ -254,6 +289,7 @@ export const PERMISSION_GROUPS: readonly { shop: keyof typeof SHOP_PERMISSION_KE
   { shop: 'wedding', title: 'b.oncloud (คอนเทนต์งานแต่ง)', keys: ['wedding', 'wedding_manage'] },
   { shop: 'seating', title: 'ผังงานแต่ง (หาโต๊ะด้วย QR)', keys: ['seating', 'seating_manage'] },
   { shop: 'agenda', title: 'ตารางงานประจำตัว', keys: ['agenda'] },
+  { shop: 'car', title: 'ร้านเช่ารถ', keys: ['car_drive', 'car', 'car_manage'] },
 ]
 
 export interface UserProfile {
