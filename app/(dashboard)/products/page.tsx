@@ -2,6 +2,7 @@ import { createClient } from '@/lib/supabase/server'
 import { requirePermission } from '@/lib/auth/permissions'
 import { thaiError } from '@/lib/format'
 import { fetchAllRows } from '@/lib/fetchAllRows'
+import { withProductCosts } from '@/lib/productCosts'
 import { sortVariantsBySize, type ProductGroupCard, type ProductVariant } from '@/lib/products'
 import Link from 'next/link'
 import { Plus } from 'lucide-react'
@@ -16,7 +17,6 @@ type VariantRow = {
   size: string | null
   sku: string
   barcode: string | null
-  cost_price: number | string | null
   sell_price: number | string | null
   min_stock: number | string | null
   stock_qty: number | string | null
@@ -40,13 +40,13 @@ function num(v: unknown): number {
   return Number.isFinite(n) ? n : 0
 }
 
-function toVariant(v: VariantRow): ProductVariant {
+function toVariant(v: VariantRow, costs: Map<string, number>): ProductVariant {
   return {
     id: v.id,
     size: v.size,
     sku: v.sku,
     barcode: v.barcode,
-    cost_price: num(v.cost_price),
+    cost_price: costs.get(v.id) ?? 0,
     sell_price: num(v.sell_price),
     min_stock: num(v.min_stock),
     stock_qty: num(v.stock_qty),
@@ -54,7 +54,7 @@ function toVariant(v: VariantRow): ProductVariant {
   }
 }
 
-function toCard(g: GroupRow): ProductGroupCard {
+function toCard(g: GroupRow, costs: Map<string, number>): ProductGroupCard {
   return {
     id: g.id,
     name: g.name,
@@ -64,7 +64,7 @@ function toCard(g: GroupRow): ProductGroupCard {
     is_active: g.is_active === true,
     // เวอร์ชันของแบบ — เก็บเป็นสตริงตามที่ได้มา ห้ามแปลงเป็น Date (CONTRACT §2)
     updated_at: g.updated_at,
-    variants: sortVariantsBySize((g.products ?? []).map(toVariant)),
+    variants: sortVariantsBySize((g.products ?? []).map(v => toVariant(v, costs))),
     cover_path: g.product_images?.[0]?.path ?? null,
   }
 }
@@ -75,11 +75,12 @@ export default async function ProductsPage() {
 
   // 1 การ์ด = 1 แบบ (product_groups) · แบบเกิน 1,000 รายการต้องดึงทีละหน้า ไม่งั้นรายการขาดหายเงียบ ๆ
   // (ลำดับต้องปิดท้ายด้วยคอลัมน์ไม่ซ้ำ .order('id') กันแถวหาย/ซ้ำข้ามหน้า)
-  const [rows, categoriesRes] = await Promise.all([
-    fetchAllRows<GroupRow>((from, to) => supabase
+  // ราคาทุนอ่านแยก (withProductCosts) — คอลัมน์ในตารางอ่านตรงไม่ได้
+  const [{ rows, costs }, categoriesRes] = await Promise.all([
+    withProductCosts(supabase, fetchAllRows<GroupRow>((from, to) => supabase
       .from('product_groups')
       .select(`id, name, category_id, color, has_sizes, is_active, updated_at,
-               products ( id, size, sku, barcode, cost_price, sell_price, min_stock, stock_qty, is_active, is_archived ),
+               products ( id, size, sku, barcode, sell_price, min_stock, stock_qty, is_active, is_archived ),
                product_images ( path, sort_order )`)
       // เฉพาะไซส์ปัจจุบัน (ไซส์ที่เลิกใช้ถูกเก็บเข้าคลัง ไม่โชว์บนการ์ด)
       .eq('products.is_archived', false)
@@ -90,12 +91,12 @@ export default async function ProductsPage() {
       .limit(1, { referencedTable: 'product_images' })
       .order('created_at', { ascending: false })
       .order('id')
-      .range(from, to)),
+      .range(from, to)), g => (g.products ?? []).map(v => v.id)),
     supabase.from('categories').select('id, name').order('name'),
   ])
   if (categoriesRes.error) throw new Error(thaiError(categoriesRes.error))
 
-  const groups = rows.map(toCard)
+  const groups = rows.map(g => toCard(g, costs))
   // ส่ง array ชุดเดียวกันให้ทั้งปุ่มส่งออกและรายการสินค้า (ส่งออกสร้างไฟล์จากข้อมูลนี้ในเครื่อง ไม่ query ซ้ำ)
   const categories = (categoriesRes.data ?? []) as CategoryOption[]
 

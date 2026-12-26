@@ -2,6 +2,7 @@ import { createClient } from '@/lib/supabase/server'
 import { requirePermission } from '@/lib/auth/permissions'
 import { bangkokDateKey, bangkokDayStartISO } from '@/lib/format'
 import { fetchAllRows } from '@/lib/fetchAllRows'
+import { withProductCosts } from '@/lib/productCosts'
 import { isMissingSalesColumn } from '@/lib/salesCompat'
 import { isMigrationMissing } from '@/lib/migration'
 import ExportSalesButton from '@/components/pos/ExportSalesButton'
@@ -66,20 +67,22 @@ export default async function ReportsPage() {
       },
     )
 
-  const [sales, { rows: refunds, ready: refundsReady }, products] = await Promise.all([
+  const [sales, { rows: refunds, ready: refundsReady }, stock] = await Promise.all([
     loadSales(true).catch((e: unknown) => {
       if (isMissingSalesColumn(e)) return loadSales(false)
       throw e
     }),
     loadRefunds(),
-    fetchAllRows<ReportProduct>((from, to) => supabase
+    // ราคาทุนอ่านแยก (withProductCosts) — คอลัมน์ในตารางอ่านตรงไม่ได้
+    withProductCosts(supabase, fetchAllRows<Omit<ReportProduct, 'cost_price'>>((from, to) => supabase
       .from('products')
-      .select('id, name, sku, size, color, stock_qty, cost_price, min_stock')
+      .select('id, name, sku, size, color, stock_qty, min_stock')
       .eq('is_active', true)
       .order('stock_qty')
       .order('id')
-      .range(from, to)),
+      .range(from, to)), p => [p.id]),
   ])
+  const products: ReportProduct[] = stock.rows.map(p => ({ ...p, cost_price: stock.costs.get(p.id) ?? 0 }))
 
   return (
     <div className="space-y-4 sm:space-y-6">

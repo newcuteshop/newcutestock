@@ -62,6 +62,7 @@ export const MIGRATIONS = [
   'supabase-fix-36-agenda-wedding.sql',
   'supabase-fix-37-wedding-undo.sql',
   'supabase-fix-27-grants.sql',
+  'supabase-fix-38-newcute-read.sql',
 ];
 
 // ----- ของ Supabase ที่ไฟล์ SQL พึ่ง (จำลองแบบน้อยที่สุด) -----

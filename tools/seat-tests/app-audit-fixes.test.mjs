@@ -106,6 +106,8 @@ export default async function (t) {
 
   t.test('fix-27 อยู่ในลำดับติดตั้ง (README + ชุดทดสอบฐานข้อมูล)', () => {
     t.ok(t.readText('README.md').includes('`supabase-fix-27-grants.sql`'), 'README บอกให้รัน fix-27')
-    t.ok(/'supabase-fix-27-grants\.sql',\r?\n\];/.test(t.readText('tools/db-tests/run.mjs')), 'fix-27 เป็นไฟล์สุดท้ายของ MIGRATIONS')
+    // fix-27 ให้สิทธิ์อ่านทั้งตาราง → fix-38 (ปิดช่องราคาทุน) ต้องรันต่อท้ายเสมอ ไม่งั้นช่องที่ปิดไว้เปิดกลับ
+    t.ok(/'supabase-fix-27-grants\.sql',\r?\n\s*'supabase-fix-38-newcute-read\.sql',\r?\n\];/.test(t.readText('tools/db-tests/run.mjs')), 'ท้าย MIGRATIONS = fix-27 แล้วตามด้วย fix-38')
+    t.ok(/fix-27[\s\S]*`supabase-fix-38-newcute-read\.sql`/.test(t.readText('README.md')), 'README บอกให้รัน fix-38 ต่อจาก fix-27')
   })
 }

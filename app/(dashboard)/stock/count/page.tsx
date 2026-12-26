@@ -8,7 +8,8 @@ import MigrationNotice from '@/components/pos/MigrationNotice'
 import StockCountsClient, { type CountRow } from './StockCountsClient'
 
 // คอลัมน์ของรอบนับที่หน้ารายการใช้ (อ่านตารางตรงผ่าน RLS — ต้องมีสิทธิ์ stock)
-const COLUMNS = 'id, name, note, category_id, status, summary, created_at, created_by_name, applied_at, applied_by_name, cancelled_at'
+//   summary มีมูลค่าส่วนต่าง (ราคาทุน) อ่านจากตารางตรงไม่ได้ → loadSummaries
+const COLUMNS = 'id, name, note, category_id, status, created_at, created_by_name, applied_at, applied_by_name, cancelled_at'
 // + จำนวนบรรทัดที่นับแล้วของแต่ละรอบ (นับในฐานข้อมูล ไม่ต้องดึงบรรทัดทั้งหมดมา)
 const COLUMNS_WITH_LINES = `${COLUMNS}, stock_count_items(count)`
 
@@ -17,6 +18,19 @@ const HISTORY_LIMIT = 30
 
 type Category = { id: string; name: string }
 type QueryResult = { data: unknown; error: unknown }
+
+// สรุปของรอบที่ปรับยอดแล้ว (รหัสรอบ → summary) — stock_count_summaries ของ supabase-fix-38-newcute-read.sql ตัดมูลค่าให้เองถ้าไม่มีสิทธิ์
+//   ฐานข้อมูลที่ยังไม่ได้รันไฟล์นั้น ไม่มีฟังก์ชันนี้ → อ่านคอลัมน์จากตารางแบบเดิม
+async function loadSummaries(supabase: ReturnType<typeof createClient>, data: unknown): Promise<Map<string, unknown>> {
+  const ids = (Array.isArray(data) ? data as { id?: unknown }[] : []).flatMap(r => (typeof r?.id === 'string' ? [r.id] : []))
+  if (ids.length === 0) return new Map()
+  const res = await supabase.rpc('stock_count_summaries', { p_ids: ids })
+  if (!res.error) return new Map(Object.entries((res.data ?? {}) as Record<string, unknown>))
+  if (!isMigrationMissing(res.error)) throw new Error(thaiError(res.error))
+  const old = await supabase.from('stock_counts').select('id, summary').in('id', ids)
+  if (old.error) throw new Error(thaiError(old.error))
+  return new Map((old.data ?? []).map((r): [string, unknown] => [String(r.id), r.summary]))
+}
 
 // จำนวนบรรทัดจากผลแบบ embed: stock_count_items: [{ count: 5 }] ; ไม่มี → null
 function embeddedLines(raw: unknown): number | null {
@@ -27,12 +41,12 @@ function embeddedLines(raw: unknown): number | null {
   return first && first.count !== undefined ? Math.max(0, Math.trunc(num(first.count))) : 0
 }
 
-function toRows(data: unknown, categories: Category[], showCost: boolean): CountRow[] {
+function toRows(data: unknown, categories: Category[], showCost: boolean, summaries: Map<string, unknown>): CountRow[] {
   const names = new Map(categories.map(c => [c.id, c.name]))
   const out: CountRow[] = []
   for (const raw of Array.isArray(data) ? data : []) {
     // ใช้ตัวอ่านกลางของรอบนับ (ไม่มี items ในแถวตาราง → อ่านเฉพาะหัวรอบ + summary)
-    const c = parseStockCount(raw)
+    const c = parseStockCount({ ...(raw as object), summary: summaries.get(String((raw as { id?: unknown } | null)?.id)) })
     if (!c) continue
     const lines = embeddedLines(raw)
     out.push({
@@ -88,14 +102,15 @@ export default async function StockCountsPage() {
   if (catRes.error) throw new Error(thaiError(catRes.error))
 
   const showCost = session.role === 'admin' || session.permissions.reports
+  const summaries = await loadSummaries(supabase, historyRes.data)
   const categories: Category[] = (catRes.data ?? [])
     .filter((c): c is Category => !!c && typeof c.id === 'string' && typeof c.name === 'string')
     .map(c => ({ id: c.id, name: c.name }))
 
   return (
     <StockCountsClient
-      openCounts={toRows(openRes.data, categories, showCost)}
-      history={toRows(historyRes.data, categories, showCost)}
+      openCounts={toRows(openRes.data, categories, showCost, summaries)}
+      history={toRows(historyRes.data, categories, showCost, summaries)}
       categories={categories}
       showCost={showCost}
     />

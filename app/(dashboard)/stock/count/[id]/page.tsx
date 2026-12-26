@@ -3,6 +3,7 @@ import { createClient } from '@/lib/supabase/server'
 import { requirePermission } from '@/lib/auth/permissions'
 import { thaiError } from '@/lib/format'
 import { fetchAllRows } from '@/lib/fetchAllRows'
+import { withProductCosts } from '@/lib/productCosts'
 import { isMigrationMissing } from '@/lib/migration'
 import { num } from '@/lib/money'
 import { parseStockCount, withoutCountCost } from '@/lib/pos'
@@ -18,8 +19,8 @@ function isCountNotFound(err: unknown): boolean {
   return typeof message === 'string' && message.includes('ไม่พบรอบตรวจนับ')
 }
 
-// showCost = false → ไม่ส่งราคาทุนไปเบราว์เซอร์เลย (11/12/2569 — เดิมส่งราคาทุนทุกสินค้าไปกับหน้า แค่ซ่อนตอนแสดง)
-function toProduct(raw: unknown, showCost: boolean): CountProduct | null {
+// costs = null (ไม่มีสิทธิ์) → ไม่ส่งราคาทุนไปเบราว์เซอร์เลย (11/12/2569 — เดิมส่งราคาทุนทุกสินค้าไปกับหน้า แค่ซ่อนตอนแสดง)
+function toProduct(raw: unknown, costs: Map<string, number> | null): CountProduct | null {
   if (!raw || typeof raw !== 'object') return null
   const r = raw as Record<string, unknown>
   if (typeof r.id !== 'string' || !r.id) return null
@@ -34,7 +35,7 @@ function toProduct(raw: unknown, showCost: boolean): CountProduct | null {
     color: str(r.color),
     category_id: str(r.category_id),
     stock_qty: Math.trunc(num(r.stock_qty)),
-    cost_price: showCost ? num(r.cost_price) : 0,
+    cost_price: costs?.get(r.id) ?? 0,
     // ปิดขาย (false/null) ก็นับได้ — CountClient ติดป้าย "ปิดขาย"
     is_active: r.is_active === true,
   }
@@ -67,17 +68,18 @@ export default async function StockCountPage({ params }: { params: { id: string 
   // รอบที่ปรับยอด/ยกเลิกแล้วเป็นหน้าอ่านอย่างเดียว ใช้แค่บรรทัดของรอบ → ไม่ต้องดึงสินค้าทั้งร้าน
   // 11/12/2569: รวมสินค้าที่ "ปิดขาย" ด้วย (เดิมกรอง is_active = true) — สต๊อกที่ค้างบนสินค้าที่ปิดขายนับให้เป็น 0 ได้
   //   ไซส์ที่เลิกใช้ (is_archived) ยังไม่ดึงเหมือนเดิม (เซิร์ฟเวอร์ไม่ให้นับ)
-  const rows = count.status !== 'open' ? [] : await fetchAllRows<unknown>((from, to) => supabase.from('products')
-    .select(showCost
-      ? 'id, group_id, name, sku, barcode, size, color, category_id, stock_qty, is_active, cost_price'
-      : 'id, group_id, name, sku, barcode, size, color, category_id, stock_qty, is_active')
+  const loadRows = () => fetchAllRows<{ id: string }>((from, to) => supabase.from('products')
+    .select('id, group_id, name, sku, barcode, size, color, category_id, stock_qty, is_active')
     .eq('is_archived', false)
     .order('name')
     .order('id')
     .range(from, to))
+  const { rows, costs } = count.status !== 'open' ? { rows: [], costs: null }
+    : showCost ? await withProductCosts(supabase, loadRows(), r => [r.id])
+    : { rows: await loadRows(), costs: null }
   const products: CountProduct[] = []
   for (const r of rows) {
-    const p = toProduct(r, showCost)
+    const p = toProduct(r, costs)
     if (p) products.push(p)
   }
 

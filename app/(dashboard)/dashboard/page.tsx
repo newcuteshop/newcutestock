@@ -8,6 +8,7 @@ import { createClient } from '@/lib/supabase/server'
 import { getSession } from '@/lib/auth/permissions'
 import { baht, bangkokDayStartISO, productLabel } from '@/lib/format'
 import { fetchAllRows } from '@/lib/fetchAllRows'
+import { loadProductCosts } from '@/lib/productCosts'
 import { isMissingSalesColumn } from '@/lib/salesCompat'
 import { isMigrationMissing } from '@/lib/migration'
 import { num, round2, sumBy } from '@/lib/money'
@@ -23,7 +24,6 @@ type ProductRow = {
   color: string | null
   stock_qty: number
   min_stock: number
-  cost_price: number
 }
 type SaleRow = { net_amount: number }
 type RefundRow = { refund_amount: number }
@@ -154,10 +154,10 @@ export default async function DashboardPage() {
       throw e
     })
 
-  const [products, todaySales, todayRefundRows] = await Promise.all([
+  const [products, todaySales, todayRefundRows, firstCosts] = await Promise.all([
     canSeeStock ? fetchAllRows<ProductRow>((from, to) => supabase
       .from('products')
-      .select('id, name, sku, size, color, stock_qty, min_stock, cost_price')
+      .select('id, name, sku, size, color, stock_qty, min_stock')
       .eq('is_active', true)
       .order('id')
       .range(from, to)) : [],
@@ -166,11 +166,15 @@ export default async function DashboardPage() {
       throw e
     }) : [],
     canSeeSales ? loadTodayRefunds() : [],
+    // ราคาทุน: เฉพาะคนที่เห็นมูลค่าสต๊อก (ฐานข้อมูลตรวจสิทธิ์ซ้ำอีกชั้น)
+    canSeeStockValue ? loadProductCosts(supabase) : null,
   ])
+  // สินค้าที่เพิ่งเพิ่มระหว่างสองคำขอ → อ่านทุนใหม่ ไม่นับเป็นทุน 0
+  const costs = firstCosts && products.some(p => !firstCosts.has(p.id)) ? await loadProductCosts(supabase) : firstCosts
 
   // คำนวณใน JS — PostgREST เทียบคอลัมน์กับคอลัมน์ (stock_qty <= min_stock) ไม่ได้
   const totalProducts = products.length
-  const totalStockValue = round2(products.reduce((s, p) => s + Math.max(0, num(p.stock_qty)) * num(p.cost_price), 0))
+  const totalStockValue = round2(products.reduce((s, p) => s + Math.max(0, num(p.stock_qty)) * (costs?.get(p.id) ?? 0), 0))
   const lowStock = products
     .filter(p => num(p.stock_qty) <= num(p.min_stock))
     .sort((a, b) => num(a.stock_qty) - num(b.stock_qty))
