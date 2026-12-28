@@ -107,7 +107,7 @@ export default async function (t) {
     t.eq(typeof vm.runInNewContext(CODE), 'function', 'ทั้งไฟล์เป็นฟังก์ชันเดียว')
     t.ok(!/\bimport\b\s*[({'"*\w]|\brequire\(|importModule|\bfetch\(/.test(CODE.replace(/^\s*\/\/.*$/gm, '')), 'ไม่ใช้โมดูลอื่น')
     t.ok(!/[wd]_[0-9a-f]{16}|supabase|vercel\.app/i.test(CODE), 'ไม่มีกุญแจหรือที่อยู่จริง')
-    t.ok(fs.statSync(path.join(t.repo, 'public/widget/agenda.js')).size < 95000, 'ไม่ใหญ่เกิน (เน็ตมือถือ)') // เซิร์ฟเวอร์บีบอัดเหลือราว 1 ใน 3
+    t.ok(fs.statSync(path.join(t.repo, 'public/widget/agenda.js')).size < 105000, 'ไม่ใหญ่เกิน (เน็ตมือถือ)') // เซิร์ฟเวอร์บีบอัดเหลือราว 1 ใน 3
   })
 
   // เงานูน/บุ๋มอยู่ในรูปพื้นหลังรูปเดียว: ต้องไม่ใหญ่เกินเพดานของไอโฟน และต้องตรงกับกล่องจริง (ปุ่ม แถวงาน ช่องวันนี้) ; iPad/หน้าจอล็อก = ไม่ใช้รูป
@@ -736,7 +736,7 @@ export default async function (t) {
     }
   })
 
-  t.test('แตะ สัปดาห์/เดือน: ไม่โหลดโค้ดใหม่ · งานเก่าเกิน 15 นาทีแล้วเน็ตค้าง = รอครั้งเดียว · ขนาดใหญ่ตอนเน็ตหลุดยังบอกเดือน', async () => {
+  t.test('แตะ สัปดาห์/เดือน: ไม่ใช้เน็ตเลยแม้งานเก่าและเน็ตค้าง · ขนาดใหญ่ตอนเน็ตหลุดยังบอกเดือน', async () => {
     const asked = { jobs: 0, code: 0 }
     const good = server(() => { asked.jobs++; return ok(MANY) }, () => { asked.code++; return { status: 200, body: CODE } })
     const phone = createPhone({ now: NOW, screen: { width: 440, height: 956 }, server: good })
@@ -749,7 +749,8 @@ export default async function (t) {
     let waits = 0
     phone.server = u => { waits += u.endsWith('/api/day/widget') ? 1 : 0; return offline(u) }
     const r = await tap('month')
-    t.ok(waits === 1 && texts(r.widget).some(s => /เมื่อ \d\d:\d\d$/.test(s)), `รอเน็ต ${waits} ครั้ง และบอกเวลาของข้อมูล`)
+    t.ok(waits === 0 && texts(r.widget).some(s => /^↻ \d\d:\d\d$/.test(s)), `รอเน็ต ${waits} ครั้ง และบอกเวลาของข้อมูล`)
+    phone.now += 20000
     t.ok(texts((await run(phone, 'large', 'ใหญ่ เน็ตหลุด')).widget).some(s => /^ธ\.ค\. 2569 · .*เมื่อ \d\d:\d\d$/.test(s)), 'ขนาดใหญ่: บอกเดือนด้วย')
   })
 
@@ -942,13 +943,15 @@ export default async function (t) {
       phone.now += 20 * 60000
       check(await run(phone, FULL, 'รอบปกติ'), 7, 'week', 'รอบปกติถัดไปยังเป็นสัปดาห์')
       t.eq(asked, 1, `${key}: รอบปกติดึงงานใหม่`)
-      // งานที่จำไว้เก่าเกิน 15 นาที: แตะแล้วดึงใหม่ · ปุ่ม ↻ ยังใช้ได้ในแบบสัปดาห์
+      // งานที่จำไว้เก่าแล้ว: แตะก็ยังเปลี่ยนทันทีไม่รอเน็ต ปุ่มบอกเวลาของข้อมูล + ขอวาดใหม่เร็วขึ้น · ปุ่ม ↻ ยังใช้ได้ในแบบสัปดาห์
+      const got = phone.now
       phone.now += 40 * 60000
-      check(await tap('month'), 35, 'month', 'แตะหลังทิ้งไว้นาน')
-      t.eq(asked, 2, `${key}: งานเก่าเกิน = ดึงใหม่ครั้งเดียว`)
+      const late = await tap('month')
+      check(late, 35, 'month', 'แตะหลังทิ้งไว้นาน')
+      t.eq([asked, texts(act(late, 'refresh')[0])[0], raw(late.widget.refreshAfterDate).getTime() - phone.now], [1, `↻ ${new Date(got + 7 * HOUR).toISOString().slice(11, 16)}`, 300000], `${key}: งานเก่า = ไม่รอเน็ต บอกเวลาของข้อมูล`)
       await tap('week')
       const r = await tap('refresh')
-      t.ok(numbers(r) === 7 && texts(r.widget).some(s => s.startsWith('✓')) && asked === 3, `${key}: ↻ ในแบบสัปดาห์ (${asked})`)
+      t.ok(numbers(r) === 7 && texts(r.widget).some(s => s.startsWith('✓')) && asked === 2, `${key}: ↻ ในแบบสัปดาห์ (${asked})`)
       // ขนาดอื่นไม่มีสัปดาห์/เดือน = ไม่เปลี่ยนตาม
       if (PHONES[key]) t.eq(numbers(await run(phone, 'large', 'ใหญ่')), numbers(await run(createPhone({ now: phone.now, screen: { width, height }, server: server(() => ok(MANY)) }), 'large', 'ใหญ่ ไม่เคยแตะ')), `${key}: ขนาดใหญ่ยังเป็นแบบเดือน`)
       phone.old = true
@@ -958,7 +961,7 @@ export default async function (t) {
     const phone = phoneWith(() => ok(MANY))
     await run(phone, FULL, 'แรก')
     for (const bad of ['{', 'null', '{"view":5}', '[]']) { phone.files.set([...phone.files.keys()].find(k => k.includes('view')) ?? [...phone.files.keys()][0].replace(/[^/]+$/, 'newcute-agenda-view.json'), bad); t.eq(numbers(await run(phone, FULL, bad)), 35, `ไฟล์แบบเสีย ${bad} = เดือน`) }
-    phone.now += 60 * 60000
+    phone.now += 4 * 60 * 60000
     phone.server = server(offline)
     phone.action = { id: 'week' }; await run(phone, FULL, 'เน็ตหลุด'); phone.action = null
     const r = await run(phone, FULL, 'เน็ตหลุด')
@@ -1015,7 +1018,9 @@ export default async function (t) {
     t.eq(r.calls, [['agd_list', { p_from: '2026-11-29', p_to: '2027-01-22', p_token: KEY }]], 'ถามครั้งเดียว ตั้งแต่ต้นตารางเดือนถึงอีก 30 วัน')
     t.eq([r.status, r.body.ok, r.body.today, r.body.from, r.body.to, 'more' in r.body], [200, true, D, '2026-11-29', '2027-01-22', false], 'หัวคำตอบ')
     t.eq(r.body.jobs.map(j => [j.day, j.start, j.by]), [['2026-12-01', '10:00', 'ต้นกล้า'], [D, null, null], [D, '15:00', 'มะลิ'], [NEXT, '10:00', null]], 'เรียงวัน/เวลา · ไม่มี by (ยังไม่รัน fix-35) = null')
-    t.eq(Object.keys(r.body.jobs[0]), ['id', 'day', 'start', 'end', 'title', 'place', 'color', 'done', 'by'], 'เฉพาะช่องที่ widget ใช้')
+    t.eq(Object.keys(r.body.jobs[0]), ['id', 'day', 'start', 'end', 'title', 'place', 'color', 'done', 'by', 'age'], 'เฉพาะช่องที่ widget ใช้')
+    const ages = (await call([row(D, { updated_at: new Date(Date.now() - 60000).toISOString() }), row(D, { updated_at: new Date(Date.now() + 60000).toISOString() }), row(D, { by: 'b.oncloud' }), row(D, { updated_at: null })])).body.jobs.map(j => j.age)
+    t.ok(ages.filter(a => a >= 60000 && a < 70000).length === 1 && ages.filter(a => a === 0).length === 1 && ages.filter(a => a === undefined).length === 2, `อายุการแก้ล่าสุด · b.oncloud ไม่มี ${ages}`)
     t.ok(!/ความลับ|w_c3|updated_at/.test(JSON.stringify(r.body)), 'ไม่มีรายละเอียดงานและกุญแจ')
     t.ok(/no-store/.test(r.headers.get('cache-control')) && /application\/json/.test(r.headers.get('content-type')), 'no-store + JSON')
 
@@ -1028,7 +1033,8 @@ export default async function (t) {
       t.eq([r.status, r.body.ok, 'jobs' in r.body, /[฀-๿]/.test(r.body.message), /no-store/.test(r.headers.get('cache-control'))], [status, false, false, true, true], `${why} → ${status}`)
     }
     r = await call([], { limited: true })
-    t.eq([r.status, r.calls.length, r.headers.get('retry-after')], [429, 0, '60'], 'ถี่เกิน → 429')
+    t.eq([r.status, r.calls.length, r.headers.get('retry-after')], [429, 1, '60'], 'ถี่เกิน → 429')
+    t.ok(!('jobs' in r.body), 'ถี่เกิน: ไม่ส่งงานให้')
 
     r = await call(() => 'แปลก')
     t.ok(r.status >= 500 && r.body.ok === false, 'ฐานข้อมูลตอบแปลก = ไม่บอกว่าไม่มีงาน')
@@ -1051,14 +1057,13 @@ export default async function (t) {
     t.ok(!/console\./.test(t.readText('lib/agendaServer.ts').split('export async function handleWidgetRequest')[1].split('\n}\n')[0]), 'ไม่ log ชื่องานหรือกุญแจ')
   })
 
-  t.test('POST /api/day/widget: ติ๊กเสร็จ/เอาติ๊กออก แล้วได้รายการล่าสุดกลับมา · ค่าแปลกไม่ถึงฐานข้อมูล · ติ๊กไม่ได้บอกเหตุ', async () => {
+  t.test('POST /api/day/widget: ติ๊กเสร็จ/เอาติ๊กออก ตอบทันทีที่บันทึก · ค่าแปลกไม่ถึงฐานข้อมูล · ติ๊กไม่ได้บอกเหตุ', async () => {
     const good = fn => (fn === 'agd_done' ? row(D) : [row(D, { done: true, by: 'มะลิ' }), row(NEXT)])
     for (const done of [true, false]) {
       const r = await call(good, { body: { id: ID, done } })
-      t.eq(r.calls.map(c => c[0]), ['agd_done', 'agd_list'], 'ติ๊กก่อน แล้วถามรายการ')
+      t.eq(r.calls.map(c => c[0]), ['agd_done'], 'บันทึกแล้วตอบเลย ไม่ถามรายการให้คนรอ')
       t.eq(r.calls[0][1], { p_id: ID, p_done: done, p_token: KEY }, 'ส่งครบ ในนามเจ้าของกุญแจ')
-      t.eq([r.status, r.body.ok, r.body.jobs.length, 'note' in r.body, /no-store/.test(r.headers.get('cache-control'))], [200, true, 2, false, true], 'ได้รายการกลับมาเลย')
-      t.ok(!/ความลับ|w_c3|updated_at/.test(JSON.stringify(r.body)), 'ไม่มีรายละเอียดงานและกุญแจ')
+      t.eq([r.status, r.body, /no-store/.test(r.headers.get('cache-control'))], [200, { ok: true }, true], 'ตอบสั้นที่สุด')
     }
     for (const body of ['', '{', 'null', '[]', '5', '"x"', {}, { id: ID }, { done: true }, { id: 'x', done: true }, { id: ID, done: 'true' }, { id: ID, done: 1 }, { id: [ID], done: true }, `{"id":"${ID}","done":true,"x":"${'x'.repeat(2000)}"}`]) {
       const r = await call(good, { body })
@@ -1075,12 +1080,8 @@ export default async function (t) {
       r = await call(fail(error), { body: { id: ID, done: true } })
       t.eq([r.status, r.body.ok, r.calls.length], [status, false, 1], `ติ๊กไม่สำเร็จ → ${status}`)
     }
-    // รายการมาช้ากว่าที่ widget รอ (10 วิ): ตอบก่อนว่าติ๊กแล้ว
-    const from = Date.now()
-    const slow = await S.handleWidgetRequest(new Request(`${BASE}/api/day/widget`, { method: 'POST', headers: { authorization: `Bearer ${KEY}` }, body: JSON.stringify({ id: ID, done: true }) }), async fn => (fn === 'agd_done' ? { data: row(D), error: null } : new Promise(() => {})), async () => false, D)
-    t.eq([slow.status, await slow.json(), Date.now() - from < 7000], [200, { ok: true }, true], 'ติ๊กแล้วแต่รายการค้าง: ตอบใน 4 วิ')
-    r = await call(fn => (fn === 'agd_done' ? row(D) : { error: { message: 'fetch failed' } }), { body: { id: ID, done: true } })
-    t.eq([r.status, r.body], [200, { ok: true }], 'ติ๊กสำเร็จแต่ดึงรายการไม่ได้: ไม่บอกว่าล้มเหลว')
+    r = await call(fn => ({ error: fn === 'agd_done' ? { code: 'P0001', message: 'งานนี้ถูกลบไปแล้ว' } : { message: 'fetch failed' } }), { body: { id: ID, done: true } })
+    t.eq([r.status, r.body], [200, { ok: true, note: 'งานนี้ถูกลบไปแล้ว' }], 'ไม่รับ + ดึงรายการไม่ได้: ยังบอกเหตุ')
   })
 
   t.test('ติ๊กเสร็จบน widget: แตะวงกลมท้ายแถว = เสร็จทันที · ยังโชว์ต่อให้เอาออกได้ แล้วจึงหายไป · เน็ตหลุด/ถูกลบบอกตรงๆ', async () => {
@@ -1160,18 +1161,28 @@ export default async function (t) {
     r = await e.tap(`done:${uid(5)}`)
     t.ok(e.jobs.at(-1).done && ticksOf(r.widget).some(x => x.id === `undo:${uid(5)}`), 'งานวันถัดไปติ๊กได้')
 
-    // เน็ตหลุด: ไม่ติ๊กให้ บอกว่าติ๊กไม่ได้ ไม่ลองซ้ำรอบวาด ; รอบปกติถัดไปถามใหม่ได้ตามเดิม
+    // เน็ตหลุด: ติ๊กไว้ในเครื่องก่อน บอกว่ารอส่ง (วงกลมสีส้ม ไม่ขึ้น ✓) ไม่ลองซ้ำรอบวาด ; รอบปกติถัดไปส่งให้เอง
+    const tint = (r, id) => hexOf(raw(ticksOf(r.widget).find(x => x.id.endsWith(id)).node.backgroundImage).shapes.find(s => !s.text).fill)
     const f = world(LIST)
     await f.draw()
     f.off = true
     f.sent.length = 0
     r = await f.tap(`done:${uid(1)}`)
-    t.ok(f.sent.length === 1 && texts(r.widget).some(s => s.startsWith('ติ๊กไม่ได้')) && !texts(r.widget).some(s => s.startsWith('✓')) && ticksOf(r.widget).every(x => !x.done) && seen(r).length === 4, 'เน็ตหลุด: ยังไม่เสร็จ + บอกว่าติ๊กไม่ได้')
+    t.ok(f.sent.length === 1 && texts(r.widget).includes('รอส่ง ↻') && !texts(r.widget).some(s => s.startsWith('✓')) && ticksOf(r.widget)[0].done && tint(r, uid(1)) === '#B4690E' && seen(r).length === 4, 'เน็ตหลุด: ยังไม่เสร็จ + บอกว่าติ๊กไม่ได้')
     fine(r, 'เน็ตหลุด')
-    f.off = false
     f.phone.now += 20000
     r = await f.draw()
-    t.ok(!texts(r.widget).some(s => /ไม่ได้|ข้อมูลเมื่อ/.test(s)) && ticksOf(r.widget).length === 4, 'เน็ตกลับมา: ปกติ')
+    t.ok(ticksOf(r.widget)[0].done && tint(r, uid(1)) === '#B4690E' && texts(r.widget).some(s => s.startsWith('ข้อมูลเมื่อ')) && !f.jobs[0].done, 'ยังไม่มีเน็ต: ยังรอส่ง')
+    fine(r, 'รอส่ง เน็ตหลุด')
+    f.off = false
+    f.sent.length = 0
+    f.phone.now += 11 * 60000
+    r = await f.draw()
+    t.eq([f.sent.map(q => q.method), f.jobs[0].done, texts(r.widget).some(s => /ไม่ได้|ข้อมูลเมื่อ|รอส่ง/.test(s))], [['GET', 'POST'], true, false], 'เน็ตกลับมา: ส่งให้เองครั้งเดียว ปกติ')
+    f.sent.length = 0
+    f.jobs[0].done = false // มีคนเอาติ๊กออกจากหน้าเว็บทีหลัง
+    r = await f.draw()
+    t.eq([f.sent.map(q => q.method), ticksOf(r.widget).length, ticksOf(r.widget).some(x => x.done)], [['GET'], 4, false], 'ส่งแล้วจบ: ไม่ส่งซ้ำทับคนอื่น')
     // งานถูกลบไปแล้วจากอีกเครื่อง: หายไป + บอกเหตุ ไม่ขึ้น ✓
     f.jobs.shift()
     r = await f.tap(`done:${uid(1)}`)
@@ -1188,28 +1199,27 @@ export default async function (t) {
     r = await f.tap(`done:${uid(4)}`)
     t.ok(seen(r).length === 0 && ticksOf(r.widget).length === 0, 'ถูกยกเลิก: ไม่โชว์งาน')
 
-    // ติ๊ก 2 งานติดๆ กัน (2 รอบวิ่งพร้อมกัน): คำตอบของงานหลังออกมาก่อนงานแรกบันทึกเสร็จ แต่มาถึงทีหลัง ต้องไม่เอาติ๊กแรกออก
+    // แตะ ↻ แล้วติ๊กทันที (2 รอบวิ่งพร้อมกัน): รายการของ ↻ ถูกอ่านก่อนติ๊กบันทึก แต่มาถึงทีหลัง ต้องไม่เอาติ๊กออก
     const g = world(LIST)
     await g.draw()
     const quick = g.phone.server
-    const stale = g.jobs.map(j => ({ ...j }))
-    let inner = null
+    let inner = 0
     g.phone.server = async (u, q) => {
-      if (q.method !== 'POST' || inner) return quick(u, q)
-      inner = { id: JSON.parse(q.body).id }
+      if (q.method === 'POST' || !u.endsWith('/widget') || inner++) return quick(u, q)
+      const old = await quick(u, q) // อ่านไว้ก่อนติ๊กบันทึก
       const act0 = g.phone.action
-      g.phone.now += 300
-      g.phone.action = { id: `done:${uid(1)}` }
-      await run(g.phone, FULL, 'ติ๊กงานแรก (ซ้อนอยู่)')
+      for (const n of [1, 3]) {
+        g.phone.now += 300
+        g.phone.action = { id: `done:${uid(n)}` }
+        await run(g.phone, FULL, `ติ๊กงาน ${n} (ซ้อนอยู่)`)
+      }
       g.phone.action = act0
       g.phone.now += 300
-      const rows = stale.map(j => row(j.day, { ...j, done: j.id === inner.id })) // รายการที่อ่านไว้ก่อนงานแรกบันทึก
-      g.jobs[2].done = true
-      return ok(rows)
+      return old
     }
-    r = await g.tap(`done:${uid(3)}`)
+    r = await g.tap('refresh')
     g.phone.server = quick
-    t.eq(ticksOf(r.widget).map(x => x.done), [true, false, true, false], 'ติ๊กติดๆ กัน: อยู่ครบทั้งสอง')
+    t.eq([ticksOf(r.widget).map(x => x.done), g.jobs.map(j => !!j.done)], [[true, false, true, false], [true, false, true, false, false]], 'ติ๊กซ้อนกับ ↻: อยู่ครบทั้งสอง')
     // เอาติ๊กออกจากหน้าเว็บ/อีกเครื่อง แล้วแตะ ↻ ภายใน 1 นาที: ต้องเชื่อเซิร์ฟเวอร์ ไม่ค้างวงเขียว
     g.jobs[2].done = false
     g.phone.now += 20000
@@ -1309,6 +1319,260 @@ export default async function (t) {
     q.sent.length = 0
     for (const id of ['done:', 'done:x', `done:${uid(1)}0`, `drop:${uid(1)}`]) { q.phone.now += 20000; await q.tap(id) }
     t.ok(q.sent.every(x => x.method === 'GET'), 'action แปลก = ดึงงานตามปกติ')
+  })
+
+  t.test('ไวที่สุด: รอบแตะไม่วาด ไม่โหลดโค้ด · เซิร์ฟเวอร์ช้า = เห็นติ๊กก่อน แล้วยืนยันรอบถัดไป · แตะกลับเร็วๆ ผลสุดท้ายถูก', async () => {
+    const uid = n => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
+    const LIST = [J(D, '14:00', null, 'ถ่ายคลิป', 5, 'bew'), J(D, '19:00', '21:00', 'งานเลี้ยง', 1, 'max')].map((j, i) => ({ ...j, id: uid(i + 1) }))
+    const sign = s => { let h = 5381; for (const c of s) for (let i = 0; i < c.length; i++) h = (h * 33 + c.charCodeAt(i)) | 0; return `${(h >>> 0).toString(36)}-${s.length}` }
+    const conf = { exports: {} }
+    new Function('require', 'module', '__dirname', t.readText('next.config.js'))(createRequire(path.join(t.repo, 'package.json')), conf, t.repo)
+    t.eq(conf.exports.env.WIDGET_CODE, sign(fs.readFileSync(path.join(t.repo, 'public/widget/agenda.js'), 'utf8')), 'next.config.js: ลายเซ็นตรงกับไฟล์จริง')
+    t.ok(/process\.env\.WIDGET_CODE/.test(t.readText('lib/agendaServer.ts')) && fs.existsSync(path.join(t.repo, 'app/day/loading.tsx')), 'เซิร์ฟเวอร์ส่งลายเซ็น · หน้า /day มีโครงขึ้นทันที')
+    /** เซิร์ฟเวอร์ปลอม: jobs จำค่าได้ · lag(q) = มิลลิวินาทีที่ตอบช้า · log = คำขอทั้งหมด */
+    const world = (o = {}) => {
+      const w = { jobs: LIST.map(j => ({ ...j })), log: [], code: CODE, lag: () => 0, hold: null, ...o }
+      w.phone = createPhone({ now: NOW, screen: { width: 440, height: 956 }, server: async (u, q) => {
+        const kind = u.endsWith('.js') ? 'code' : q.method
+        w.log.push(kind)
+        await 0
+        const ms = w.lag(kind)
+        if (kind === 'code') return { status: 200, body: w.code }
+        if (kind === 'POST') {
+          const b = JSON.parse(q.body)
+          const apply = () => { const j = w.jobs.find(x => x.id === b.id); if (j) j.done = b.done; return !!j }
+          if (w.hold) { w.hold.push(apply); w.phone.elapse(ms); return new Promise(() => {}) } // ยังไม่ถึงเซิร์ฟเวอร์
+          const found = apply()
+          w.phone.elapse(ms)
+          return { status: 200, body: JSON.stringify(found ? { ok: true } : { ok: true, note: 'งานนี้ถูกลบไปแล้ว' }) }
+        }
+        const body = ok(w.jobs, { code: sign(w.code) })
+        w.phone.elapse(ms)
+        return body
+      } })
+      w.draw = (family = FULL) => run(w.phone, family, 'วาด')
+      w.press = async (id, family = FULL) => { w.phone.action = { id }; const r = await run(w.phone, family, `แตะ ${id}`); w.phone.action = null; w.phone.now += 700; return r }
+      w.tap = async (id, family = FULL) => { await w.press(id, family); return w.draw(family) }
+      return w
+    }
+    const state = r => ticksOf(r.widget).map(x => x.done)
+    const amber = r => ticksOf(r.widget).map(x => hexOf(raw(x.node.backgroundImage).shapes.find(s => !s.text).fill ?? raw(x.node.backgroundImage).shapes.find(s => !s.text).line) === '#B4690E')
+    const has = (r, s) => texts(r.widget).some(x => x.startsWith(s))
+
+    // รอบแตะ: ไม่มีรูป ไม่มีปฏิทิน แต่ถ้าถูกเอาขึ้นจอก็ยังเห็นงานวันนี้ ; ทั้ง 4 แบบแตะ
+    for (const id of ['week', 'refresh', `done:${uid(1)}`, `undo:${uid(1)}`]) {
+      const w = world()
+      await w.draw()
+      w.log.length = 0
+      const r = await w.press(id)
+      t.eq([nodes(r.widget).length <= 7, nodes(r.widget).some(n => n.backgroundImage || n.kind === 'WidgetImage'), has(r, 'ตารางงาน') && has(r, '19:00 งานเลี้ยง')], [true, false, true], `${id}: รอบแตะไม่วาดภาพ`)
+      t.eq(w.log, id === 'week' ? [] : id === 'refresh' ? ['GET'] : ['POST'], `${id}: ใช้เน็ตเท่าที่จำเป็น`)
+      w.log.length = 0
+      t.ok(ticksOf((await w.draw()).widget).length === 2 && w.log.length === 0, `${id}: รอบวาดไม่ใช้เน็ต`)
+    }
+
+    // โค้ดชุดเดิมยังล่าสุด: แตะหลังทิ้งไว้ 14 นาที–1 ชม. 49 นาที ไม่ต้องโหลดโค้ดก่อน (เดิมเกิน 14 นาทีต้องโหลดทุกครั้ง)
+    for (const min of [16, 59, 61, 109]) {
+      const w = world()
+      await w.draw(); w.phone.now += 60000; await w.draw() // รอบแรกเพิ่งโหลด รอบถัดไปเทียบลายเซ็น
+      w.phone.now += min * 60000
+      w.log.length = 0
+      await w.tap(`done:${uid(1)}`)
+      t.eq(w.log, ['POST'], `ทิ้งไว้ ${min} นาทีแล้วติ๊ก: ไม่โหลดโค้ด`)
+    }
+    // มีโค้ดใหม่: แตะ ↻ ครั้งเดียวได้หน้าตาใหม่เลย ; รอบปกติ = รอบถัดไป ; ไม่โหลดวนซ้ำ
+    for (const how of ['refresh', 'draw']) {
+      const w = world()
+      await w.draw(); w.phone.now += 60000; await w.draw()
+      w.code = CODE.replace("[['สัปดาห์', 'week']", "[['7 วัน', 'week']")
+      w.phone.now += 5 * 60000
+      w.log.length = 0
+      if (how === 'refresh') await w.press('refresh'); else { await w.draw(); w.phone.now += 5 * 60000 }
+      const r = await w.draw()
+      t.ok(texts(r.widget).includes('7 วัน') && w.log.filter(x => x === 'code').length === 1, `${how}: ได้โค้ดใหม่ ${w.log}`)
+      w.phone.now += 60000; await w.draw()
+      w.log.length = 0
+      for (let i = 0; i < 5; i++) { w.phone.now += 20 * 60000; await w.draw() }
+      t.eq(w.log, Array(5).fill('GET'), `${how}: ชุดใหม่แล้ว ไม่โหลดซ้ำ`)
+    }
+    // เซิร์ฟเวอร์ไม่บอกลายเซ็น (build อ่านไฟล์ไม่ได้): มาโหลดเองทุก ~15 นาทีแบบเดิม
+    const plain = createPhone({ now: NOW, server: server(() => ok(LIST)) })
+    await run(plain, 'medium', 'แรก'); plain.now += 60000; await run(plain, 'medium', 'สอง'); plain.now += 15 * 60000
+    t.ok((await run(plain, 'medium', 'สาม')).requests.some(q => q.url.endsWith('.js')), 'ไม่มีลายเซ็น = แบบเดิม')
+
+    // เซิร์ฟเวอร์ตอบช้า 3 วิ แต่บันทึกแล้ว: รอไม่ถึงวินาที เห็นติ๊กสีส้ม "รอส่ง" ; รอบถัดไปยืนยันโดยไม่ส่งซ้ำ
+    let w = world({ lag: k => (k === 'POST' ? 3000 : 0) })
+    await w.draw()
+    w.log.length = 0
+    let r = await w.tap(`done:${uid(1)}`)
+    t.eq([state(r), amber(r), has(r, 'รอส่ง ↻'), has(r, '✓'), w.log], [[true, false], [true, false], true, false, ['POST']], 'ตอบช้า: เห็นติ๊กทันที บอกว่ารอส่ง')
+    t.eq(layoutWidget(r.widget, 378, 611).cut, [], 'รอส่ง: อ่านครบ')
+    t.ok(raw(r.widget.refreshAfterDate).getTime() - w.phone.now <= 300000, 'รอส่ง: ขอวาดใหม่เร็วขึ้น')
+    w.log.length = 0
+    r = await w.tap('refresh')
+    t.eq([state(r), amber(r), has(r, '✓'), w.log], [[true, false], [false, false], true, ['GET']], 'แตะ ↻: เซิร์ฟเวอร์มีแล้ว = เขียว ไม่ส่งซ้ำ')
+
+    // ตอบทันในเวลา: ✓ เขียวเลย
+    w = world({ lag: k => (k === 'POST' ? 600 : 0) })
+    await w.draw()
+    r = await w.tap(`done:${uid(1)}`)
+    t.eq([state(r), amber(r), has(r, '✓')], [[true, false], [false, false], true], 'ตอบใน 0.6 วิ: ยืนยันแล้ว')
+
+    // ติ๊กแล้วแตะกลับทันที ระหว่างที่คำสั่งแรกยังค้างกลางทางและไปถึงทีหลัง: ผลสุดท้าย = ยังไม่เสร็จ ทั้งสองฝั่ง
+    w = world({ lag: () => 2000, hold: [] })
+    await w.draw()
+    await w.tap(`done:${uid(1)}`)
+    const stuck = w.hold
+    Object.assign(w, { hold: null, lag: () => 0 })
+    r = await w.tap(`undo:${uid(1)}`)
+    t.eq(state(r), [false, false], 'แตะกลับ: เอาออกทันที')
+    stuck.forEach(f => f()) // คำสั่งแรกเพิ่งถึงเซิร์ฟเวอร์
+    t.eq(w.jobs[0].done, true, '(จำลอง) เซิร์ฟเวอร์กลายเป็นเสร็จ')
+    w.phone.now += 5 * 60000
+    r = await w.draw()
+    t.eq([w.jobs[0].done, state(r), has(r, 'รอส่ง')], [false, [false, false], false], 'รอบถัดไปแก้ให้ตรงกับที่แตะครั้งสุดท้าย')
+
+    // ค้างส่งแล้วงานถูกลบจากอีกเครื่อง: หายไปเฉยๆ ไม่ค้าง "รอส่ง" ; เซิร์ฟเวอร์ไม่รับตอนส่งซ้ำ = บอกเหตุ
+    w = world({ lag: () => 2000, hold: [] })
+    await w.draw()
+    await w.tap(`done:${uid(1)}`)
+    Object.assign(w, { hold: null, lag: () => 0, jobs: w.jobs.slice(1) })
+    w.phone.now += 60000
+    r = await w.draw()
+    t.eq([state(r), has(r, 'รอส่ง'), has(r, '↻')], [[false], false, true], 'งานที่ค้างส่งถูกลบไปแล้ว')
+    w = world({ lag: () => 2000, hold: [] })
+    await w.draw()
+    await w.tap(`done:${uid(1)}`)
+    w.hold = null
+    const real = w.phone.server
+    w.phone.server = async (u, q) => (q.method === 'POST' ? { status: 200, body: JSON.stringify({ ok: true, note: 'งานนี้ถูกลบไปแล้ว' }) } : real(u, q))
+    r = await w.tap('refresh')
+    t.eq([state(r), has(r, 'ติ๊กไม่ได้ งานนี้ถูกลบไปแล้ว'), has(r, 'รอส่ง')], [[false, false], true, false], 'ส่งซ้ำแล้วไม่รับ: บอกเหตุ ไม่ค้าง')
+    // ค้างเกิน 12 ชม. = เลิกส่ง เชื่อเซิร์ฟเวอร์
+    w = world({ lag: () => 2000, hold: [], jobs: [...LIST, { ...LIST[0], id: uid(9), day: NEXT, start: '23:00' }] })
+    await w.draw()
+    await w.tap(`done:${uid(9)}`)
+    Object.assign(w, { hold: null, lag: () => 0, log: [] })
+    w.phone.now += 13 * HOUR
+    r = await w.draw()
+    t.ok(!w.log.includes('POST') && !w.jobs[2].done && !has(r, 'รอส่ง'), 'ค้างเกิน 12 ชม.: ไม่ส่งแล้ว')
+
+    // ---- คนที่แก้ทีหลังชนะเสมอ : ติ๊กที่บันทึกแล้วแต่คำตอบมาช้า ห้ามถูกส่งซ้ำไปทับ ----
+    /** แก้จากหน้าเว็บ/อีกเครื่อง ; เซิร์ฟเวอร์บอกอายุการแก้ (b.oncloud ไม่บอก) */
+    const aged = (o = {}) => {
+      const w = world({ lag: k => (k === 'POST' ? 3000 : 0), ...o })
+      const real = w.phone.server
+      const at = {}
+      w.edit = (i, over) => { Object.assign(w.jobs[i], over); at[w.jobs[i].id] = w.phone.now }
+      w.phone.server = async (u, q) => {
+        if (q.method === 'POST' && !w.hold) at[JSON.parse(q.body).id] = w.phone.now
+        const r = await real(u, q)
+        if (q.method === 'POST' || u.endsWith('.js')) return r
+        const j = JSON.parse(r.body)
+        for (const x of j.jobs) if (at[x.id] && x.by !== 'b.oncloud') x.age = w.phone.now - at[x.id]
+        return { ...r, body: JSON.stringify(j) }
+      }
+      return w
+    }
+    for (const [who, over, wait, want] of [
+      ['ติ๊กผิด แล้วไปเอาออกในหน้าเว็บ', { done: false }, 20000, false],
+      ['ย้ายไปวันอื่น = ยังไม่เสร็จ', { day: NEXT, done: false }, 60000, false],
+      ['ไม่มีใครแก้ต่อ', null, 60000, true],
+    ]) {
+      const w = aged()
+      await w.draw()
+      await w.tap(`done:${uid(1)}`)
+      w.phone.now += wait
+      if (over) w.edit(0, over)
+      w.phone.now += 15000
+      w.log.length = 0
+      const r = await w.tap('refresh')
+      t.eq([w.jobs[0].done, w.log, has(r, 'รอส่ง'), state(r)[0]], [want, ['GET'], false, want], `${who}: เชื่อเซิร์ฟเวอร์ ไม่ส่งซ้ำ`)
+    }
+    // b.oncloud ไม่มีเวลาแก้: ไม่รู้ผลเกิน 15 นาที = เชื่อเซิร์ฟเวอร์ ; ส่งไม่ถึงแน่ๆ (ไม่มีเน็ต) = ยังส่งให้
+    for (const [lost, min, sent] of [[false, 5, true], [false, 20, false], [true, 20, true], [true, 180, true]]) {
+      const w = aged({ jobs: LIST.map((j, i) => ({ ...j, by: i ? 'max' : 'b.oncloud' })) })
+      await w.draw()
+      const real = w.phone.server
+      w.phone.server = async (u, q) => { if (q.method !== 'POST') return real(u, q); if (lost) throw new Error('offline'); await 0; w.phone.elapse(3000); return new Promise(() => {}) }
+      await w.tap(`done:${uid(1)}`)
+      w.phone.server = real
+      w.phone.now += min * 60000
+      w.log.length = 0
+      const r = await w.draw()
+      t.eq([w.log.includes('POST'), w.jobs[0].done, has(r, 'รอส่ง')], [sent, sent, false], `b.oncloud ${lost ? 'ไม่มีเน็ต' : 'ไม่รู้ผล'} ${min} นาที: ${sent ? 'ส่งให้' : 'เชื่อเซิร์ฟเวอร์'}`)
+    }
+    w = aged({ jobs: LIST.map((j, i) => ({ ...j, by: i ? 'max' : 'b.oncloud' })) })
+    await w.draw()
+    await w.tap(`done:${uid(1)}`)
+    w.edit(0, { day: NEXT, done: false })
+    w.phone.now += 60000
+    w.log.length = 0
+    await w.draw()
+    t.eq([w.log, w.jobs[0].done], [['GET'], false], 'b.oncloud ย้ายวันถ่าย: ไม่ติ๊กเสร็จให้วันใหม่')
+    // ติ๊ก → เอาออก → ↻ ใน 3 วิ ขณะที่คำสั่งแรกยังเดินทาง แล้วไปถึงทีหลังสุด: รอบถัดไปแก้กลับให้
+    w = aged({ lag: () => 2000, hold: [] })
+    await w.draw()
+    await w.tap(`done:${uid(1)}`)
+    const slow = w.hold
+    Object.assign(w, { hold: null, lag: () => 0 })
+    await w.tap(`undo:${uid(1)}`)
+    await w.tap('refresh')
+    w.phone.now += 7000
+    slow.forEach(f => f())
+    w.edit(0, {}) // เวลาแก้ล่าสุด = ตอนที่คำสั่งแรกไปถึง
+    t.eq(w.jobs[0].done, true, '(จำลอง) คำสั่งแรกไปถึงหลัง ↻')
+    w.phone.now += 5 * 60000
+    r = await w.draw()
+    t.eq([w.jobs[0].done, state(r), has(r, 'รอส่ง')], [false, [false, false], false], 'คำสั่งแรกมาถึงหลัง ↻: แก้กลับตามที่แตะครั้งสุดท้าย')
+    // แตะวงเดิม 2 ทีซ้อนกัน คำสั่งเดียวกัน บันทึกสำเร็จทั้งคู่: ไม่ค้าง "รอส่ง"
+    w = world()
+    await w.draw()
+    const straight = w.phone.server
+    let twice = 0
+    w.phone.server = async (u, q) => {
+      if (q.method === 'POST' && !twice++) { const a = w.phone.action; w.phone.now += 100; w.phone.action = { id: `done:${uid(1)}` }; await run(w.phone, FULL, 'ทีที่ 2'); w.phone.action = a }
+      return straight(u, q)
+    }
+    r = await w.tap(`done:${uid(1)}`)
+    t.eq([state(r), amber(r), has(r, 'รอส่ง'), w.log.filter(k => k === 'POST').length], [[true, false], [false, false], false, 2], 'แตะซ้ำเร็วๆ: ยืนยันแล้วเป็นสีเขียว')
+    // เครื่องเต็ม จำติ๊กไว้ไม่ได้: รอคำตอบจริง แล้วเห็นผลที่ถูก
+    w = world({ lag: k => (k === 'POST' ? 1500 : 0) })
+    await w.draw()
+    w.phone.readOnly = true
+    r = await w.tap(`done:${uid(1)}`)
+    t.eq([w.jobs[0].done, w.log.at(-1), ticksOf(r.widget).some(x => x.id === `done:${uid(1)}`)], [true, 'GET', false], 'เครื่องเต็ม: ไม่โชว์ว่ายังไม่เสร็จ')
+    const quickly = w.phone.server
+    w.phone.server = async (u, q) => { if (q.method === 'POST') { await 0; w.phone.elapse(1400); await new Promise(done => setTimeout(done, 40)) } return quickly(u, q) }
+    await w.press(`done:${uid(2)}`)
+    t.eq(w.jobs[1].done, true, 'เครื่องเต็ม: รอจนบันทึกจริงก่อนวาด')
+
+    // ---- โค้ดชุดใหม่ที่พังตอนวาด : แตะแล้วต้องไม่เสียชุดดี ไม่โหลดซ้ำทุกครั้งที่แตะ ; ชุดที่แก้แล้วมาถึงเองทันที ----
+    for (const [how, bad] of [['พังตอนวาด', CODE.replace('  const jobs = data ? data.jobs : []', "  throw new Error('draw')")], ['พังตั้งแต่ต้น', "throw new Error('x')"], ['ไวยากรณ์ผิด', 'const = (']]) for (const id of ['week', 'refresh', `done:${uid(1)}`]) {
+      const w = world()
+      await w.draw(); w.phone.now += 60000; await w.draw()
+      w.code = bad
+      w.phone.now += 20 * 60000
+      await w.draw() // รู้แล้วว่ามีชุดใหม่
+      w.phone.now += 60000
+      for (let i = 0; i < 3; i++) { const r = await w.tap(id === `done:${uid(1)}` && i % 2 ? `undo:${uid(1)}` : id); t.ok(ticksOf(r.widget).length === 2, `${how} แตะ ${id} ครั้งที่ ${i + 1}: ยังเห็นงาน`); w.phone.now += 60000 }
+      w.log.length = 0
+      for (let i = 0; i < 6; i++) { await w.tap('week'); w.phone.now += 60000 }
+      t.eq(w.log.filter(k => k === 'code').length, 0, `${how} หลังแตะ ${id}: แตะต่อไม่โหลดซ้ำ`)
+      w.log.length = 0
+      for (let i = 0; i < 3; i++) { w.phone.now += 20 * 60000; await w.draw(); w.log.length = 0; await w.tap('week'); await w.tap('month'); t.eq(w.log, [], `${how}: หลังรอบปกติ แตะแล้วไม่ใช้เน็ต`) }
+      for (let i = 0; i < 24; i++) { w.phone.now += 20 * 60000; t.ok(ticksOf((await w.draw()).widget).length === (w.jobs[0].done ? 1 : 2) || i >= 10, `${how}: รอบปกติยังวาดได้`) }
+      t.ok(w.log.filter(k => k === 'code').length <= 24, `${how}: โหลดไม่เกินรอบละครั้ง`)
+      w.code = CODE.replace("[['สัปดาห์', 'week']", "[['7 วัน', 'week']")
+      w.phone.now += 20 * 60000; await w.draw(); w.phone.now += 5 * 60000
+      t.ok(texts((await w.draw()).widget).includes('7 วัน'), `${how}: ชุดที่แก้แล้วมาถึงเอง`)
+    }
+
+    // จับเวลาไม่ได้: รอคำตอบตามปกติ ไม่ล้ม
+    w = world({ code: CODE.replaceAll('Timer.schedule', 'Nothing.schedule') })
+    await w.draw()
+    r = await w.tap(`done:${uid(1)}`)
+    t.eq([state(r), has(r, '✓')], [[true, false], true], 'ไม่มีตัวจับเวลา: ยังติ๊กได้')
   })
 
   t.test('widget จริงคุยกับ API จริง (ต่อกันได้พอดี)', async () => {

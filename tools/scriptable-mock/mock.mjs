@@ -46,6 +46,9 @@ export const WIDGET_FAMILIES = ['small', 'medium', 'large', 'extraLarge', 'extra
 export function createPhone(o = {}) {
   const phone = { files: new Map(), now: o.now ?? Date.UTC(2026, 11, 23, 7, 0), server: o.server ?? (() => { throw new Error('offline') }), screen: o.screen ?? null, param: o.param ?? null, action: null }
   phone.run = (code, family = null) => runScript(phone, code, family)
+  phone.timers = []
+  /** เวลาผ่านไประหว่างรอเน็ต: ตัวจับเวลาที่ครบกำหนดจะทำงาน (เรียกจาก server ของชุดทดสอบ หลัง await 1 ครั้ง) */
+  phone.elapse = ms => { phone.now += ms; for (const x of phone.timers.splice(0)) if (x.at <= phone.now) x.f(); else phone.timers.push(x) }
   return phone
 }
 
@@ -256,6 +259,7 @@ async function runScript(phone, code, family) {
     Path: cls('Path', (...a) => { check('new Path', [], a); return path2() }),
     DrawContext: cls('DrawContext', (...a) => { check('new DrawContext', [], a); return drawing() }),
     Request: cls('Request', request),
+    Timer: cls('Timer', null, { schedule: method('Timer.schedule', [pos, bool, f => typeof f === 'function'], (ms, again, f) => { phone.timers.push({ at: phone.now + ms, f }); return thing('Timer', {}) }) }),
     FileManager: cls('FileManager', null, { local: method('FileManager.local', [], local) }),
     Script: cls('Script', null, {
       setWidget: method('Script.setWidget', [is('ListWidget')], w => { out.widget = raw(w) }),

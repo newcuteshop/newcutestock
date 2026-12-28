@@ -363,7 +363,7 @@ export const WIDGET_JOBS_MAX = 300
 const WIDGET_AHEAD = 30
 const MSG_WIDGET_OFF = 'โค้ดของ widget นี้ถูกยกเลิกแล้ว — สร้างโค้ดใหม่ที่หน้าเชื่อม widget ไอโฟน'
 
-export type WidgetJob = Pick<AgendaJob, 'id' | 'day' | 'start' | 'end' | 'title' | 'place' | 'color' | 'done' | 'by'>
+export type WidgetJob = Pick<AgendaJob, 'id' | 'day' | 'start' | 'end' | 'title' | 'place' | 'color' | 'done' | 'by'> & { age?: number }
 
 /** ช่วงที่ widget ใช้: ทั้งตารางของเดือนนี้ (เริ่มวันอาทิตย์) และอย่างน้อยอีก 30 วัน — ยาวสุด 67 วัน */
 export function widgetRange(today: string): { from: string; to: string } {
@@ -372,7 +372,10 @@ export function widgetRange(today: string): { from: string; to: string } {
   return { from: grid.from, to: ahead > grid.to ? ahead : grid.to }
 }
 
-/** รายการของ widget: { ok, today, from, to, jobs, more? } */
+/** ลายเซ็นของ public/widget/agenda.js ชุดที่ขึ้นระบบอยู่ (next.config.js คิดตอน build) : widget รู้ว่าต้องโหลดโค้ดใหม่ไหมโดยไม่ต้องโหลดมาเทียบ */
+const WIDGET_CODE = process.env.WIDGET_CODE ?? ''
+
+/** รายการของ widget: { ok, today, from, to, code?, jobs, more? } */
 async function widgetJobs(db: AgendaDb, token: string, today: string): Promise<{ body: Record<string, unknown> } | { status: number; message: string }> {
   const range = widgetRange(today)
   const { result, status } = await askDb(db, { op: 'list', ...range }, token)
@@ -382,21 +385,23 @@ async function widgetJobs(db: AgendaDb, token: string, today: string): Promise<{
   // เกินเพดาน: ตัดวันที่ผ่านไปแล้วทิ้งก่อน (widget ใช้วันนี้เป็นต้นไปเป็นหลัก)
   const now = all.findIndex(j => j.day >= today)
   const start = Math.min(now < 0 ? all.length : now, Math.max(0, all.length - WIDGET_JOBS_MAX))
+  // age = งานนี้ถูกแก้ล่าสุดกี่มิลลิวินาทีก่อน : widget ที่ค้างส่งติ๊กไว้ใช้ดูว่ามีคนแก้ทีหลังไหม (ส่งเป็นอายุ นาฬิกาเครื่องเพี้ยนก็ไม่ผิด) ; งาน b.oncloud ไม่มี — updated_at เป็นเวลาของใบจอง ไม่ขยับตามติ๊ก
+  const age = (j: AgendaJob) => { const ms = j.by === 'b.oncloud' ? NaN : Date.now() - Date.parse(j.updated_at); return Number.isFinite(ms) ? { age: Math.max(0, ms) } : {} }
   const jobs = all.slice(start, start + WIDGET_JOBS_MAX).map((j): WidgetJob => ({
-    id: j.id, day: j.day, start: j.start, end: j.end, title: j.title, place: j.place, color: j.color, done: j.done, by: j.by,
+    id: j.id, day: j.day, start: j.start, end: j.end, title: j.title, place: j.place, color: j.color, done: j.done, by: j.by, ...age(j),
   }))
-  return { body: { ok: true, today, ...range, jobs, ...(all.length > jobs.length ? { more: true } : {}) } }
+  return { body: { ok: true, today, ...range, ...(WIDGET_CODE ? { code: WIDGET_CODE } : {}), jobs, ...(all.length > jobs.length ? { more: true } : {}) } }
 }
 
 /**
- * GET = รายการงาน · POST { id, done } = ติ๊กเสร็จ/เอาติ๊กออก (เท่ากับกดในหน้าตารางงาน) แล้วตอบรายการล่าสุดกลับไปเลย widget ไม่ต้องถามซ้ำ
+ * GET = รายการงาน · POST { id, done } = ติ๊กเสร็จ/เอาติ๊กออก (เท่ากับกดในหน้าตารางงาน) ตอบ { ok: true } ทันทีที่บันทึก
  *
  * สถานะ HTTP บอก widget ว่าเกิดอะไร: 401 = กุญแจถูกยกเลิก (เลิกโชว์งาน) · 403 = บัญชีไม่มีสิทธิ์แล้ว
  * · 429/502/503 = ชั่วคราว (widget โชว์งานชุดล่าสุดที่จำไว้) — ฐานข้อมูลเป็นคนตัดสิน 401/403 เหมือนทางอื่น
- * POST ที่ฐานข้อมูลไม่รับ (งานถูกลบไปแล้ว ฯลฯ) = 200 + note บอกเหตุ พร้อมรายการล่าสุด ; ติ๊กสำเร็จแต่ดึงรายการไม่ได้ = 200 ไม่มี jobs
+ * POST ที่ฐานข้อมูลไม่รับ (งานถูกลบไปแล้ว ฯลฯ) = 200 + note บอกเหตุ พร้อมรายการล่าสุด (ดึงรายการไม่ได้ = ไม่มี jobs)
  */
 export async function handleWidgetRequest(req: Request, db: AgendaDb, limited: Limiter, today: string = bangkokTodayKey()): Promise<Response> {
-  const fail = (status: number, message: string, extra?: Record<string, string>) => json(status, { ok: false, message }, extra)
+  const fail = (status: number, message: string, extra?: Record<string, string>) => json(status, { ok: false, message }, { 'X-Widget-Code': WIDGET_CODE, ...extra })
   const token = /^Bearer +(\S+)$/i.exec(req.headers.get('authorization') ?? '')?.[1] ?? ''
   if (!WIDGET_TOKEN_RE.test(token)) return fail(401, MSG_WIDGET_OFF)
   let tick: AgendaOp | null = null
@@ -408,21 +413,20 @@ export async function handleWidgetRequest(req: Request, db: AgendaDb, limited: L
     if (!op.ok) return fail(400, op.message)
     tick = op.value
   }
-  if (await limited(req)) return fail(429, MSG_RATE, { 'Retry-After': '60' })
+  const busy = () => fail(429, MSG_RATE, { 'Retry-After': '60' })
   let note = ''
   if (tick) {
+    if (await limited(req)) return busy()
     const { result, status } = await askDb(db, tick, token)
     if (!result.ok && status !== 422) return fail(status, status === 401 ? MSG_WIDGET_OFF : result.message)
-    if (!result.ok) note = result.message
+    if (result.ok) return json(200, { ok: true }) // มีคนรอดูผลบนจอ: ไม่ต้องรอรายการ widget มีอยู่แล้ว
+    note = result.message
   }
-  // ติ๊กบันทึกแล้วแต่รายการมาช้า: ตอบก่อนที่ widget จะเลิกรอ (10 วิ) ไม่งั้นมันบอกว่าติ๊กไม่ได้ทั้งที่ติ๊กแล้ว
-  let timer: ReturnType<typeof setTimeout> | undefined
-  const late = new Promise<null>(done => { if (tick && !note) timer = setTimeout(() => done(null), 4000) })
-  const list = await Promise.race([widgetJobs(db, token, today), late])
-  clearTimeout(timer)
-  if (!list) return json(200, { ok: true })
+  // นับจำนวนครั้งกับอ่านรายการไปพร้อมกัน (อ่านอย่างเดียว ไม่มีผลข้างเคียง) = เร็วขึ้น 1 รอบฐานข้อมูล
+  const [over, list] = await Promise.all([tick ? false : limited(req), widgetJobs(db, token, today)])
+  if (over) return busy()
   if ('body' in list) return json(200, note ? { ...list.body, note } : list.body)
-  return tick && !note ? json(200, { ok: true }) : fail(list.status, list.message)
+  return note ? json(200, { ok: true, note }) : fail(list.status, list.message)
 }
 
 // ---------------------------------------------------------------------------

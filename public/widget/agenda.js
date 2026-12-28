@@ -47,9 +47,14 @@
   // ok = ล่าสุด · old = งานชุดที่จำไว้ (ต่อเซิร์ฟเวอร์ไม่ได้) · off = โค้ดถูกยกเลิก · denied = บัญชีไม่มีสิทธิ์แล้ว · down = ต่อไม่ได้และไม่มีชุดที่จำไว้
   let state = 'down'
   let data = null
-  // แตะ ↻ (Scriptable 1.8): รันโค้ดนี้ 1 รอบ แล้ววาดใหม่อีก 1 รอบทันที → รอบวาดใช้งานที่รอบแรกเพิ่งดึงมา ไม่ต้องถามเซิร์ฟเวอร์ซ้ำ
-  // แตะ สัปดาห์/เดือน: จำแบบที่เลือกไว้ในเครื่อง แล้ววาดจากงานชุดที่มีอยู่ (ไม่เกิน 15 นาที) ไม่ต้องรอเน็ต
-  // แตะวงกลมท้ายแถว (บอสสั่ง 28/12/2569): 'done:<id>' / 'undo:<id>' = ส่งติ๊กไปก่อน แล้ววาดจากรายการที่เซิร์ฟเวอร์ตอบกลับมา
+  let live = null // คำตอบของเซิร์ฟเวอร์ในรอบนี้
+  // แตะบน widget (Scriptable 1.8) = รันโค้ดนี้ 1 รอบ แล้วไอโฟนวาดใหม่อีก 1 รอบทันที — มีคนรอดูอยู่ทุกครั้ง รอบแตะจึงทำเท่าที่จำเป็นแล้วจบ (บอสสั่ง 28/12/2569: ต้องไวที่สุด)
+  // - ภาพของรอบแตะไม่มีใครเห็น → ไม่วาด ; รอบวาดที่ตามมาใช้ชุดที่จำไว้ ไม่ใช้เน็ต
+  // - สัปดาห์/เดือน: จำแบบที่เลือก ไม่ใช้เน็ตเลย · ↻: ดึงงานล่าสุด
+  // - วงกลมท้ายแถว 'done:<id>' / 'undo:<id>': จำติ๊กในเครื่องก่อน แล้วรอเซิร์ฟเวอร์ไม่เกิน WAIT ; ช้ากว่านั้นหรือไม่มีเน็ต = ค้างใน wait รอบถัดไปส่งให้เอง (ปุ่มบอก "รอส่ง" วงกลมเป็นสีส้ม)
+  const WAIT = 800
+  const HOLD = 600000 // เพิ่งติ๊กเสร็จ: ยังโชว์ต่ออีก 10 นาที ให้เห็นผลและแตะซ้ำเพื่อเอาออกได้
+  const LATE = 12 * 3600000 // ส่งไม่ได้นานกว่านี้ = เลิกส่ง
   const act = args.widgetAction ? String(args.widgetAction.id) : ''
   const mark = /^(done|undo):([0-9a-f-]{36})$/i.exec(act)
   const viewFile = fm.joinPath(fm.libraryDirectory(), 'newcute-agenda-view.json')
@@ -59,90 +64,174 @@
     chosen = fm.fileExists(viewFile) ? parse(fm.readString(viewFile)) : null
   } catch (e) { /* จำไม่ได้ = แบบเดือน */ }
   const weekly = !!chosen && chosen.view === 'week'
-  const swift = !!chosen && act !== 'refresh' && !mark && Math.abs(now - chosen.at) < 15000
-  const tapped = !!act && !swift
-  const recall = () => { // ชุดที่จำไว้ (อ่านไม่ได้ / ไม่ครอบคลุมวันนี้ = ไม่มี)
+  const recent = (o, age) => Object.fromEntries(Object.entries(o || {}).filter(([, k]) => k && Math.abs(now - k.at) < age))
+  /** ชุดที่จำไว้ { at, from, to, jobs, ticks, wait, tap?, fail?, note? } (อ่านไม่ได้ / ไม่ครอบคลุมวันนี้ = ไม่มี) ; ticks = ที่เพิ่งติ๊ก { id: { at, done } } · wait = ที่ยังไม่รู้ว่าถึงเซิร์ฟเวอร์ { …, day, again? = คำสั่งตรงข้ามก่อนหน้าอาจไปถึงทีหลัง, lost? = รู้แน่ว่าส่งไม่ถึง } */
+  const recall = () => {
     try {
       const c = fm.fileExists(file) ? parse(fm.readString(file)) : null
-      return c && c.at > 0 && Array.isArray(c.jobs) && c.from <= today && today <= c.to ? c : null
+      return c && c.at > 0 && Array.isArray(c.jobs) && c.from <= today && today <= c.to ? { ...c, ticks: recent(c.ticks, HOLD), wait: recent(c.wait, LATE) } : null
     } catch (e) { return null }
   }
-  // งานที่เพิ่งติ๊กบน widget นี้ { id: { at, done } } : เสร็จแล้วยังโชว์ต่ออีก HOLD ให้เห็นผลและแตะซ้ำเพื่อเอาออกได้ แล้วจึงหายไปจากรายการ
-  const HOLD = 600000
-  let ticks = {}
-  let note = '' // ติ๊กไม่ได้เพราะเซิร์ฟเวอร์ไม่รับ = ข้อความบอกเหตุ
-  let word = 'ดึงไม่ได้'
-  let echo = 0 // รอบวาดภายใน 15 วิหลังแตะ = เวลาที่ได้ผล (โชว์ให้รู้ว่ากดติดแล้ว ; ไอโฟนอาจวาดซ้ำ 2 รอบ จึงดูจากเวลา ไม่ใช่ใช้ครั้งเดียวทิ้ง)
-  const c0 = tapped || config.runsInApp ? null : recall()
-  if (c0 && Math.abs(now - c0.tap) < 15000) { data = c0; echo = c0.tap; note = c0.note || ''; word = c0.word || word }
-  else if (c0 && swift && (Math.abs(now - c0.at) < 900000 || Math.abs(now - c0.tried) < 15000)) data = c0
-  if (data) { state = data.fail ? 'old' : 'ok'; ticks = data.ticks || {} }
-  if (note) echo = 0 // ติ๊กไม่ได้: ไม่ขึ้น ✓
-  const kept = !!data
-  let sent = false // เซิร์ฟเวอร์รับติ๊กแล้ว
-  if (!data) try {
-    const r = new Request(`${BASE}/api/day/widget`)
-    r.headers = Object.assign(mark ? { 'Content-Type': 'application/json' } : {}, { Authorization: `Bearer ${KEY}` })
-    r.timeoutInterval = 10
-    if (mark) {
-      r.method = 'POST'
-      r.body = JSON.stringify({ id: mark[2], done: mark[1] === 'done' })
+  /** อ่าน-แก้-เขียนรวดเดียว ไม่มีการรอเน็ตคั่น: ติ๊ก 2 งานติดๆ กัน (2 รอบวิ่งพร้อมกัน) จึงไม่ทับกัน */
+  const amend = change => {
+    const c = recall()
+    if (c) try { change(c); fm.writeString(file, JSON.stringify(c)) } catch (e) { return null }
+    return c
+  }
+  const forget = () => { try { if (fm.fileExists(file)) fm.remove(file) } catch (e) { /* ลบไม่ได้ */ } } // ถูกยกเลิก: ไม่เก็บงานไว้ในเครื่องอีก
+  /** ถามเซิร์ฟเวอร์: ได้คำตอบ = { ok: true, … } ; ไม่ได้ = { cut: 'off' | 'denied' | '' } — เชื่อเฉพาะคำตอบของระบบเรา (หน้า error ของโฮสต์ = ต่อไม่ได้ ไม่ใช่ถูกยกเลิก) */
+  const ask = async (tick, secs) => {
+    try {
+      const r = new Request(`${BASE}/api/day/widget`)
+      r.headers = Object.assign(tick ? { 'Content-Type': 'application/json' } : {}, { Authorization: `Bearer ${KEY}` })
+      r.timeoutInterval = secs
+      if (tick) { r.method = 'POST'; r.body = JSON.stringify(tick) }
+      const j = parse(await r.loadString())
+      const status = r.response.statusCode
+      if (j && status === 200 && j.ok === true && (tick || Array.isArray(j.jobs))) return j
+      return { cut: j && j.ok === false ? { 401: 'off', 403: 'denied' }[status] || '' : '' }
+    } catch (e) { return { cut: '' } } // ไม่มีเน็ต / เซิร์ฟเวอร์ล่ม
+  }
+  const refusal = (why, done) => (done ? `ติ๊กไม่ได้ ${why}` : why.includes('b.oncloud') ? 'เอาติ๊กออกไม่ได้ ถ่ายเสร็จแล้วใน b.oncloud' : `เอาติ๊กออกไม่ได้ ${why}`)
+  /** รายการจากเซิร์ฟเวอร์ → ชุดที่จำไว้ ; ติ๊กที่ยังส่งไม่ถึง หรือสำเร็จหลังรอบนี้เริ่ม (คำตอบนี้อาจออกมาก่อน) ห้ามเปลี่ยนกลับ */
+  const adopt = (c, j, jobs) => {
+    for (const x of jobs) {
+      const k = c.wait[x.id] || c.ticks[x.id]
+      if (k && (k === c.wait[x.id] || k.at >= now)) x.done = k.done
     }
-    const j = parse(await r.loadString())
-    const status = r.response.statusCode
-    // เชื่อเฉพาะคำตอบของระบบเรา: หน้า error ของโฮสต์ (401/403 ที่ไม่ใช่ JSON ของเรา) = ต่อไม่ได้ ไม่ใช่ถูกยกเลิก
-    if (j && status === 200 && j.ok === true && (mark || Array.isArray(j.jobs))) {
-      const why = mark ? clean(j.note) : ''
-      if (why) note = mark[1] === 'done' ? `ติ๊กไม่ได้ ${why}` : why.includes('b.oncloud') ? 'เอาติ๊กออกไม่ได้ ถ่ายเสร็จแล้วใน b.oncloud' : `เอาติ๊กออกไม่ได้ ${why}`
-      sent = !!mark && !why
-      const c = Array.isArray(j.jobs) ? null : recall() // ติ๊กสำเร็จแต่ไม่ได้รายการกลับมา: แก้ในชุดที่จำไว้
-      data = c ? { at: c.at, from: c.from, to: c.to, jobs: c.jobs } : { at: now, from: String(j.from), to: String(j.to), jobs: (j.jobs || []).map(jobOf).filter(Boolean) }
-      if (c || j.jobs) state = 'ok'
-      else data = null
-    } else if (j && j.ok === false && (status === 401 || status === 403)) {
-      state = status === 401 ? 'off' : 'denied'
-    }
-  } catch (e) { /* ไม่มีเน็ต / เซิร์ฟเวอร์ล่ม */ }
-  try {
-    if (kept) { /* ใช้ชุดที่รอบแตะเพิ่งจำไว้ */ } else if (state === 'off' || state === 'denied') { if (fm.fileExists(file)) fm.remove(file) } // ถูกยกเลิก: ไม่เก็บงานไว้ในเครื่องอีก
-    else {
-      // จากตรงนี้ถึงบรรทัดเขียนไฟล์ไม่มีการรอเน็ต: ติ๊ก 2 งานติดๆ กัน (2 รอบวิ่งพร้อมกัน) จึงไม่ทับกัน
-      const c = recall()
-      const t = Date.now()
-      if (c) for (const id of Object.keys(c.ticks || {})) if (Math.abs(t - c.ticks[id].at) < HOLD) ticks[id] = c.ticks[id]
-      if (sent) ticks[mark[2]] = { at: t, done: mark[1] === 'done' }
-      if (state === 'ok') {
-        for (const j of data.jobs) { const k = ticks[j.id]; if (k && k.at >= now) j.done = k.done } // ติ๊กที่สำเร็จหลังรอบนี้เริ่ม: คำตอบนี้อาจออกมาก่อน ห้ามเปลี่ยนกลับ (ติ๊กก่อนหน้านั้น = เชื่อเซิร์ฟเวอร์)
-        data.ticks = ticks
-        if (tapped) { data.tap = t; if (note) data.note = note }
-        fm.writeString(file, JSON.stringify(data))
-      } else if (c) {
-        data = { at: c.at, from: c.from, to: c.to, jobs: c.jobs, ticks }
-        state = 'old'
-        if (mark) word = 'ติ๊กไม่ได้'
-        if (tapped || swift) fm.writeString(file, JSON.stringify({ ...data, [tapped ? 'tap' : 'tried']: t, fail: true, word })) // รอบวาดบอกผลทันที ไม่ต้องรอเน็ตอีกรอบ
-      }
-    }
-  } catch (e) { /* อ่าน/เขียนไฟล์ในเครื่องไม่ได้ = แค่ไม่มีชุดสำรอง */ }
+    return { at: now, from: String(j.from), to: String(j.to), jobs, ticks: c.ticks, wait: c.wait }
+  }
+  let note = '' // เซิร์ฟเวอร์ไม่รับติ๊ก = ข้อความบอกเหตุ
 
-  // ทุกครั้งที่ทำงาน (ในแอปหรือบน widget) = ให้รอบถัดไปมาเอาโค้ดชุดใหม่ ไม่ต้องรอครบ 1 ชม. ของตัวโหลด (แตะ ↻ = เว้นรอบวาดที่ตามมาทันที จะได้ขึ้นเร็ว) (ชุดเดิมยังเก็บไว้เป็นตัวสำรอง — ดู lib/agendaWidgetCode.ts)
-  // ห้ามทำเฉพาะตอนรันในแอป: คู่มือไม่รับรองว่าแอปกับ widget ใช้โฟลเดอร์เดียวกัน — 24/12/2569 เครื่องหนึ่งค้างโค้ดเก่าเป็นชั่วโมง แตะแล้วเจอหน้ารหัส
-  // ในแอป = ทุกขนาด · บน widget = ไฟล์ของขนาดตัวเองเท่านั้น (หน่วยความจำของ widget มีจำกัด)
+  /** ส่งติ๊ก 1 งาน */
+  const tickJob = async (id, want) => {
+    let had = null
+    const kept = amend(c => {
+      const job = c.jobs.find(j => j.id === id)
+      if (!job) return
+      const prev = c.wait[id]
+      const was = { done: job.done, tick: c.ticks[id], again: !!prev && (prev.again === true || prev.done !== want) }
+      job.done = want
+      c.ticks[id] = { at: now, done: want }
+      c.wait[id] = { at: now, done: want, day: job.day, again: was.again }
+      c.tap = now
+      delete c.fail
+      delete c.note
+      had = was
+    })
+    if (!kept) had = null // เครื่องเต็ม จำไว้ไม่ได้: ต้องรอคำตอบจริง
+    const sent = ask({ id, done: want }, 10)
+    const j = await (had ? Promise.race([sent, new Promise(ok => { try { Timer.schedule(WAIT, false, () => ok(null)) } catch (e) { /* จับเวลาไม่ได้ = รอคำตอบ */ } })]) : sent)
+    if (!j) return // ยังไม่ตอบ: ค้างใน wait
+    if (j.cut) return forget()
+    amend(c => {
+      const mine = !!had && !!c.wait[id] && c.wait[id].at === now // แตะงานเดิมซ้ำระหว่างรอ = รอบหลังเป็นคนตัดสิน
+      const why = j.ok ? clean(j.note) : ''
+      if (had || why) c.tap = Date.now()
+      if (why) {
+        c.note = refusal(why, want)
+        if (mine) {
+          delete c.wait[id]
+          if (had.tick) c.ticks[id] = had.tick
+          else delete c.ticks[id]
+          for (const x of c.jobs) if (x.id === id) x.done = had.done
+        }
+        if (Array.isArray(j.jobs)) Object.assign(c, adopt(c, j, j.jobs.map(jobOf).filter(Boolean)))
+      } else if (j.ok && mine) {
+        c.ticks[id] = { at: Date.now(), done: want }
+        if (!had.again) delete c.wait[id] // คำสั่งก่อนหน้าของงานนี้ยังค้างอยู่ อาจไปถึงทีหลัง: ให้รอบถัดไปตรวจอีกครั้ง
+      } else if (!j.ok && mine) c.wait[id].lost = true
+    })
+  }
+
+  /** ดึงงานล่าสุด + ส่งติ๊กที่ค้าง (ติ๊กที่ไม่รู้ผลอาจบันทึกไปแล้ว แล้วมีคนแก้ต่อ: คนที่แก้ทีหลังชนะเสมอ ห้ามส่งไปทับ) */
+  const sync = async secs => {
+    live = await ask(null, secs)
+    if (live.cut) { state = live.cut; return forget() }
+    const jobs = (live.jobs || []).map(jobOf).filter(Boolean)
+    const c1 = live.ok && recall()
+    const over = {} // ติ๊กที่จบแล้ว: เซิร์ฟเวอร์มีแล้ว / เพิ่งรับ / ไม่รับ / มีคนแก้ทีหลัง
+    const ages = Object.fromEntries((live.jobs || []).filter(v => v && v.age >= 0).map(v => [v.id, v.age]))
+    const got = Date.now()
+    if (c1) await Promise.all(jobs.filter(x => c1.wait[x.id]).map(async x => {
+      const k = c1.wait[x.id]
+      const past = got - k.at
+      if (x.done === k.done) { if (k.again && past < 15000) return } // คำสั่งตรงข้ามอาจยังเดินทางอยู่ (รอได้ถึง 10 วิ): ดูอีกทีรอบหน้า
+      else if (x.day === k.day && (x.id in ages ? ages[x.id] > past - (k.again ? 15000 : 5000) : k.lost || past < 900000)) {
+        const r = await ask({ id: x.id, done: k.done }, secs)
+        if (!r.ok) return
+        const why = clean(r.note)
+        if (why) note = refusal(why, k.done)
+        else x.done = k.done
+      }
+      over[x.id] = k.at
+    }))
+    const c = recall() || { ticks: {}, wait: {} }
+    if (live.ok) {
+      for (const id of Object.keys(c.wait)) if (over[id] === c.wait[id].at || !jobs.some(x => x.id === id)) delete c.wait[id]
+      data = adopt(c, live, jobs)
+      state = 'ok'
+    } else if (c.jobs) {
+      data = c
+      state = 'old'
+    } else return
+    if (act || live.ok) try {
+      fm.writeString(file, JSON.stringify(act ? { ...data, tap: Date.now(), fail: state === 'old', note } : data)) // tap = รอบวาดบอกผลทันที ไม่ต้องรอเน็ตอีกรอบ
+    } catch (e) { /* เขียนไฟล์ในเครื่องไม่ได้ = แค่ไม่มีชุดสำรอง */ }
+  }
+
+  let echo = 0 // รอบวาดภายใน 15 วิหลังแตะ = เวลาที่ได้ผล (โชว์ให้รู้ว่ากดติดแล้ว ; ไอโฟนอาจวาดซ้ำ 2 รอบ จึงดูจากเวลา ไม่ใช่ใช้ครั้งเดียว)
+  const c0 = act || config.runsInApp ? null : recall()
+  const just = !!c0 && Math.abs(now - c0.tap) < 15000
+  if (mark) await tickJob(mark[2], mark[1] === 'done')
+  else if (act === 'week' || act === 'month') { /* จำแบบที่เลือกไว้แล้ว */ } else if (just || (c0 && chosen && Math.abs(now - chosen.at) < 15000)) {
+    data = c0
+    state = c0.fail || (!just && now - c0.at > 3 * 3600000) ? 'old' : 'ok' // เก่ามาก = บอกเวลาของข้อมูล
+    if (just) { note = c0.note || ''; echo = note ? 0 : c0.tap } // ติ๊กไม่ได้: ไม่ขึ้น ✓
+  } else await sync(act ? 6 : 10)
+  // โค้ดที่กำลังรันมาจากชุดที่จำไว้ (เคยวาดสำเร็จแล้ว) หรือเพิ่งโหลดมา : ชุดที่เพิ่งโหลดมาในรอบแตะต้องวาดเต็มก่อน 1 ครั้ง เพราะตัวโหลดจะจำมันแทนชุดเดิมทันทีที่จบโดยไม่พัง
+  // (ถ้าไม่วาด แล้วชุดใหม่พังตอนวาด จะไม่เหลือชุดดีให้ถอยกลับ) — ต้องดูก่อนเขียนเวลาใหม่ข้างล่าง
+  let mine = null
+  try { mine = parse(fm.readString(fm.joinPath(fm.libraryDirectory(), `newcute-agenda-code-${config.widgetFamily}.json`))) } catch (e) { /* ยังไม่มีไฟล์ = เพิ่งโหลดมา */ }
+  const proven = !!mine && Math.abs(now - mine.at) < 3590000
+  if (act && !proven && !data) { data = recall(); if (data) state = 'ok' }
+  const ticks = data ? data.ticks : {}
+  const wait = data ? data.wait : {}
+  const lag = Object.keys(wait).length > 0 // มีติ๊กที่ยังส่งไม่ถึง
+
+  // โค้ดชุดนี้ยังเป็นชุดล่าสุดไหม (เซิร์ฟเวอร์ส่งลายเซ็นของไฟล์นี้มากับรายการงาน): ใช่ = ให้ตัวโหลดใช้ต่อได้ ~2 ชม. การแตะจึงไม่ต้องรอโหลดโค้ด · ไม่ใช่ = รอบถัดไปมาเอาเลย
+  // (ตัวโหลดใช้ชุดที่จำไว้เมื่อ |ตอนนี้ − at| < 1 ชม. จึงตั้ง at ล่วงหน้าได้ ; เขียนเฉพาะไฟล์ของขนาดตัวเอง หน่วยความจำของ widget มีจำกัด)
+  // กดรันในแอป = ทุกขนาดมาเอาใหม่ : คู่มือไม่รับรองว่าแอปกับ widget ใช้โฟลเดอร์เดียวกัน — 24/12/2569 เครื่องหนึ่งค้างโค้ดเก่าเป็นชั่วโมงแม้กดรันในแอปแล้ว
+  const sign = s => { let h = 5381; for (let i = 0; i < s.length; i++) h = (h * 33 + s.charCodeAt(i)) | 0; return `${(h >>> 0).toString(36)}-${s.length}` }
+  // tried = ชุดใหม่ที่เคยสั่งให้โหลดแล้วแต่ยังเป็นชุดเดิมอยู่ (ชุดใหม่พังในเครื่องนี้) : เว้น ~15 นาทีค่อยลองอีก ไม่โหลดทุกครั้งที่แตะ — รอบที่ไม่ได้ถามเซิร์ฟเวอร์ก็เว้น (ถ้าชุดใหม่ใช้ได้ ตัวโหลดเขียนทับให้เองตอนจบ)
   try {
-    const dir = fm.libraryDirectory()
-    for (const name of config.runsInApp ? fm.listContents(dir) : [`newcute-agenda-code-${config.widgetFamily}.json`]) {
-      const path = fm.joinPath(dir, name)
-      if (!name.startsWith('newcute-agenda-code-') || !fm.fileExists(path)) continue
-      const old = parse(fm.readString(path))
-      if (old && old.code && old.at) fm.writeString(path, JSON.stringify({ at: config.runsInApp ? 0 : now - (act && !mark ? 3590 : 2760) * 1000, code: old.code }))
+    const keep = (name, old, at, tried) => fm.writeString(fm.joinPath(fm.libraryDirectory(), name), JSON.stringify({ at, tried, code: old.code }))
+    if (config.runsInApp) {
+      for (const name of fm.listContents(fm.libraryDirectory())) {
+        const old = name.startsWith('newcute-agenda-code-') ? parse(fm.readString(fm.joinPath(fm.libraryDirectory(), name))) : null
+        if (old && old.code) keep(name, old, 0)
+      }
+    } else if (mine && mine.code && ((live && live.ok) || !proven)) {
+      const newest = live && live.ok ? live.code : mine.tried
+      const same = !!newest && sign(mine.code) === newest
+      keep(`newcute-agenda-code-${config.widgetFamily}.json`, mine, same ? now + 3000000 : live && live.ok && newest && newest !== mine.tried ? now - 3600000 : now - 2760000, newest)
     }
-  } catch (e) { /* แค่ต้องรอครบชั่วโมงเหมือนเดิม */ }
+  } catch (e) { /* แค่ต้องรอครบชั่วโมงของตัวโหลด */ }
+
+  if (act && proven) {
+    // รอบแตะจบตรงนี้ ; ถ้าไอโฟนเอาภาพนี้ขึ้นจอ (ไม่ควรเกิด) ยังเห็นงานวันนี้เป็นตัวหนังสือ
+    const c = recall()
+    const plain = new ListWidget()
+    plain.refreshAfterDate = new Date(now)
+    for (const s of ['ตารางงาน', ...(c ? c.jobs.filter(j => j.day === today && !j.done).slice(0, 5).map(j => `${j.start || 'ทั้งวัน'} ${j.title}`) : [])]) plain.addText(s).lineLimit = 1
+    return plain
+  }
 
   const jobs = data ? data.jobs : []
   const byDay = new Map()
   for (const j of jobs) byDay.set(j.day, (byDay.get(j.day) || []).concat(j))
   const openOf = day => (byDay.get(day) || []).filter(j => !j.done)
-  const held = j => j.done && !!ticks[j.id] && Math.abs(now - ticks[j.id].at) < HOLD
+  const held = j => j.done && (!!wait[j.id] || !!ticks[j.id])
   /** เลิกไปแล้ว (ไม่มีเวลาเลิก = นับ 1 ชม. ; งาน b.oncloud เวลาเริ่มคือเวลาทีมถึง = นับ 8 ชม.) — งานของวันนี้เท่านั้น ; ข้ามเที่ยงคืน = ยังไม่เลิก */
   const past = j => {
     if (j.day !== today || !j.start) return false
@@ -162,7 +251,7 @@
   const oldAt = data && state === 'old' ? data.at : null
   const oldText = withTime => {
     if (!oldAt) return ''
-    if (echo && !lock) return heights[4] < 310 ? word : `${word} ${clock(echo, 19)}` // เพิ่งแตะ ↻ หรือติ๊กงาน แต่ต่อไม่ได้
+    if (echo && !lock) return heights[4] < 310 ? 'ดึงไม่ได้' : `ดึงไม่ได้ ${clock(echo, 19)}` // เพิ่งแตะ ↻ แต่ต่อไม่ได้
     const day = keyOf(oldAt + TH)
     return `ข้อมูลเมื่อ ${day === today ? clock(oldAt) : withTime ? `${short(day)} ${clock(oldAt)}` : short(day)}`
   }
@@ -397,7 +486,7 @@
   let frame = null
   w.url = page(today, false, state === 'off') // ถูกยกเลิก: หน้าเว็บบอกเหตุและวิธีสร้างโค้ดใหม่ ไม่เด้งไปหน้ารหัสเฉยๆ
   // ไอโฟนเป็นคนตัดสินเวลาจริง: ขอใหม่อย่างเร็ว 15 นาที (ต่อไม่ได้เลย 5 นาที) และหลังเที่ยงคืนไทยทันที เพื่อให้วันที่ไม่ค้าง
-  w.refreshAfterDate = new Date(Math.min(now + (state === 'down' ? 5 : 15) * 60000, nextMidnight + 20000, ...jobs.filter(held).map(j => ticks[j.id].at + HOLD + 5000)))
+  w.refreshAfterDate = new Date(Math.min(now + (state === 'down' || lag || (state === 'ok' && now - data.at > 900000) ? 5 : 15) * 60000, nextMidnight + 20000, ...jobs.filter(j => held(j) && ticks[j.id]).map(j => ticks[j.id].at + HOLD + 5000)))
 
   // ข้อความเมื่อไม่มีงานให้แสดง — แยกจาก "ไม่มีงาน" เสมอ
   const TROUBLE = {
@@ -617,7 +706,7 @@
         p.addLines([[0.44, 0.72], [0.76, 0.37], [0.685, 0.305], [0.435, 0.575], [0.32, 0.46], [0.25, 0.53]].map(([a, e]) => at(a, e)))
         p.closeSubpath()
         c.addPath(p)
-        c.setFillColor(new Color('#2B9A4B'))
+        c.setFillColor(new Color(wait[j.id] ? '#B4690E' : '#2B9A4B')) // ส้ม = ยังส่งไม่ถึงเซิร์ฟเวอร์
         c.fillPath()
       } else {
         c.setStrokeColor(new Color('#74809D'))
@@ -1038,7 +1127,7 @@
         const b = box(head, pill, HEAD)
         rise(b, right - 11 - pill, y, pill, HEAD, HEAD / 2)
         action(b, 'อัปเดตงานล่าสุด', 'refresh')
-        say(b, oldAt ? 'ลองใหม่ ↻' : echo ? `✓ ${clock(echo, slim ? 16 : 19)}` : `↻ ${clock(data.at)}`, F.semi(13), oldAt ? BLUE : echo ? GREEN : GRAY)
+        say(b, oldAt ? 'ลองใหม่ ↻' : lag ? 'รอส่ง ↻' : echo ? `✓ ${clock(echo, slim ? 16 : 19)}` : `↻ ${clock(data.at)}`, F.semi(13), oldAt || lag ? BLUE : echo ? GREEN : GRAY)
       }
       const add = box(head, HEAD, HEAD)
       rise(add, right, y, HEAD, HEAD, HEAD / 2)
