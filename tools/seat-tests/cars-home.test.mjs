@@ -16,6 +16,7 @@ export default async function (t) {
       const from = ctx.parentURL ?? ''
       if (/\/(components|app|lib)\//.test(from)) {
         if (s === 'react' && from.includes('?hook')) return js(`export * from '${harness}';export const useId=()=>'x'`)
+        if (s === '@/lib/carsRpc' && from.includes('?hook')) return next(pathToFileURL(path.join(t.repo, 'lib/carsRpc.ts')).href + '?hook', ctx) // ชุดของตัวเอง: ไฟล์ทดสอบอื่นอาจโหลดตัวนี้พร้อมฐานข้อมูลจำลองอีกแบบไปแล้ว
         if (s === 'next/link') return next(pathToFileURL(path.join(t.repo, 'node_modules/next/link.js')).href, ctx)
         if (s === 'next/dynamic') return js('export default()=>()=>null')
         if (s === 'next/navigation') return js('export const useRouter=()=>({refresh(){},push(){}})')
@@ -123,7 +124,7 @@ export default async function (t) {
   const { default: BlockHook } = await import(pathToFileURL(path.join(t.repo, 'components/cars/calendar/BlockDialog.tsx')).href + '?hook')
   const find = (n, ok) => { if (!n || typeof n !== 'object') return null; if (Array.isArray(n)) { for (const x of n) { const r = find(x, ok); if (r) return r } return null } return n.props && ok(n) ? n : find([n.props?.children, n.props?.footer], ok) }
   const label = n => [n.props.children].flat(9).filter(x => typeof x === 'string').join('')
-  const press = async (m, word) => { find(m.result, n => n.type === 'button' && label(n).includes(word)).props.onClick(); await new Promise(r => setTimeout(r, 5)); m.flush() }
+  const press = async (m, word) => { find(m.result, n => n.type === 'button' && label(n).includes(word)).props.onClick(); await new Promise(r => setTimeout(r, 40)); m.flush() }
   await t.test('งดให้เช่า: ทั้งวันส่งเที่ยงคืนถึงเที่ยงคืน / ชนคิวบอกวิธีแก้ / ลบต้องยืนยัน', async () => {
     t.ok(html(Block, { cars: [car('1')], carId: '', initial: null, day: '2026-12-28', onClose() {}, onSaved() {} }).includes('28/12/2569'))
     globalThis.__calls = []

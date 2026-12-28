@@ -4,7 +4,8 @@
 // รันทุกไฟล์ tools/seat-tests/*.test.mjs ตามลำดับชื่อ ; แต่ละไฟล์ export default async function (t) แล้วใช้
 //   t.test(ชื่อ, async () => { … })  · t.eq(ได้, ควรได้, ข้อความ)  · t.ok(ค่า, ข้อความ)  · t.near(ได้, ควรได้, คลาด, ข้อความ)
 //   t.load('lib/seating.ts') = import ไฟล์ในโปรเจกต์ · t.repo = path โฟลเดอร์โปรเจกต์ · t.readText(rel) = อ่านไฟล์ในโปรเจกต์
-// ผิดอย่างน้อย 1 ข้อ → exit code 1
+// ผิดอย่างน้อย 1 ข้อ → exit code 1 · แบ่งรันพร้อมกันหลายหน้าต่างได้: PART=1/4 … PART=4/4
+//   หลายไฟล์ = แบ่งทีละไฟล์ · ไฟล์เดียว = แบ่งทีละหัวข้อ (ใช้กับ agenda-scriptable ; บางไฟล์หัวข้อต้องทำต่อกัน แบ่งไม่ได้)
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -27,10 +28,13 @@ if (!((maj === 22 && min >= 18) || (maj === 23 && min >= 6) || maj >= 24)) {
 }
 
 const filters = process.argv.slice(2)
-const files = fs.readdirSync(HERE)
+const [part, parts] = /^[1-9]\d*\/[1-9]\d*$/.test(process.env.PART ?? '') ? process.env.PART.split('/').map(Number) : [1, 1]
+let files = fs.readdirSync(HERE)
   .filter(f => f.endsWith('.test.mjs'))
   .filter(f => filters.length === 0 || filters.some(x => f.includes(x)))
   .sort()
+const split = files.length === 1 ? parts : 1 // แบ่งหัวข้อในไฟล์
+if (split === 1) files = files.filter((_, i) => i % parts === part - 1)
 
 let pass = 0
 let fail = 0
@@ -67,7 +71,8 @@ for (const file of files) {
     const mod = await import(pathToFileURL(path.join(HERE, file)).href)
     if (typeof mod.default !== 'function') throw new Error('ไฟล์ทดสอบต้อง export default async function (t)')
     await mod.default(t)
-    for (const { name, fn } of tests) {
+    for (const [i, { name, fn }] of tests.entries()) {
+      if (i % split !== (split > 1 ? part - 1 : 0)) continue
       current = `${file} › ${name}`
       try {
         await fn()
@@ -80,7 +85,7 @@ for (const file of files) {
     fail++
     failures.push(`${file} › โหลด/รันไม่ได้: ${err && err.stack ? err.stack : err}`)
   }
-  process.stdout.write(`${fail === before ? 'ผ่าน' : 'ไม่ผ่าน'}  ${file}  (${tests.length} หัวข้อ)\n`)
+  process.stdout.write(`${fail === before ? 'ผ่าน' : 'ไม่ผ่าน'}  ${file}  (${tests.length} หัวข้อ${split > 1 ? ` ส่วนที่ ${part}/${parts}` : ''})\n`)
 }
 
 for (const f of failures) process.stdout.write(`  - ${f}\n`)

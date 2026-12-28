@@ -13,8 +13,12 @@ put(' \u00a0.,:·!\'', 0.28); put('ijlI', 0.3); put('frt()-/', 0.42); put('–',
 const isMark = c => /[ัิ-ฺ็-๎]/.test(c)
 const isThai = s => /[฀-๿]/.test(s)
 
-export function textWidth(s, size) {
+export function textWidth(s, size, shape) {
   let em = 0
+  if (shape === 'mono') { // ฟอนต์กว้างเท่ากันทุกตัว (SF Mono 0.62) ; ตัวไทยใช้ฟอนต์ไทยเดิม
+    for (const c of s) em += isMark(c) ? 0 : isThai(c) ? W[c] ?? 0.66 : 0.62
+    return em * size
+  }
   for (const c of s) em += isMark(c) ? 0 : W[c] ?? (/[A-Z]/.test(c) ? 0.72 : /[฀-๿]/.test(c) ? 0.66 : 0.63)
   return em * size * 1.05
 }
@@ -50,7 +54,7 @@ export function layoutWidget(tree, width, height, { thai } = {}) { // thai = ค
     }
     if (node.kind === 'WidgetText') {
       const size = raw(node.font)?.size ?? 16
-      const ideal = textWidth(node.text, size)
+      const ideal = textWidth(node.text, size, raw(node.font)?.shape)
       const lh = lineHeight(node.text, size, thai)
       const limit = node.lineLimit > 0 ? node.lineLimit : Infinity
       const least = limit === 1 && node.minimumScaleFactor > 0 ? node.minimumScaleFactor : 1 // บรรทัดเดียว: ย่อตัวหนังสือลงได้ถึงเท่านี้ก่อนจะถูกตัด

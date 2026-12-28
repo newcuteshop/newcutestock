@@ -173,28 +173,65 @@ async function runScript(phone, code, family) {
 
   // ---------- วาดรูป (จำว่าวาดอะไรไว้ ให้ render.mjs วาดซ้ำเป็น SVG) ----------
   const rect = (x, y, width, height) => thing('Rect', { x, y, width, height }, {}, { x: () => x, y: () => y, width: () => width, height: () => height })
+  /** Path: จำเป็นคำสั่งแบบ SVG (ops) ; มุมมนเกินครึ่งของแผ่น = CoreGraphics หยุดแอปทันที */
   function path2() {
-    const data = { rects: [] }
-    return thing('Path', data, { addRoundedRect: method('Path.addRoundedRect', [is('Rect'), pos, pos], (r, rx, ry) => { data.rects.push({ ...raw(r), rx, ry }) }) })
+    const data = { ops: [] }
+    const started = f => (...a) => { if (!data.ops.length) throw bad('Path: ต้อง move ก่อนลากเส้น'); return f(...a) }
+    const p = v => [raw(v).x, raw(v).y]
+    return thing('Path', data, {
+      addRoundedRect: method('Path.addRoundedRect', [is('Rect'), pos, pos], (r, rx, ry) => {
+        const o = raw(r)
+        if (2 * rx > o.width || 2 * ry > o.height) throw bad('Path.addRoundedRect: รัศมีเกินครึ่งของแผ่น')
+        data.ops.push(['R', o.x, o.y, o.width, o.height, rx])
+      }),
+      move: method('Path.move', [is('Point')], a => { data.ops.push(['M', ...p(a)]) }),
+      addLine: method('Path.addLine', [is('Point')], started(a => { data.ops.push(['L', ...p(a)]) })),
+      addLines: method('Path.addLines', [listOf(is('Point'))], list => { list.forEach((a, n) => data.ops.push([n ? 'L' : 'M', ...p(a)])) }),
+      addCurve: method('Path.addCurve', [is('Point'), is('Point'), is('Point')], started((to, a, b) => { data.ops.push(['C', ...p(a), ...p(b), ...p(to)]) })),
+      closeSubpath: method('Path.closeSubpath', [], started(() => { data.ops.push(['Z']) })),
+    })
   }
   function drawing() {
     const data = { opaque: true, respectScreenScale: false }
     const shapes = []
     let fill = null
     let path = null
+    let font = null
+    let ink = null
+    let side = 'left'
+    const ready = () => { if (!data.size) throw bad('DrawContext: ต้องตั้ง size ก่อนวาด') }
     const paint = shape => {
-      if (!data.size) throw bad('DrawContext: ต้องตั้ง size ก่อนวาด')
+      ready()
       if (!fill) throw bad('DrawContext: ต้อง setFillColor ก่อนวาด')
-      const s = raw(data.size)
-      if (shape.x < 0 || shape.y < 0 || shape.x + shape.width > s.width + 0.01 || shape.y + shape.height > s.height + 0.01) throw bad('DrawContext: วาดเลยขอบรูป')
       shapes.push({ ...shape, fill })
     }
+    const inside = r => {
+      ready()
+      const s = raw(data.size)
+      if (r.x < 0 || r.y < 0 || r.x + r.width > s.width + 0.01 || r.y + r.height > s.height + 0.01) throw bad('DrawContext: วาดเลยขอบรูป')
+    }
+    const align = v => method('setTextAligned', [], () => { side = v })
     return thing('DrawContext', data, {
       setFillColor: method('setFillColor', [is('Color')], c => { fill = raw(c) }),
-      fillEllipse: method('fillEllipse', [is('Rect')], r => paint({ ...raw(r), ellipse: true })),
+      fillEllipse: method('fillEllipse', [is('Rect')], r => { inside(raw(r)); paint({ ...raw(r), ellipse: true }) }),
+      fillRect: method('fillRect', [is('Rect')], r => paint({ ...raw(r) })),
       addPath: method('addPath', [is('Path')], p => { path = raw(p) }),
-      fillPath: method('fillPath', [], () => { if (!path) throw bad('fillPath: ยังไม่ได้ addPath'); path.rects.forEach(paint) }),
-      getImage: method('getImage', [], () => thing('Image', { kind: 'Image', width: raw(data.size).width, height: raw(data.size).height, opaque: data.opaque, scale: data.respectScreenScale ? 3 : 1, shapes: shapes.slice() })),
+      fillPath: method('fillPath', [], () => {
+        if (!path) throw bad('fillPath: ยังไม่ได้ addPath')
+        const rounds = path.ops.every(o => o[0] === 'R')
+        // รูปพื้นใสเล็กๆ (จุด/แผ่น) ต้องอยู่ในกรอบรูป ; รูปทึบเต็มใบ (เงา) ล้นขอบได้ ไอโฟนตัดให้
+        if (rounds) for (const [, x, y, width, height, rx] of path.ops) { const r = { x, y, width, height, rx, ry: rx }; if (!data.opaque) inside(r); paint(r) }
+        else paint({ ops: path.ops.slice() })
+      }),
+      setFont: method('setFont', [is('Font')], f => { font = raw(f) }),
+      setTextColor: method('setTextColor', [is('Color')], c => { ink = raw(c) }),
+      setTextAlignedLeft: align('left'), setTextAlignedCenter: align('center'), setTextAlignedRight: align('right'),
+      drawTextInRect: method('drawTextInRect', [text, is('Rect')], (s, r) => {
+        ready()
+        if (!font || !ink) throw bad('drawTextInRect: ต้องตั้งฟอนต์และสีก่อน')
+        shapes.push({ ...raw(r), text: s, font, fill: ink, side })
+      }),
+      getImage: method('getImage', [], () => { ready(); return thing('Image', { kind: 'Image', width: raw(data.size).width, height: raw(data.size).height, opaque: data.opaque, scale: data.respectScreenScale ? 3 : 1, shapes: shapes.slice() }) }),
     })
   }
 
