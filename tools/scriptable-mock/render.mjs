@@ -35,6 +35,7 @@ function picture(img, dark) {
       return `<text x="${n2(x)}" y="${n2(s.y + size * (/[฀-๿]/.test(s.text) ? 1.02 : 0.952))}" text-anchor="${{ left: 'start', center: 'middle', right: 'end' }[s.side]}" font-family="Segoe UI,Leelawadee UI,sans-serif" font-size="${size}" font-weight="${weight}" ${paint}>${esc(s.text)}</text>`
     }
     if (s.ops) return `<path d="${s.ops.map(([c, ...v]) => c + v.map(n2).join(' ')).join('')}" ${paint}/>`
+    if (s.line) return `<ellipse cx="${n2(s.x + s.width / 2)}" cy="${n2(s.y + s.height / 2)}" rx="${n2(s.width / 2)}" ry="${n2(s.height / 2)}" fill="none" stroke="${css(s.fill, dark)}" stroke-width="${s.line}"/>`
     if (s.ellipse) return `<ellipse cx="${s.x + s.width / 2}" cy="${s.y + s.height / 2}" rx="${s.width / 2}" ry="${s.height / 2}" ${paint}/>`
     return `<rect x="${n2(s.x)}" y="${n2(s.y)}" width="${n2(s.width)}" height="${n2(s.height)}" rx="${n2(s.rx ?? 0)}" ${paint}/>`
   }
@@ -68,7 +69,7 @@ function within(ops, x, y) {
 export function colorAt(img, x, y, base = [255, 255, 255], dark = false) {
   let out = base
   for (const s of raw(img).shapes) {
-    if (s.text) continue
+    if (s.text || s.line) continue
     let hit
     if (s.ops) hit = within(s.ops, x, y)
     else {
@@ -88,7 +89,7 @@ export function renderWidget(tree, w, h, { dark = false, accessory = false } = {
   const { boxes, issues, cut } = layoutWidget(tree, w, h)
   const ink = accessory ? '#fff' : dark ? '#fff' : '#000'
   const parts = boxes.map(({ node, x, y, w: bw, h: bh, scale = 1 }, i) => {
-    if (node.kind === 'WidgetSpacer') return ''
+    if (node.kind === 'WidgetSpacer' || node.drawn) return '' // drawn = อยู่ในรูปพื้นหลังแล้ว
     const st = [`left:${x.toFixed(2)}px`, `top:${y.toFixed(2)}px`, `width:${bw.toFixed(2)}px`, `height:${bh.toFixed(2)}px`]
     if (node.kind === 'WidgetText') {
       const f = raw(node.font) ?? { size: 16, weight: 'regular' }

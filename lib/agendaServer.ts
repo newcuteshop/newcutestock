@@ -356,8 +356,8 @@ async function ownerName(db: AgendaDb, token: string): Promise<string | null | u
 }
 
 // ---------------------------------------------------------------------------
-// GET /api/day/widget — งานให้ widget ของแอป Scriptable บนไอโฟน (public/widget/agenda.js)
-// กุญแจ = Authorization: Bearer w_… (ไม่อยู่ในที่อยู่เว็บ จึงไม่ติดไปกับประวัติ/log) ; อ่านอย่างเดียว ไม่ส่งรายละเอียดงาน
+// /api/day/widget — widget ของแอป Scriptable บนไอโฟน (public/widget/agenda.js) : GET = รายการงาน · POST = ติ๊กเสร็จ/เอาติ๊กออก แล้วตอบรายการล่าสุด
+// กุญแจ = Authorization: Bearer w_… (ไม่อยู่ในที่อยู่เว็บ จึงไม่ติดไปกับประวัติ/log) ; ไม่ส่งรายละเอียดงาน
 // ---------------------------------------------------------------------------
 export const WIDGET_JOBS_MAX = 300
 const WIDGET_AHEAD = 30
@@ -372,18 +372,11 @@ export function widgetRange(today: string): { from: string; to: string } {
   return { from: grid.from, to: ahead > grid.to ? ahead : grid.to }
 }
 
-/**
- * สถานะ HTTP บอก widget ว่าเกิดอะไร: 401 = กุญแจถูกยกเลิก (เลิกโชว์งาน) · 403 = บัญชีไม่มีสิทธิ์แล้ว
- * · 429/502/503 = ชั่วคราว (widget โชว์งานชุดล่าสุดที่จำไว้) — ฐานข้อมูลเป็นคนตัดสิน 401/403 เหมือนทางอื่น
- */
-export async function handleWidgetRequest(req: Request, db: AgendaDb, limited: Limiter, today: string = bangkokTodayKey()): Promise<Response> {
-  const fail = (status: number, message: string, extra?: Record<string, string>) => json(status, { ok: false, message }, extra)
-  const token = /^Bearer +(\S+)$/i.exec(req.headers.get('authorization') ?? '')?.[1] ?? ''
-  if (!WIDGET_TOKEN_RE.test(token)) return fail(401, MSG_WIDGET_OFF)
-  if (await limited(req)) return fail(429, MSG_RATE, { 'Retry-After': '60' })
+/** รายการของ widget: { ok, today, from, to, jobs, more? } */
+async function widgetJobs(db: AgendaDb, token: string, today: string): Promise<{ body: Record<string, unknown> } | { status: number; message: string }> {
   const range = widgetRange(today)
   const { result, status } = await askDb(db, { op: 'list', ...range }, token)
-  if (!result.ok) return fail(status, status === 401 ? MSG_WIDGET_OFF : result.message)
+  if (!result.ok) return { status, message: status === 401 ? MSG_WIDGET_OFF : result.message }
 
   const all = [...result.jobs].sort(compareJobs)
   // เกินเพดาน: ตัดวันที่ผ่านไปแล้วทิ้งก่อน (widget ใช้วันนี้เป็นต้นไปเป็นหลัก)
@@ -392,7 +385,44 @@ export async function handleWidgetRequest(req: Request, db: AgendaDb, limited: L
   const jobs = all.slice(start, start + WIDGET_JOBS_MAX).map((j): WidgetJob => ({
     id: j.id, day: j.day, start: j.start, end: j.end, title: j.title, place: j.place, color: j.color, done: j.done, by: j.by,
   }))
-  return json(200, { ok: true, today, ...range, jobs, ...(all.length > jobs.length ? { more: true } : {}) })
+  return { body: { ok: true, today, ...range, jobs, ...(all.length > jobs.length ? { more: true } : {}) } }
+}
+
+/**
+ * GET = รายการงาน · POST { id, done } = ติ๊กเสร็จ/เอาติ๊กออก (เท่ากับกดในหน้าตารางงาน) แล้วตอบรายการล่าสุดกลับไปเลย widget ไม่ต้องถามซ้ำ
+ *
+ * สถานะ HTTP บอก widget ว่าเกิดอะไร: 401 = กุญแจถูกยกเลิก (เลิกโชว์งาน) · 403 = บัญชีไม่มีสิทธิ์แล้ว
+ * · 429/502/503 = ชั่วคราว (widget โชว์งานชุดล่าสุดที่จำไว้) — ฐานข้อมูลเป็นคนตัดสิน 401/403 เหมือนทางอื่น
+ * POST ที่ฐานข้อมูลไม่รับ (งานถูกลบไปแล้ว ฯลฯ) = 200 + note บอกเหตุ พร้อมรายการล่าสุด ; ติ๊กสำเร็จแต่ดึงรายการไม่ได้ = 200 ไม่มี jobs
+ */
+export async function handleWidgetRequest(req: Request, db: AgendaDb, limited: Limiter, today: string = bangkokTodayKey()): Promise<Response> {
+  const fail = (status: number, message: string, extra?: Record<string, string>) => json(status, { ok: false, message }, extra)
+  const token = /^Bearer +(\S+)$/i.exec(req.headers.get('authorization') ?? '')?.[1] ?? ''
+  if (!WIDGET_TOKEN_RE.test(token)) return fail(401, MSG_WIDGET_OFF)
+  let tick: AgendaOp | null = null
+  if (req.method === 'POST') {
+    let body: unknown
+    try { body = JSON.parse((await readText(req, 1024)) ?? '') } catch { return fail(400, MSG_BAD) }
+    const b = body && typeof body === 'object' ? (body as { id?: unknown; done?: unknown }) : {}
+    const op = parseAgendaOp({ op: 'done', id: b.id, done: b.done })
+    if (!op.ok) return fail(400, op.message)
+    tick = op.value
+  }
+  if (await limited(req)) return fail(429, MSG_RATE, { 'Retry-After': '60' })
+  let note = ''
+  if (tick) {
+    const { result, status } = await askDb(db, tick, token)
+    if (!result.ok && status !== 422) return fail(status, status === 401 ? MSG_WIDGET_OFF : result.message)
+    if (!result.ok) note = result.message
+  }
+  // ติ๊กบันทึกแล้วแต่รายการมาช้า: ตอบก่อนที่ widget จะเลิกรอ (10 วิ) ไม่งั้นมันบอกว่าติ๊กไม่ได้ทั้งที่ติ๊กแล้ว
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const late = new Promise<null>(done => { if (tick && !note) timer = setTimeout(() => done(null), 4000) })
+  const list = await Promise.race([widgetJobs(db, token, today), late])
+  clearTimeout(timer)
+  if (!list) return json(200, { ok: true })
+  if ('body' in list) return json(200, note ? { ...list.body, note } : list.body)
+  return tick && !note ? json(200, { ok: true }) : fail(list.status, list.message)
 }
 
 // ---------------------------------------------------------------------------

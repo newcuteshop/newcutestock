@@ -151,7 +151,7 @@ async function runScript(phone, code, family) {
     const data = { url: u, method: 'GET', headers: {}, timeoutInterval: 60 }
     let response = null // คู่มือ: ยังไม่มีค่าจนกว่าคำขอเสร็จ
     const load = async () => {
-      const req = { method: data.method, headers: { ...data.headers }, timeout: data.timeoutInterval }
+      const req = { method: data.method, headers: { ...data.headers }, timeout: data.timeoutInterval, ...(data.body === undefined ? {} : { body: data.body }) }
       out.requests.push({ url: data.url, ...req })
       const r = await phone.server(data.url, req) // ไม่มีเน็ต = ฟังก์ชันนี้ throw
       response = { statusCode: r.status, headers: {} }
@@ -210,10 +210,15 @@ async function runScript(phone, code, family) {
       const s = raw(data.size)
       if (r.x < 0 || r.y < 0 || r.x + r.width > s.width + 0.01 || r.y + r.height > s.height + 0.01) throw bad('DrawContext: วาดเลยขอบรูป')
     }
+    let pen = null
+    let thick = 1
     const align = v => method('setTextAligned', [], () => { side = v })
     return thing('DrawContext', data, {
       setFillColor: method('setFillColor', [is('Color')], c => { fill = raw(c) }),
       fillEllipse: method('fillEllipse', [is('Rect')], r => { inside(raw(r)); paint({ ...raw(r), ellipse: true }) }),
+      setStrokeColor: method('setStrokeColor', [is('Color')], c => { pen = raw(c) }),
+      setLineWidth: method('setLineWidth', [pos], v => { thick = v }),
+      strokeEllipse: method('strokeEllipse', [is('Rect')], r => { inside(raw(r)); if (!pen) throw bad('DrawContext: ต้อง setStrokeColor ก่อนลากเส้น'); shapes.push({ ...raw(r), ellipse: true, line: thick, fill: pen }) }),
       fillRect: method('fillRect', [is('Rect')], r => paint({ ...raw(r) })),
       addPath: method('addPath', [is('Path')], p => { path = raw(p) }),
       fillPath: method('fillPath', [], () => {

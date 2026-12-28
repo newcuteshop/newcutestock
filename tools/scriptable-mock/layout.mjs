@@ -50,7 +50,8 @@ export function layoutWidget(tree, width, height, { thai } = {}) { // thai = ค
     }
     if (node.kind === 'WidgetImage') { // ไม่ตั้งขนาด = เท่ารูป
       const s = raw(node.imageSize) ?? raw(node.image)
-      return { w: s.width, h: s.height }
+      // วางรูปตรงๆ บน ListWidget: แอปเติมช่องว่าง (หดได้ไม่ต่ำกว่า 8) ไว้ท้ายรูปเพื่อชิดซ้าย — วัดจากภาพหน้าจอเครื่องจริง 28/12/2569 (รูปกว้างเต็ม = ทั้งแถวเลื่อนซ้าย 4)
+      return { w: s.width + (tree.children.includes(node) ? MIN_SPACER : 0), h: s.height }
     }
     if (node.kind === 'WidgetText') {
       const size = raw(node.font)?.size ?? 16
@@ -104,6 +105,14 @@ export function layoutWidget(tree, width, height, { thai } = {}) { // thai = ค
       return
     }
     if (!node.children) return
+    // ตัวหนังสือที่วาดไว้ในรูปพื้นหลังของกล่อง (ชื่อคนข้างวงกลมติ๊ก เลขวันที่ตัวใหญ่ ชื่อวัน) = นับเป็นข้อความด้วย
+    for (const s of (depth && raw(node.backgroundImage)?.shapes) || []) {
+      if (!s.text) continue
+      const w1 = textWidth(s.text, s.font.size, s.font.shape)
+      const x1 = x + s.x + (s.side === 'right' ? s.width - w1 : s.side === 'center' ? (s.width - w1) / 2 : 0)
+      boxes.push({ node: { kind: 'WidgetText', text: s.text, font: s.font, textOpacity: s.fill.alpha ?? 1, drawn: node }, x: x1, y: y + s.y, w: w1, h: lineHeight(s.text, s.font.size, thai), depth: depth + 1 })
+      if (s.side === 'right' && x1 < x - 0.5) issues.push(`ชื่อในรูปล้นซ้าย ${(x - x1).toFixed(1)}: ${s.text}`)
+    }
     if (node.padding && node.padding.some(Boolean) && node.kind === 'WidgetStack' && raw(node.size) && (raw(node.size).width > 0 || raw(node.size).height > 0)) {
       issues.push(`ใส่ทั้งขนาดและระยะขอบในกล่องเดียว ${label(node)}`)
     }
