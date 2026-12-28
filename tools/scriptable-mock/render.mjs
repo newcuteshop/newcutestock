@@ -99,7 +99,7 @@ export function renderWidget(tree, w, h, { dark = false, accessory = false } = {
       else st.push(`line-height:${(f.size * 1.35).toFixed(2)}px`)
       if (cut.includes(node.text)) st.push('overflow:hidden', 'text-overflow:ellipsis')
       if (node.textOpacity < 1) st.push(`opacity:${node.textOpacity}`)
-      return `<span style="${st.join(';')}">${esc(node.text)}</span>`
+      return `<span style="${st.join(';')}">${esc(node.text).replace(/\u00a0/g, '<b style="display:inline-block;width:.28em"></b>')}</span>`
     }
     if (i === 0) return ''
     if (node.kind === 'WidgetImage') return `<i style="${st.join(';')};background:${esc(picture(node.image, dark))}"></i>`

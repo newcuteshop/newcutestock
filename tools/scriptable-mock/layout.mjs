@@ -16,7 +16,7 @@ const isThai = s => /[฀-๿]/.test(s)
 export function textWidth(s, size, shape) {
   let em = 0
   if (shape === 'mono') { // ฟอนต์กว้างเท่ากันทุกตัว (SF Mono 0.62) ; ตัวไทยใช้ฟอนต์ไทยเดิม
-    for (const c of s) em += isMark(c) ? 0 : isThai(c) ? W[c] ?? 0.66 : 0.62
+    for (const c of s) em += isMark(c) ? 0 : c === '\u00a0' ? 0.28 /* วัดจากเครื่องจริง 28/12/2569: ช่องไฟไม่กว้างเท่าตัวเลข */ : isThai(c) ? W[c] ?? 0.66 : 0.62
     return em * size
   }
   for (const c of s) em += isMark(c) ? 0 : W[c] ?? (/[A-Z]/.test(c) ? 0.72 : /[฀-๿]/.test(c) ? 0.66 : 0.63)
