@@ -3,7 +3,7 @@
 // ไม่ throw เด็ดขาด: อ่านไม่ได้ (ยังไม่รันไฟล์ SQL ของร้านนี้ / ไม่มีสิทธิ์ / เน็ตหลุด) → ค่าเริ่มต้น/null
 // ไม่มี 'use client' และไม่ import ของฝั่งเซิร์ฟเวอร์ — ชื่อไฟล์บอกว่าใช้หลักๆ ใน server component
 import type { ShopSupabase } from '@/lib/shop'
-import { CAR_PUBLIC_BUCKET, DEFAULT_CAR_SHOP_NAME } from '@/lib/cars'
+import { CAR_PUBLIC_BUCKET, DEFAULT_CAR_SHOP_NAME, carShopName } from '@/lib/cars'
 
 /** ลิงก์รูปในถัง car-public (โลโก้ร้าน / รูปรถ) — รูปบัตร รูปรับ-คืนรถ สลิป อยู่ถังส่วนตัว car-files ห้ามใช้ฟังก์ชันนี้
  *  path = '<โฟลเดอร์>/<ไฟล์>' ; path ว่าง/ใช้ไม่ได้ → '' ; เป็นลิงก์ http(s) อยู่แล้ว → ตามนั้น */
@@ -40,9 +40,8 @@ export async function loadCarBrand(supabase: ShopSupabase): Promise<{ shopName: 
   try {
     const { data, error } = await supabase.rpc('car_brand')
     if (error || !isRow(data)) return { shopName: DEFAULT_CAR_SHOP_NAME, logoUrl: '' }
-    const name = typeof data.shop_name === 'string' ? data.shop_name.trim() : ''
     const path = typeof data.logo_path === 'string' ? data.logo_path : ''
-    return { shopName: name || DEFAULT_CAR_SHOP_NAME, logoUrl: carPublicUrl(path) }
+    return { shopName: carShopName(data.shop_name), logoUrl: carPublicUrl(path) }
   } catch {
     return { shopName: DEFAULT_CAR_SHOP_NAME, logoUrl: '' }
   }

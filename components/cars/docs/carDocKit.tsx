@@ -2,7 +2,7 @@
 import { forwardRef, type ReactNode } from 'react'
 import CarMark from '@/components/cars/CarMark'
 import { WedDocStyle, type DocMode } from '@/components/wedding/docs/docKit'
-import { DEFAULT_CAR_SHOP_NAME, type CarSettings } from '@/lib/cars'
+import { carShopName, type CarSettings } from '@/lib/cars'
 
 // เพิ่มจากชุด .wdoc-* เดิม (สีจากตัวแปรของร้านเท่านั้น) ; ปิดพื้นหลังตอนพิมพ์แล้วยังอ่านได้ เพราะทุกกล่องมีเส้นขอบ
 const CAR_CSS = `
@@ -39,7 +39,7 @@ export const CarDocFrame = forwardRef<HTMLDivElement, { mode: DocMode; label?: s
 /** หัวเอกสาร: โลโก้ + ร้าน (ซ้าย) ชื่อเอกสาร + เลขที่ (ขวา) ; lessor = ใส่ชื่อ เลขประจำตัว ที่อยู่ผู้ให้เช่า (เอกสารเงิน) */
 export function CarDocHead({ s, logoSrc, title, meta, lessor }: { s: CarSettings; logoSrc: string | null; title: string; meta: ReactNode; lessor?: boolean }) {
   const contact = [s.phone && `โทร ${s.phone}`, s.line_id && `LINE ${s.line_id}`, !lessor && s.facebook && `FB ${s.facebook}`].filter(Boolean).join(' · ')
-  const shop = s.shop_name || DEFAULT_CAR_SHOP_NAME
+  const shop = carShopName(s.shop_name)
   return (
     <div className="wdoc-head">
       <div className="wdoc-brand">

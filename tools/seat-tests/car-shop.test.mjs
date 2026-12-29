@@ -57,8 +57,8 @@ export default async function (t) {
 
   t.test('สิทธิ์ car / car_manage: ค่าเริ่มต้นปิด · ผู้จัดการได้สิทธิ์พนักงานด้วย · ไม่ปนกับร้านเช่าชุด', () => {
     for (const k of ['car', 'car_manage']) t.eq([T.DEFAULT_PERMISSIONS[k], T.ADMIN_PERMISSIONS[k], T.NO_PERMISSIONS[k]], [false, true, false], `ค่าเริ่มต้น/แอดมิน/ไม่มีสิทธิ์ ${k}`)
-    t.eq(T.PERMISSION_GROUPS.find(g => g.shop === 'car'), { shop: 'car', title: 'ร้านเช่ารถ', keys: ['car_drive', 'car', 'car_manage'] }, 'กลุ่มสวิตช์ร้านเช่ารถ')
-    t.eq([T.PERMISSION_LABELS.car, T.PERMISSION_LABELS.car_manage], ['พนักงานร้านเช่ารถ', 'ผู้จัดการร้านเช่ารถ'], 'ชื่อสิทธิ์')
+    t.eq(T.PERMISSION_GROUPS.find(g => g.shop === 'car'), { shop: 'car', title: 'Max EV Cars', keys: ['car_drive', 'car', 'car_manage'] }, 'กลุ่มสวิตช์ร้านเช่ารถ')
+    t.eq([T.PERMISSION_LABELS.car, T.PERMISSION_LABELS.car_manage], ['พนักงาน Max EV Cars', 'ผู้จัดการ Max EV Cars'], 'ชื่อสิทธิ์')
     t.eq(T.SHOP_PERMISSION_KEYS.car, ['car_drive', 'car', 'car_manage'], 'คีย์ของร้าน')
     const n = T.normalizePermissions({ car_manage: true })
     t.eq([n.car, n.car_manage, !!n.rental, !!n.rental_manage], [true, true, false, false], 'เก็บแต่ car_manage → อ่านได้ car ด้วย ไม่ลามไปร้านเช่าชุด')
@@ -113,6 +113,7 @@ export default async function (t) {
     t.eq(links(asManager), items.map(i => i.href), 'ผู้จัดการเห็นครบ 9 เมนู')
     t.eq(links(draw({ car_drive: true })), ['/cars/handover'], 'คนส่งรถเห็นเมนูเดียว')
     t.ok(asManager.includes(C.DEFAULT_CAR_SHOP_NAME), 'ยังไม่ได้ตั้งชื่อร้าน = ชื่อเริ่มต้น')
+    t.eq(['', '  ', null, undefined, 5, 'ร้านเช่ารถ', ' ร้านเช่ารถ ', ' ร้านอื่น '].map(C.carShopName), [...Array(7).fill('Max EV Cars'), 'ร้านอื่น'], 'ชื่อร้านที่ใช้แสดง')
     t.ok(draw({ car: true }, { shopName: 'ริมทะเล คาร์เร้นท์' }).includes('ริมทะเล คาร์เร้นท์'), 'ชื่อร้านที่ตั้งไว้')
     t.ok(draw({ car: true }, { shopLogoUrl: 'https://x.test/logo.png' }).includes('https://x.test/logo.png'), 'โลโก้ร้าน')
   })

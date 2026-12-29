@@ -37,9 +37,11 @@ export function shopThemeForPath(pathname: string | null | undefined): ShopTheme
 // ห้ามโยน error (ห่อ try) — สคริปต์นี้อยู่ร่วมกับสคริปต์ล็อกหน้าจอ
 // seatHosts = ชื่อเว็บเฉพาะงานของร้านผังงานแต่ง (Object.keys(SEAT_HOST_EVENTS) — app/layout.tsx ส่งมา) → ธีม seating ทุก path
 //   (ที่อยู่บนจอเป็น "/" "/t/<id>" ไม่มี /seat — ดู entryGateBootScript ใน lib/auth/entry-gate.ts) ; ไฟล์นี้ห้าม import ของจริง
-export function shopThemeBootScript(seatHosts: readonly string[] = []): string {
-  const hosts = JSON.stringify(seatHosts.map(h => String(h).trim().toLowerCase()).filter(h => /^[a-z0-9.-]+$/.test(h)))
-  return `(function(){try{var p=location.pathname,h=String(location.hostname||'').toLowerCase(),r=function(b){return p===b||p.indexOf(b+'/')===0};document.documentElement.setAttribute('data-shop',${hosts}.indexOf(h)>=0?'seating':r('/rental')||r('/book')?'rental':r('/wedding')||r('/wedding-status')?'wedding':r('/seating')||r('/seat')?'seating':r('/agenda')||r('/day')?'agenda':r('/cars')||r('/my-car')?'car':'newcute')}catch(e){}})()`
+// carHosts = ชื่อเว็บของลูกค้าเช่ารถ (CAR_HOST ใน lib/carsLink.ts) → ธีม car ทุก path
+export function shopThemeBootScript(seatHosts: readonly string[] = [], carHosts: readonly string[] = []): string {
+  const list = (v: readonly string[]) => JSON.stringify(v.map(h => String(h).trim().toLowerCase()).filter(h => /^[a-z0-9.-]+$/.test(h)))
+  const hosts = list(seatHosts), cars = list(carHosts)
+  return `(function(){try{var p=location.pathname,h=String(location.hostname||'').toLowerCase(),r=function(b){return p===b||p.indexOf(b+'/')===0};document.documentElement.setAttribute('data-shop',${hosts}.indexOf(h)>=0?'seating':${cars}.indexOf(h)>=0?'car':r('/rental')||r('/book')?'rental':r('/wedding')||r('/wedding-status')?'wedding':r('/seating')||r('/seat')?'seating':r('/agenda')||r('/day')?'agenda':r('/cars')||r('/my-car')?'car':'newcute')}catch(e){}})()`
 }
 
 /**

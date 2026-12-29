@@ -4,6 +4,7 @@ import { sessionCookieOptions } from '@/lib/supabase/cookies'
 import { DAY_COOKIE, dayCookieOptions, isDayPath, isPublicPath } from '@/lib/auth/entry-gate'
 import { DAY_TOKEN_RE, safeAgendaNext } from '@/lib/agenda'
 import { seatEventForHost, seatHostRewrite } from '@/lib/seating'
+import { carHostRewrite, isCarHost } from '@/lib/carsLink'
 
 type PendingCookie = { name: string; value: string; options: CookieOptions }
 
@@ -11,9 +12,10 @@ export async function middleware(request: NextRequest) {
   // ชื่อเว็บเฉพาะงาน (เช่น maxbewwedding.vercel.app — SEAT_HOST_EVENTS ใน lib/seating.ts): เป็นของแขกเท่านั้น
   //   "/", "/p/<โทเคน>", "/t/<โต๊ะ>", "/rsvp" → แสดงหน้าแขกของงานนั้น (rewrite — ที่อยู่บนจอยังสั้นเหมือนเดิม)
   //   /seat/... และ /api/seat/... ไม่ผ่าน middleware (matcher ข้าม) ทำงานตามปกติ ; path อื่น (หน้าทีมงาน) → พากลับ "/"
-  const hostSlug = seatEventForHost(request.headers.get('host'))
-  if (hostSlug) {
-    const target = seatHostRewrite(hostSlug, request.nextUrl.pathname)
+  // ชื่อเว็บของร้านเช่ารถ (CAR_HOST ใน lib/carsLink.ts): "/<โทเคน>" → หน้าลูกค้า ; หน้าหลังร้านเปิดจากชื่อนี้ไม่ได้
+  const host = request.headers.get('host'), hostSlug = seatEventForHost(host), carHost = isCarHost(host)
+  if (hostSlug || carHost) {
+    const target = hostSlug ? seatHostRewrite(hostSlug, request.nextUrl.pathname) : carHostRewrite(request.nextUrl.pathname)
     const url = request.nextUrl.clone()
     if (target) {
       url.pathname = target

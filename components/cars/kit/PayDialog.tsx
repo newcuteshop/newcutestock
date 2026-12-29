@@ -9,7 +9,7 @@ import { baht, bangkokTodayKey } from '@/lib/format'
 import { parseMoneyInput, round2 } from '@/lib/money'
 import { newUuid } from '@/lib/products'
 import { isValidPromptPayId, promptPayPayload } from '@/lib/promptpay'
-import { CAR_PAY_KIND_LABEL, CAR_PAY_METHOD_LABEL, type CarPayKind, type CarPayMethod, type CarSettings, type Rental } from '@/lib/cars'
+import { CAR_PAY_KIND_LABEL, CAR_PAY_METHOD_LABEL, payAsk, type CarPayKind, type CarPayMethod, type CarSettings, type Rental } from '@/lib/cars'
 import { carRpc } from '@/lib/carsRpc'
 import CarDialog, { DialogMessage } from './CarDialog'
 import PhotoPicker from './Photos'
@@ -31,8 +31,11 @@ export function payKinds(r: Money, driver = false): CarPayKind[] {
   const all: CarPayKind[] = ['rent', 'deposit_in', 'deposit_use', 'deposit_out', 'refund']
   return all.filter(k => (k === 'deposit_in' ? r.status !== 'cancelled' && r.status !== 'done' : payMax(r, k, driver) > 0))
 }
-function firstAmount(r: Money, kind: CarPayKind, s: CarSettings): number {
-  if (kind === 'rent') return r.status === 'hold' ? Math.min(payMax(r, kind), s.booking_money || payMax(r, kind)) : payMax(r, kind)
+export function firstAmount(r: Money & Pick<Rental, 'start_at'>, kind: CarPayKind, s: Pick<CarSettings, 'booking_money'>, now = Date.now()): number {
+  if (kind === 'rent') { // ช่วงที่ลิงก์ลูกค้าขอเงินจอง = ตั้งต้นด้วยยอดเดียวกัน
+    const ask = payAsk(r, s.booking_money, now)
+    return ask?.kind === 'book' ? Math.min(ask.amount, payMax(r, kind)) : payMax(r, kind)
+  }
   if (kind === 'deposit_in') return Math.max(0, round2(r.deposit - r.held))
   if (kind === 'refund') return r.status === 'cancelled' ? 0 : Math.max(0, round2(-r.due)) // ยกเลิกแล้วคืนเท่าไรให้พิมพ์เอง
   return payMax(r, kind)

@@ -10,7 +10,7 @@ import type { LineDraft } from '@/components/cars/kit/ui'
 
 // ---------- ช่องข้อความ: ความยาวสูงสุด ----------
 export const TEXT_MAX = {
-  shop_name: 80, lessor_name: 150, lessor_id_no: 40, lessor_address: 400, signer: 120, sign_name: 120, phone: 60, email: 120, line_id: 80, facebook: 200, promptpay: 30,
+  shop_name: 80, lessor_name: 150, lessor_id_no: 40, lessor_address: 400, signer: 120, sign_name: 120, phone: 60, email: 120, line_id: 80, facebook: 200, promptpay: 30, promptpay_name: 120,
   energy_rule: 300, area: 300, vat_from: 10,
 } as const
 export type TextKey = keyof typeof TEXT_MAX
@@ -73,7 +73,7 @@ export type TabKey = 'shop' | 'money' | 'rules' | 'handover' | 'options' | 'clau
 export const TAB_LABEL: Readonly<Record<TabKey, string>> = { shop: 'ร้าน', money: 'การเงิน', rules: 'กติกาเช่า', handover: 'ส่ง-รับรถ', options: 'ตัวเลือก', clauses: 'ข้อสัญญา' }
 export const TAB_KEYS: Readonly<Record<TabKey, readonly FormKey[]>> = {
   shop: ['logo_path', 'shop_name', 'phone', 'email', 'line_id', 'facebook', 'lessor_name', 'lessor_id_no', 'lessor_address', 'signer', 'sign_name', 'sign_ink', 'vat', 'vat_from'],
-  money: ['promptpay', 'banks'],
+  money: ['promptpay', 'promptpay_name', 'banks'],
   rules: ['grace_hours', 'late_fee_hour', 'late_day_after', 'buffer_hours', 'hold_hours', 'booking_money', 'deposit', 'deposit_return_days', 'km_per_day', 'over_km_fee', 'energy_min', 'energy_fee', 'clean_fee', 'smoke_fee', 'deductible', 'energy_rule', 'area'],
   handover: ['staff', 'places', 'min_photos', 'photo_spots', 'checklist'],
   options: ['extras', 'sources'],
@@ -153,7 +153,7 @@ export function collect(f: SettingsForm): { values: Values; errors: Record<strin
   if (values.promptpay) {
     const id = parsePromptPayId(String(values.promptpay))
     if (id) values.promptpay = id.display
-    else { errors.promptpay = 'ต้องเป็นเบอร์มือถือ 10 หลัก หรือเลขบัตรประชาชน/เลขผู้เสียภาษี 13 หลัก'; delete values.promptpay }
+    else { errors.promptpay = 'ต้องเป็นเบอร์มือถือ 10 หลัก เลขบัตรประชาชน/เลขผู้เสียภาษี 13 หลัก หรือเลขวอลเล็ต 15 หลัก'; delete values.promptpay }
   }
 
   for (const k of NUM_KEYS) {

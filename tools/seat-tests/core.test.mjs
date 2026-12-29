@@ -339,7 +339,7 @@ export default async function core(t) {
   const THEME = TH.shopThemeBootScript(SEAT_HOSTS)
   const mw = t.readText('middleware.ts')
   const lit = /matcher:\s*\[\s*('(?:[^'\\]|\\.)*')/.exec(mw)
-  t.test('กติกา path: isPublicPath / สคริปต์ประตู / matcher / ธีม', () => {
+  t.test('กติกา path: isPublicPath / สคริปต์ประตู / matcher / ธีม', async () => {
     t.ok(!!lit, 'อ่าน matcher ใน middleware.ts ได้')
     const matcher = lit ? new RegExp(`^${Function(`return ${lit[1]}`)()}$`) : null
     const runGate = (p, hostname = 'newcutestock.vercel.app', script = GATE) => {
@@ -430,6 +430,11 @@ export default async function core(t) {
       }
       t.eq(runGate('/', host, EG.entryGateBootScript()), false, `ไม่ส่งรายชื่อเว็บ → ${host}/ ล็อกตามเดิม (ยืนยันว่า layout ต้องส่ง)`)
     }
+    // ชื่อเว็บของลูกค้าเช่ารถ (29/12/2569): ทุก path ไม่ล็อก + ธีม car ; app/layout.tsx ต้องส่งชื่อนี้
+    const CAR = (await t.load('lib/carsLink.ts')).CAR_HOST, carGate = EG.entryGateBootScript([...SEAT_HOSTS, CAR]), carTheme = TH.shopThemeBootScript(SEAT_HOSTS, [CAR])
+    for (const p of ['/', '/0123456789abcdef0123456789abcdef', '/dashboard']) t.eq([runGate(p, CAR, carGate), runTheme(p, CAR, carTheme), runTheme(p, SEAT_HOSTS[0], carTheme)], [true, 'car', 'seating'], p)
+    t.eq([runGate('/', `x-${CAR}`, carGate), runTheme('/', `x-${CAR}`, carTheme)], [false, 'newcute'], 'ชื่อคล้าย')
+    t.ok(/entryGateBootScript\(\[\.\.\.SEAT_HOSTS, CAR_HOST\]\).*shopThemeBootScript\(SEAT_HOSTS, \[CAR_HOST\]\)/.test(t.readText('app/layout.tsx')), 'layout ส่งชื่อเว็บครบ')
     // ชื่อเว็บอื่น/คล้าย ยังล็อกตามเดิม
     for (const host of ['newcutestock.vercel.app', 'evil-maxbewwedding.vercel.app', 'maxbewwedding.vercel.app.evil.com', 'localhost']) {
       t.eq(runGate('/', host), false, `${host}/ ยังล็อก`)

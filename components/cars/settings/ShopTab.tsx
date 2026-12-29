@@ -7,7 +7,7 @@ import CarMark from '@/components/cars/CarMark'
 import { DialogMessage } from '@/components/cars/kit/CarDialog'
 import SignaturePad from '@/components/cars/kit/Signature'
 import { DateField, SwitchRow } from '@/components/wedding/booking-form/fields'
-import { dayPriceFor, isCompanyName, vatParts } from '@/lib/cars'
+import { DEFAULT_CAR_SHOP_NAME, dayPriceFor, isCompanyName, vatParts } from '@/lib/cars'
 import { uploadCarFile } from '@/lib/carsFiles'
 import { carPublicUrl } from '@/lib/carsServer'
 import { baht } from '@/lib/format'
@@ -74,7 +74,7 @@ export default function ShopTab() {
       <SectionCard icon={Store} title="ข้อมูลร้าน" note="ลูกค้าเห็นบนใบเสร็จและเอกสารที่ส่งให้">
         <LogoField />
         <div className="grid gap-4 sm:grid-cols-2">
-          <TextField k="shop_name" label="ชื่อร้าน" placeholder="ร้านเช่ารถ" hint="ขึ้นบนเมนูและหัวเอกสาร" />
+          <TextField k="shop_name" label="ชื่อร้าน" placeholder={DEFAULT_CAR_SHOP_NAME} hint={`ขึ้นบนเมนู หัวเอกสาร และหน้าลูกค้า · เว้นว่าง = ${DEFAULT_CAR_SHOP_NAME}`} />
           <TextField k="phone" label="เบอร์โทรร้าน" type="tel" inputMode="tel" placeholder="เช่น 0812345678" hint="ลูกค้าโทรเมื่อรถเสียหรือเกิดเหตุ จึงพิมพ์ในสัญญาด้วย" />
           <TextField k="line_id" label="LINE ของร้าน" placeholder="เช่น @carshop" />
           <TextField k="facebook" label="Facebook" placeholder="ชื่อเพจหรือลิงก์" />

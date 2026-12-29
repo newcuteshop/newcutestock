@@ -4,7 +4,12 @@
 import { num, round2 } from '@/lib/money'
 
 /** ชื่อเริ่มต้นเมื่อยังไม่ได้ตั้งชื่อร้านในหน้าตั้งค่า */
-export const DEFAULT_CAR_SHOP_NAME = 'ร้านเช่ารถ'
+export const DEFAULT_CAR_SHOP_NAME = 'Max EV Cars'
+/** ชื่อร้านที่ใช้แสดงทุกที่: ชื่อที่ตั้งไว้ ; ยังไม่ตั้ง หรือยังเป็นคำกลางเดิม = ชื่อเริ่มต้น */
+export function carShopName(raw: unknown): string {
+  const name = typeof raw === 'string' ? raw.trim() : ''
+  return !name || name === 'ร้านเช่ารถ' ? DEFAULT_CAR_SHOP_NAME : name
+}
 /** ประเภทร้าน (การ์ดหน้าเลือกร้าน + บรรทัดเล็กใต้ชื่อร้าน) */
 export const CAR_SHOP_KIND = 'ระบบเช่ารถ · สัญญา · รับ-คืนรถ'
 export const CARS_MISSING_MSG = 'ฐานข้อมูลของร้านเช่ารถยังติดตั้งไม่ครบ — รันไฟล์ supabase-fix-39, 40, 41 และ 42 ตามลำดับก่อน'
@@ -258,6 +263,7 @@ export interface CarSettings {
   logo_path: string
   banks: CarBank[]
   promptpay: string
+  promptpay_name: string   // ชื่อบัญชีที่ขึ้นในแอปธนาคารตอนสแกน (ลูกค้าใช้เทียบก่อนโอน)
   // กติกาเริ่มต้น (รถแต่ละคันแก้เองได้)
   grace_hours: number      // คืนช้าไม่คิดเงินกี่ชั่วโมง
   late_day_after: number   // ช้าเกินกี่ชั่วโมง คิดเป็น 1 วัน
@@ -287,7 +293,7 @@ export interface CarSettings {
 }
 // ตัวเลขเริ่มต้นเป็นคำแนะนำ — ผู้จัดการแก้ได้ในหน้าตั้งค่า
 export const DEFAULT_CAR_SETTINGS: CarSettings = {
-  shop_name: '', lessor_name: '', lessor_id_no: '', lessor_address: '', signer: '', sign_name: '', sign_ink: '', vat: false, vat_from: '', phone: '', email: '', line_id: '', facebook: '', logo_path: '', banks: [], promptpay: '',
+  shop_name: '', lessor_name: '', lessor_id_no: '', lessor_address: '', signer: '', sign_name: '', sign_ink: '', vat: false, vat_from: '', phone: '', email: '', line_id: '', facebook: '', logo_path: '', banks: [], promptpay: '', promptpay_name: '',
   grace_hours: 1, late_day_after: 5, late_fee_hour: 200, buffer_hours: 2, hold_hours: 24, booking_money: 1000, deposit: 5000, km_per_day: 300, over_km_fee: 5,
   energy_fee: 0, clean_fee: 500, smoke_fee: 2000, deductible: 5000, deposit_return_days: 30, energy_min: 60, energy_rule: 'รับเต็ม คืนเต็ม', area: 'ทั่วราชอาณาจักรไทย',
   extras: [
@@ -316,6 +322,7 @@ export function parseCarSettings(raw: unknown): CarSettings {
   return {
     shop_name: str(o.shop_name).trim(), lessor_name: str(o.lessor_name), lessor_id_no: str(o.lessor_id_no), lessor_address: str(o.lessor_address),
     signer: str(o.signer), sign_name: str(o.sign_name).trim(), sign_ink: str(o.sign_ink), vat: o.vat === true, vat_from: str(o.vat_from), email: str(o.email), phone: str(o.phone), line_id: str(o.line_id), facebook: str(o.facebook), logo_path: str(o.logo_path), promptpay: str(o.promptpay),
+    promptpay_name: str(o.promptpay_name).trim(),
     banks: list(o.banks, x => ({ bank: str(x.bank), no: str(x.no), name: str(x.name) })),
     grace_hours: n('grace_hours'), late_day_after: n('late_day_after'), late_fee_hour: n('late_fee_hour'), buffer_hours: n('buffer_hours'), hold_hours: n('hold_hours'),
     booking_money: n('booking_money'), deposit: n('deposit'),
@@ -474,6 +481,19 @@ export function energyNeed(out: HandoverInfo | null, s: Partial<Pick<CarSettings
   if (typeof out?.energy !== 'number') return null
   const min = fuel === 'ev' ? out.energy_min ?? s.energy_min ?? 0 : 0
   return min > 0 ? Math.min(out.energy, min) : out.energy
+}
+/** ยอดที่ลูกค้าต้องโอน: book = เงินจอง ; rest = ค่าเช่าที่เหลือ + เงินประกันที่ยังไม่วาง ; now = ถึงเวลาโอนแล้ว (rest ก่อนรับรถเปิดตั้งแต่ 1 วันก่อนวันรับรถ) */
+export interface PayAsk { kind: 'book' | 'rest'; amount: number; rent: number; deposit: number; later: number; now: boolean; from: string }
+export function payAsk(r: Pick<Rental, 'status' | 'due' | 'paid' | 'deposit' | 'held' | 'start_at'>, bookingMoney: number, now: number): PayAsk | null {
+  if (r.status === 'cancelled') return null
+  // คืนรถแล้ว: ร้านหักยอดค้างจากเงินประกันที่ถืออยู่ก่อน ขอให้โอนเฉพาะส่วนที่ไม่พอ
+  const rent = Math.max(0, round2(r.due - (r.status === 'done' ? Math.max(0, r.held) : 0))), deposit = r.status === 'done' ? 0 : Math.max(0, round2(r.deposit - r.held)), all = round2(rent + deposit)
+  const from = new Date(Date.parse(fromBkkParts(toBkkParts(r.start_at).day, '00:00') ?? r.start_at) - 24 * 3600_000).toISOString()
+  const due = r.status === 'out' || r.status === 'done' || now >= Date.parse(from)
+  // จองแล้วแต่ยังไม่รับเงินเลย = ยังขอเงินจองอยู่ จนถึงช่วงวันรับรถ
+  const book = Math.min(rent, Math.max(0, round2(bookingMoney - r.paid)))
+  if (book > 0 && (r.status === 'hold' || (r.status === 'booked' && r.paid <= 0 && r.held <= 0 && !due))) return { kind: 'book', amount: book, rent: book, deposit: 0, later: round2(all - book), now: true, from }
+  return all > 0 ? { kind: 'rest', amount: all, rent, deposit, later: 0, now: due, from } : null
 }
 /** ค่าปรับที่ระบบคิดให้ตอนรับคืน (พนักงานแก้/เอาออกได้) */
 export function returnCharges(

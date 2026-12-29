@@ -2,23 +2,29 @@
 // ใบยืนยันการจองรถ (รูปส่ง LINE และ A4) สีของร้าน
 import { forwardRef } from 'react'
 import { BankList, docMoney, SectionTitle, type DocMode } from '@/components/wedding/docs/docKit'
-import { CAR_FUEL_LABEL, carName, carWhen, energyRule, type Car, type CarSettings, type Rental } from '@/lib/cars'
+import { CAR_FUEL_LABEL, carName, carWhen, energyRule, payAsk, type Car, type CarSettings, type Rental } from '@/lib/cars'
 import { baht, formatThaiDateTime } from '@/lib/format'
 import { formatPromptPayId, isValidPromptPayId } from '@/lib/promptpay'
 import { CarDocFrame, CarDocHead } from './carDocKit'
 
 export interface PayNow { label: string; amount: number }
-/** ยอดที่เลือกให้ลูกค้าจ่ายตอนนี้ได้ (ตัวแรกของคิวรอมัดจำ / ตัวสุดท้ายเมื่อจองแล้ว = ค่าเริ่มต้น) */
-export function payChoices(r: Rental, s: CarSettings): PayNow[] {
+/** ยอดที่เลือกให้ลูกค้าจ่ายตอนนี้ได้ ; มัดจำจองมีเฉพาะช่วงที่หน้าลูกค้าขอเงินจอง (payAsk) */
+export function payChoices(r: Rental, s: CarSettings, now = Date.now()): PayNow[] {
   if (r.status === 'cancelled') return []
   const rent = Math.max(0, r.due)
   const dep = r.status === 'done' ? 0 : Math.max(0, r.deposit - r.held)
-  const book = r.status === 'hold' ? Math.min(rent, Math.max(0, s.booking_money - r.paid)) : 0
+  const ask = payAsk(r, s.booking_money, now), book = ask?.kind === 'book' ? ask.amount : 0
   return [
     { label: 'มัดจำจอง', amount: book < rent ? book : 0 },
     { label: r.paid > 0 ? 'ค่าเช่าที่เหลือ' : 'ค่าเช่าทั้งหมด', amount: rent },
     { label: rent > 0 ? 'ค่าเช่าและเงินประกัน' : 'เงินประกัน', amount: dep > 0 ? rent + dep : 0 },
   ].filter(x => x.amount > 0)
+}
+
+/** ยอดที่เลือกไว้ให้ตอนเปิด: ตรงกับที่ลูกค้าเห็นในลิงก์ ; '' = ยังไม่ถึงเวลาจ่ายหรือไม่มียอด */
+export function firstChoice(r: Rental, s: CarSettings, now = Date.now()): string {
+  const ask = payAsk(r, s.booking_money, now), list = payChoices(r, s, now)
+  return !ask?.now ? '' : (ask.kind === 'book' ? list[0] : list[list.length - 1])?.label ?? ''
 }
 
 const TITLE: Readonly<Record<Rental['status'], string>> = { hold: 'ใบแจ้งจองรถ', booked: 'ใบยืนยันการจองรถ', out: 'ใบสรุปการเช่ารถ', done: 'ใบสรุปการเช่ารถ', cancelled: 'ใบจองรถ' }
@@ -74,7 +80,7 @@ export default forwardRef<HTMLDivElement, { mode: DocMode; rental: Rental; car: 
             <div className="wdoc-pay-main">
               <p className="wdoc-pay-label">ยอดที่ต้องชำระตอนนี้ ({pay.label})</p>
               <p className="wdoc-pay-amount">{docMoney(pay.amount)}</p>
-              {pp && <p className="wdoc-pay-sub">พร้อมเพย์ <b>{formatPromptPayId(s.promptpay)}</b></p>}
+              {pp && <p className="wdoc-pay-sub">พร้อมเพย์ <b>{formatPromptPayId(s.promptpay)}</b>{s.promptpay_name && ` ${s.promptpay_name}`}</p>}
               <p className="wdoc-pay-sub">โอนแล้วส่งสลิปให้ร้านทาง LINE ได้เลย</p>
             </div>
             {/* eslint-disable-next-line @next/next/no-img-element */}

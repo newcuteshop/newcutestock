@@ -11,8 +11,9 @@ import HelpCard from './HelpCard'
 import MoneyCard from './MoneyCard'
 import Notice from './Notice'
 import { Message } from './parts'
+import PayCard from './PayCard'
 import PhotosCard from './PhotosCard'
-import { canSign, type ContractPage, type SignDraft } from './portalModel'
+import { canSign, payView, type ContractPage, type SignDraft } from './portalModel'
 import RulesCard from './RulesCard'
 import ShareCard from './ShareCard'
 import Shell from './Shell'
@@ -63,6 +64,7 @@ export default function MyCarClient({ token, initial, preview }: { token: string
   if (!rent) return <Shell shop={known.current}><Notice kind={view.state === 'ok' ? 'none' : view.state} shop={known.current} code={view.state === 'closed' || view.state === 'cancelled' ? view.code : ''} /></Shell>
 
   const contract = <ContractCard rent={rent} now={now} onOpen={show} />
+  const pay = <PayCard rent={rent} now={now} />, payNow = payView(rent, now)?.open === true
   const using = rent.status === 'booked' || rent.status === 'out'
   return (
     <Shell shop={rent.shop}>
@@ -77,7 +79,9 @@ export default function MyCarClient({ token, initial, preview }: { token: string
           )}
           <StatusCard rent={rent} now={now} onHelp={rent.status === 'out' ? () => document.getElementById('my-car-help')?.scrollIntoView({ block: 'start' }) : undefined} />
           {wait && contract}
+          {payNow && pay}
           <TripCard rent={rent} late={rent.status === 'out' && now > Date.parse(rent.end_at)} api={my} />
+          {!payNow && pay}
           <MoneyCard rent={rent} now={now} />
           {!wait && contract}
           {rent.status !== 'done' && <RulesCard rent={rent} />}

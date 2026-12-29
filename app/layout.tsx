@@ -4,6 +4,7 @@ import EntryGateCover from '@/components/auth/EntryGateCover'
 import { entryGateBootScript } from '@/lib/auth/entry-gate'
 import { shopThemeBootScript } from '@/lib/shopTheme'
 import { SEAT_HOST_EVENTS } from '@/lib/seating'
+import { CAR_HOST } from '@/lib/carsLink'
 import { NAV_BOOT_SCRIPT } from '@/lib/navMini'
 import './globals.css'
 
@@ -14,7 +15,7 @@ import './globals.css'
 // + ตั้ง <html data-nav="mini"> ถ้าเครื่องนี้ย่อเมนูข้างไว้ (lib/navMini.ts)
 // ชื่อเว็บเฉพาะงาน (SEAT_HOST_EVENTS เช่น maxbewwedding.vercel.app) = หน้าแขกทั้งเว็บ → ไม่ล็อก + ธีมผังงานแต่ง
 const SEAT_HOSTS = Object.keys(SEAT_HOST_EVENTS)
-const BOOT_SCRIPT = entryGateBootScript(SEAT_HOSTS) + ';' + shopThemeBootScript(SEAT_HOSTS) + ';' + NAV_BOOT_SCRIPT
+const BOOT_SCRIPT = entryGateBootScript([...SEAT_HOSTS, CAR_HOST]) + ';' + shopThemeBootScript(SEAT_HOSTS, [CAR_HOST]) + ';' + NAV_BOOT_SCRIPT
 
 // ฟอนต์เดียวทั้งระบบ (ทุกร้าน): Prompt — บอสสั่ง 23/11/2569 ให้เหมือนหน้ารวมแอปของกลุ่ม (naiwansookgroup.vercel.app/apps)
 //   ไทยแบบไม่มีหัว ทรงกลมเรขาคณิต ดูมีสีสันมีชีวิตชีวากว่า IBM Plex Sans Thai เดิม · สี/ธีม/ระยะห่างของแต่ละร้านคงเดิมทั้งหมด

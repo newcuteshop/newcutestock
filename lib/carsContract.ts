@@ -3,7 +3,7 @@
 // เป็นธุรกิจที่ควบคุมสัญญา พ.ศ. 2568 (มีผล 30 ธ.ค. 2568) — เจ้าของร้านควรให้ทนายหรือ สคบ. (1166) ตรวจก่อนใช้จริง
 // ผู้จัดการแก้ได้ทุกข้อในหน้าตั้งค่า ; สัญญาที่เซ็นแล้วเก็บข้อความทั้งฉบับไว้ ไม่เปลี่ยนตามการตั้งค่าใหม่
 import type { Car, CarClause, CarSettings, Rental } from '@/lib/cars'
-import { CAR_FUEL_LABEL, CAR_GEAR_LABEL, carWhen, energyRule, toBkkParts, vatOn, vatParts } from '@/lib/cars'
+import { CAR_FUEL_LABEL, CAR_GEAR_LABEL, carShopName, carWhen, energyRule, toBkkParts, vatOn, vatParts } from '@/lib/cars'
 import { formatThaiDate } from '@/lib/format'
 
 /** ช่องที่ระบบเติมให้ในข้อสัญญา (แสดงเป็นปุ่มแทรกในหน้าตั้งค่า) */
@@ -153,7 +153,7 @@ export function buildContractSnap(r: Rental, car: Car, s: CarSettings): Contract
     title: 'สัญญาเช่ารถยนต์',
     code: r.code,
     shop: {
-      name: s.lessor_name || s.shop_name,
+      name: s.lessor_name || carShopName(s.shop_name),
       logo_path: s.logo_path,
       rows: [row('เลขประจำตัว/ทะเบียนนิติบุคคล', s.lessor_id_no), row('ที่อยู่', s.lessor_address), row('โทร', s.phone), row('อีเมล', s.email), ...(s.signer ? [row('ผู้มีอำนาจลงนาม', s.signer)] : [])],
     },

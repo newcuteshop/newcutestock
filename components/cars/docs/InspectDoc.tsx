@@ -3,7 +3,7 @@
 // ช่องตามใบตรวจสภาพท้ายประกาศ 2568: ปกติ / ไม่ปกติ / หมายเหตุ ลงชื่อสองฝ่าย + พยาน 2 คน
 import { forwardRef } from 'react'
 import { amount } from '@/components/rental/docs/docKit'
-import { carName, carSpan, carWhen, shopSign, type Car, type CarSettings, type HandoverInfo, type Rental } from '@/lib/cars'
+import { carName, carShopName, carSpan, carWhen, shopSign, type Car, type CarSettings, type HandoverInfo, type Rental } from '@/lib/cars'
 import { checklistFor } from '@/lib/carsContract'
 import { PaperDoc, Rows, Signers, Tick, type PaperBlock, type PaperProps } from './paper'
 
@@ -40,7 +40,7 @@ export function inspectBlocks({ kind, rental: r, car, settings, photos, logoSrc 
             <div style={{ textAlign: 'right' }}>
               {/* eslint-disable-next-line @next/next/no-img-element */}
               {logoSrc && <img className="cdoc-logo" style={{ marginLeft: 'auto' }} src={logoSrc} alt="" />}
-              <div className="cdoc-strong">{settings.lessor_name || settings.shop_name}</div>
+              <div className="cdoc-strong">{settings.lessor_name || carShopName(settings.shop_name)}</div>
             </div>
           </div>
           <div style={{ marginTop: 6 }}>

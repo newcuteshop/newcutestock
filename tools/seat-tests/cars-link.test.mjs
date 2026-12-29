@@ -96,6 +96,10 @@ export default async function (t) {
   t.test('ลิงก์และข้อความ: ที่อยู่ลิงก์ แผนที่ เวลา ความคลาดเคลื่อน', () => {
     for (const bad of [TOKEN.toUpperCase(), TOKEN.slice(1), TOKEN + '0', `${TOKEN}\n`, ` ${TOKEN}`, TOKEN.replace('0', 'g'), '', null, undefined, 5, [TOKEN]]) t.eq(L.isCarToken(bad), false, inspect(bad))
     t.eq([L.isCarToken(TOKEN), L.myCarPath(TOKEN)], [true, `/my-car/${TOKEN}`])
+    // ชื่อเว็บของลูกค้า: ใช้ในลิงก์ก็ต่อเมื่อเพิ่มใน Vercel แล้ว (CAR_HOST_READY)
+    t.eq(L.customerLink('https://newcutestock.vercel.app/', TOKEN), `https://${L.CAR_HOST_READY ? `${L.CAR_HOST}/` : 'newcutestock.vercel.app/my-car/'}${TOKEN}?openExternalBrowser=1`)
+    t.eq(['/', '', `/${TOKEN}`, `/${TOKEN}/`, '/cars', '/cars/rentals', `/my-car/${TOKEN}`].map(L.carHostRewrite), ['/my-car', null, `/my-car/${TOKEN}`, `/my-car/${TOKEN}`, '/my-car/cars', null, null])
+    t.eq([L.CAR_HOST, ` ${L.CAR_HOST.toUpperCase()}:443`, `x.${L.CAR_HOST}`, 'newcutestock.vercel.app', '', null].map(L.isCarHost), [true, true, false, false, false, false])
     for (const o of ['https://a.example', 'https://a.example/', 'https://a.example//']) {
       const u = new URL(L.customerLink(o, TOKEN))
       t.eq([u.origin, u.pathname, u.search], ['https://a.example', `/my-car/${TOKEN}`, '?openExternalBrowser=1'], o)
@@ -234,6 +238,11 @@ export default async function (t) {
       const go = p => middleware(new NextRequest(`https://newcutestock.vercel.app${p}`, { headers: { host: 'newcutestock.vercel.app' } }))
       for (const p of ['/my-car', `/my-car/${TOKEN}?openExternalBrowser=1`, '/my-car/x/y', '/api/my-car']) { const r = await go(p); t.eq([r.headers.get('location'), r.headers.get('x-middleware-next')], [null, '1'], p) }
       for (const p of ['/cars', '/cars/rentals/x', '/my-cars', '/my-carx', `/my-carx/${TOKEN}`, '/api/my-car/x', '/api/my-cars']) t.eq((await go(p)).headers.get('location'), 'https://newcutestock.vercel.app/login', p)
+      const car = async p => { const r = await middleware(new NextRequest(`https://${L.CAR_HOST}${p}`, { headers: { host: L.CAR_HOST } })); return [r.headers.get('x-middleware-rewrite'), r.headers.get('location')] }
+      t.eq(await car(`/${TOKEN}?openExternalBrowser=1`), [`https://${L.CAR_HOST}/my-car/${TOKEN}?openExternalBrowser=1`, null], 'ลิงก์สั้น')
+      t.eq(await car('/'), [`https://${L.CAR_HOST}/my-car`, null])
+      for (const p of ['/cars', '/login', '/dashboard']) t.eq(await car(p), [`https://${L.CAR_HOST}/my-car${p}`, null], `${p} = ไม่พบลิงก์ ไม่ใช่หลังร้าน`)
+      for (const p of ['/cars/rentals', '/rental/items', '/agenda/share']) t.eq(await car(p), [null, `https://${L.CAR_HOST}/`], p)
     } finally { globalThis.fetch = saved; for (const [k, v] of env) { if (v === undefined) delete process.env[k]; else process.env[k] = v } }
     t.eq(net, 0)
   })
@@ -241,7 +250,7 @@ export default async function (t) {
   // ---------- หน้าลูกค้า (components/cars/portal) ----------
   const P = 'components/cars/portal/', M = await t.load(P + 'portalModel.ts')
   const need = createRequire(path.join(t.repo, 'package.json')), { createElement: h } = need('react'), { renderToStaticMarkup } = need('react-dom/server')
-  const [ContractCard, MoneyCard, SaveContract, ShareCard, SignForm, SignedContract] = await Promise.all(['ContractCard', 'MoneyCard', 'SaveContract', 'ShareCard', 'SignForm', 'SignedContract'].map(async f => (await t.load(`${P}${f}.tsx`)).default))
+  const [ContractCard, MoneyCard, PayCard, SaveContract, ShareCard, SignForm, SignedContract] = await Promise.all(['ContractCard', 'MoneyCard', 'PayCard', 'SaveContract', 'ShareCard', 'SignForm', 'SignedContract'].map(async f => (await t.load(`${P}${f}.tsx`)).default))
   const text = (C, props) => renderToStaticMarkup(h(C, props)).replace(/<style[\s\S]*?<\/style>|<[^>]+>/g, ' ').replace(/&quot;/g, '"').replace(/&gt;/g, '>').replace(/\s+/g, ' ')
   const has = (got, words, no = [], msg = '') => { for (const w of words) t.ok(got.includes(w), `${msg} ต้องมี "${w}" ได้: ${got}`); for (const w of no) t.ok(!got.includes(w), `${msg} ต้องไม่มี "${w}" ได้: ${got}`) }
   const NOW = Date.parse('2026-12-29T05:00:00Z'), at = x => new Date(NOW + x * 3600_000).toISOString()
@@ -254,9 +263,54 @@ export default async function (t) {
     t.eq([M.canSign(hold(), NOW), M.canSign(hold(), NOW + 2 * 3600_000), M.waiting(hold({ hold_until: at(-1) })), M.canSign(hold({ hold_until: null }), NOW)], [true, false, true, true])
     for (const status of ['booked', 'out']) t.eq(M.canSign(hold({ status, hold_until: at(-1) }), NOW), true, status)
     const card = (r, C) => text(C, { rent: r, now: NOW, onOpen() {} })
-    has(card(hold(), ContractCard), ['อ่านและเซ็นสัญญา']); has(card(hold(), MoneyCard), ['มัดจำที่ต้องโอนตอนนี้ ฿500', '111-1-11111-1', 'พร้อมเพย์'])
+    has(card(hold(), ContractCard), ['อ่านและเซ็นสัญญา']); has(card(hold(), PayCard), ['โอนเงินจอง', '฿500', '111-1-11111-1', 'พร้อมเพย์', 'ส่งสลิป', 'ที่เหลืออีก ฿4,500'])
     has(card(hold({ hold_until: at(-1) }), ContractCard), ['ติดต่อร้านก่อนเซ็นสัญญา'], ['อ่านและเซ็นสัญญา'])
-    has(card(hold({ hold_until: at(-1) }), MoneyCard), ['ติดต่อร้านก่อน', 'เหลือจ่าย ฿2,000'], ['111-1-11111-1', 'พร้อมเพย์', 'มัดจำที่ต้องโอน', 'ส่งสลิป'])
+    has(card(hold({ hold_until: at(-1) }), MoneyCard), ['ติดต่อร้านก่อน', 'เหลือจ่าย ฿2,000'], ['111-1-11111-1', 'พร้อมเพย์', 'ส่งสลิป'])
+    t.eq(card(hold({ hold_until: at(-1) }), PayCard), '')
+  })
+
+  t.test('การ์ดโอนเงิน: เงินจองก่อน แล้วยอดที่เหลือช่วงวันรับรถ ; QR ตรงกับยอดเสมอ', async () => {
+    const K = await t.load('lib/cars.ts'), PP = await t.load('lib/promptpay.ts')
+    const ask = (over, money = 500, now = NOW) => { const a = K.payAsk({ status: 'booked', due: 2000, paid: 0, deposit: 3000, held: 0, start_at: at(24), ...over }, money, now); return a && [a.kind, a.amount, a.rent, a.deposit, a.later, a.now] }
+    const far = { start_at: at(24 * 5) }
+    t.eq(ask({ status: 'hold', ...far }), ['book', 500, 500, 0, 4500, true], 'รอเงินจอง')
+    t.eq(ask({ status: 'hold', ...far, paid: 200, due: 1800 }), ['book', 300, 300, 0, 4500, true], 'จ่ายเงินจองมาบางส่วน')
+    t.eq(ask({ status: 'hold', due: 300, deposit: 0, ...far }), ['book', 300, 300, 0, 0, true], 'เงินจองไม่เกินค่าเช่า')
+    t.eq(ask(far), ['book', 500, 500, 0, 4500, true], 'จองแล้วแต่ยังไม่รับเงินเลย')
+    t.eq(ask({ ...far, paid: 500, due: 1500 }), ['rest', 4500, 1500, 3000, 0, false], 'จ่ายเงินจองแล้ว ยังไม่ถึงวันรับรถ')
+    t.eq(ask({ paid: 500, due: 1500 }), ['rest', 4500, 1500, 3000, 0, true], 'พรุ่งนี้รับรถ')
+    t.eq(ask({ paid: 0 }), ['rest', 5000, 2000, 3000, 0, true], 'ถึงช่วงรับรถแล้วยังไม่เคยจ่าย = ยอดเต็ม')
+    t.eq(ask({ paid: 2000, due: 0 }), ['rest', 3000, 0, 3000, 0, true], 'เหลือแต่เงินประกัน')
+    t.eq(ask({ status: 'out', paid: 500, due: 1500, held: 3000, start_at: at(-24) }), ['rest', 1500, 1500, 0, 0, true], 'ระหว่างเช่า')
+    t.eq(ask({ status: 'done', paid: 2000, due: 700, held: 0, start_at: at(-96) }), ['rest', 700, 700, 0, 0, true], 'คืนรถแล้วค้างค่าเช่า ไม่ขอเงินประกันอีก')
+    t.eq([ask({ status: 'done', paid: 2000, due: 500, held: 5000 }), ask({ status: 'done', paid: 2000, due: 5700, held: 5000 })], [null, ['rest', 700, 700, 0, 0, true]], 'คืนรถแล้ว ร้านยังถือเงินประกัน: ขอเฉพาะส่วนที่ไม่พอ')
+    t.eq([ask({ paid: 2000, due: 0, held: 3000 }), ask({ due: -200, held: 3000 }), ask({ status: 'cancelled' }), ask({ status: 'done', due: 0 })], [null, null, null, null], 'ไม่มีอะไรต้องโอน')
+    t.eq(ask({ ...far, paid: 0 }, 0), ['rest', 5000, 2000, 3000, 0, false], 'ร้านไม่เก็บเงินจอง')
+    // เปิดให้โอนยอดที่เหลือตั้งแต่เที่ยงคืน (เวลาไทย) ของวันก่อนวันรับรถ
+    const pick = '2027-01-10T03:00:00Z', open = Date.parse('2027-01-08T17:00:00Z')
+    t.eq([open - 1, open].map(n => ask({ start_at: pick, paid: 500, due: 1500 }, 500, n)[5]), [false, true])
+
+    const card = over => text(PayCard, { rent: rent(over), now: NOW })
+    has(card({ paid: 500, due: 1500 }), ['โอนเงินที่เหลือ', '฿4,500', 'ค่าเช่า ฿1,500 และเงินประกัน ฿3,000', 'โอนก่อนรับรถ', 'บันทึกรูป QR'])
+    has(card({ paid: 500, due: 1500, start_at: at(24 * 5) }), ['฿4,500', 'ยังไม่ต้องโอนตอนนี้', 'โอนก่อนก็ได้ เปิด QR'], ['บันทึกรูป QR', '111-1-11111-1'])
+    has(card({ status: 'done', deposit: 3000, due: 700, paid: 1300 }), ['ยอดที่ต้องโอน', '฿700'], ['เงินประกัน'])
+    has(card({ status: 'done', deposit: 3000, held: 3000, due: 3400 }), ['฿400', 'ยอดค้าง ฿3,400 หักจากเงินประกันที่อยู่กับร้าน ฿3,000 แล้ว'])
+    t.eq(card({ status: 'done', deposit: 3000, held: 3000, due: 700 }), ''); has(text(MoneyCard, { rent: rent({ status: 'done', deposit: 3000, held: 3000, due: 700 }), now: NOW }), ['ร้านหักจากเงินประกันที่ยังอยู่กับร้าน'])
+    // พนักงานเปิดหน้ารับเงิน: ยอดตั้งต้นเดียวกับที่ลูกค้าเห็น
+    const { firstAmount } = await t.load('components/cars/kit/PayDialog.tsx'), first = over => firstAmount({ status: 'booked', due: 2000, paid: 0, deposit: 3000, held: 0, start_at: at(24 * 5), ...over }, 'rent', { booking_money: 500 }, NOW)
+    t.eq([first({ status: 'hold' }), first({}), first({ start_at: at(24) }), first({ paid: 500, due: 1500 }), first({ status: 'hold', paid: 500, due: 1500 }), first({ status: 'done', held: 3000, due: 700 })], [500, 500, 2000, 1500, 1500, 700])
+    t.eq([card({ paid: 2000, due: 0, held: 3000 }), card({ status: 'done', due: 0 })], ['', ''])
+    has(card({ terms: { promptpay: '', banks: [], booking_money: 500 } }), ['สอบถามเลขบัญชี'], ['บันทึกรูป QR'])
+    has(card({ terms: { promptpay: '012345678901234', banks: [], booking_money: 500, pay_to: { id: '012345678901234', name: 'ผู้รับ สมมติ' } } }), ['ผู้รับ สมมติ', 'บันทึกรูป QR'], ['หรือโอนเข้าบัญชี'], 'วอลเล็ต 15 หลัก')
+    has(card({ terms: { promptpay: '0812345678', banks: [], booking_money: 500, pay_to: { id: '012345678901234', name: 'ผู้รับ สมมติ' } } }), ['บันทึกรูป QR'], ['ผู้รับ สมมติ'], 'ร้านเปลี่ยนเลขแล้ว ไม่แสดงชื่อเดิม')
+
+    // อ่าน QR ของแอปธนาคารกลับเป็นเลข
+    for (const id of ['0812345678', '1101700000001', '012345678901234']) {
+      t.eq(PP.readPromptPayQr(PP.promptPayPayload(id, 0)), { id }, id)
+      t.eq(PP.readPromptPayQr(` ${PP.promptPayPayload(id, 123.45)}\n`), { id }, `${id} มียอด`)
+    }
+    const good = PP.promptPayPayload('012345678901234', 0)
+    for (const bad of ['', 'x', 'https://example.com', good.slice(0, -1), `${good.slice(0, -4)}0000`, good.replace('0123456', '0123457')]) t.ok('error' in PP.readPromptPayQr(bad), bad)
   })
 
   t.test('สัญญาฉบับที่เซ็นไว้เดิม: เปิดได้ทุกสถานะ ไม่ปนกับฉบับใหม่ ; ฉบับที่เซ็นปกติเหมือนเดิม', () => {

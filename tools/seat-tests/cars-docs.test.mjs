@@ -110,6 +110,10 @@ const choices = (x, s = S) => Confirm.payChoices({ ...R, ...x }, s).map(c => [c.
 t.test('ยอดที่ให้จ่ายตอนนี้', () => {
   t.eq(choices({}), [['ค่าเช่าที่เหลือ', 6700], ['ค่าเช่าและเงินประกัน', 11700]])
   t.eq(choices({ status: 'hold', paid: 0, due: 7700 })[0], ['มัดจำจอง', 1000]); t.eq(choices({ status: 'hold', paid: 0, due: 800 })[0], ['ค่าเช่าทั้งหมด', 800])
+  // ค่าเริ่มต้นตรงกับที่ลูกค้าเห็นในลิงก์: ยังไม่ถึงช่วงวันรับรถ = ไม่ขอยอด
+  const N = Date.parse('2026-12-01T05:00:00Z'), day = n => new Date(N + n * 86400_000).toISOString(), first = x => Confirm.firstChoice({ ...R, ...x }, S, N)
+  t.eq([first({ status: 'booked', start_at: day(14) }), first({ status: 'booked', start_at: day(1) }), first({ status: 'booked', paid: 0, due: 7700, start_at: day(14) }), first({ status: 'hold', paid: 0, due: 7700, start_at: day(14) }), first({ status: 'hold', paid: 0, due: 800, start_at: day(14) }), first({ status: 'done', due: 300, held: 5000 }), first({ status: 'done', due: 300, held: 0 })],
+    ['', 'ค่าเช่าและเงินประกัน', 'มัดจำจอง', 'มัดจำจอง', 'ค่าเช่าทั้งหมด', '', 'ค่าเช่าที่เหลือ'])
   t.eq(choices({ due: 0, held: 5000 }), []); t.eq(choices({ due: 0 }), [['เงินประกัน', 5000]]); t.eq(choices({ status: 'done', due: 300, held: 0 }), [['ค่าเช่าที่เหลือ', 300]]); t.eq(choices({ status: 'cancelled' }), [])
 })
 const conf = (r, p = null, s = S) => plain(html(Confirm.default, { mode: 'image', rental: r, car: CAR, settings: s, pay: p, logoSrc: null, carSrc: null, qrSrc: null }))

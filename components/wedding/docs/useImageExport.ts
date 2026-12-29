@@ -29,6 +29,8 @@ export interface ImageExportOptions {
   ready: boolean
   /** สร้างรูปเตรียมไว้อัตโนมัติ (ค่าเริ่มต้น true) */
   autoPrepare?: boolean
+  /** ข้อความเมื่อต้องกดอีกครั้ง (หน้าที่ปุ่มไม่ได้ชื่อ "แชร์") */
+  again?: string
   /** ความละเอียดรูป (ค่าเริ่มต้น 1.5 — กว้าง 1080 CSS px → ไฟล์ 1620 px) */
   pixelRatio?: number
 }
@@ -64,7 +66,7 @@ function errorText(err: unknown): string {
 }
 
 export function useImageExport(o: ImageExportOptions): ImageExport {
-  const { signature, ready, autoPrepare = true } = o
+  const { signature, ready, autoPrepare = true, again } = o
   const pixelRatio = o.pixelRatio ?? 1.5
   const fileName = safeFileName(o.fileBase)
 
@@ -190,7 +192,7 @@ export function useImageExport(o: ImageExportOptions): ImageExport {
     if (!aliveRef.current) return
     if (r === 'shared') setMessage({ tone: 'ok', text: 'แชร์รูปเรียบร้อย' })
     else if (r === 'cancelled') setMessage(null)
-    else if (r === 'blocked') setMessage({ tone: 'info', text: 'รูปพร้อมแล้ว — กด "แชร์" อีกครั้งเพื่อเลือก LINE' })
+    else if (r === 'blocked') setMessage({ tone: 'info', text: again ?? 'รูปพร้อมแล้ว — กด "แชร์" อีกครั้งเพื่อเลือก LINE' })
     else if (r === 'downloaded') {
       if (isInAppBrowser()) {
         await showResult(blob)

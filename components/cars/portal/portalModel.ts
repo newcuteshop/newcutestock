@@ -1,11 +1,12 @@
 // ข้อความและตัวเลขของหน้าลูกค้า (ฟังก์ชันล้วน ทดสอบได้) — กติกาคิดเงินใช้สูตรเดียวกับตอนรับคืนรถใน lib/cars.ts
-import { carSpan, carWhen, energyRule, kmAllowed, rentalFlag, returnCharges } from '@/lib/cars'
+import { carSpan, carWhen, energyRule, kmAllowed, payAsk, toBkkParts, rentalFlag, returnCharges } from '@/lib/cars'
 import type { ContractSigns, ContractSnap } from '@/lib/carsContract'
 import type { MyCar } from '@/lib/carsLink'
-import { baht } from '@/lib/format'
+import { baht, formatThaiDate } from '@/lib/format'
 
 const HOUR = 3600_000
 const n = (x: number) => x.toLocaleString('en-US')
+const formatThaiDay = (iso: string) => formatThaiDate(toBkkParts(iso).day)
 const at = (iso: string | null) => `${carWhen(iso)} น.`
 
 /** เรียกพลังงานของรถให้ตรงคัน (คำเดียวกับ components/cars/handover/model.ts) */
@@ -17,12 +18,33 @@ export const waiting = (r: Pick<MyCar, 'status' | 'contract'>) => r.contract.sta
 /** ใบเช่าที่เซ็นสัญญาได้ตอนนี้ */
 export const canSign = (r: Pick<MyCar, 'status' | 'contract' | 'start_at' | 'end_at' | 'hold_until'>, now: number) => waiting(r) && !holdOver(r, now)
 
-/** มัดจำที่ต้องโอนเพื่อยืนยันคิว (เฉพาะใบที่รอมัดจำ) */
+/** เงินจองที่ต้องโอนเพื่อยืนยันคิว (เฉพาะใบที่รอมัดจำ) */
 export function bookingDue(r: Pick<MyCar, 'status' | 'due' | 'paid' | 'terms'>): number {
   return r.status === 'hold' ? Math.min(Math.max(0, r.due), Math.max(0, r.terms.booking_money - r.paid)) : 0
 }
 /** เงินประกันที่ยังต้องวาง */
 export const depositLeft = (r: Pick<MyCar, 'status' | 'deposit' | 'held'>) => (r.status === 'done' ? 0 : Math.max(0, r.deposit - r.held))
+
+/** การ์ดโอนเงิน ; open = แสดง QR เลย (ยังไม่ถึงช่วงวันรับรถ = ให้กดเปิดเอง) ; label = คำบนรูป QR */
+export interface PayView { title: string; label: string; amount: number; lines: string[]; open: boolean }
+export function payView(r: MyCar, now: number): PayView | null {
+  const ask = holdOver(r, now) ? null : payAsk(r, r.terms.booking_money, now)
+  if (!ask) return null
+  const pick = formatThaiDay(r.start_at)
+  if (ask.kind === 'book') return {
+    title: 'โอนเงินจอง', label: 'เงินจอง', amount: ask.amount, open: true,
+    lines: [r.status === 'hold' ? `โอน${r.hold_until ? `ภายใน ${at(r.hold_until)} ` : ''}เพื่อยืนยันคิวรถ` : '', ask.later > 0 ? `ที่เหลืออีก ${baht(ask.later)} โอนช่วงวันรับรถ ${pick}` : ''].filter(Boolean),
+  }
+  const before = r.status === 'hold' || r.status === 'booked', both = ask.rent > 0 && ask.deposit > 0
+  return {
+    title: before ? 'โอนเงินที่เหลือ' : 'ยอดที่ต้องโอน', label: ask.rent > 0 ? (before ? 'เงินที่เหลือ' : 'ยอดค้าง') : 'เงินประกัน', amount: ask.amount, open: ask.now,
+    lines: [
+      r.status === 'done' && r.held > 0 ? `ยอดค้าง ${baht(r.due)} หักจากเงินประกันที่อยู่กับร้าน ${baht(r.held)} แล้ว` : '',
+      both ? `ค่าเช่า ${baht(ask.rent)} และเงินประกัน ${baht(ask.deposit)}` : '', ask.deposit > 0 ? `${both ? 'เงินประกัน' : 'เป็นเงินประกัน'}ได้คืนเมื่อคืนรถเรียบร้อย` : '',
+      !before ? '' : ask.now ? `โอนก่อนรับรถ ${at(r.start_at)}` : `ยังไม่ต้องโอนตอนนี้ โอนได้ช่วงวันรับรถ ${pick}`,
+    ].filter(Boolean),
+  }
+}
 
 /** ค่าคืนช้าถ้าคืนตอนนี้ */
 export function lateCost(r: MyCar, now: number): number {
@@ -34,8 +56,8 @@ export function headline(r: MyCar, now: number): Headline {
   const flag = rentalFlag(r, now)
   if (r.status === 'hold') {
     const pay = bookingDue(r)
-    if (flag === 'hold_expired') return { title: 'รอมัดจำ', sub: `รับรถ ${at(r.start_at)}`, lines: ['เลยเวลาเก็บคิวรถแล้ว ติดต่อร้านก่อนโอนเงิน'], tone: 'warn' }
-    return { title: 'รอมัดจำ', sub: `รับรถ ${at(r.start_at)}`, lines: [pay > 0 ? `โอนมัดจำ ${baht(pay)}${r.hold_until ? ` ภายใน ${at(r.hold_until)}` : ''} เพื่อยืนยันคิวรถ` : 'รอร้านยืนยันการจอง'], tone: 'plain' }
+    if (flag === 'hold_expired') return { title: 'รอโอนเงินจอง', sub: `รับรถ ${at(r.start_at)}`, lines: ['เลยเวลาเก็บคิวรถแล้ว ติดต่อร้านก่อนโอนเงิน'], tone: 'warn' }
+    return { title: pay > 0 ? 'รอโอนเงินจอง' : 'รอร้านยืนยัน', sub: `รับรถ ${at(r.start_at)}`, lines: [pay > 0 ? `โอนเงินจอง ${baht(pay)}${r.hold_until ? ` ภายใน ${at(r.hold_until)}` : ''} เพื่อยืนยันคิวรถ` : 'รอร้านยืนยันการจอง'], tone: 'plain' }
   }
   if (r.status === 'booked') return { title: 'จองแล้ว', sub: `รับรถ ${at(r.start_at)}`, lines: [flag === 'late_pickup' ? 'ถึงเวลารับรถแล้ว' : `อีก ${carSpan(Date.parse(r.start_at) - now)}`], tone: 'plain' }
   if (r.status === 'out') {

@@ -17,7 +17,7 @@ import { contractGaps, type SignedContract } from '@/lib/carsContract'
 import { carRpc } from '@/lib/carsRpc'
 import { addDaysToKey, baht, bangkokTodayKey, formatThaiDate, formatThaiDateTime, formatThaiDayLong } from '@/lib/format'
 import { isValidPromptPayId, promptPayPayload } from '@/lib/promptpay'
-import ConfirmDoc, { payChoices } from './ConfirmDoc'
+import ConfirmDoc, { firstChoice, payChoices } from './ConfirmDoc'
 import ContractDoc, { COPIES } from './ContractDoc'
 import { makeDocSnap } from './contractData'
 import { useDocImages } from './docImages'
@@ -79,7 +79,7 @@ function Chips<T extends string>({ label, value, options, onChange }: { label: s
 function ConfirmBody({ rental: r, car, settings: s, onClose }: BodyProps) {
   const node = useRef<HTMLDivElement>(null)
   const choices = payChoices(r, s)
-  const [pick, setPick] = useState(() => (r.status === 'hold' ? choices[0] : choices[choices.length - 1])?.label ?? '')
+  const [pick, setPick] = useState(() => firstChoice(r, s))
   const pay = choices.find(c => c.label === pick) ?? null
   const images = useDocImages([s.logo_path, car.photos[0] ?? ''])
   const payload = pay && isValidPromptPayId(s.promptpay) ? promptPayPayload(s.promptpay, pay.amount) : ''

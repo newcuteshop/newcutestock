@@ -1,7 +1,7 @@
 // ข้อความพร้อมส่ง LINE ให้ลูกค้า (คัดลอกไปวางเอง ระบบไม่ได้ส่งให้)
 import { baht } from '@/lib/format'
 import { formatPromptPayId, isValidPromptPayId } from '@/lib/promptpay'
-import { carName, carWhen, DEFAULT_CAR_SHOP_NAME, energyRule, type Car, type CarSettings, type MoneyLine, type Rental } from '@/lib/cars'
+import { carName, carShopName, carWhen, energyRule, payAsk, rentalFlag, type Car, type CarSettings, type MoneyLine, type Rental } from '@/lib/cars'
 import { SHARE_KEEP_DAYS, type CarLink } from '@/lib/carsLink'
 
 export type LineKind = 'confirm' | 'back' | 'due' | 'link' | 'where'
@@ -18,12 +18,12 @@ export function lineKinds(r: Rental, link?: Pick<CarLink, 'open' | 'over' | 'can
 const line = (l: MoneyLine) => `${l.name} ${baht(l.amount)}`
 function payTo(s: CarSettings): string[] {
   const rows = s.banks.filter(b => b.no.trim()).map(b => `${b.bank} ${b.no} ${b.name}`.trim())
-  if (isValidPromptPayId(s.promptpay)) rows.push(`พร้อมเพย์ ${formatPromptPayId(s.promptpay)}`)
+  if (isValidPromptPayId(s.promptpay)) rows.push(`พร้อมเพย์ ${formatPromptPayId(s.promptpay)} ${s.promptpay_name}`.trim())
   return rows.length > 0 ? ['โอนเงินได้ที่', ...rows, 'โอนแล้วส่งสลิปในแชทนี้ได้เลย'] : []
 }
 
-export function lineText(kind: LineKind, r: Rental, car: Car | undefined, s: CarSettings, link?: LineLink): string {
-  const shop = s.shop_name || DEFAULT_CAR_SHOP_NAME
+export function lineText(kind: LineKind, r: Rental, car: Car | undefined, s: CarSettings, link?: LineLink, now = Date.now()): string {
+  const shop = carShopName(s.shop_name)
   const name = `${carName(car)}${car?.plate.trim() ? ` ทะเบียน ${car.plate.trim()}` : ''}`
   const back = [`คืนรถ: ${carWhen(r.end_at)} น.`, r.return_place && `ที่: ${r.return_place}`]
   const ask = s.phone ? `สอบถามโทร ${s.phone}` : ''
@@ -49,11 +49,12 @@ export function lineText(kind: LineKind, r: Rental, car: Car | undefined, s: Car
       [ask],
     ]
   } else if (kind === 'link') {
-    const sign = !!link?.sign
+    const sign = !!link?.sign, pay = rentalFlag(r, now) === 'hold_expired' || !isValidPromptPayId(s.promptpay) ? null : payAsk(r, s.booking_money, now)
     blocks = [
       [sign ? `${shop} ส่งสัญญาเช่ารถให้อ่านและเซ็นชื่อ` : `${shop} ส่งรายละเอียดการเช่ารถ`, `ใบเช่า ${r.code}`],
       [`รถ: ${name}`, `รับรถ: ${carWhen(r.start_at)} น.`, `คืนรถ: ${carWhen(r.end_at)} น.`],
       [sign ? 'เปิดลิงก์เพื่ออ่านสัญญาและเซ็นชื่อ' : r.contract_ok ? 'เปิดลิงก์เพื่อดูรายละเอียดการเช่าและสัญญาที่เซ็นแล้ว' : 'เปิดลิงก์เพื่อดูรายละเอียดการเช่า', link?.url ?? ''],
+      [!!pay?.now && `${pay.kind === 'book' ? 'โอนเงินจอง' : 'โอนเงินที่เหลือ'} ${baht(pay.amount)} ได้จาก QR ในลิงก์ โอนแล้วส่งสลิปในแชตนี้`],
       [(sign || r.contract_ok) && 'ตอนเปิดสัญญา ใช้เบอร์โทร 4 ตัวท้ายที่ให้ไว้กับร้าน', sign && 'ลิงก์นี้เปิดดูรายละเอียดระหว่างเช่าได้ด้วย เก็บไว้ในแชตนี้ได้เลย'],
       [ask],
     ]

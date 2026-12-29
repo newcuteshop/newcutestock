@@ -1,10 +1,11 @@
 import type { Metadata } from 'next'
+import { headers } from 'next/headers'
 import MyCarClient from '@/components/cars/portal/MyCarClient'
 import Notice from '@/components/cars/portal/Notice'
 import Shell, { shopName } from '@/components/cars/portal/Shell'
 import ShopTabIcon from '@/components/theme/ShopTabIcon'
 import { carName } from '@/lib/cars'
-import { myCarPath, type MyCarShop } from '@/lib/carsLink'
+import { CAR_HOST, myCarPath, type MyCarShop } from '@/lib/carsLink'
 import { loadMyCar, type MyCarLoad } from '@/lib/carsLinkServer'
 import { carPublicUrl } from '@/lib/carsServer'
 
@@ -17,18 +18,21 @@ type PageProps = { params: { token: string }; searchParams: { preview?: string |
 const cleanToken = (raw: unknown) => String(raw ?? '').replace(/%20/g, ' ').trim().toLowerCase()
 const shopOf = (r: MyCarLoad): MyCarShop | null => (!r.ok || r.view.state === 'none' ? null : r.view.state === 'ok' ? r.view.rent.shop : r.view.shop)
 
-// ภาพตัวอย่างลิงก์ในแชต: รุ่นรถกับชื่อร้านเท่านั้น (ไม่มีชื่อลูกค้า เบอร์ หรือเลขที่ใบเช่า)
+// ภาพตัวอย่างลิงก์ในแชต: รูปรถ → โลโก้ร้าน → รูปประจำร้าน กับรุ่นรถและชื่อร้านเท่านั้น (ไม่มีชื่อลูกค้า เบอร์ หรือเลขที่ใบเช่า)
 export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
   const r = await loadMyCar(cleanToken(params.token))
-  const shop = shopOf(r), name = shop ? shopName(shop) : '', car = r.ok && r.view.state === 'ok' ? r.view.rent.car : null
-  const title = ['รถเช่า', car && ` ${carName(car)}`, name && ` · ${name}`].filter(Boolean).join('')
+  const shop = shopOf(r), name = shopName(shop), car = r.ok && r.view.state === 'ok' ? r.view.rent.car : null
+  const title = `รถเช่า${car ? ` ${carName(car)}` : ''} · ${name}`
   const description = 'ดูรายละเอียดการเช่า อ่านและเซ็นสัญญา'
   const logo = carPublicUrl(shop?.logo_path), image = carPublicUrl(car?.photos[0]) || logo
+  // รูปต้องเป็นที่อยู่เต็ม ; ใช้ชื่อเว็บที่เปิดอยู่ (ชื่อรายดีพลอยของ Vercel แอปแชตเปิดไม่ได้)
+  const host = headers().get('host') || CAR_HOST, own = `${/^(localhost|127\.)/.test(host) ? 'http' : 'https'}://${host}/cars/share.png`
   return {
     title: { absolute: title }, description,
-    openGraph: { type: 'website', locale: 'th_TH', title, description, ...(image.startsWith('http') ? { images: [{ url: image }] } : {}), ...(name ? { siteName: name } : {}) },
-    ...(logo ? { icons: { shortcut: [{ url: logo }], icon: [{ url: logo }], apple: [{ url: '/apple-icon.png', sizes: '180x180', type: 'image/png' }] } } : {}),
-    ...(name ? { applicationName: name, appleWebApp: { capable: true, title: name, statusBarStyle: 'default' as const } } : {}),
+    openGraph: { type: 'website', locale: 'th_TH', title, description, images: [image.startsWith('http') ? { url: image } : { url: own, width: 1200, height: 630 }], siteName: name },
+    twitter: { card: 'summary_large_image' },
+    ...(logo ? { icons: { shortcut: [{ url: logo }], icon: [{ url: logo }], apple: [{ url: '/cars/apple-180.png', sizes: '180x180', type: 'image/png' }] } } : {}),
+    applicationName: name, appleWebApp: { capable: true, title: name, statusBarStyle: 'default' },
     robots: { index: false, follow: false, nocache: true },
     referrer: 'no-referrer',
   }
@@ -41,7 +45,7 @@ export default async function MyCarPage({ params, searchParams }: PageProps) {
   const logo = carPublicUrl(shopOf(r)?.logo_path)
   return (
     <>
-      {logo && <ShopTabIcon href={logo} />}
+      <ShopTabIcon href={logo || '/cars/icon-192.png'} />
       <MyCarClient key={token} token={token} initial={r.view} preview={searchParams.preview === '1'} />
     </>
   )

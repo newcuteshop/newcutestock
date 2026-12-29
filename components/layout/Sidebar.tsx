@@ -44,7 +44,7 @@ import { DEFAULT_RENTAL_SHOP_NAME } from '@/lib/rental'
 import { DEFAULT_WEDDING_SHOP_NAME } from '@/lib/wedding'
 import { DEFAULT_SEATING_SHOP_NAME } from '@/lib/seating'
 import { AGENDA_SHOP_KIND, AGENDA_SHOP_NAME } from '@/lib/agenda'
-import { CAR_SHOP_KIND, DEFAULT_CAR_SHOP_NAME } from '@/lib/cars'
+import { CAR_SHOP_KIND, carShopName } from '@/lib/cars'
 import BrandMark from '@/components/theme/BrandMark'
 import RentalMark from '@/components/theme/RentalMark'
 import WeddingMark from '@/components/theme/WeddingMark'
@@ -460,7 +460,7 @@ export function ShopBrand({
   }
   if (shop === 'car') {
     // ร้านเช่ารถ: แบบเดียวกับร้านผังงานแต่ง (โลโก้ที่อัปโหลดวางบนแผ่น brand-50 มุมมน เหนือชื่อร้าน) ; ไม่มี/โหลดไม่ได้ = CarMark
-    const name = (shopName ?? '').trim() || DEFAULT_CAR_SHOP_NAME
+    const name = carShopName(shopName)
     const nameColor = compact ? 'text-ink' : 'text-side-ink'
     const kindColor = compact ? 'text-gray-500' : 'text-side-muted'
     // ช่องข้อความในเมนูข้าง/ลิ้นชักกว้าง ~155px → ใช้ 2 ท่อนแรกของประเภทร้าน (ครบทั้งบรรทัดจะโดนตัดท้ายด้วย …)

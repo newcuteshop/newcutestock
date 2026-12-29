@@ -15,7 +15,23 @@ export const SHARE_KEEP_DAYS = 30
 export const isCarToken = (v: unknown): v is string => typeof v === 'string' && /^[0-9a-f]{32}$/.test(v)
 export const myCarPath = (token: string) => `/my-car/${token}`
 /** ลิงก์ที่ส่งให้ลูกค้า: openExternalBrowser = แอป LINE เปิดด้วย Safari/Chrome แทนเบราว์เซอร์ในแอป (ขอตำแหน่งและบันทึกรูปได้แน่นอนกว่า) */
-export const customerLink = (origin: string, token: string) => `${origin.replace(/\/+$/, '')}${myCarPath(token)}?openExternalBrowser=1`
+export const customerLink = (origin: string, token: string) => {
+  const base = origin.replace(/\/+$/, '')
+  return `${CAR_HOST_READY && base === MAIN_ORIGIN ? `https://${CAR_HOST}/${token}` : `${base}${myCarPath(token)}`}?openExternalBrowser=1`
+}
+
+// ---------- ชื่อเว็บของลูกค้า: https://maxevcars.vercel.app/<โทเคน> ----------
+// ชื่อเว็บนี้เปิดได้แค่หน้าลูกค้า (middleware.ts) ; ลิงก์เดิม /my-car/<โทเคน> บนเว็บหลักใช้ได้ต่อ
+export const CAR_HOST = 'maxevcars.vercel.app'
+export const MAIN_ORIGIN = 'https://newcutestock.vercel.app'
+/** true หลังเพิ่มชื่อเว็บนี้ในโปรเจกต์ Vercel แล้วเท่านั้น (Settings → Domains) ไม่งั้นลิงก์ที่ส่งลูกค้าเปิดไม่ได้ */
+export const CAR_HOST_READY: boolean = false
+export const isCarHost = (host: string | null | undefined) => String(host ?? '').trim().toLowerCase().replace(/:\d+$/, '') === CAR_HOST
+/** ที่อยู่บนชื่อเว็บนี้ → หน้าจริง ; null = ไม่ใช่หน้าของลูกค้า (พากลับหน้าแรก) */
+export function carHostRewrite(pathname: string): string | null {
+  const m = /^\/([^/]*)\/*$/.exec(pathname)
+  return m ? (m[1] ? `/my-car/${m[1]}` : '/my-car') : null
+}
 /** เปิดหน้าเลือกแชตของ LINE พร้อมข้อความ (ใช้ได้บนมือถือที่มีแอป LINE) */
 export const lineShareUrl = (text: string) => `https://line.me/R/share?text=${encodeURIComponent(text)}`
 
@@ -126,7 +142,7 @@ export interface MyCar {
   return_place: string
   place_hidden: boolean // มีสถานที่ที่จะเห็นหลังใส่เบอร์ (อาจเป็นบ้านหรือห้องพักของลูกค้า)
   car: Pick<Car, 'brand' | 'model' | 'plate' | 'province' | 'color' | 'year' | 'seats' | 'fuel' | 'gear' | 'features' | 'photos' | 'ins_company' | 'ins_policy' | 'ins_class'>
-  terms: { banks: CarBank[]; promptpay: string; booking_money: number; grace_hours: number; late_day_after: number; clean_fee: number; smoke_fee: number; energy_fee: number; energy_min?: number; energy_rule: string; area: string }
+  terms: { banks: CarBank[]; promptpay: string; promptpay_name: string; booking_money: number; grace_hours: number; late_day_after: number; clean_fee: number; smoke_fee: number; energy_fee: number; energy_min?: number; energy_rule: string; area: string }
   out: MyCarCondition | null
   in: MyCarCondition | null
   contract: { state: LinkState; no: number | null; at: string | null; key: string }
@@ -157,6 +173,7 @@ export function parseMyCar(raw: unknown): MyCarView {
   if (o.state !== 'ok') return { state: 'none' }
   // ค่าที่ร้านไม่เคยแก้ในตั้งค่า ฐานข้อมูลไม่มี (null) = ใช้ค่าเริ่มต้นชุดเดียวกับในสัญญา
   const c = obj(o.car), t: Obj = { ...DEFAULT_CAR_SETTINGS, ...Object.fromEntries(Object.entries(obj(o.terms)).filter(([, v]) => v !== null)) }, k = obj(o.contract), s = obj(o.share), ph = obj(o.photos), pv = obj(o.prev)
+  const payTo = obj(t.pay_to) // ชื่อบัญชีพร้อมเพย์ตอนส่งสัญญา ; ร้านเปลี่ยนเลขแล้ว = ไม่แสดงชื่อเดิม
   const pin = o.pin === 'ok' || o.pin === 'wrong' || o.pin === 'locked' ? o.pin : ''
   const count = (v: unknown) => (Array.isArray(v) ? v.length : num(v))
   return {
@@ -173,7 +190,7 @@ export function parseMyCar(raw: unknown): MyCarView {
         fuel: c.fuel, gear: c.gear, features: str(c.features), photos: strs(c.photos), ins_company: str(c.ins_company), ins_policy: str(c.ins_policy), ins_class: str(c.ins_class),
       } as MyCar['car'],
       terms: {
-        banks: arr(t.banks).map(obj).filter(b => str(b.no).trim()).map(b => ({ bank: str(b.bank), no: str(b.no), name: str(b.name) })), promptpay: str(t.promptpay),
+        banks: arr(t.banks).map(obj).filter(b => str(b.no).trim()).map(b => ({ bank: str(b.bank), no: str(b.no), name: str(b.name) })), promptpay: str(t.promptpay), promptpay_name: payTo.id && payTo.id === str(t.promptpay) ? str(payTo.name) : '',
         booking_money: num(t.booking_money), grace_hours: num(t.grace_hours), late_day_after: num(t.late_day_after), clean_fee: num(t.clean_fee), smoke_fee: num(t.smoke_fee),
         energy_fee: num(t.energy_fee), energy_min: optNum(t.energy_min) ?? undefined, energy_rule: str(t.energy_rule), area: str(t.area),
       },

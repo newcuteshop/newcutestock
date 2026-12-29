@@ -4,7 +4,7 @@ import Link from 'next/link'
 import { Camera, ClipboardCheck, ListChecks, MapPin, Users } from 'lucide-react'
 import { ICON_SM } from '@/components/theme/icons'
 import { DialogMessage } from '@/components/cars/kit/CarDialog'
-import { HANDOVER_STEP_LABEL, handoverMissing, type HandoverStep } from '@/lib/cars'
+import { DEFAULT_CAR_SHOP_NAME, HANDOVER_STEP_LABEL, handoverMissing, type HandoverStep } from '@/lib/cars'
 import { checklistFor, photoSpotsOf } from '@/lib/carsContract'
 import { NumField, SectionCard, WordList, useSettings } from './parts'
 
@@ -46,7 +46,7 @@ export default function HandoverTab({ canUsers }: { canUsers: boolean }) {
           <p className="font-semibold text-gray-900">ให้พนักงานเข้าระบบเองได้</p>
           <ol className="list-decimal space-y-1 pl-5">
             <li>เปิดเมนู <b>จัดการผู้ใช้</b> (อยู่ในร้าน NEWCUTE) แล้วกดเพิ่มผู้ใช้ หรือเลือกคนที่มีอยู่</li>
-            <li>ที่หัวข้อ <b>ร้านเช่ารถ</b> เปิด <b>พนักงานส่ง-รับรถ</b> อย่างเดียว แล้วกดบันทึก</li>
+            <li>ที่หัวข้อ <b>{DEFAULT_CAR_SHOP_NAME}</b> เปิด <b>พนักงานส่ง-รับรถ</b> อย่างเดียว แล้วกดบันทึก</li>
             <li>ใส่ชื่อในรายการด้านบนให้ตรงกับชื่อผู้ใช้</li>
           </ol>
           <p>คนที่มีสิทธิ์นี้เห็นแค่เมนู ส่ง-รับรถ และเฉพาะงานช่วงนี้ ไม่เห็นรายการจองทั้งหมด การเงิน และรายงาน</p>

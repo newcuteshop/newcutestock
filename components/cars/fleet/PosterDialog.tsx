@@ -6,7 +6,7 @@ import { ClipboardCopy, Megaphone, RotateCcw } from 'lucide-react'
 import { ICON_SM } from '@/components/theme/icons'
 import { baht } from '@/lib/format'
 import { imageUrlToDataUrl } from '@/lib/exportImage'
-import { DEFAULT_CAR_SHOP_NAME, carTitle, rateLabel, type Car, type CarSettings } from '@/lib/cars'
+import { carShopName, carTitle, rateLabel, type Car, type CarSettings } from '@/lib/cars'
 import { carPublicUrl } from '@/lib/carsServer'
 import CarDialog, { DialogMessage } from '@/components/cars/kit/CarDialog'
 import { Field } from '@/components/cars/kit/ui'
@@ -58,7 +58,7 @@ export default function PosterDialog({ car, settings, onClose }: { car: Car; set
   const ready = need.every(p => got[p] !== undefined)
   const shots = photos.map(p => got[p]).filter((s): s is Shot => !!s)
 
-  const shopName = settings.shop_name || DEFAULT_CAR_SHOP_NAME
+  const shopName = carShopName(settings.shop_name)
   const rates = posterRates(car, t.rates)
   const exp = useImageExport({
     getNode: () => node.current, fileBase: `car-ad-${car.brand}-${car.model}-${kind}`, ready, pixelRatio: 1,

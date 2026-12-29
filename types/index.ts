@@ -203,8 +203,8 @@ export const PERMISSION_LABELS: Record<keyof Permissions, string> = {
   seating_manage: 'ผู้จัดการผังงานแต่ง',
   agenda: 'ตารางงานประจำตัว',
   car_drive: 'พนักงานส่ง-รับรถ',
-  car: 'พนักงานร้านเช่ารถ',
-  car_manage: 'ผู้จัดการร้านเช่ารถ',
+  car: 'พนักงาน Max EV Cars',
+  car_manage: 'ผู้จัดการ Max EV Cars',
 }
 
 // ทำอะไรได้บ้าง (บรรทัดเล็กใต้ชื่อสิทธิ์)
@@ -290,7 +290,7 @@ export const PERMISSION_GROUPS: readonly { shop: keyof typeof SHOP_PERMISSION_KE
   { shop: 'wedding', title: 'b.oncloud (คอนเทนต์งานแต่ง)', keys: ['wedding', 'wedding_manage'] },
   { shop: 'seating', title: 'ผังงานแต่ง (หาโต๊ะด้วย QR)', keys: ['seating', 'seating_manage'] },
   { shop: 'agenda', title: 'ตารางงานประจำตัว', keys: ['agenda'] },
-  { shop: 'car', title: 'ร้านเช่ารถ', keys: ['car_drive', 'car', 'car_manage'] },
+  { shop: 'car', title: 'Max EV Cars', keys: ['car_drive', 'car', 'car_manage'] },
 ]
 
 export interface UserProfile {

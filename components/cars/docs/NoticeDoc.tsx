@@ -1,7 +1,7 @@
 'use client'
 // หนังสือแจ้งชื่อผู้ขับขี่ (ใบสั่งจราจรทางไปรษณีย์: เจ้าของรถต้องแจ้งภายใน 30 วันว่าใครเป็นผู้ขับ)
 import { forwardRef } from 'react'
-import { carName, carWhen, shopSign, type Car, type CarSettings, type Rental } from '@/lib/cars'
+import { carName, carShopName, carWhen, shopSign, type Car, type CarSettings, type Rental } from '@/lib/cars'
 import { formatThaiDate, formatThaiDayLong } from '@/lib/format'
 import { PaperDoc, Rows, Signers, type PaperProps } from './paper'
 
@@ -25,7 +25,7 @@ export function noticeDriver(r: Rental, who: number) {
 
 const NoticeDoc = forwardRef<HTMLDivElement, PaperProps & NoticeProps>(function NoticeDoc({ rental: r, car, settings: s, form: f, today, ...paper }, ref) {
   const d = noticeDriver(r, f.who)
-  const lessor = s.lessor_name || s.shop_name, shop = shopSign(s)
+  const lessor = s.lessor_name || carShopName(s.shop_name), shop = shopSign(s)
   const plate = `${car.plate} ${car.province}`.trim()
   const when = f.day ? `${formatThaiDate(f.day)}${f.time ? ` เวลา ${f.time} น.` : ''}` : ''
   return (

@@ -63,6 +63,8 @@ export default async function (t) {
     t.eq(Object.keys(errs({ banks: [bank] })).map(e => [e, F.keyOfError(e), F.tabOf(F.keyOfError(e))]), [['bank_accounts.0.account_no', 'banks', 'money']])
     t.eq(F.collect(form({ banks: [{ ...bank, account_no: '000-0-00000-0' }], promptpay: '081-234-5678' })).values.banks, [{ bank: 'กสิกรไทย', no: '000-0-00000-0', name: 'ชื่อสมมุติ' }])
     t.eq(F.collect(form({ promptpay: '081-234-5678' })).values.promptpay, '0812345678')
+    const pp = F.collect(form({ promptpay: '012345678901234', promptpay_name: ' ผู้รับ สมมติ ' })).values
+    t.eq([pp.promptpay, pp.promptpay_name], ['012345678901234', 'ผู้รับ สมมติ'], 'วอลเล็ต 15 หลัก + ชื่อบัญชี')
   })
 
   t.test('ข้อสัญญา: แก้ เพิ่ม ลบ ย้าย คืนค่า', () => {

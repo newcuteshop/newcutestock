@@ -92,6 +92,29 @@ export function promptPayPayload(id: string, amount?: number): string {
   return data + crc16ccitt(data)
 }
 
+/** แยกช่อง EMV ชั้นเดียว ; รูปแบบเสีย → null */
+function fields(data: string): Map<string, string> | null {
+  const out = new Map<string, string>()
+  for (let i = 0; i < data.length;) {
+    const n = Number(data.slice(i + 2, i + 4)), v = data.slice(i + 4, i + 4 + n)
+    if (!/^\d{4}$/.test(data.slice(i, i + 4)) || v.length !== n) return null
+    out.set(data.slice(i, i + 2), v)
+    i += 4 + n
+  }
+  return out
+}
+
+/** อ่านรหัสพร้อมเพย์จากข้อความใน QR รับเงินของแอปธนาคาร (เบอร์มือถือ / เลขผู้เสียภาษี / e-wallet) */
+export function readPromptPayQr(payload: string): { id: string } | { error: string } {
+  const text = payload.trim(), all = fields(text)
+  if (!all || all.get('00') !== '01') return { error: 'รูปนี้ไม่ใช่ QR รับเงินพร้อมเพย์' }
+  if (all.get('63')?.toUpperCase() !== crc16ccitt(text.slice(0, -4))) return { error: 'อ่าน QR ได้ไม่ครบ ลองใช้รูปที่ชัดกว่านี้' }
+  const to = fields(all.get('29') ?? '')
+  const raw = to?.get('00') === AID_PROMPTPAY ? to.get('01')?.replace(/^0066/, '0') ?? to.get('02') ?? to.get('03') ?? '' : ''
+  const target = parsePromptPayId(raw)
+  return target ? { id: target.display } : { error: 'QR นี้ใส่ยอดเงินอัตโนมัติไม่ได้ ใช้ QR พร้อมเพย์จากหน้ารับเงินของแอปธนาคารแทน' }
+}
+
 /** แสดงรหัสพร้อมเพย์แบบอ่านง่าย: มือถือ 081-234-5678 · เลขผู้เสียภาษี 1-2345-67890-12-3 · อื่นๆ ตามเดิม ; ไม่ถูกต้อง → ข้อความเดิม */
 export function formatPromptPayId(id: string | null | undefined): string {
   const t = parsePromptPayId(id)
