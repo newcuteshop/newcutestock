@@ -3,6 +3,7 @@
 // ไม่ throw เด็ดขาด: อ่านไม่ได้ (ยังไม่รันไฟล์ SQL ของร้านนี้ / ไม่มีสิทธิ์ / เน็ตหลุด) → ค่าเริ่มต้น/null
 // ไม่มี 'use client' และไม่ import ของฝั่งเซิร์ฟเวอร์ — ชื่อไฟล์บอกว่าใช้หลักๆ ใน server component
 import type { ShopSupabase } from '@/lib/shop'
+import { MODEL_PHOTO_DIR } from '@/lib/carModelPhotos'
 import { CAR_PUBLIC_BUCKET, DEFAULT_CAR_SHOP_NAME, carShopName } from '@/lib/cars'
 
 /** ลิงก์รูปในถัง car-public (โลโก้ร้าน / รูปรถ) — รูปบัตร รูปรับ-คืนรถ สลิป อยู่ถังส่วนตัว car-files ห้ามใช้ฟังก์ชันนี้
@@ -17,6 +18,7 @@ export function carPublicUrl(path: string | null | undefined): string {
       return ''
     }
   }
+  if (raw.startsWith(MODEL_PHOTO_DIR)) return raw // รูปตัวอย่างตามรุ่น อยู่ในเว็บนี้เอง
   const base = (process.env.NEXT_PUBLIC_SUPABASE_URL ?? '').replace(/\/+$/, '')
   // ได้ path แบบเต็มของ storage มา ('/storage/v1/object/public/...') → ต่อท้ายโดเมนเลย
   if (raw.startsWith('/storage/v1/object/public/')) return `${base}${raw}`

@@ -5,6 +5,7 @@ import Notice from '@/components/cars/portal/Notice'
 import Shell, { shopName } from '@/components/cars/portal/Shell'
 import ShopTabIcon from '@/components/theme/ShopTabIcon'
 import { carName } from '@/lib/cars'
+import { modelPhoto } from '@/lib/carModelPhotos'
 import { CAR_HOST, myCarPath, type MyCarShop } from '@/lib/carsLink'
 import { loadMyCar, type MyCarLoad } from '@/lib/carsLinkServer'
 import { carPublicUrl } from '@/lib/carsServer'
@@ -24,12 +25,12 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
   const shop = shopOf(r), name = shopName(shop), car = r.ok && r.view.state === 'ok' ? r.view.rent.car : null
   const title = `รถเช่า${car ? ` ${carName(car)}` : ''} · ${name}`
   const description = 'ดูรายละเอียดการเช่า อ่านและเซ็นสัญญา'
-  const logo = carPublicUrl(shop?.logo_path), image = carPublicUrl(car?.photos[0]) || logo
+  const logo = carPublicUrl(shop?.logo_path), image = carPublicUrl(car?.photos[0]), sample = image ? null : modelPhoto(car)
   // รูปต้องเป็นที่อยู่เต็ม ; ใช้ชื่อเว็บที่เปิดอยู่ (ชื่อรายดีพลอยของ Vercel แอปแชตเปิดไม่ได้)
-  const host = headers().get('host') || CAR_HOST, own = `${/^(localhost|127\.)/.test(host) ? 'http' : 'https'}://${host}/cars/share.png`
+  const host = headers().get('host') || CAR_HOST, own = `${/^(localhost|127\.)/.test(host) ? 'http' : 'https'}://${host}${sample?.share ?? '/cars/share.png'}`
   return {
     title: { absolute: title }, description,
-    openGraph: { type: 'website', locale: 'th_TH', title, description, images: [image.startsWith('http') ? { url: image } : { url: own, width: 1200, height: 630 }], siteName: name },
+    openGraph: { type: 'website', locale: 'th_TH', title, description, images: [(sample ? '' : image || logo).startsWith('http') ? { url: image || logo } : { url: own, width: 1200, height: 630 }], siteName: name },
     twitter: { card: 'summary_large_image' },
     ...(logo ? { icons: { shortcut: [{ url: logo }], icon: [{ url: logo }], apple: [{ url: '/cars/apple-180.png', sizes: '180x180', type: 'image/png' }] } } : {}),
     applicationName: name, appleWebApp: { capable: true, title: name, statusBarStyle: 'default' },

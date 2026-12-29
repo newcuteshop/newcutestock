@@ -14,6 +14,7 @@ import {
   type Car, type CarBlock, type CarBoot, type CarExpense, type CarLog, type RentalRow,
 } from '@/lib/cars'
 import { carFileUrls } from '@/lib/carsFiles'
+import { coverPath, sampleNote } from '@/lib/carModelPhotos'
 import { carPublicUrl } from '@/lib/carsServer'
 import GrowBar from '@/components/motion/GrowBar'
 import BlockDialog from '@/components/cars/calendar/BlockDialog'
@@ -176,8 +177,8 @@ function Gallery({ car, manager }: { car: Car; manager: boolean }) {
   if (!path) {
     return (
       <section className="card overflow-hidden" aria-label="รูปรถ">
-        <CarCover alt="" className="aspect-[16/9] w-full" iconSize={96} />
-        <p className="p-4 text-sm text-gray-600">ยังไม่มีรูปรถ {manager ? <Link href={`/cars/fleet/${car.id}/edit`} className="link">เพิ่มรูป</Link> : 'แจ้งผู้จัดการให้เพิ่มรูป'}</p>
+        <CarCover path={coverPath(car)} alt="" className={coverPath(car) ? 'aspect-[4/3] w-full' : 'aspect-[16/9] w-full'} iconSize={96} />
+        <p className="p-4 text-sm text-gray-600">{sampleNote(car) ? `${sampleNote(car)} · ใส่รูปคันจริงแล้วจะขึ้นแทน` : 'ยังไม่มีรูปรถ'} {manager ? <Link href={`/cars/fleet/${car.id}/edit`} className="link">เพิ่มรูป</Link> : 'แจ้งผู้จัดการให้เพิ่มรูป'}</p>
       </section>
     )
   }

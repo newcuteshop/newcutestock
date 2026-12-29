@@ -6,6 +6,7 @@ import clsx from 'clsx'
 import { AlertTriangle, CarFront, Plus, Search } from 'lucide-react'
 import { ICON_SM } from '@/components/theme/icons'
 import { useNow } from '@/components/rental/calendar/useNow'
+import { coverPath } from '@/lib/carModelPhotos'
 import { carAlerts, carName, type CarAlert, type CarBoot } from '@/lib/cars'
 import CarCover from './CarCover'
 import { NOW_TONE, carNow, daysLeftText, rateRange, type CarCalendar, type NowKey } from './fleetModel'
@@ -59,7 +60,7 @@ export default function FleetClient({ boot, cal }: { boot: CarBoot; cal: CarCale
         {rows.map(({ car, now: n, alerts }) => (
           <li key={car.id} className="min-w-0">
             <Link href={`/cars/fleet/${car.id}`} prefetch={false} className={clsx('card card-hover flex h-full flex-col overflow-hidden', n.key === 'off' && 'border-off-line bg-off')}>
-              <CarCover path={car.photos[0]} alt="" className={clsx('aspect-[16/10] w-full border-b border-gray-150', n.key === 'off' && 'opacity-60 grayscale')} iconSize={72} />
+              <CarCover path={coverPath(car)} alt="" className={clsx('aspect-[16/10] w-full border-b border-gray-150', n.key === 'off' && 'opacity-60 grayscale')} iconSize={72} />
               <div className="flex min-w-0 flex-1 flex-col gap-2 p-4">
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">

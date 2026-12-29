@@ -10,6 +10,7 @@ import {
   FileSignature, FileWarning, Hourglass, KeyRound, ListChecks, Phone, Plus, RefreshCw, Scale, ShieldCheck, TrendingUp, Wallet, type LucideIcon,
 } from 'lucide-react'
 import { carAlerts, carTitle, carWhen, type CarBoot, type CarHome, type Car } from '@/lib/cars'
+import { coverPath } from '@/lib/carModelPhotos'
 import { carPublicUrl } from '@/lib/carsServer'
 import { addDaysToKey, baht, formatThaiDate, formatThaiDayLong } from '@/lib/format'
 import { round2 } from '@/lib/money'
@@ -110,7 +111,7 @@ export default function HomeClient({ boot, home }: { boot: CarBoot; home: CarHom
                   <li key={car.id} className="flex flex-wrap items-center gap-3 p-4 sm:px-5">
                     <span className="flex h-14 w-[4.5rem] shrink-0 items-center justify-center overflow-hidden rounded-lg bg-gray-100 text-gray-500">
                       {/* eslint-disable-next-line @next/next/no-img-element */}
-                      {car.photos[0] ? <img src={carPublicUrl(car.photos[0])} alt="" loading="lazy" className="h-full w-full object-cover" /> : <CarIcon {...ICON} />}
+                      {coverPath(car) ? <img src={carPublicUrl(coverPath(car))} alt="" loading="lazy" className="h-full w-full object-cover" /> : <CarIcon {...ICON} />}
                     </span>
                     <div className="min-w-[9rem] flex-1">
                       <p className="break-words text-sm font-semibold text-gray-900">{carTitle(car)}</p>

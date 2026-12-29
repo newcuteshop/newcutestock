@@ -5,6 +5,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import dynamic from 'next/dynamic'
 import { RefreshCw } from 'lucide-react'
 import { ICON_SM } from '@/components/theme/icons'
+import { sampleNote } from '@/lib/carModelPhotos'
 import type { MyCarShop, MyCarView } from '@/lib/carsLink'
 import ContractCard from './ContractCard'
 import HelpCard from './HelpCard'
@@ -88,6 +89,7 @@ export default function MyCarClient({ token, initial, preview }: { token: string
           {using && <HelpCard rent={rent} />}
           {(rent.out || rent.in) && <PhotosCard rent={rent} api={my} />}
           {(rent.share.can || rent.share.on) && <ShareCard share={share} now={now} preview={preview} />}
+          {sampleNote(rent.car) && <p className="break-words px-1 text-xs text-gray-600">{sampleNote(rent.car)}</p>}
         </div>
       )}
     </Shell>

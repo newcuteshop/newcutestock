@@ -2,6 +2,7 @@
 // ใบยืนยันการจองรถ (รูปส่ง LINE และ A4) สีของร้าน
 import { forwardRef } from 'react'
 import { BankList, docMoney, SectionTitle, type DocMode } from '@/components/wedding/docs/docKit'
+import { sampleNote } from '@/lib/carModelPhotos'
 import { CAR_FUEL_LABEL, carName, carWhen, energyRule, payAsk, type Car, type CarSettings, type Rental } from '@/lib/cars'
 import { baht, formatThaiDateTime } from '@/lib/format'
 import { formatPromptPayId, isValidPromptPayId } from '@/lib/promptpay'
@@ -55,6 +56,7 @@ export default forwardRef<HTMLDivElement, { mode: DocMode; rental: Rental; car: 
             <p className="cardoc-car-name">{carName(car)}</p>
             <p className="wdoc-text">ทะเบียน <b>{`${car.plate} ${car.province}`.trim()}</b></p>
             <p className="wdoc-text">{[car.color && `สี${car.color}`, car.seats && `${car.seats} ที่นั่ง`, CAR_FUEL_LABEL[car.fuel]].filter(Boolean).join(' · ')}</p>
+            {carSrc && sampleNote(car) && <p className="wdoc-row-sub">{sampleNote(car)}</p>}
           </div>
         </div>
         <div className="cardoc-trip wdoc-keep">

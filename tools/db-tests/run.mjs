@@ -68,6 +68,7 @@ export const MIGRATIONS = [
   'supabase-fix-43-cars-driver.sql',
   'supabase-fix-44-cars-link.sql',
   'supabase-fix-45-cars-link-page.sql',
+  'supabase-fix-46-cars-settings-save.sql',
   'supabase-fix-27-grants.sql',
   'supabase-fix-38-newcute-read.sql',
 ];

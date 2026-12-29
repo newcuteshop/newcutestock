@@ -12,6 +12,7 @@ import { WedA4PageStyle, type DocMode } from '@/components/wedding/docs/docKit'
 import ImageExportBar, { ExportMessageBox, ExportResultView } from '@/components/wedding/docs/ImageExportBar'
 import ScaledPreview from '@/components/wedding/docs/ScaledPreview'
 import { useImageExport, type ImageExport } from '@/components/wedding/docs/useImageExport'
+import { coverPath } from '@/lib/carModelPhotos'
 import { CAR_PAY_KIND_LABEL, fromBkkParts, shopSign, type Car, type CarPayment, type CarSettings, type Rental } from '@/lib/cars'
 import { contractGaps, type SignedContract } from '@/lib/carsContract'
 import { carRpc } from '@/lib/carsRpc'
@@ -81,7 +82,7 @@ function ConfirmBody({ rental: r, car, settings: s, onClose }: BodyProps) {
   const choices = payChoices(r, s)
   const [pick, setPick] = useState(() => firstChoice(r, s))
   const pay = choices.find(c => c.label === pick) ?? null
-  const images = useDocImages([s.logo_path, car.photos[0] ?? ''])
+  const images = useDocImages([s.logo_path, coverPath(car)])
   const payload = pay && isValidPromptPayId(s.promptpay) ? promptPayPayload(s.promptpay, pay.amount) : ''
   const [qr, setQr] = useState<{ of: string; src: string | null }>({ of: '', src: null })
   useEffect(() => {
@@ -91,7 +92,7 @@ function ConfirmBody({ rental: r, car, settings: s, onClose }: BodyProps) {
   }, [payload])
   const ready = images.ready && qr.of === payload
   const exp = useImageExport({ getNode: () => node.current, fileBase: `rental-${r.code}`, ready, signature: [r.updated_at, r.paid, r.held, pick, payload, images.failed].join('|') })
-  const doc = (mode: DocMode) => <ConfirmDoc ref={mode === 'image' ? node : undefined} mode={mode} rental={r} car={car} settings={s} pay={pay} logoSrc={images.src[s.logo_path] ?? null} carSrc={images.src[car.photos[0]] ?? null} qrSrc={payload ? qr.src : null} />
+  const doc = (mode: DocMode) => <ConfirmDoc ref={mode === 'image' ? node : undefined} mode={mode} rental={r} car={car} settings={s} pay={pay} logoSrc={images.src[s.logo_path] ?? null} carSrc={images.src[coverPath(car)] ?? null} qrSrc={payload ? qr.src : null} />
   return (
     <Shell title="ใบยืนยันการจอง" subtitle={r.code} exp={exp} images={images} width={1080} onClose={onClose} preview={doc('image')} print={<div data-shop="car"><WedA4PageStyle />{doc('print')}</div>} top={
       <>

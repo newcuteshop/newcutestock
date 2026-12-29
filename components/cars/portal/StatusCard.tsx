@@ -5,6 +5,7 @@ import { AlertTriangle, LifeBuoy } from 'lucide-react'
 import ContactButtons from '@/components/book/ContactButtons'
 import CarCover from '@/components/cars/fleet/CarCover'
 import { ICON, ICON_SM } from '@/components/theme/icons'
+import { coverPath } from '@/lib/carModelPhotos'
 import { carName } from '@/lib/cars'
 import type { MyCar } from '@/lib/carsLink'
 import { headline } from './portalModel'
@@ -23,7 +24,7 @@ export default function StatusCard({ rent: r, now, onHelp }: { rent: MyCar; now:
       </div>
       {(late || h.tone === 'warn') && <ContactButtons contact={shopContact(r.shop)} />}
       <div className="flex items-center gap-3 border-t border-gray-100 pt-4">
-        <CarCover path={r.car.photos[0]} alt={`รูปรถ ${name}`} className="aspect-[4/3] w-28 shrink-0 rounded-lg sm:w-40" iconSize={40} />
+        <CarCover path={coverPath(r.car)} alt={`รูปรถ ${name}`} className="aspect-[4/3] w-28 shrink-0 rounded-lg sm:w-40" iconSize={40} />
         <div className="min-w-0">
           <p className="break-words text-lg font-semibold leading-snug text-gray-900">{name}</p>
           <p className="break-words text-base text-gray-900">{`${r.car.plate} ${r.car.province}`.trim()}</p>

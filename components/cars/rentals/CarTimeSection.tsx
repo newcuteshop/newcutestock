@@ -9,6 +9,7 @@ import { ICON, ICON_SM } from '@/components/theme/icons'
 import { DateField, TimeField } from '@/components/wedding/booking-form/fields'
 import { CAR_STATUS_LABEL, carName, carSpan, carTitle, carWhen, findClash, rateLabel, type Car, type CarBlock, type RentalRow } from '@/lib/cars'
 import { carRpc } from '@/lib/carsRpc'
+import { coverPath } from '@/lib/carModelPhotos'
 import { carPublicUrl } from '@/lib/carsServer'
 import { addDaysToKey, baht, daysBetweenKeys, isDayKey } from '@/lib/format'
 import { docsEnding, moveStart, neighbours, quoteText } from './bookingModel'
@@ -134,7 +135,7 @@ export default function CarTimeSection({ f, queue }: { f: FormBits; queue: Queue
 }
 
 function CarChoice({ car, on, free, busy, onPick }: { car: Car; on: boolean; free: boolean | null; busy: boolean; onPick(): void }) {
-  const url = carPublicUrl(car.photos[0])
+  const url = carPublicUrl(coverPath(car))
   const tag = car.status !== 'ready' ? { text: CAR_STATUS_LABEL[car.status], cls: 'badge-return' } : free === null ? null : free ? { text: 'ว่าง', cls: 'badge-in' } : { text: 'ไม่ว่าง', cls: 'badge-out' }
   return (
     <button type="button" className="choice w-full min-w-0 flex-row justify-start gap-3 p-2 text-left" aria-pressed={on} disabled={busy} onClick={onPick}>

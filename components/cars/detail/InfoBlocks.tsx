@@ -9,6 +9,7 @@ import { formatThaiDate, formatThaiDateTime } from '@/lib/format'
 import { maskIdCard } from '@/lib/rental'
 import { CAR_STATUS_LABEL, carName, carSpan, carWhen, toBkkParts, type Car, type CarSettings, type Rental } from '@/lib/cars'
 import { contractGaps } from '@/lib/carsContract'
+import { coverPath } from '@/lib/carModelPhotos'
 import { carPublicUrl } from '@/lib/carsServer'
 import type { CarDocKind } from '@/components/cars/docs/CarDocDialog'
 import { DialogMessage } from '@/components/cars/kit/CarDialog'
@@ -75,7 +76,7 @@ export function TimeBlock({ r, car, now, settings, onExtend, onAssign, onNote, c
   r: Rental; car: Car | undefined; now: number; settings: CarSettings; onExtend(): void; onAssign(): void; onNote(): void; className?: string
 }) {
   const open = r.status === 'hold' || r.status === 'booked' || r.status === 'out'
-  const photo = carPublicUrl(car?.photos[0])
+  const photo = carPublicUrl(coverPath(car))
   const next = open ? liveNext(r, now) : null
   const gap = next ? Date.parse(next.start_at) - Math.max(Date.parse(r.end_at), r.status === 'out' ? now : 0) : Infinity
   const side = (title: string, at: string, place: string, by: string, real: string | null, realLabel: string) => (
