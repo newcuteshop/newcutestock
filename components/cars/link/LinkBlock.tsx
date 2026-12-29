@@ -95,7 +95,7 @@ function Ready({ box, r, car, settings, now, link, onMake, onLine, onAsk }: Prop
       {(link.share_at || link.points.length > 0 || canAsk) && <WhereBlock link={link} now={now} canAsk={canAsk} onAsk={() => onLine('where')} onForget={() => onAsk('forget')} onRefresh={box.load} />}
 
       <div className="border-t border-gray-200 pt-2">
-        {wait && !paid && <p className="pt-1 text-xs leading-relaxed text-gray-600">ถ้าแก้ข้อมูลลูกค้า สถานที่ หรือรับเงินเพิ่มหลังส่ง ให้ส่งสัญญาอีกครั้ง ลูกค้าจะได้อ่านข้อมูลล่าสุด</p>}
+        {wait && !paid && <p className="pt-1 text-xs leading-relaxed text-gray-600">ถ้าแก้ข้อมูลร้าน ลูกค้า รถ สถานที่ หรือรับเงินเพิ่มหลังส่ง ให้ส่งสัญญาอีกครั้ง ลูกค้าจะได้อ่านข้อมูลล่าสุด</p>}
         <div className="flex flex-wrap gap-x-1">
           {wait && !paid && <button type="button" className="btn-ghost px-3" disabled={!car} onClick={onMake}><Send {...ICON_SM} />ส่งสัญญาอีกครั้ง</button>}
           {usable && <button type="button" className="btn-ghost px-3" onClick={() => onAsk('new')}><RefreshCw {...ICON_SM} />เปลี่ยนลิงก์</button>}

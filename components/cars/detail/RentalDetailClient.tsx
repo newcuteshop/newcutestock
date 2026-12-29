@@ -198,7 +198,7 @@ export default function RentalDetailClient({ boot, initial, canManage, me }: { b
           </NextCard>
           <LinkBlock box={box} r={r} car={car} settings={settings} now={now} anchor={linkAt} onMake={() => setOpen({ k: 'link' })} onLine={first => setOpen({ k: 'line', first })} onAsk={what => setOpen({ k: 'ask', what })} />
           <TimeBlock className="order-2" r={r} car={car} now={now} settings={settings} onExtend={() => setOpen({ k: 'extend' })} onAssign={() => setOpen({ k: 'assign' })} onNote={() => setOpen({ k: 'note' })} />
-          <DocsBlock className="order-6" r={r} car={car} settings={settings} onSign={() => setOpen({ k: 'sign' })} onDoc={doc => setOpen({ k: 'doc', doc })} />
+          <DocsBlock className="order-6" r={r} car={car} settings={settings} manager={canManage} onCustomer={() => setOpen({ k: 'customer' })} onSign={() => setOpen({ k: 'sign' })} onDoc={doc => setOpen({ k: 'doc', doc })} />
           <HandoverBlock className="order-7" r={r} settings={settings} />
           <HistoryBlock className="order-8" r={r} cars={cars} />
         </div>

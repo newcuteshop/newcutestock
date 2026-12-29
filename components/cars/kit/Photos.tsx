@@ -39,7 +39,7 @@ export function PhotoViewer({ url, alt, onClose }: { url: string; alt: string; o
   )
 }
 
-export function PhotoTile({ url, alt, onRemove, disabled, className }: { url: string | undefined; alt: string; onRemove?(): void; disabled?: boolean; className?: string }) {
+export function PhotoTile({ url, alt, onRemove, disabled, whole, className }: { url: string | undefined; alt: string; onRemove?(): void; disabled?: boolean; whole?: boolean; className?: string }) {
   const [open, setOpen] = useState(false)
   return (
     <div className={clsx('relative aspect-[4/3] overflow-hidden rounded-xl border border-gray-200 bg-gray-50', className)}>
@@ -50,7 +50,7 @@ export function PhotoTile({ url, alt, onRemove, disabled, className }: { url: st
       ) : (
         <button type="button" className="block h-full w-full" onClick={() => setOpen(true)} aria-label={`ดู${alt}`}>
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={url} alt={alt} loading="lazy" className="h-full w-full object-cover" />
+          <img src={url} alt={alt} loading="lazy" className={clsx('h-full w-full', whole ? 'object-contain' : 'object-cover')} />
         </button>
       )}
       {onRemove && (
@@ -73,7 +73,7 @@ type Job = { key: string; file: File; error: string }
  * เลือก/ถ่ายรูปแล้วอัปโหลดทันที — onChange ได้ path ที่อัปโหลดสำเร็จ ; รูปที่ไม่สำเร็จค้างให้กดลองใหม่
  * onBusy(true) ระหว่างมีรูปกำลังอัปโหลด → หน้าที่ใช้ต้องปิดปุ่มบันทึกไว้ก่อน
  */
-export default function PhotoPicker({ folder, ownerId, value, onChange, max = 20, alt = 'รูป', addLabel = 'ถ่าย/เลือกรูป', disabled, onBusy, className }: {
+export default function PhotoPicker({ folder, ownerId, value, onChange, max = 20, alt = 'รูป', addLabel = 'ถ่าย/เลือกรูป', disabled, onBusy, onFile, big, className }: {
   folder: CarFileFolder
   ownerId: string
   value: string[]
@@ -83,6 +83,8 @@ export default function PhotoPicker({ folder, ownerId, value, onChange, max = 20
   addLabel?: string
   disabled?: boolean
   onBusy?(busy: boolean): void
+  onFile?(file: File | null): void // ไฟล์เดิมที่เพิ่งเลือก (ยังไม่ย่อ) เช่น เอาไปอ่านตัวหนังสือ ; null = อัปโหลดไม่ผ่านแล้วเอาออก
+  big?: boolean             // รูปเดียวขนาดใหญ่ เห็นทั้งรูป (บัตรที่ต้องอ่านเทียบ)
   className?: string
 }) {
   const id = useId()
@@ -115,21 +117,22 @@ export default function PhotoPicker({ folder, ownerId, value, onChange, max = 20
     const next = files.slice(0, Math.max(0, room)).map((file, i) => ({ key: `${Date.now()}-${i}`, file, error: '' }))
     if (next.length === 0) return
     setJobs(js => [...js, ...next])
+    if (onFile) for (const j of next) onFile(j.file)
     for (const j of next) await run(j) // ทีละรูป: มือถือหน่วยความจำไม่พอถ้าย่อพร้อมกัน
   }
   const full = value.length + jobs.length >= max
 
   return (
     <div className={className}>
-      <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
-        {value.map((p, i) => <PhotoTile key={p} url={urls[p]} alt={`${alt} ${i + 1}`} disabled={disabled} onRemove={disabled ? undefined : () => onChange(value.filter(x => x !== p))} />)}
+      <div className={big ? 'grid max-w-sm gap-2' : 'grid grid-cols-3 gap-2 sm:grid-cols-4'}>
+        {value.map((p, i) => <PhotoTile key={p} whole={big} url={urls[p]} alt={`${alt} ${i + 1}`} disabled={disabled} onRemove={disabled ? undefined : () => onChange(value.filter(x => x !== p))} />)}
         {jobs.map(j => (
           <div key={j.key} className="relative flex aspect-[4/3] flex-col items-center justify-center gap-1 rounded-xl border border-gray-200 bg-gray-50 p-1 text-center text-xs text-gray-600">
             {j.error ? (
               <>
                 <span className="line-clamp-2 text-red-700">{j.error}</span>
                 <button type="button" className="btn-ghost px-2" onClick={() => { setJobs(js => js.map(x => (x.key === j.key ? { ...x, error: '' } : x))); void run(j) }}><RotateCcw {...ICON_SM} />ลองใหม่</button>
-                <button type="button" aria-label="เอารูปนี้ออก" className="absolute right-1 top-1 flex h-9 w-9 items-center justify-center rounded-full bg-white" onClick={() => setJobs(js => js.filter(x => x.key !== j.key))}><X {...ICON_SM} /></button>
+                <button type="button" aria-label="เอารูปนี้ออก" className="absolute right-1 top-1 flex h-9 w-9 items-center justify-center rounded-full bg-white" onClick={() => { setJobs(js => js.filter(x => x.key !== j.key)); onFile?.(null) }}><X {...ICON_SM} /></button>
               </>
             ) : <><Loader2 {...ICON} className="animate-spin" />กำลังอัปโหลด</>}
           </div>

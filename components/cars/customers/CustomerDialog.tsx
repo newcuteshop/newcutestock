@@ -2,7 +2,7 @@
 // เพิ่ม/แก้ลูกค้า (car_save_customer) — ฟอร์มเดียวใช้ทั้งหน้าลูกค้า ฟอร์มจอง และหน้าใบเช่า
 // รหัสลูกค้าสร้างครั้งเดียวต่อการเปิด 1 ครั้ง → เน็ตหลุดแล้วกดบันทึกซ้ำไม่เกิดลูกค้าซ้ำ
 // ไม่ใช้ <form>: ป็อปอัปนี้เปิดซ้อนในฟอร์มจองได้
-import { useEffect, useId, useRef, useState, type InputHTMLAttributes, type ReactNode } from 'react'
+import { Fragment, useEffect, useId, useRef, useState, type InputHTMLAttributes, type ReactNode } from 'react'
 import Link from 'next/link'
 import { AlertTriangle, Ban, Info, Loader2, Save, UserPlus, UserRound } from 'lucide-react'
 import type { CarCustomer } from '@/lib/cars'
@@ -17,6 +17,7 @@ import { Field } from '@/components/cars/kit/ui'
 import { useUnsavedGuard } from '@/components/cars/kit/useUnsavedGuard'
 import ConfirmDialog from '@/components/integrations/ConfirmDialog'
 import { DateField, SwitchRow } from '@/components/wedding/booking-form/fields'
+import CardScan from './CardScan'
 import { CustomerBadges, tripsText } from './CustomerBits'
 import {
   LICENSE_KINDS, LIFETIME_LICENSE, cleanPhone, customerErrors, customerPatch, dupKeys, idWarning, licenseNote, sameContact, toForm,
@@ -31,6 +32,8 @@ async function findSame(keys: string[], selfId: string): Promise<CarCustomer[]> 
   const all = pages.flatMap(p => (p.ok ? p.data.rows : [])).filter(c => c.id !== selfId && sameContact(c, keys))
   return all.filter((c, i) => all.findIndex(x => x.id === c.id) === i)
 }
+
+const READING_MSG = 'ยังอ่านรูปบัตรไม่เสร็จ รอสักครู่ หรือกดบันทึกอีกครั้งเพื่อบันทึกเลย'
 
 export default function CustomerDialog({ initial, preset, canManage, onClose, onSaved }: {
   initial: CarCustomer | null          // null = ลูกค้าใหม่
@@ -52,6 +55,11 @@ export default function CustomerDialog({ initial, preset, canManage, onClose, on
   const [loadingLic, setLoadingLic] = useState(false)
   const [dups, setDups] = useState<{ key: string; rows: CarCustomer[] }>({ key: '', rows: [] })
   const [ask, setAsk] = useState(false)
+  const [cardFile, setCardFile] = useState<File | null>(null) // รูปบัตรที่เพิ่งเลือก (ไฟล์เดิม)
+  const [scanned, setScanned] = useState(0)
+  const [reading, setReading] = useState(false)
+  const waited = useRef(false)                                       // เตือนแล้วว่ายังอ่านบัตรไม่เสร็จ
+  const fromCard = useRef<Partial<Pick<CustomerForm, 'id_no' | 'address'>>>({}) // ค่าที่เติมจากรูปบัตร
   const busyRef = useRef(false)
   const sent = useRef(new Set<CustomerKey>())
   const looking = useRef<{ key: string; found: Promise<CarCustomer[]> }>({ key: '', found: Promise.resolve([]) })
@@ -74,6 +82,11 @@ export default function CustomerDialog({ initial, preset, canManage, onClose, on
   useEffect(() => { if (tried) body.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus() }, [tried])
   useEffect(() => { if (msg?.tone === 'warn') document.getElementById(`${uid}-dup`)?.scrollIntoView({ block: 'center' }) }, [msg, uid])
 
+  // เลขบัตรที่อ่านจากรูป: เช็กลูกค้าซ้ำเหมือนพิมพ์เอง
+  const find = useRef(lookup)
+  find.current = lookup
+  useEffect(() => { if (scanned) void find.current() }, [scanned])
+
   function lookup(): Promise<CarCustomer[]> {
     const keys = dupKeys(f, base), key = keys.join('|')
     if (key !== looking.current.key) {
@@ -89,6 +102,11 @@ export default function CustomerDialog({ initial, preset, canManage, onClose, on
     if (Object.keys(errs).length > 0) {
       setTried(n => n + 1)
       setMsg({ tone: 'err', text: 'แก้ช่องที่ขึ้นสีแดงก่อน' })
+      return
+    }
+    if (reading && !waited.current && !(f.id_no.trim() && f.address.trim())) {
+      waited.current = true
+      setMsg({ tone: 'warn', text: READING_MSG })
       return
     }
     const seen = dups.key
@@ -116,6 +134,11 @@ export default function CustomerDialog({ initial, preset, canManage, onClose, on
     if (isNew && canManage && sent.current.size === 0) void removeCarFiles('car-files', uploaded.current)
   }
   const close = () => { if (dirty) setAsk(true); else onClose() }
+  /** เลขบัตรและที่อยู่บ้านที่เติมจากรูป ไม่ใช่เลขผู้เสียภาษีและที่อยู่บริษัท */
+  function toCompany() {
+    const mine = (k: 'id_no' | 'address') => !!f[k] && f[k] === fromCard.current[k]
+    if (!company) set({ kind: 'company', ...(mine('id_no') ? { id_no: '' } : {}), ...(mine('address') ? { address: '' } : {}) })
+  }
 
   const text = (k: TextKey, label: string, o: { hint?: ReactNode; required?: boolean; className?: string; input?: InputHTMLAttributes<HTMLInputElement> } = {}) => (
     <Field label={label} hint={o.hint} required={o.required} error={show(k)} className={o.className}>
@@ -131,11 +154,27 @@ export default function CustomerDialog({ initial, preset, canManage, onClose, on
     type: 'tel', inputMode: 'tel', maxLength: 24, className: 'input tabular-nums',
     onBlur: () => { if (f[k] !== start[k] && !errs[k]) setF(v => ({ ...v, [k]: cleanPhone(v[k]) })); void lookup() },
   })
-  const photo = (k: 'id_photo' | 'license_photo', label: string, onBusy: (b: boolean) => void) => (
+  const photo = (k: 'id_photo' | 'license_photo', label: string, onBusy: (b: boolean) => void, card = false) => (
     <div>
       <span className="field-label">{label}</span>
-      <PhotoPicker folder="cust" ownerId={id} max={1} alt={label} value={f[k] ? [f[k] as string] : []} onChange={v => { if (v[0]) uploaded.current.push(v[0]); set({ [k]: v[0] ?? null }) }} disabled={busy} onBusy={onBusy} />
+      <PhotoPicker folder="cust" ownerId={id} max={1} alt={label} value={f[k] ? [f[k] as string] : []} onChange={v => { if (v[0]) uploaded.current.push(v[0]); if (k === 'id_photo' && !v[0]) setCardFile(null); set({ [k]: v[0] ?? null }) }} disabled={busy} onBusy={onBusy} big={card} onFile={k === 'id_photo' ? setCardFile : undefined} />
     </div>
+  )
+
+  // รูปบัตรอยู่เหนือช่องเลขบัตรและที่อยู่: ใส่รูปแล้วระบบเติม 2 ช่องล่างให้ และดูเทียบกันได้
+  // key: สลับบุคคล/บริษัทแล้วบล็อกนี้ย้ายที่ รูปที่กำลังอัปโหลดต้องไม่หาย
+  const cardPart = (
+    <Fragment key="card">
+      <div className="alert-info">
+        <Info {...ICON_SM} />
+        <div className="min-w-0 space-y-1">
+          <p>บอกลูกค้าก่อนถ่ายบัตร: ร้านเก็บรูปไว้ทำสัญญาและตรวจคนขับ เก็บไม่เกิน 1 ปีหลังคืนรถครั้งสุดท้ายแล้วลบ ลูกค้าขอดู ขอแก้ หรือขอลบได้</p>
+          <p>ถ่ายเฉพาะด้านหน้าให้บัตรเต็มกรอบ ปิดช่องศาสนาและหมู่เลือดก่อนถ่าย และคืนบัตรตัวจริงทันที</p>
+        </div>
+      </div>
+      {photo('id_photo', company ? 'รูปบัตรของผู้ลงนาม' : 'รูปบัตรประชาชน', setLoadingId, !company)}
+      {!company && (cardFile || f.id_photo) && <CardScan file={cardFile} path={f.id_photo} now={f} disabled={busy} onReading={on => { setReading(on); if (on) waited.current = false; else setMsg(m => (m?.text === READING_MSG ? null : m)) }} onFill={p => { fromCard.current = { ...fromCard.current, ...p }; set(p); if (p.id_no) setScanned(n => n + 1) }} />}
+    </Fragment>
   )
 
   return (
@@ -164,7 +203,7 @@ export default function CustomerDialog({ initial, preset, canManage, onClose, on
           <section className="space-y-4">
             <div className="grid grid-cols-2 gap-2" role="group" aria-label="ประเภทลูกค้า">
               <button type="button" className="choice" aria-pressed={!company} disabled={busy} onClick={() => set({ kind: 'person' })}>บุคคลทั่วไป</button>
-              <button type="button" className="choice" aria-pressed={company} disabled={busy} onClick={() => set({ kind: 'company' })}>บริษัท / นิติบุคคล</button>
+              <button type="button" className="choice" aria-pressed={company} disabled={busy} onClick={toCompany}>บริษัท / นิติบุคคล</button>
             </div>
             <div className="grid gap-4 sm:grid-cols-2">
               {text('name', company ? 'ชื่อบริษัท' : 'ชื่อ-นามสกุล', { required: true, className: 'sm:col-span-2', hint: company ? 'ตามหนังสือรับรองบริษัท' : 'ตามบัตร ชื่อนี้จะอยู่ในสัญญา', input: { maxLength: 200 } })}
@@ -195,19 +234,13 @@ export default function CustomerDialog({ initial, preset, canManage, onClose, on
 
           <section className="space-y-4">
             <h4 className="section-title">{company ? 'ข้อมูลออกเอกสาร' : 'บัตรประชาชน'}</h4>
+            {!company && cardPart}
             {text('id_no', company ? 'เลขผู้เสียภาษี' : 'เลขบัตรประชาชน / พาสปอร์ต', {
               hint: warnId ? <span className="font-medium text-amber-800">{warnId}</span> : undefined,
               input: { className: 'input font-mono tabular-nums', maxLength: 30, autoCapitalize: 'characters', spellCheck: false, onBlur: () => void lookup() },
             })}
             {area('address', company ? 'ที่อยู่บริษัท' : 'ที่อยู่', 'ใช้ในสัญญา และในหนังสือแจ้งชื่อผู้ขับเมื่อมีใบสั่ง')}
-            <div className="alert-info">
-              <Info {...ICON_SM} />
-              <div className="min-w-0 space-y-1">
-                <p>บอกลูกค้าก่อนถ่ายบัตร: ร้านเก็บรูปไว้ทำสัญญาและตรวจคนขับ เก็บไม่เกิน 1 ปีหลังคืนรถครั้งสุดท้ายแล้วลบ ลูกค้าขอดู ขอแก้ หรือขอลบได้</p>
-                <p>ถ่ายเฉพาะด้านหน้า ปิดช่องศาสนาและหมู่เลือดก่อนถ่าย และคืนบัตรตัวจริงทันที</p>
-              </div>
-            </div>
-            {photo('id_photo', company ? 'รูปบัตรของผู้ลงนาม' : 'รูปบัตรประชาชน', setLoadingId)}
+            {company && cardPart}
           </section>
 
           {company && !start.license_no && !f.license_no && !f.license_photo ? (

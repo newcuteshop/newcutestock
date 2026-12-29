@@ -1,5 +1,6 @@
 // ===== ลูกค้าร้านเช่ารถ: ค่าในฟอร์ม ↔ car_save_customer + การเทียบคนซ้ำ + คำเตือนใบขับขี่ (ไม่มี hook) =====
 import type { CarCustomer } from '@/lib/cars'
+import type { CardRead } from '@/lib/idCard'
 import { daysBetweenKeys, formatThaiDate } from '@/lib/format'
 import { formatPhone, phoneDigits, rentalPhoneKey } from '@/lib/rental'
 import { normalizeIdCard, thaiIdChecksumOk } from '@/components/rental/customers/customerModel'
@@ -72,6 +73,23 @@ export function idWarning(f: Pick<CustomerForm, 'kind' | 'id_no'>): string {
   const tail = f.kind === 'company' ? '' : ' ถ้าเป็นพาสปอร์ตบันทึกได้เลย'
   if (id.length !== 13) return `${what}ต้องมี 13 หลัก ตอนนี้ ${id.length} หลัก${tail}`
   return thaiIdChecksumOk(id) ? '' : `เลขนี้ไม่ตรงกับ${what}จริง ดูที่บัตรอีกครั้ง`
+}
+
+// ---------- เติมจากรูปบัตร ----------
+type CardKey = 'id_no' | 'address'
+export interface CardFill { put: Partial<Record<CardKey, string>>; clash: { k: CardKey; got: string }[]; same: CardKey[]; doubt: CardKey[]; miss: CardKey[] }
+/** ช่องว่าง = เติม ; มีค่าอยู่แล้วแต่ไม่ตรง = ให้คนเลือก (ไม่ทับ) ; เทียบโดยไม่สนเว้นวรรค
+ *  same = อ่านชัดและตรงกับที่กรอก ; doubt = อ่านไม่ชัด (อ่านซ้ำแล้วตรงกับที่ตัวเองเติมไว้ก็ยังไม่ชัด) ; miss = อ่านไม่ออก แม้ช่องนั้นมีค่าอยู่แล้ว */
+export function cardFill(now: Pick<CustomerForm, CardKey>, read: CardRead): CardFill {
+  const out: CardFill = { put: {}, clash: [], same: [], doubt: [], miss: [] }
+  for (const [k, got, sure] of [['id_no', read.idNo, 'id'], ['address', read.address, 'address']] as const) {
+    const has = k === 'id_no' ? normalizeIdCard(now.id_no) : now.address.replace(/\s+/g, '')
+    if (!got) { out.miss.push(k); continue }
+    const unsure = read.doubt.includes(sure)
+    if (unsure) out.doubt.push(k)
+    if (has === got.replace(/\s+/g, '')) { if (!unsure) out.same.push(k) } else if (has) out.clash.push({ k, got }); else out.put[k] = got
+  }
+  return out
 }
 
 export function licenseNote(c: Pick<CarCustomer, 'license_exp' | 'license_kind'>, today: string): { late: boolean; text: string } | null {

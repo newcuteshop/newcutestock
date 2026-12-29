@@ -14,3 +14,5 @@ tools/**/node_modules/
 tools/qa/out/
 # ไฟล์ฟอนต์จริงสำหรับภาพ QA (ดู tools/qa/font-mock.cjs) — ห้าม commit ไฟล์ฟอนต์
 tools/qa/fonts/
+# ตัวอ่านบัตรประชาชน: next.config.js คัดลอกจาก node_modules ตอน build
+public/ocr/

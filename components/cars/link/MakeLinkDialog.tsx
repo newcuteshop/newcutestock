@@ -6,6 +6,7 @@ import { ChevronDown, Link2, Loader2, Pencil } from 'lucide-react'
 import ContractText from '@/components/cars/docs/ContractText'
 import { makeDocSnap } from '@/components/cars/docs/contractData'
 import CarDialog, { DialogMessage } from '@/components/cars/kit/CarDialog'
+import GapFix from '@/components/cars/kit/GapFix'
 import ShopSign, { useShopSign } from '@/components/cars/kit/ShopSign'
 import { Field } from '@/components/cars/kit/ui'
 import { ICON_SM } from '@/components/theme/icons'
@@ -90,8 +91,8 @@ export default function MakeLinkDialog({ rental: r, car, settings: s, link, mana
         <>
           {gaps.length > 0 && (
             <div className="space-y-2">
-              <DialogMessage tone="warn" text={`ข้อมูลในสัญญายังขาด ${gaps.length} อย่าง ส่งได้ แต่ควรเติมก่อน\n${gaps.map(g => g.text).join(', ')}`} />
-              {phoneOk && gaps.some(g => g.where === 'customer') && <button type="button" className="btn-secondary w-full" disabled={busy} onClick={onCustomer}><Pencil {...ICON_SM} />แก้ข้อมูลลูกค้า</button>}
+              <DialogMessage tone="warn" text={`ข้อมูลในสัญญายังขาด ${gaps.length} อย่าง ส่งได้ แต่ควรเติมก่อน`} />
+              <GapFix gaps={gaps} carId={car.id} rentalId={r.id} manager={manager} disabled={busy} onCustomer={phoneOk ? onCustomer : undefined} />
             </div>
           )}
           <Field label="ทำสัญญาที่" hint={shop.drawn ? 'เซ็นแล้วแก้ไม่ได้ ถ้าต้องแก้ให้กดเซ็นใหม่ก่อน' : 'พิมพ์ลงในสัญญา'}>{p => <input {...p} className="input" value={place} maxLength={160} disabled={busy || shop.drawn} onChange={e => setPlace(e.target.value)} />}</Field>

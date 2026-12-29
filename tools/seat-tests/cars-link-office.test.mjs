@@ -79,7 +79,7 @@ export default async function (t) {
   })
 
   t.test('รับเงินหลังส่งสัญญา: เตือนพร้อมปุ่มส่งใหม่ปุ่มเดียว ; ไม่มี = ข้อความเล็กตามเดิม', () => {
-    const count = s => s.split('ส่งสัญญาอีกครั้ง').length - 1, WARN = 'รายการเงินเปลี่ยนหลังส่งสัญญา', HINT = 'ถ้าแก้ข้อมูลลูกค้า'
+    const count = s => s.split('ส่งสัญญาอีกครั้ง').length - 1, WARN = 'รายการเงินเปลี่ยนหลังส่งสัญญา', HINT = 'ถ้าแก้ข้อมูลร้าน ลูกค้า รถ'
     const warn = block(link(), rental({ payments: [pay()] }))
     has(warn, [WARN], [HINT]); t.eq(count(warn), 2, 'ในคำเตือน + ปุ่ม 1 ปุ่ม')
     for (const p of [pay({ created_at: at(-4) }), pay({ void_at: at(0) })]) { const s = block(link(), rental({ payments: [p] })); has(s, [HINT], [WARN]); t.eq(count(s), 2) }

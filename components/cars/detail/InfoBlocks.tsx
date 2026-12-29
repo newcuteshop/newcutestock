@@ -13,6 +13,7 @@ import { coverPath } from '@/lib/carModelPhotos'
 import { carPublicUrl } from '@/lib/carsServer'
 import type { CarDocKind } from '@/components/cars/docs/CarDocDialog'
 import { DialogMessage } from '@/components/cars/kit/CarDialog'
+import GapFix from '@/components/cars/kit/GapFix'
 import { ContactButtons } from '@/components/cars/kit/ui'
 import { SIGN_AGAIN, signedByLink } from '@/components/cars/link/linkModel'
 import { liveNext } from './logic'
@@ -131,8 +132,8 @@ export function TimeBlock({ r, car, now, settings, onExtend, onAssign, onNote, c
   )
 }
 
-export function DocsBlock({ r, car, settings, onSign, onDoc, className }: {
-  r: Rental; car: Car | undefined; settings: CarSettings; onSign(): void; onDoc(kind: CarDocKind): void; className?: string
+export function DocsBlock({ r, car, settings, manager, onCustomer, onSign, onDoc, className }: {
+  r: Rental; car: Car | undefined; settings: CarSettings; manager: boolean; onCustomer(): void; onSign(): void; onDoc(kind: CarDocKind): void; className?: string
 }) {
   const open = r.status === 'hold' || r.status === 'booked' || r.status === 'out'
   const signed = r.contracts.length > 0
@@ -149,8 +150,11 @@ export function DocsBlock({ r, car, settings, onSign, onDoc, className }: {
       {r.contract_ok ? <DialogMessage tone="ok" text={`ลูกค้าเซ็นสัญญาแล้ว (ฉบับที่ ${r.contracts[0]?.no ?? 1})`} />
         : open ? <DialogMessage tone="warn" text={signed ? 'วัน ราคา หรือรถเปลี่ยนไปหลังเซ็น ต้องให้ลูกค้าอ่านและเซ็นใหม่' : 'ลูกค้ายังไม่ได้เซ็นสัญญา'} />
           : r.status === 'done' && <DialogMessage tone="info" text={signed ? 'มีการแก้ข้อมูลหลังเซ็นฉบับล่าสุด' : 'ใบนี้ไม่มีสัญญาที่เซ็นในระบบ'} />}
-      {gaps.length > 0 && (
-        <p className="break-words text-sm leading-relaxed text-gray-700"><span className="font-medium">ข้อมูลที่สัญญายังขาด:</span> {gaps.map(g => g.text).join(' · ')}</p>
+      {gaps.length > 0 && car && (
+        <div className="space-y-1">
+          <p className="text-sm font-medium text-gray-900">ข้อมูลที่สัญญายังขาด</p>
+          <GapFix gaps={gaps} carId={car.id} rentalId={r.id} manager={manager} onCustomer={onCustomer} />
+        </div>
       )}
       {/* จองแล้วแต่ยังไม่เซ็น = ปุ่มเซ็นอยู่ที่กล่อง "ขั้นต่อไป" แล้ว */}
       {open && r.status !== 'booked' && !r.contract_ok && car && <button type="button" className="btn-soft w-full" onClick={onSign}><FileSignature {...ICON_SM} />{signed ? 'ให้ลูกค้าเซ็นใหม่' : 'ให้ลูกค้าเซ็นสัญญา'}</button>}

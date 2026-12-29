@@ -130,6 +130,6 @@ export const config = {
   //   หน้า '/day' ตั้งใจให้ผ่าน middleware (ไม่อยู่ในรายการข้าม) เพื่อต่ออายุคุกกี้ — โค้ดด้านบนปล่อยผ่านโดยไม่ตรวจ login
   //   widget/ = ไฟล์ static ของ widget ไอโฟน (public/widget/agenda.js — โค้ดวาดหน้าตาล้วน ไม่มีข้อมูลหรือกุญแจ) แอป Scriptable โหลดโดยไม่มีคุกกี้
   matcher: [
-    '/((?!_next/static|_next/image|favicon.ico|manifest.webmanifest|icons/|widget/|api/cron|api/integrations/|api/feed/|api/book/|book(?:/|$)|wedding-status(?:/|$)|api/seat/|seat(?:/|$)|api/my-car$|my-car(?:/|$)|api/day(?:/|$)|api/mcp/|.*\\.(?:svg|png|jpg|jpeg|gif|ico|webp|webmanifest)$).*)',
+    '/((?!_next/static|_next/image|favicon.ico|manifest.webmanifest|icons/|widget/|ocr/|api/cron|api/integrations/|api/feed/|api/book/|book(?:/|$)|wedding-status(?:/|$)|api/seat/|seat(?:/|$)|api/my-car$|my-car(?:/|$)|api/day(?:/|$)|api/mcp/|.*\\.(?:svg|png|jpg|jpeg|gif|ico|webp|webmanifest)$).*)',
   ],
 }

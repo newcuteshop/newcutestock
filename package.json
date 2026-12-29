@@ -28,7 +28,10 @@
     "date-fns": "^3.3.0",
     "clsx": "^2.1.0",
     "lucide-react": "^0.314.0",
-    "qrcode": "^1.5.4"
+    "qrcode": "^1.5.4",
+    "tesseract.js": "7.0.0",
+    "@tesseract.js-data/tha": "1.0.0",
+    "@tesseract.js-data/eng": "1.0.0"
   },
   "devDependencies": {
     "typescript": "^5",
