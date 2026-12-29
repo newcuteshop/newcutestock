@@ -25,7 +25,7 @@ export const customerLink = (origin: string, token: string) => {
 export const CAR_HOST = 'maxevcars.vercel.app'
 export const MAIN_ORIGIN = 'https://newcutestock.vercel.app'
 /** true หลังเพิ่มชื่อเว็บนี้ในโปรเจกต์ Vercel แล้วเท่านั้น (Settings → Domains) ไม่งั้นลิงก์ที่ส่งลูกค้าเปิดไม่ได้ */
-export const CAR_HOST_READY: boolean = false
+export const CAR_HOST_READY: boolean = true
 export const isCarHost = (host: string | null | undefined) => String(host ?? '').trim().toLowerCase().replace(/:\d+$/, '') === CAR_HOST
 /** ที่อยู่บนชื่อเว็บนี้ → หน้าจริง ; null = ไม่ใช่หน้าของลูกค้า (พากลับหน้าแรก) */
 export function carHostRewrite(pathname: string): string | null {
