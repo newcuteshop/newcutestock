@@ -17,6 +17,17 @@ function widgetCode() {
 }
 
 /** @type {import('next').NextConfig} */
-const nextConfig = { env: { WIDGET_CODE: widgetCode() } }
+const nextConfig = {
+  env: { WIDGET_CODE: widgetCode() },
+  // ลิงก์ลูกค้าเช่ารถที่ส่งไปก่อนใช้ชื่อ maxevcars → พาไปชื่อใหม่ (CAR_HOST, MAIN_ORIGIN ใน lib/carsLink.ts)
+  // ทำที่นี่เพราะหน้านี้มี loading.tsx: redirect() ในหน้าตอบ 200 ก่อน แอปแชตจึงไม่ตามไป ; ?preview=1 = ร้านเปิดดูตัวอย่าง อยู่ที่เดิม
+  // ชั่วคราว (307) เสมอ: ถอดชื่อเว็บนี้ออกวันไหน เครื่องลูกค้าต้องไม่จำไว้
+  async redirects() {
+    return [{
+      source: '/my-car/:token([0-9a-f]{32})', destination: 'https://maxevcars.vercel.app/:token', permanent: false,
+      has: [{ type: 'host', value: 'newcutestock.vercel.app' }], missing: [{ type: 'query', key: 'preview', value: '1' }],
+    }]
+  },
+}
 
 module.exports = nextConfig

@@ -99,6 +99,9 @@ export default async function (t) {
     // ชื่อเว็บของลูกค้า: ใช้ในลิงก์ก็ต่อเมื่อเพิ่มใน Vercel แล้ว (CAR_HOST_READY)
     t.eq(L.customerLink('https://newcutestock.vercel.app/', TOKEN), `https://${L.CAR_HOST_READY ? `${L.CAR_HOST}/` : 'newcutestock.vercel.app/my-car/'}${TOKEN}?openExternalBrowser=1`)
     t.eq(['/', '', `/${TOKEN}`, `/${TOKEN}/`, '/cars', '/cars/rentals', `/my-car/${TOKEN}`].map(L.carHostRewrite), ['/my-car', null, `/my-car/${TOKEN}`, `/my-car/${TOKEN}`, '/my-car/cars', null, null])
+    // ลิงก์เก่าที่ส่งไปแล้ว: next.config.js พาไปชื่อใหม่ ต้องมีก็ต่อเมื่อใช้ชื่อใหม่แล้ว และชี้ที่เดียวกับลิงก์ใหม่
+    const conf = t.readText('next.config.js'), dest = /destination: '([^']+)', permanent: (\w+)/.exec(conf), from = /type: 'host', value: '([^']+)'/.exec(conf)
+    t.eq([dest?.[1].replace(':token', TOKEN), dest?.[2], from && `https://${from[1]}`], L.CAR_HOST_READY ? [L.customerLink(L.MAIN_ORIGIN, TOKEN).split('?')[0], 'false', L.MAIN_ORIGIN] : [undefined, undefined, null])
     t.eq([L.CAR_HOST, ` ${L.CAR_HOST.toUpperCase()}:443`, `x.${L.CAR_HOST}`, 'newcutestock.vercel.app', '', null].map(L.isCarHost), [true, true, false, false, false, false])
     for (const o of ['https://a.example', 'https://a.example/', 'https://a.example//']) {
       const u = new URL(L.customerLink(o, TOKEN))
