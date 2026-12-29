@@ -14,6 +14,8 @@ export const ENTRY_FLAG_KEY = 'newcute-entered'
 //   (หลังร้าน '/wedding', '/wedding/...' และ '/wedding-statusx' ยังถูกล็อก)
 // + หน้าแขกหาโต๊ะ ร้านผังงานแต่ง: '/seat' หรือขึ้นต้น '/seat/' และ API '/api/seat/...'
 //   (หลังร้าน '/seating', '/seating/...', '/seats', '/seatx' ยังถูกล็อก)
+// + หน้าลูกค้าเช่ารถ (อ่าน/เซ็นสัญญา ดูรายละเอียด แชร์ตำแหน่ง): '/my-car' หรือขึ้นต้น '/my-car/' และ API '/api/my-car'
+//   (หลังร้าน '/cars', '/cars/...' และ '/my-cars', '/my-carx' ยังถูกล็อก) (29/12/2569)
 // + ตารางงานของเครื่องที่กด "จำเครื่องนี้" หรือแตะเข้ามาจาก widget ไอโฟน: '/day' หรือขึ้นต้น '/day/' และ API '/api/day', '/api/mcp/...' (23/12/2569)
 //   หน้านี้ตรวจคุกกี้ของเครื่องเอง (nc_day) เปิดได้แค่ตารางงาน — ในระบบ '/agenda', '/agenda/...' และ '/days', '/daily' ยังถูกล็อกเหมือนทุกร้าน
 // + ไฟล์โค้ดของ widget ไอโฟน '/widget/...' (public/widget — ไฟล์ static ไม่มีหน้าเว็บ ไม่มีข้อมูล) (24/12/2569)
@@ -25,7 +27,7 @@ export const ENTRY_FLAG_KEY = 'newcute-entered'
 // ไฟล์นี้ห้าม import ของจริง (tools/seat-tests โหลดตรง) → รับรายชื่อเว็บเป็นพารามิเตอร์
 export function entryGateBootScript(publicHosts: readonly string[] = []): string {
   const hosts = JSON.stringify(publicHosts.map(h => String(h).trim().toLowerCase()).filter(h => /^[a-z0-9.-]+$/.test(h)))
-  return `(function(){var p=location.pathname,h=String(location.hostname||'').toLowerCase(),ok=false;if(${hosts}.indexOf(h)>=0)return;if(p==='/login'||p.indexOf('/login/')===0||p==='/book'||p.indexOf('/book/')===0||p==='/wedding-status'||p.indexOf('/wedding-status/')===0||p==='/seat'||p.indexOf('/seat/')===0||p.indexOf('/api/seat/')===0||p==='/day'||p.indexOf('/day/')===0||p==='/api/day'||p.indexOf('/api/day/')===0||p.indexOf('/api/mcp/')===0||p.indexOf('/widget/')===0)return;try{ok=window.sessionStorage.getItem('${ENTRY_FLAG_KEY}')==='1'}catch(e){}if(!ok)document.documentElement.setAttribute('data-gate','locked')})()`
+  return `(function(){var p=location.pathname,h=String(location.hostname||'').toLowerCase(),ok=false;if(${hosts}.indexOf(h)>=0)return;if(p==='/login'||p.indexOf('/login/')===0||p==='/book'||p.indexOf('/book/')===0||p==='/wedding-status'||p.indexOf('/wedding-status/')===0||p==='/seat'||p.indexOf('/seat/')===0||p.indexOf('/api/seat/')===0||p==='/my-car'||p.indexOf('/my-car/')===0||p==='/api/my-car'||p==='/day'||p.indexOf('/day/')===0||p==='/api/day'||p.indexOf('/api/day/')===0||p.indexOf('/api/mcp/')===0||p.indexOf('/widget/')===0)return;try{ok=window.sessionStorage.getItem('${ENTRY_FLAG_KEY}')==='1'}catch(e){}if(!ok)document.documentElement.setAttribute('data-gate','locked')})()`
 }
 
 // เบราว์เซอร์ปิด JavaScript = สคริปต์ประตูเข้าระบบไม่ทำงาน (ไม่ล็อกหน้าจอ ไม่พาไปหน้าเข้าสู่ระบบ)
@@ -45,6 +47,7 @@ export const NOSCRIPT_LOCK_HTML =
  *   ('/wedding', '/wedding/...', '/wedding-statusx' ไม่ใช่สาธารณะ — หลังร้านต้องเข้าสู่ระบบเสมอ)
  * + หน้าแขกหาโต๊ะ (ร้านผังงานแต่ง): '/seat', '/seat/...' และ API '/api/seat/...'
  *   ('/seating', '/seating/...', '/seats', '/seatx', '/api/seat' ไม่ใช่สาธารณะ)
+ * + หน้าลูกค้าเช่ารถ: '/my-car', '/my-car/<โทเคน>' และ API '/api/my-car' ('/cars', '/my-cars', '/api/my-car/x' ไม่ใช่สาธารณะ)
  * + ตารางงานของเครื่องที่จำไว้ (ร้านตารางงานของฉัน): '/day', '/day/...' และ API '/api/day', '/api/day/...', '/api/mcp/...'
  *   "สาธารณะ" ในที่นี้ = ไม่ต้องเข้าสู่ระบบ แต่ทุกทางตรวจโทเคนเอง (คุกกี้ nc_day / โทเคนในลิงก์เชื่อม) — ไม่มีโทเคน = ไม่เห็นอะไร
  *   ('/agenda', '/agenda/...', '/days', '/daily', '/dayx', '/api/days', '/api/mcp' ไม่ใช่สาธารณะ)
@@ -57,6 +60,7 @@ export function isPublicPath(pathname: string | null | undefined): boolean {
     pathname === '/book' || pathname.startsWith('/book/') || pathname.startsWith('/api/book/') ||
     pathname === '/wedding-status' || pathname.startsWith('/wedding-status/') ||
     pathname === '/seat' || pathname.startsWith('/seat/') || pathname.startsWith('/api/seat/') ||
+    pathname === '/my-car' || pathname.startsWith('/my-car/') || pathname === '/api/my-car' ||
     isDayPath(pathname) || pathname === '/api/day' || pathname.startsWith('/api/day/') || pathname.startsWith('/api/mcp/') ||
     pathname.startsWith('/widget/')
   )

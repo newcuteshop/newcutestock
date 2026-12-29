@@ -1,0 +1,118 @@
+'use client'
+// ข้อมูลของหน้าลูกค้า: รีเฟรชเอง ตรวจเบอร์ และเซ็นสัญญา
+// คำตอบที่มาถึงหลังจากมีคำขอใหม่กว่า หรือหลังปิดหน้า ถูกทิ้ง ; รีเฟรชไม่สำเร็จ = แสดงข้อมูลเดิมต่อ
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { parseMyCar, type MyCarView, type PinState } from '@/lib/carsLink'
+import { patchMemory, postMyCar, readMemory } from './api'
+
+const AWAY_MS = 30_000        // ออกจากหน้านานเท่านี้แล้วกลับมา = โหลดใหม่
+const EVERY_MS = 5 * 60_000   // เปิดค้างไว้: โหลดใหม่ทุก 5 นาที
+const TICK_MS = 30_000
+
+export type PinResult = { pin: PinState } | { error: string }
+export type SignInput = { id: string; key: string; name: string; sign: string }
+export type SignResult = { kind: 'signed' | 'again' } | { kind: 'stale' | 'error'; message: string }
+
+const serverNow = (v: MyCarView) => (v.state === 'ok' && Date.parse(v.rent.now)) || 0
+
+export function useMyCar(token: string, initial: MyCarView, preview: boolean) {
+  const [view, setView] = useState(initial)
+  const [failed, setFailed] = useState(false)
+  const [now, setNow] = useState(() => serverNow(initial)) // เวลาของเซิร์ฟเวอร์: นาฬิกาเครื่องลูกค้าอาจเพี้ยน
+  const pin = useRef('')
+  const alive = useRef(true)
+  const seq = useRef(0)
+  const acting = useRef(0)   // ลูกค้ากดอยู่ (ตรวจเบอร์/เซ็น) — ไม่ให้รีเฟรชเบื้องหลังมาทับ
+  const loading = useRef(0)
+  const last = useRef(0)
+  const skew = useRef(0)
+
+  const take = useCallback((raw: unknown, used: string): MyCarView => {
+    const next = parseMyCar(raw)
+    last.current = Date.now()
+    if (next.state === 'ok') {
+      skew.current = (Date.parse(next.rent.now) || Date.now()) - Date.now()
+      setNow(Date.now() + skew.current)
+      if (used && next.rent.pin === 'ok') {
+        pin.current = used
+        patchMemory(token, { pin: used })
+      } else if (used && next.rent.pin === 'wrong' && used === pin.current) { // เบอร์ที่จำไว้ใช้ไม่ได้แล้ว
+        pin.current = ''
+        patchMemory(token, { pin: undefined })
+      }
+    }
+    setFailed(false)
+    setView(next)
+    return next
+  }, [token])
+
+  const reload = useCallback(async (seen = false): Promise<void> => {
+    if (acting.current > 0) return
+    const my = ++seq.current, used = pin.current
+    loading.current++
+    const res = await postMyCar({ op: 'open', token, ...(used ? { pin: used } : {}), seen: seen && !preview })
+    loading.current--
+    if (!alive.current || my !== seq.current) return
+    if (res.ok) take(res.data, used)
+    else setFailed(true)
+  }, [token, preview, take])
+
+  useEffect(() => {
+    alive.current = true
+    pin.current = readMemory(token).pin ?? ''
+    if (loading.current === 0) void reload(true)
+    let away = 0
+    const back = () => {
+      if (document.visibilityState !== 'visible') { away = Date.now(); return }
+      setNow(Date.now() + skew.current)
+      if (away > 0 && Date.now() - away > AWAY_MS && loading.current === 0) void reload(true)
+      away = 0
+    }
+    const online = () => { if (loading.current === 0) void reload() }
+    const timer = window.setInterval(() => {
+      if (document.visibilityState !== 'visible') return
+      setNow(Date.now() + skew.current)
+      if (Date.now() - last.current > EVERY_MS && loading.current === 0) void reload()
+    }, TICK_MS)
+    document.addEventListener('visibilitychange', back)
+    window.addEventListener('online', online)
+    return () => {
+      alive.current = false
+      window.clearInterval(timer)
+      document.removeEventListener('visibilitychange', back)
+      window.removeEventListener('online', online)
+    }
+  }, [token, reload])
+
+  /** เปิดด้วยเบอร์ที่ลูกค้าเพิ่งพิมพ์ */
+  const checkPin = useCallback(async (value: string): Promise<PinResult> => {
+    const my = ++seq.current
+    acting.current++
+    const res = await postMyCar({ op: 'open', token, pin: value, seen: !preview })
+    acting.current--
+    if (!res.ok) return { error: res.message }
+    if (!alive.current || my !== seq.current) return { pin: '' }
+    const next = take(res.data, value)
+    return { pin: next.state === 'ok' ? next.rent.pin : '' }
+  }, [token, preview, take])
+
+  const sign = useCallback(async (p: SignInput): Promise<SignResult> => {
+    const my = ++seq.current, used = pin.current
+    acting.current++
+    const res = await postMyCar({ op: 'sign', token, pin: used, ...p })
+    acting.current--
+    if (!alive.current || my !== seq.current) return { kind: 'again' }
+    if (res.ok) {
+      const next = take(res.data, used)
+      return { kind: next.state === 'ok' && next.rent.contract.state === 'signed' ? 'signed' : 'again' }
+    }
+    if (res.stale) await reload()
+    return { kind: res.stale ? 'stale' : 'error', message: res.message }
+  }, [token, take, reload])
+
+  /** ลิงก์รูปรับ-คืนรถ (อายุ 1 ชม.) */
+  const photos = useCallback(() => postMyCar({ op: 'photos', token, pin: pin.current }), [token])
+
+  return { view, failed, now, reload, checkPin, sign, photos }
+}
+export type MyCarApi = ReturnType<typeof useMyCar>

@@ -153,7 +153,7 @@ export interface HandoverInfo {
   damage?: string // ร่องรอย/ความเสียหายที่พบ
   id_ok?: boolean // ตรวจบัตรประชาชน + ใบขับขี่ตัวจริงแล้ว (ตอนส่งรถ)
   sign?: string // ลายเซ็นลูกค้า (เส้น SVG)
-  rule?: Pick<CarSettings, 'grace_hours' | 'late_day_after'> // กติกาคืนช้าตอนเซ็นสัญญา (ร้านแก้ตั้งค่าทีหลังไม่กระทบใบที่ออกไปแล้ว)
+  rule?: Pick<CarSettings, 'grace_hours' | 'late_day_after'> & Partial<Pick<CarSettings, 'energy_fee'>> // กติกาคืนช้าตอนเซ็นสัญญา (ร้านแก้ตั้งค่าทีหลังไม่กระทบใบที่ออกไปแล้ว)
   charges?: MoneyLine[] // ค่าใช้จ่ายที่ลูกค้าเห็นตอนเซ็นรับคืน
   by?: string
 }

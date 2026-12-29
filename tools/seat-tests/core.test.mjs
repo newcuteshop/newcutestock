@@ -387,7 +387,7 @@ export default async function core(t) {
       ['/widget/agenda.js', true, false, 'newcute'],
       ['/widget', false, true, 'newcute'],
       ['/widgets/x', false, true, 'newcute'],
-      // ร้านเช่ารถ (26/12/2569): หลังร้านล้วน — ทุกหน้าต้องเข้าสู่ระบบ ไม่มีหน้าสาธารณะ
+      // ร้านเช่ารถ (26/12/2569): หลังร้าน /cars ทุกหน้าต้องเข้าสู่ระบบ
       ['/cars', false, true, 'car'],
       ['/cars/', false, true, 'car'],
       ['/cars/rentals/0123', false, true, 'car'],
@@ -395,6 +395,21 @@ export default async function core(t) {
       ['/carsx', false, true, 'newcute'],
       ['/cars-old/x', false, true, 'newcute'],
       ['/api/cars', false, true, 'newcute'],
+      // หน้าลูกค้าเช่ารถ (29/12/2569): '/my-car', '/my-car/<โทเคน>' และ '/api/my-car' ตรงตัวเท่านั้น
+      ['/my-car', true, false, 'car'],
+      ['/my-car/', true, false, 'car'],
+      ['/my-car/0123456789abcdef0123456789abcdef', true, false, 'car'],
+      ['/my-car/x/y', true, false, 'car'],
+      ['/api/my-car', true, false, 'newcute'],
+      ['/my-cars', false, true, 'newcute'],
+      ['/my-carx', false, true, 'newcute'],
+      ['/my-carx/0123456789abcdef0123456789abcdef', false, true, 'newcute'],
+      ['/my-car-x', false, true, 'newcute'],
+      ['/api/my-car/', false, true, 'newcute'],
+      ['/api/my-car/x', false, true, 'newcute'],
+      ['/api/my-cars', false, true, 'newcute'],
+      ['/x/my-car', false, true, 'newcute'],
+      ['/cars/my-car', false, true, 'car'],
       ['/rental/items', false, true, 'rental'],
     ]
     for (const [p, pub, viaMw, theme] of cases) {

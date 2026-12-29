@@ -1,0 +1,138 @@
+// ===== ร้านเช่ารถ: ฝั่งเซิร์ฟเวอร์ของลิงก์ลูกค้า (หน้า /my-car และ POST /api/my-car) — ห้าม import ในไฟล์ 'use client' =====
+// ฟังก์ชัน mycar_* ให้สิทธิ์เฉพาะ service_role (supabase-fix-45) ลูกค้าจึงแตะฐานข้อมูลเองไม่ได้ ทุกอย่างผ่านไฟล์นี้
+// ไม่ log โทเคน เบอร์ ตำแหน่ง หรือเนื้อคำขอ — log แค่ชื่อฟังก์ชันกับรหัสข้อผิดพลาด
+import { cache } from 'react'
+import type { SupabaseClient } from '@supabase/supabase-js'
+import { clientIp, isRateLimited, type RateRule } from '@/app/api/book/_lib/rateLimit'
+import { adminOrNull } from '@/components/seating/guest/pubCore'
+import { CAR_FILES_BUCKET } from '@/lib/cars'
+import { isCarToken, parseMyCar, type MyCarView } from '@/lib/carsLink'
+import { isMigrationMissing } from '@/lib/migration'
+
+export const MY_CAR_MSG = {
+  bad: 'ข้อมูลที่ส่งมาไม่ถูกต้อง กรุณาโหลดหน้าใหม่แล้วลองอีกครั้ง',
+  missing: 'หน้านี้ยังไม่พร้อมใช้งาน กรุณาติดต่อร้านโดยตรง',
+  busy: 'ส่งบ่อยเกินไป กรุณารอสักครู่แล้วลองใหม่',
+  unsure: 'เชื่อมต่อไม่สำเร็จ กรุณาลองใหม่อีกครั้ง',
+} as const
+
+type Fn = 'mycar_open' | 'mycar_sign' | 'mycar_point' | 'mycar_stop' | 'mycar_sweep'
+type Call = { ok: true; data: unknown } | { ok: false; kind: 'missing' | 'stale' | 'thai' | 'unsure'; message: string }
+
+export async function callMyCar(admin: SupabaseClient | null, fn: Fn, args: Record<string, unknown> = {}): Promise<Call> {
+  if (!admin) return { ok: false, kind: 'missing', message: MY_CAR_MSG.missing }
+  let err: unknown
+  try {
+    const { data, error } = await admin.rpc(fn, args)
+    if (!error) return { ok: true, data }
+    err = error
+  } catch (e) {
+    err = e
+  }
+  const e = (err && typeof err === 'object' ? err : {}) as { code?: unknown; message?: unknown }
+  const code = String(e.code ?? ''), message = typeof e.message === 'string' ? e.message : ''
+  if (code === 'CR409') return { ok: false, kind: 'stale', message }
+  if (code === 'P0001' && /[฀-๿]/.test(message)) return { ok: false, kind: 'thai', message: message.slice(0, 300) }
+  console.error(`[my-car] ${fn} failed`, code)
+  if (isMigrationMissing(err) || code === '42501') return { ok: false, kind: 'missing', message: MY_CAR_MSG.missing }
+  return { ok: false, kind: 'unsure', message: MY_CAR_MSG.unsure }
+}
+
+export type MyCarLoad = { ok: true; view: MyCarView } | { ok: false; missing: boolean; message: string }
+/** โหลดครั้งแรกในหน้า (ยังไม่มีเบอร์ยืนยัน = ไม่มีข้อมูลส่วนตัว) ; ใช้ร่วมกันทั้งชื่อแท็บและตัวหน้า */
+export const loadMyCar = cache(async (token: string): Promise<MyCarLoad> => {
+  if (!isCarToken(token)) return { ok: true, view: { state: 'none' } }
+  const res = await callMyCar(adminOrNull(), 'mycar_open', { p_token: token })
+  return res.ok ? { ok: true, view: parseMyCar(res.data) } : { ok: false, missing: res.kind === 'missing', message: res.message }
+})
+
+// ---------- POST /api/my-car ----------
+const MAX_BODY = 120_000 // ลายเซ็นเส้น SVG ไม่เกิน 100,000 ตัวอักษร
+const RULES: Readonly<Record<string, readonly RateRule[]>> = {
+  open: [{ tag: 'm', limit: 150, windowSeconds: 600 }],
+  sign: [{ tag: 'm', limit: 30, windowSeconds: 600 }],
+  point: [{ tag: 'm', limit: 400, windowSeconds: 600 }],
+  photos: [{ tag: 'm', limit: 60, windowSeconds: 600 }],
+}
+
+function reply(status: number, body: { ok: true; data: unknown } | { ok: false; message: string; stale?: boolean }): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex', 'X-Content-Type-Options': 'nosniff' },
+  })
+}
+const bad = () => reply(400, { ok: false, message: MY_CAR_MSG.bad })
+const text = (v: unknown, max: number) => (typeof v === 'string' && v.length <= max ? v : null)
+const isUuid = (v: unknown): v is string => typeof v === 'string' && /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(v)
+const within = (v: unknown, max: number): v is number => typeof v === 'number' && Number.isFinite(v) && Math.abs(v) <= max
+
+/** ที่อยู่ไฟล์รูปไม่ส่งให้เบราว์เซอร์ ส่งแค่จำนวน (ลิงก์รูปขอด้วย op 'photos') */
+function strip(data: unknown): unknown {
+  if (!data || typeof data !== 'object') return data
+  const { photos, ...rest } = data as { photos?: { out?: unknown; in?: unknown } }
+  const n = (v: unknown) => (Array.isArray(v) ? v.length : 0)
+  return photos ? { ...rest, photos: { out: n(photos.out), in: n(photos.in) } } : rest
+}
+
+export async function handleMyCar(req: Request, admin: SupabaseClient | null = adminOrNull()): Promise<Response> {
+  if (!(req.headers.get('content-type') ?? '').toLowerCase().startsWith('application/json')) return bad()
+  if (Number(req.headers.get('content-length')) > MAX_BODY) return bad()
+  let b: Record<string, unknown>
+  try {
+    const raw = await req.text()
+    if (raw.length > MAX_BODY) return bad()
+    b = JSON.parse(raw) as Record<string, unknown>
+  } catch {
+    return bad()
+  }
+  if (!b || typeof b !== 'object' || !isCarToken(b.token)) return bad()
+  const p_token = b.token, op = String(b.op)
+  const pin = b.pin === undefined || b.pin === '' ? null : text(b.pin, 4)
+  if (b.pin && !/^[0-9]{4}$/.test(pin ?? '')) return bad()
+
+  let fn: Fn, args: Record<string, unknown>
+  if (op === 'open' || op === 'photos') {
+    if (op === 'photos' && !pin) return bad()
+    fn = 'mycar_open'
+    args = { p_token, p_pin: pin, p_seen: op === 'open' && b.seen === true }
+  } else if (op === 'sign') {
+    const name = text(b.name, 200), sign = text(b.sign, 100_000), key = text(b.key, 64)
+    if (!pin || !isUuid(b.id) || !name || !sign || !key) return bad()
+    fn = 'mycar_sign'
+    args = { p_token, p_pin: pin, p_contract: b.id, p_key: key, p_name: name, p_sign: sign, p_online: { ip: clientIp(req), ua: (req.headers.get('user-agent') ?? '').slice(0, 300) } }
+  } else if (op === 'point') {
+    if (!within(b.lat, 90) || !within(b.lng, 180)) return bad()
+    fn = 'mycar_point'
+    args = { p_token, p_lat: b.lat, p_lng: b.lng, p_acc: within(b.acc, 1e7) ? b.acc : 0, p_start: b.start === true }
+  } else if (op === 'stop') {
+    fn = 'mycar_stop'
+    args = { p_token }
+  } else return bad()
+
+  // กดหยุดแชร์ต้องได้เสมอ จึงไม่นับจำนวนครั้ง
+  const rules = RULES[op]
+  if (admin && rules && await isRateLimited(admin, `mycar-${op}`, req, rules)) return reply(429, { ok: false, message: MY_CAR_MSG.busy })
+  const res = await callMyCar(admin, fn, args)
+  if (!res.ok) return reply(res.kind === 'stale' || res.kind === 'thai' ? 409 : 503, { ok: false, message: res.message, ...(res.kind === 'stale' ? { stale: true } : {}) })
+  if (op === 'photos') return photoLinks(admin as SupabaseClient, res.data)
+  return reply(200, { ok: true, data: strip(res.data) })
+}
+
+/** ลิงก์รูปรับ-คืนรถ (ถังส่วนตัว) อายุ 1 ชม. เฉพาะรูปของใบนี้และเมื่อเบอร์ถูก */
+async function photoLinks(admin: SupabaseClient, data: unknown): Promise<Response> {
+  const d = data as { pin?: unknown; photos?: { out?: unknown; in?: unknown } } | null
+  if (d?.pin !== 'ok') return bad()
+  const list = (v: unknown) => (Array.isArray(v) ? v : []).flatMap((x: { spot?: unknown; path?: unknown }) => (typeof x?.path === 'string' && x.path.startsWith('rent/') ? [{ spot: typeof x.spot === 'string' ? x.spot : '', path: x.path }] : [])).slice(0, 80)
+  const sets = { out: list(d.photos?.out), in: list(d.photos?.in) }
+  const paths = Array.from(new Set([...sets.out, ...sets.in].map(x => x.path)))
+  if (paths.length === 0) return reply(200, { ok: true, data: { out: [], in: [] } })
+  try {
+    const { data: urls, error } = await admin.storage.from(CAR_FILES_BUCKET).createSignedUrls(paths, 3600)
+    if (error || !urls) return reply(503, { ok: false, message: MY_CAR_MSG.unsure })
+    const by = new Map(urls.map(u => [u.path, u.signedUrl]))
+    const out = (rows: { spot: string; path: string }[]) => rows.flatMap(x => { const url = by.get(x.path); return url ? [{ spot: x.spot, url }] : [] })
+    return reply(200, { ok: true, data: { out: out(sets.out), in: out(sets.in) } })
+  } catch {
+    return reply(503, { ok: false, message: MY_CAR_MSG.unsure })
+  }
+}

@@ -1,4 +1,5 @@
 // ประวัติใบเช่าเป็นภาษาคน (car_logs.what / data จากฐานข้อมูล)
+import { SIGNED_BY_LINK } from '@/components/cars/link/linkModel'
 import { baht } from '@/lib/format'
 import { num } from '@/lib/money'
 import { CAR_PAY_KIND_LABEL, CAR_PAY_METHOD_LABEL, carTitle, carWhen, parseMoneyLines, type Car, type CarLog, type CarPayKind, type CarPayMethod } from '@/lib/cars'
@@ -26,13 +27,15 @@ function value(key: string, v: unknown, cars: readonly Car[]): string {
   return String(v ?? '').trim() || 'ว่าง'
 }
 
-export interface LogView { title: string; lines: string[]; warn: boolean }
+/** by_name ที่ฐานข้อมูลใส่ให้เมื่อลูกค้าทำเองจากลิงก์ (ไม่ใช่ชื่อพนักงาน) */
+const BY_LINK = ['ลูกค้า', SIGNED_BY_LINK]
+export interface LogView { title: string; lines: string[]; warn: boolean; by: string }
 export function logView(log: CarLog, cars: readonly Car[]): LogView {
   const d = obj(log.data), [head, kind] = log.what.split(':')
   const lines: string[] = []
   let title = /[ก-๙]/.test(log.what) ? log.what : 'บันทึกรายการ'
   if (log.what === 'create') title = 'เปิดใบเช่า'
-  else if (log.what === 'sign') title = 'ลูกค้าเซ็นสัญญา'
+  else if (log.what === 'sign') title = log.by_name === SIGNED_BY_LINK ? 'ลูกค้าอ่านและเซ็นสัญญาผ่านลิงก์' : 'ลูกค้าเซ็นสัญญา'
   else if (log.what === 'edit' || log.what === 'charges') {
     title = log.what === 'edit' ? 'แก้ไขใบเช่า' : 'แก้ค่าใช้จ่ายเพิ่ม'
     for (const [k, pair] of Object.entries(d)) {
@@ -51,7 +54,7 @@ export function logView(log: CarLog, cars: readonly Car[]): LogView {
   const skip = skipOf(log)
   if (skip) lines.push(`ข้ามขั้นตอน: ${skip.steps}`, `เหตุผลที่ข้าม: ${skip.reason}`)
   if (d.reason) lines.push(`เหตุผล: ${String(d.reason)}`)
-  return { title, lines: lines.filter(Boolean), warn: !!skip || head === 'void' || log.what.endsWith('>cancelled') }
+  return { title, lines: lines.filter(Boolean), warn: !!skip || head === 'void' || log.what.endsWith('>cancelled'), by: BY_LINK.includes(log.by_name) ? '' : log.by_name }
 }
 
 /** ขั้นตอนส่ง/รับรถที่ผู้จัดการข้าม: ฐานข้อมูลเก็บเป็น 'รูปรถ, ลายเซ็นลูกค้า - เหตุผล' */

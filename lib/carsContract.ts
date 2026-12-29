@@ -136,7 +136,7 @@ export interface ContractSnap {
   clauses: CarClause[]
 }
 /** ลายเซ็น: เส้น SVG (path) จากช่องเซ็น + ชื่อผู้เซ็น ; ลูกค้าต้องมี ร้านและพยาน 2 คนควรมีครบตามแบบ */
-export interface ContractSigns { customer: string; shop?: string; witness1?: string; witness2?: string; names?: { customer?: string; shop?: string; witness1?: string; witness2?: string } }
+export interface ContractSigns { customer: string; shop?: string; witness1?: string; witness2?: string; names?: { customer?: string; shop?: string; witness1?: string; witness2?: string }; online?: { ip?: string; ua?: string; shop_at?: string; shop_by?: string } /* เซ็นเองผ่านลิงก์ลูกค้า */ }
 /** ที่ได้จาก car_contract(p_contract) */
 export interface SignedContract { id: string; booking_id: string; no: number; snap: ContractSnap; signs: ContractSigns; sha: string; by_name: string; created_at: string }
 

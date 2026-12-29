@@ -431,13 +431,14 @@ export default async function (t) {
     t.eq(a('/wedding-status/abc/x'), { kind: 'wedding', href: null })
     t.eq(a('/api/seat/nope'), { kind: 'public' })
     t.eq(a('/api/book/nope'), { kind: 'public' })
-    for (const p of ['/foo', '/dashboard/x', '/seating/x', '/seats', '/seatx/1', '/wedding/x', '/wedding-statusx/1', '/api/seat', '/', '', null, undefined]) {
+    for (const p of ['/my-car', '/my-car/abc/x', `/my-car/${'c'.repeat(32)}/x`]) t.eq(a(p), { kind: 'public' }, `${p} = ลูกค้าเช่ารถ`)
+    for (const p of ['/foo', '/dashboard/x', '/seating/x', '/seats', '/seatx/1', '/wedding/x', '/wedding-statusx/1', '/api/seat', '/my-cars', '/my-carx/1', '/api/my-car/x', '/cars/x', '/', '', null, undefined]) {
       t.eq(a(p), { kind: 'staff' }, `${String(p)} = หน้าระบบ (ประตูเข้าระบบเหมือนเดิม)`)
     }
     t.eq(a('/anything', 'EVENT-TEST.example.app:443', HOSTS), { kind: 'seat', href: '/' }, 'ชื่อเว็บเฉพาะงาน = แขกทุก path')
     t.eq(a('/anything', 'other.example.app', HOSTS), { kind: 'staff' })
     t.eq(a(`/seat/${SLUG}/x`, 'event-test.example.app', HOSTS), { kind: 'seat', href: '/' })
-    for (const p of ['/seat/x', '/wedding-status/x', '/api/seat/x']) t.ok(G.isPublicPath(p), `${p} สอดคล้องกับ isPublicPath`)
+    for (const p of ['/seat/x', '/wedding-status/x', '/api/seat/x', '/my-car/x', '/api/my-car']) t.ok(G.isPublicPath(p), `${p} สอดคล้องกับ isPublicPath`)
   })
 
   t.test('R1-L3/R1-L16 หน้า 404 ราก: เฟรมแรกไม่มีปุ่มหลังร้าน/ประตูเข้าระบบ · ประตูเข้าระบบเฉพาะหน้าระบบ', async () => {

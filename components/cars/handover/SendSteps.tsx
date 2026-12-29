@@ -1,12 +1,13 @@
 'use client'
 // ขั้นของงานส่งรถ: ตรวจบัตรตัวจริง · รับเงิน · เซ็นสัญญา
 import { useRef, useState } from 'react'
-import { CheckCircle2, Contact, FileText, Loader2, Pencil, RotateCcw, Save, Wallet } from 'lucide-react'
+import { CheckCircle2, Contact, FileSignature, FileText, Loader2, Pencil, RotateCcw, Save, Wallet } from 'lucide-react'
 import { ICON_SM } from '@/components/theme/icons'
 import CarDialog, { DialogMessage } from '@/components/cars/kit/CarDialog'
 import PayDialog from '@/components/cars/kit/PayDialog'
 import PhotoPicker from '@/components/cars/kit/Photos'
 import { Field } from '@/components/cars/kit/ui'
+import { SIGNED_BY_LINK, SIGN_AGAIN, signedByLink } from '@/components/cars/link/linkModel'
 import CarDocDialog from '@/components/cars/docs/CarDocDialog'
 import ContractSign from '@/components/cars/docs/ContractSign'
 import { LICENSE_KINDS, LIFETIME_LICENSE, idWarning } from '@/components/cars/customers/customerModel'
@@ -162,12 +163,21 @@ export function PayStep({ x, patch, boot, onRental }: StepProps) {
 export function ContractStep({ x, onRental }: StepProps) {
   const { r, car, s } = x
   const [open, setOpen] = useState(false)
-  if (!r.contract_ok) return <ContractSign rental={r} car={car} settings={s} onSigned={onRental} onReload={onRental} />
+  const [again, setAgain] = useState(false) // เซ็นผ่านลิงก์แล้ว แต่ชื่อหรือเลขบัตรไม่ตรงกับบัตรตัวจริง
+  if (!r.contract_ok || again) {
+    return (
+      <div className="space-y-4">
+        {again && r.contract_ok && <button type="button" className="btn-secondary" onClick={() => setAgain(false)}><RotateCcw {...ICON_SM} />ใช้สัญญาฉบับเดิม</button>}
+        <ContractSign rental={r} car={car} settings={s} onSigned={v => { setAgain(false); onRental(v) }} onReload={onRental} />
+      </div>
+    )
+  }
   const k = r.contracts[0]
   return (
     <div className="space-y-3">
-      <Note tone="ok"><b>เซ็นสัญญาแล้ว</b>{k && <><br />ฉบับที่ {k.no} เมื่อ {carWhen(k.created_at)} โดย {k.by_name}</>}</Note>
+      <Note tone="ok"><b>เซ็นสัญญาแล้ว</b>{k && <><br />ฉบับที่ {k.no} เมื่อ {carWhen(k.created_at)} {k.by_name === SIGNED_BY_LINK ? 'ลูกค้าเซ็นเองผ่านลิงก์' : `โดย ${k.by_name}`}</>}</Note>
       <button type="button" className="btn-secondary w-full min-h-[52px]" onClick={() => setOpen(true)}><FileText {...ICON_SM} />เปิดดูสัญญา</button>
+      {signedByLink(r) && <><button type="button" className="btn-secondary w-full min-h-[52px]" onClick={() => setAgain(true)}><FileSignature {...ICON_SM} />{SIGN_AGAIN.label}</button><p className="text-sm text-gray-600">{SIGN_AGAIN.why}</p></>}
       {open && <CarDocDialog kind="contract" rental={r} car={car} settings={s} onClose={() => setOpen(false)} />}
     </div>
   )

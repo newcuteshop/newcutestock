@@ -61,19 +61,22 @@ export function contractBlocks(s: DocSnap, signs: ContractSigns | null, meta: Si
     })
     lines.slice(1).forEach((x, k) => out.push({ glue: k === lines.length - 3 || (last && k === lines.length - 2), node: <div className="cdoc-in">{x}</div> }))
   })
+  const online = signs?.online // ลูกค้าเซ็นเองผ่านลิงก์: ไม่มีพยาน จึงไม่เขียนว่าต่อหน้าพยานและไม่เว้นช่องพยาน
   out.push({
     node: (
       <>
-        <p style={{ marginTop: 8 }}>ทั้งสองฝ่ายอ่านและเข้าใจข้อความทั้งหมดแล้ว จึงลงลายมือชื่อไว้ต่อหน้าพยาน</p>
+        <p style={{ marginTop: 8 }}>{online ? 'ทั้งสองฝ่ายอ่านและเข้าใจข้อความทั้งหมดแล้ว จึงลงลายมือชื่อทางอิเล็กทรอนิกส์ไว้' : 'ทั้งสองฝ่ายอ่านและเข้าใจข้อความทั้งหมดแล้ว จึงลงลายมือชื่อไว้ต่อหน้าพยาน'}</p>
         <Signers list={[
           { role: 'ผู้เช่า', name: signs?.names?.customer || (signs ? s.customer.name : ''), ink: signs?.customer },
           { role: 'ผู้ให้เช่าหรือผู้รับมอบอำนาจ', name: signs?.names?.shop, ink: signs?.shop },
-          { role: 'พยาน', name: signs?.names?.witness1, ink: signs?.witness1 },
-          { role: 'พยาน', name: signs?.names?.witness2, ink: signs?.witness2 },
+          ...(online ? [] : [{ role: 'พยาน', name: signs?.names?.witness1, ink: signs?.witness1 }, { role: 'พยาน', name: signs?.names?.witness2, ink: signs?.witness2 }]),
         ]} />
         {meta && (
           <div style={{ marginTop: 10, paddingTop: 4, borderTop: '1px solid' }}>
-            <div>ลงนามทางอิเล็กทรอนิกส์ ครั้งที่ {meta.no} เมื่อ {formatThaiDateTime(meta.at)} น. ผู้บันทึก {meta.by || '-'}</div>
+            {online
+              ? <div>ลงนามทางอิเล็กทรอนิกส์ ครั้งที่ {meta.no} ผู้เช่าเปิดอ่านและลงนามผ่านลิงก์ที่ร้านส่งให้ เมื่อ {formatThaiDateTime(meta.at)} น.</div>
+              : <div>ลงนามทางอิเล็กทรอนิกส์ ครั้งที่ {meta.no} เมื่อ {formatThaiDateTime(meta.at)} น. ผู้บันทึก {meta.by || '-'}</div>}
+            {online?.shop_at && <div>ผู้ให้เช่าลงนามเมื่อ {formatThaiDateTime(online.shop_at)} น.{online.shop_by && ` ผู้บันทึก ${online.shop_by}`}</div>}
             <div>รหัสกันแก้ไข (SHA-256)</div>
             <div style={{ letterSpacing: 0 }}>{meta.sha.toUpperCase()}</div>
           </div>

@@ -1,5 +1,5 @@
 'use client'
-// ภาพรวมวันนี้: ตัวเลขของวัน → เรื่องที่ต้องทำตอนนี้ → ตารางรถออก/รถคืน → รถว่าง + เอกสารรถ → รายรับ (ผู้จัดการ)
+// ภาพรวมวันนี้: ตัวเลขของวัน → เรื่องที่ต้องทำตอนนี้ → ตารางรถออก/รถคืน → ตำแหน่งที่ลูกค้าแชร์ → รถว่าง + เอกสารรถ → รายรับ (ผู้จัดการ)
 // อ่านอย่างเดียว ทุกปุ่มพาไปหน้าที่ลงมือทำ ; กลับมาที่แท็บหลังทิ้งไว้เกิน 1 นาที = โหลดใหม่เอง
 import { useEffect, useRef, useState, useTransition, type ReactNode } from 'react'
 import Link from 'next/link'
@@ -16,6 +16,7 @@ import { round2 } from '@/lib/money'
 import { ICON, ICON_SM } from '@/components/theme/icons'
 import StatCard from '@/components/cars/kit/StatCard'
 import { RentalAlerts, StatusBadge } from '@/components/cars/kit/ui'
+import CarWhereCard from '@/components/cars/link/CarWhereCard'
 import { eventsOf, newRentalHref, timeOf, type CarEvent } from '@/components/cars/calendar/calendarModel'
 import { telHref } from '@/components/rental/calendar/rpc'
 import { useNow } from '@/components/rental/calendar/useNow'
@@ -95,6 +96,8 @@ export default function HomeClient({ boot, home }: { boot: CarBoot; home: CarHom
             <DayJobs title="วันนี้" list={events} cars={byId} now={now} />
             <DayJobs title={`พรุ่งนี้ ${formatThaiDate(tomorrow)}`} list={eventsOf(rows, tomorrow)} cars={byId} now={now} />
           </Section>
+
+          <CarWhereCard cars={byId} now={now} stamp={home.now} />
         </div>
 
         <div className="min-w-0 space-y-4 sm:space-y-6">

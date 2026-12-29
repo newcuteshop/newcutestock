@@ -1,4 +1,6 @@
 import { createClient } from '@supabase/supabase-js'
+import { adminOrNull } from '@/components/seating/guest/pubCore'
+import { callMyCar } from '@/lib/carsLinkServer'
 
 // Supabase แพ็กเกจฟรีจะหยุดโปรเจกต์อัตโนมัติถ้าไม่มีการใช้งาน 7 วัน
 // (เคยโดนหยุดไป 5 เดือน) — Vercel Cron เรียก route นี้วันละครั้ง (ดู vercel.json)
@@ -29,6 +31,8 @@ export async function GET(request: Request) {
     // query เบาๆ 1 ครั้ง — anon ถูก RLS กันไว้จะได้ [] กลับมา แต่ก็นับเป็นการใช้งานแล้ว
     const { error } = await supabase.from('categories').select('id').limit(1)
     if (error) console.error('[keepalive] supabase error:', error.message)
+    // ร้านเช่ารถ: ลบตำแหน่งที่ลูกค้าแชร์ไว้ของใบที่จบเกิน 30 วัน (ยังไม่รันไฟล์ SQL = ข้าม ไม่กระทบตัวปลุก)
+    await callMyCar(adminOrNull(), 'mycar_sweep')
     return Response.json({ ok: !error, at }, { status: error ? 500 : 200 })
   } catch (e) {
     console.error('[keepalive] failed:', e instanceof Error ? e.message : e)

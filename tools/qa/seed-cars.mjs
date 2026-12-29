@@ -1,12 +1,16 @@
 // ข้อมูลตัวอย่างร้านเช่ารถ (/cars) ของเว็บซ้อม — ชื่อ เบอร์ ทะเบียน สมมติทั้งหมด
 //   รถ 4 คัน: A = SEALION 7 กำลังเช่า คืนวันนี้ + คิวถัดไปเซ็นสัญญาแล้ว · B = Yaris เลยกำหนดคืน + คิวล็อกใกล้หมดเวลา
 //             C = City ส่งวันนี้ ยังไม่เซ็นสัญญา ยังไม่วางประกัน · D = Fortuner ซ่อม
+//   ลิงก์ลูกค้า (/my-car) อยู่ใน cars.links ของค่าที่ seedAll คืน (คำสั่ง {"op":"seed"} ของ qa-shell ก็เห็น): { path, token, pin } ; pin = เบอร์ 4 ตัวท้ายของลูกค้า
+//             today = รอลูกค้าเซ็น · next = เซ็นที่ร้านแล้ว ส่งลิงก์ให้ดูอย่างเดียว · back = ขับอยู่ แชร์ตำแหน่งในภูเก็ต 6 จุดใน 20 นาทีที่ผ่านมา
 import { randomUUID as id } from 'node:crypto';
+import { installTsxHooks } from '../seat-tests/lib/tsx-hooks.mjs';
 
 const H = 3600e3;
 const DAY = 24;
 const at = (h) => new Date(Math.round((Date.now() + h * H) / 900e3) * 900e3).toISOString(); // ปัดเป็น 15 นาที
 const SIGN = 'M40 120C80 40 120 40 140 120S200 180 240 90S320 60 360 120S440 150 500 80';
+const INK = 'M60 130L85 60L110 45L130 90L120 140L150 100L185 85L205 120L235 90L270 95 M300 70L330 130L365 60L395 120L440 80L520 110'; // แบบที่ช่องเซ็นสร้างจริง (หน้าสัญญาแสดงได้)
 const SPOTS = ['หน้าตรง', 'หลังตรง', 'ด้านซ้าย', 'ด้านขวา', 'มุมหน้าซ้าย', 'มุมหน้าขวา', 'หน้าปัดเลขไมล์', 'ภายใน'];
 
 export async function seedCars(mock, U, today, { solidPng, addDays }) {
@@ -65,10 +69,16 @@ export async function seedCars(mock, U, today, { solidPng, addDays }) {
     return U.cstaff.rpc('car_save_booking', { p_id: B[key], p: { car_id: cars[car], customer_id: cus[who], start_at: at(a), end_at: at(z), days, day_price: price, deposit: 5000, km_per_day: 300, over_km_fee: 5, late_fee_hour: 200, deductible: 5000,
       pickup_place: 'ที่ร้าน', return_place: 'ที่ร้าน', dest: 'ภูเก็ต พังงา', source: 'LINE', ...over } });
   };
+  // ข้อความสัญญาทั้งฉบับจากโค้ดจริงของแอป (หน้าลูกค้าและหน้าหลังร้านต้องอ่านได้เหมือนของจริง)
+  installTsxHooks();
+  const { makeDocSnap } = await import('../../components/cars/docs/contractData.ts');
+  const { parseCarBoot } = await import('../../lib/cars.ts');
+  const boot = parseCarBoot(await M.rpc('car_boot'));
+  const snapOf = (b) => makeDocSnap(b, boot.cars.find((c) => c.id === b.car_id), boot.settings, b.pickup_place);
   const sign = async (key) => {
     const b = await M.rpc('car_booking', { p_id: B[key] });
-    return M.rpc('car_sign', { p_id: B[key], p_contract: id(), p_seen: b.updated_at, p_signs: { customer: SIGN, shop: SIGN, witness1: SIGN, witness2: SIGN, names: { customer: b.customer.name, shop: 'นางสาวตัวอย่าง ใจดี', witness1: 'พยาน หนึ่ง', witness2: 'พยาน สอง' } },
-      p_snap: { title: 'สัญญาเช่ารถยนต์', code: b.code, made_at: new Date().toISOString(), shop: { name: 'ทะเลใส รถเช่า', rows: [] }, customer: { name: b.customer.name, rows: [] }, car: { name: 'รถตัวอย่าง', rows: [] }, rent: [], money: { rows: [], total: b.total, deposit: b.deposit }, clauses: [{ title: 'ตัวอย่าง', body: 'ข้อความสัญญาตัวอย่างในเว็บซ้อม' }] } });
+    return M.rpc('car_sign', { p_id: B[key], p_contract: id(), p_seen: b.updated_at, p_snap: snapOf(b),
+      p_signs: { customer: INK, shop: INK, witness1: INK, witness2: INK, names: { customer: b.customer.name, shop: 'นางสาวตัวอย่าง ใจดี', witness1: 'พยาน หนึ่ง', witness2: 'พยาน สอง' } } });
   };
   const go = (key, to, h, p) => M.rpc('car_move', { p_id: B[key], p_to: to, p: { at: h === null ? undefined : at(h), ...p } });
 
@@ -102,5 +112,19 @@ export async function seedCars(mock, U, today, { solidPng, addDays }) {
   for (const [car, d, cat, amount, vendor] of [['A', -30, 'installment', 18500, 'ไฟแนนซ์ตัวอย่าง'], ['A', -3, 'wash', 250, 'คาร์แคร์'], ['D', -1, 'repair', 6200, 'ศูนย์บริการ'], [null, 0, 'ads', 1000, 'โฆษณา'], ['B', 0, 'energy', 400, 'ปั๊ม']]) {
     await M.rpc('car_save_expense', { p_id: id(), p: { car_id: car && cars[car], day: addDays(today, d), cat, amount, vendor } });
   }
-  return { cars, customers: cus, rentals: B };
+  // ลิงก์ลูกค้า
+  const links = {};
+  for (const key of ['today', 'next', 'back']) {
+    const b = await M.rpc('car_booking', { p_id: B[key] });
+    const l = await U.cstaff.rpc('car_link_make', { p_id: B[key], p_seen: b.updated_at, p_snap: b.contract_ok ? null : snapOf(b), p_shop: b.contract_ok ? null : { name: 'พนักงานส่งรถ', sign: INK, cus_at: b.customer.updated_at } });
+    links[key] = { path: `/my-car/${l.token}`, token: l.token, pin: b.customer.phone.slice(-4) };
+  }
+  // ลูกค้ากดแชร์เองเมื่อ 20 นาทีก่อน แล้วขับจากสนามบินลงมาทางตัวเมือง (จุดเรียงเก่า → ใหม่ ตามลำดับที่เก็บจริง)
+  await mock.callRpc({ role: 'service_role', uid: null }, 'mycar_point', { p_token: links.back.token, p_lat: 8.1111, p_lng: 98.3065, p_acc: 18, p_start: true });
+  await mock.asOwnerQuery(`update public.car_points set at = now() - interval '20 minutes' where booking_id = $1`, [B.back]);
+  await mock.asOwnerQuery(`update public.car_links set share_at = now() - interval '20 minutes' where booking_id = $1`, [B.back]);
+  for (const [min, lat, lng, acc] of [[16, 8.0702, 98.3347, 12], [12, 8.0221, 98.3338, 25], [8, 7.9789, 98.3636, 9], [4, 7.9266, 98.3877, 40], [1, 7.8846, 98.3893, 11]]) {
+    await mock.asOwnerQuery(`insert into public.car_points (booking_id, at, lat, lng, acc) values ($1, now() - make_interval(mins => $2::int), $3::float8, $4::float8, $5::int)`, [B.back, min, lat, lng, acc]);
+  }
+  return { cars, customers: cus, rentals: B, links };
 }

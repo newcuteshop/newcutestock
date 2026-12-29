@@ -2,12 +2,16 @@
 import { baht } from '@/lib/format'
 import { formatPromptPayId, isValidPromptPayId } from '@/lib/promptpay'
 import { carName, carWhen, DEFAULT_CAR_SHOP_NAME, type Car, type CarSettings, type MoneyLine, type Rental } from '@/lib/cars'
+import { SHARE_KEEP_DAYS, type CarLink } from '@/lib/carsLink'
 
-export type LineKind = 'confirm' | 'back' | 'due'
-export const LINE_KIND_LABEL: Readonly<Record<LineKind, string>> = { confirm: 'ยืนยันการจอง', back: 'เตือนวันคืนรถ', due: 'แจ้งยอดค้าง' }
-/** ข้อความที่ใช้ได้กับใบนี้ (ตัวแรก = ที่น่าจะใช้ตอนนี้) */
-export function lineKinds(r: Rental): LineKind[] {
+export type LineKind = 'confirm' | 'back' | 'due' | 'link' | 'where'
+export const LINE_KIND_LABEL: Readonly<Record<LineKind, string>> = { confirm: 'ยืนยันการจอง', back: 'เตือนวันคืนรถ', due: 'แจ้งยอดค้าง', link: 'ลิงก์ลูกค้า', where: 'ขอตำแหน่ง' }
+/** ลิงก์ลูกค้าที่ใส่ในข้อความ ; sign = ในลิงก์มีสัญญารอเซ็น */
+export interface LineLink { url: string; sign: boolean }
+/** ข้อความที่ใช้ได้กับใบนี้ (ตัวแรก = ที่น่าจะใช้ตอนนี้) ; แบบที่มีลิงก์ใช้ได้เมื่อลูกค้าเปิดลิงก์ได้ */
+export function lineKinds(r: Rental, link?: Pick<CarLink, 'open' | 'over' | 'can_share'> | null): LineKind[] {
   const all: LineKind[] = r.status === 'out' ? ['back', 'due', 'confirm'] : r.status === 'done' ? ['due'] : r.status === 'cancelled' ? [] : ['confirm', 'due']
+  if (link?.open && !link.over && r.status !== 'cancelled') all.push('link', ...(link.can_share ? ['where' as const] : []))
   return all.filter(k => k !== 'due' || r.due > 0)
 }
 
@@ -18,7 +22,7 @@ function payTo(s: CarSettings): string[] {
   return rows.length > 0 ? ['โอนเงินได้ที่', ...rows, 'โอนแล้วส่งสลิปในแชทนี้ได้เลย'] : []
 }
 
-export function lineText(kind: LineKind, r: Rental, car: Car | undefined, s: CarSettings): string {
+export function lineText(kind: LineKind, r: Rental, car: Car | undefined, s: CarSettings, link?: LineLink): string {
   const shop = s.shop_name || DEFAULT_CAR_SHOP_NAME
   const name = `${carName(car)}${car?.plate.trim() ? ` ทะเบียน ${car.plate.trim()}` : ''}`
   const back = [`คืนรถ: ${carWhen(r.end_at)} น.`, r.return_place && `ที่: ${r.return_place}`]
@@ -41,6 +45,22 @@ export function lineText(kind: LineKind, r: Rental, car: Car | undefined, s: Car
       [`${shop} แจ้งยอดค้างชำระ`, `ใบเช่า ${r.code} รถ ${name}`],
       costs,
       payTo(s),
+      [ask],
+    ]
+  } else if (kind === 'link') {
+    const sign = !!link?.sign
+    blocks = [
+      [sign ? `${shop} ส่งสัญญาเช่ารถให้อ่านและเซ็นชื่อ` : `${shop} ส่งรายละเอียดการเช่ารถ`, `ใบเช่า ${r.code}`],
+      [`รถ: ${name}`, `รับรถ: ${carWhen(r.start_at)} น.`, `คืนรถ: ${carWhen(r.end_at)} น.`],
+      [sign ? 'เปิดลิงก์เพื่ออ่านสัญญาและเซ็นชื่อ' : r.contract_ok ? 'เปิดลิงก์เพื่อดูรายละเอียดการเช่าและสัญญาที่เซ็นแล้ว' : 'เปิดลิงก์เพื่อดูรายละเอียดการเช่า', link?.url ?? ''],
+      [(sign || r.contract_ok) && 'ตอนเปิดสัญญา ใช้เบอร์โทร 4 ตัวท้ายที่ให้ไว้กับร้าน', sign && 'ลิงก์นี้เปิดดูรายละเอียดระหว่างเช่าได้ด้วย เก็บไว้ในแชตนี้ได้เลย'],
+      [ask],
+    ]
+  } else if (kind === 'where') {
+    blocks = [
+      [`${shop} ขอดูตำแหน่งรถ`, `ใบเช่า ${r.code} รถ ${name}`],
+      ['รบกวนเปิดลิงก์นี้ แล้วกดปุ่ม "แชร์ตำแหน่งให้ร้าน"', link ? `${link.url}#share` : ''], // #share = เปิดมาที่หัวข้อแชร์ตำแหน่งเลย
+      [r.status === 'out' ? 'ร้านใช้ตำแหน่งเพื่อนัดรับรถคืนให้ถูกจุด และช่วยได้เร็วถ้ารถมีปัญหา' : 'ร้านใช้ตำแหน่งเพื่อนำรถไปส่งให้ถูกจุด', `มือถือส่งตำแหน่งเฉพาะตอนที่เปิดหน้านี้อยู่ และกดหยุดได้ทุกเมื่อ จุดที่ส่งไปแล้วร้านยังดูได้ และจะถูกลบเมื่อครบ ${SHARE_KEEP_DAYS} วันหลังคืนรถ`],
       [ask],
     ]
   } else {

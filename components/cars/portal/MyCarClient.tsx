@@ -1,0 +1,91 @@
+'use client'
+// หน้าลูกค้าเช่ารถ: ประกอบทุกส่วนตามสถานะ (รายละเอียดแต่ละส่วนอยู่ในไฟล์ของตัวเอง)
+// การแชร์ตำแหน่งอยู่ที่นี่ จึงไม่หยุดตอนเปิดอ่านสัญญา
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import dynamic from 'next/dynamic'
+import { RefreshCw } from 'lucide-react'
+import { ICON_SM } from '@/components/theme/icons'
+import type { MyCarShop, MyCarView } from '@/lib/carsLink'
+import ContractCard from './ContractCard'
+import HelpCard from './HelpCard'
+import MoneyCard from './MoneyCard'
+import Notice from './Notice'
+import { Message } from './parts'
+import PhotosCard from './PhotosCard'
+import { canSign, type ContractPage, type SignDraft } from './portalModel'
+import RulesCard from './RulesCard'
+import ShareCard from './ShareCard'
+import Shell from './Shell'
+import StatusCard from './StatusCard'
+import TripCard from './TripCard'
+import { useBackClose, useOwnScroll } from './useBack'
+import { useMyCar } from './useMyCar'
+import { useShare } from './useShare'
+
+const loadContract = () => import('./ContractView')
+const ContractView = dynamic(loadContract, { ssr: false, loading: () => <div className="space-y-3" role="status"><span className="sr-only">กำลังโหลดสัญญา</span><div className="skeleton h-8 w-2/3" /><div className="skeleton h-64 w-full" /></div> })
+const useIsoLayoutEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect
+
+export default function MyCarClient({ token, initial, preview }: { token: string; initial: MyCarView; preview: boolean }) {
+  const my = useMyCar(token, initial, preview)
+  const { view, now, reload } = my
+  const rent = view.state === 'ok' ? view.rent : null
+  const refresh = useCallback(() => reload(), [reload])
+  const share = useShare(token, rent?.share ?? null, refresh, preview)
+  // ลิงก์ถูกเปลี่ยนระหว่างเปิดหน้าอยู่: ยังมีปุ่มติดต่อร้านเดิม
+  const known = useRef<MyCarShop | null>(null)
+  if (view.state === 'ok') known.current = view.rent.shop
+  else if (view.state !== 'none') known.current = view.shop
+
+  // หน้าย่อยของสัญญา: เปิด = ขึ้นบนสุด ; ปิด = กลับมาที่เดิม
+  const [page, setPage] = useState<ContractPage | null>(null)
+  if (page?.prev && rent && !rent.prev) setPage(null) // เซ็นฉบับใหม่จากอีกเครื่องแล้ว ไม่มีฉบับเดิมให้เปิด
+  const draft = useRef<SignDraft | null>(null) // ร่างการเซ็น อยู่ต่อแม้ปิดหน้าย่อย
+  const closePage = useCallback(() => setPage(null), [])
+  const open = page !== null && rent !== null
+  useBackClose(open, closePage)
+  useOwnScroll()
+  const y = useRef(0)
+  const wasOpen = useRef(false)
+  useIsoLayoutEffect(() => {
+    if (wasOpen.current === open) return
+    wasOpen.current = open
+    window.scrollTo(0, open ? 0 : y.current)
+  }, [open])
+  const show = (p: ContractPage) => { y.current = window.scrollY; setPage(p) }
+  // เปิดจากข้อความขอตำแหน่งของร้าน (ลิงก์ลงท้าย #share): เลื่อนไปที่การ์ดแชร์ 1 ครั้ง ; ตอนนี้แชร์ไม่ได้ = ไม่ทำอะไร
+  const canShare = useRef(rent?.share.can === true)
+  useEffect(() => { if (canShare.current && window.location.hash === '#share') document.getElementById('share')?.scrollIntoView({ block: 'start' }) }, [])
+
+  const wait = rent !== null && canSign(rent, now)
+  useEffect(() => { if (wait) loadContract().catch(() => {}) }, [wait]) // โหลดรอไว้ กดแล้วเปิดทันที
+
+  if (!rent) return <Shell shop={known.current}><Notice kind={view.state === 'ok' ? 'none' : view.state} shop={known.current} code={view.state === 'closed' || view.state === 'cancelled' ? view.code : ''} /></Shell>
+
+  const contract = <ContractCard rent={rent} now={now} onOpen={show} />
+  const using = rent.status === 'booked' || rent.status === 'out'
+  return (
+    <Shell shop={rent.shop}>
+      {preview && <div className="mb-4"><Message tone="info">หน้าตัวอย่างสำหรับร้าน ลูกค้าเห็นแบบนี้ (เซ็นและแชร์ตำแหน่งจากหน้านี้ไม่ได้)</Message></div>}
+      {open ? <ContractView rent={rent} api={my} page={page} preview={preview} keep={draft} onBack={closePage} /> : (
+        <div className="space-y-4">
+          {my.failed && (
+            <div className="flex flex-wrap items-center justify-between gap-x-3 text-sm text-gray-700" role="status">
+              <span>อัปเดตไม่ได้ กำลังแสดงข้อมูลเดิม</span>
+              <button type="button" className="btn-ghost px-2" onClick={() => void refresh()}><RefreshCw {...ICON_SM} />ลองอีกครั้ง</button>
+            </div>
+          )}
+          <StatusCard rent={rent} now={now} onHelp={rent.status === 'out' ? () => document.getElementById('my-car-help')?.scrollIntoView({ block: 'start' }) : undefined} />
+          {wait && contract}
+          <TripCard rent={rent} late={rent.status === 'out' && now > Date.parse(rent.end_at)} api={my} />
+          <MoneyCard rent={rent} now={now} />
+          {!wait && contract}
+          {rent.status !== 'done' && <RulesCard rent={rent} />}
+          {using && <HelpCard rent={rent} />}
+          {(rent.out || rent.in) && <PhotosCard rent={rent} api={my} />}
+          {(rent.share.can || rent.share.on) && <ShareCard share={share} now={now} preview={preview} />}
+        </div>
+      )}
+    </Shell>
+  )
+}

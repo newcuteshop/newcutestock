@@ -13,6 +13,7 @@ import { carPublicUrl } from '@/lib/carsServer'
 import type { CarDocKind } from '@/components/cars/docs/CarDocDialog'
 import { DialogMessage } from '@/components/cars/kit/CarDialog'
 import { ContactButtons } from '@/components/cars/kit/ui'
+import { SIGN_AGAIN, signedByLink } from '@/components/cars/link/linkModel'
 import { liveNext } from './logic'
 import { logView } from './logText'
 import { Block, PhotoButton, Row } from './parts'
@@ -152,6 +153,12 @@ export function DocsBlock({ r, car, settings, onSign, onDoc, className }: {
       )}
       {/* จองแล้วแต่ยังไม่เซ็น = ปุ่มเซ็นอยู่ที่กล่อง "ขั้นต่อไป" แล้ว */}
       {open && r.status !== 'booked' && !r.contract_ok && car && <button type="button" className="btn-soft w-full" onClick={onSign}><FileSignature {...ICON_SM} />{signed ? 'ให้ลูกค้าเซ็นใหม่' : 'ให้ลูกค้าเซ็นสัญญา'}</button>}
+      {open && car && signedByLink(r) && (
+        <div className="space-y-1">
+          <button type="button" className="btn-secondary w-full" onClick={onSign}><FileSignature {...ICON_SM} />{SIGN_AGAIN.label}</button>
+          <p className="text-xs text-gray-600">{SIGN_AGAIN.why}</p>
+        </div>
+      )}
       {signed && (
         <ul className="space-y-1 text-sm text-gray-700">
           {r.contracts.map((c, i) => <li key={c.id} className="break-words">ฉบับที่ {c.no} เซ็น {formatThaiDateTime(c.created_at)}{c.by_name && ` · ${c.by_name}`} · {i === 0 && r.contract_ok ? 'ใช้อยู่' : 'ฉบับเก่า'}</li>)}
@@ -176,7 +183,7 @@ export function HistoryBlock({ r, cars, className }: { r: Rental; cars: readonly
             <li key={l.id} className={clsx('border-l-2 pl-3 text-sm', v.warn ? 'border-amber-400' : 'border-gray-200')}>
               <p className="break-words font-medium text-gray-900">{v.warn && <AlertTriangle {...ICON_XS} className="mr-1 inline text-amber-800" />}{v.title}</p>
               {v.lines.map((x, i) => <p key={i} className="break-words text-gray-700">{x}</p>)}
-              <p className="text-xs text-gray-600">{formatThaiDateTime(l.at)}{l.by_name && ` · ${l.by_name}`}</p>
+              <p className="text-xs text-gray-600">{formatThaiDateTime(l.at)}{v.by && ` · ${v.by}`}</p>
             </li>
           )
         })}
