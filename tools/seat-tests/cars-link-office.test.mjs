@@ -29,6 +29,7 @@ export default async function (t) {
       const from = ctx.parentURL ?? ''
       if (from.includes('?office')) {
         if (s === 'react') return js(`export * from '${harness}';export const useId=()=>'x'`)
+        if (s === '@/components/cars/kit/ShopSign') { const x = next(s, ctx); return { ...x, url: `${x.url}?office` } }
         if (s === '@/lib/carsRpc') return js('export const carRpc=(f,a)=>globalThis.__office(f,a)')
       }
       if (/\/(components|lib)\//.test(from)) {
@@ -104,6 +105,7 @@ export default async function (t) {
     const url = `https://a.example/my-car/${TOKEN}?openExternalBrowser=1`, where = lineText('where', rental({ status: 'out' }), car, S, { url, sign: false })
     t.ok(where.split('\n').includes(`${url}#share`), where)
     has(where, ['เฉพาะตอนที่เปิดหน้านี้อยู่', 'หยุดได้ทุกเมื่อ', 'จุดที่ส่งไปแล้วร้านยังดูได้', '30 วันหลังคืนรถ'], ['ร้านเห็นตำแหน่งเฉพาะ'])
+    has(lineText('back', rental({ status: 'out' }), car, S), ['แบตเตอรี่: คืนได้เมื่อแบตเหลือ 60% ขึ้นไป'], ['คืนเต็ม']); has(lineText('back', rental({ status: 'out', out_info: { energy: 45, energy_min: 60 } }), car, S), ['แบตเหลือ 45% ขึ้นไป'], ['60%']); has(lineText('back', rental({ status: 'out' }), { ...car, fuel: 'petrol' }, S), ['น้ำมัน/แบตเตอรี่: รับเต็ม คืนเต็ม'])
     t.ok(lineText('link', rental(), car, S, { url, sign: true }).split('\n').includes(url), 'แบบลิงก์ปกติไม่มี #share')
   })
 
@@ -128,16 +130,16 @@ export default async function (t) {
       globalThis.Date = class extends old { constructor(...a) { super(...(a.length ? a : [day])) } }
       try {
         let r = rental(), made = null
-        const props = () => ({ rental: r, car, settings: S, link: null, onClose: no, onMade: raw => { made = raw }, onReload: x => { r = x }, onCustomer: no })
+        const props = () => ({ rental: r, car, settings: S, link: null, manager: false, onClose: no, onMade: raw => { made = raw }, onReload: x => { r = x }, onCustomer: no })
         const m = mountHook(Make, props())
-        const pad = () => find(m.result, e => e.props.label === 'ลายเซ็นผู้ให้เช่า').props, go = () => find(m.result.props.footer, e => e.type === 'button').props.onClick()
-        pad().onChange(INK); m.flush()
+        const pad = () => find(m.result, e => e.props.v?.setInk).props.v, go = () => find(m.result.props.footer, e => e.type === 'button').props.onClick()
+        pad().setInk(INK); m.flush()
         day = '2026-12-29T17:01:00Z' // เลยเที่ยงคืนระหว่างทำ
         m.update(props())
-        t.eq(pad().value, INK, 'ข้ามวันแล้วลายเซ็นไม่หาย')
+        t.eq(pad().ink, INK, 'ข้ามวันแล้วลายเซ็นไม่หาย')
         globalThis.__office = async (f, a) => { calls.push([f, a]); return f === 'car_booking' ? { ok: true, data: fresh } : { ok: false, stale: true, clash: false, error: 'ข้อมูลลูกค้าเปลี่ยนไปแล้ว' } }
         go(); await settle(m); m.update(props())
-        const kept = pad().value, note = find(m.result.props.footer, e => e.props.tone === 'warn')?.props.text
+        const kept = pad().ink, note = find(m.result.props.footer, e => e.props.tone === 'warn')?.props.text
         globalThis.__office = async (f, a) => { calls.push([f, a]); return { ok: true, data: 'raw' } }
         if (kept) { go(); await settle(m) }
         m.unmount()
@@ -151,6 +153,49 @@ export default async function (t) {
     t.eq(line.calls[0][1].p_snap, line.calls[2][1].p_snap)
     const name = await run(rental({ customer: { ...customer, name: 'ชื่อใหม่ สมมุติ', updated_at: 'cus2' } }))
     t.eq([name.kept, name.calls.length], ['', 2]); t.ok(name.note.includes('เซ็นชื่อฝั่งร้านใหม่'), name.note)
+  })
+
+  t.test('ลายเซ็นร้าน: บันทึกไว้แล้วไม่ต้องเซ็นอีก ; จำไว้ได้เฉพาะผู้จัดการ ; ลายเซ็นไม่ไปอยู่ใต้ชื่อคนอื่น', async () => {
+    const { default: Make } = await hooked(K + 'MakeLinkDialog.tsx')
+    const OWN = 'M5 5L55 95L95 15L150 70', B = { ...S, sign_name: 'เจ้าของ สมมุติ', sign_ink: OWN }
+    const run = async (settings, manager, act, fail = '') => {
+      const calls = []
+      globalThis.__office = async (f, a) => { calls.push([f, a.p ?? { name: a.p_shop.name, sign: a.p_shop.sign }]); return f === fail ? { ok: false, error: 'เน็ตหลุด' } : { ok: true, data: 'raw' } }
+      const m = mountHook(Make, { rental: rental(), car, settings, link: null, manager, onClose: no, onMade: no, onReload: no, onCustomer: no })
+      const v = () => find(m.result, e => e.props.v?.setInk).props.v, go = async () => { find(m.result.props.footer, e => e.type === 'button').props.onClick(); await settle(m) }
+      await act({ v, go, set: (k, x) => { v()[k](x); m.flush() } })
+      const msg = find(m.result.props.footer, e => e.props.tone)?.props.text ?? ''
+      m.unmount(); delete globalThis.__office
+      return { calls, msg }
+    }
+    const own = { name: 'เจ้าของ สมมุติ', sign: OWN }, cur = { name: 'พนักงาน ก', sign: INK }, mem = x => ({ sign_name: x.name, sign_ink: x.sign })
+    t.eq((await run(B, false, x => x.go())).calls, [['car_link_make', own]], 'มีที่บันทึกไว้ = กดปุ่มเดียว')
+    const boss = { name: 'เจ้าของ สมมุติ', sign: INK }, P = { ...S, lessor_name: 'เจ้าของ สมมุติ' }
+    t.eq((await run(P, true, async x => { x.set('setInk', INK); await x.go() })).calls, [['car_save_settings', mem(boss)], ['car_link_make', boss]], 'ครั้งแรกของผู้จัดการ = จำไว้ให้ ในชื่อผู้ให้เช่า ไม่ใช่ชื่อพนักงานส่งรถ')
+    for (const s of [S, { ...S, lessor_name: 'บริษัท สมมุติ จำกัด' }]) { const x = await run(s, true, async x => { x.set('setInk', INK); await x.go() }); t.eq(x.calls, []); t.ok(x.msg.includes('ใส่ชื่อผู้เซ็น'), 'ไม่รู้ชื่อเจ้าของ = ให้พิมพ์เอง') }
+    t.eq((await run(P, true, async x => { x.set('setInk', INK); x.set('setKeep', false); await x.go() })).calls, [['car_link_make', boss]])
+    t.eq((await run(S, false, async x => { x.set('setInk', INK); await x.go() })).calls, [['car_link_make', cur]], 'พนักงานเปลี่ยนลายเซ็นร้านไม่ได้')
+    const other = await run(B, true, async x => { x.set('setOther', true); t.eq([x.v().ink, x.v().name], ['', 'พนักงาน ก'], 'คนอื่นเซ็น = ช่องว่าง'); await x.go(); x.set('setInk', INK); await x.go() })
+    t.eq(other.calls, [['car_link_make', cur]], 'เซ็นแทนครั้งเดียว ไม่ทับของที่บันทึกไว้')
+    t.eq((await run(B, true, async x => { x.set('setOther', true); x.set('setInk', INK); x.set('setOther', false); await x.go() })).calls, [['car_link_make', own]], 'กลับไปใช้ของเดิม')
+    const bad = await run(P, true, async x => { x.set('setInk', INK); await x.go() }, 'car_save_settings')
+    t.eq(bad.calls.length, 1); t.ok(bad.msg.includes('จำลายเซ็นไม่สำเร็จ'), bad.msg)
+    const again = await run(P, true, async x => { x.set('setInk', INK); await x.go(); await x.go() }, 'car_link_make')
+    t.eq(again.calls.map(c => c[0]), ['car_save_settings', 'car_link_make', 'car_link_make'], 'กดซ้ำไม่จำซ้ำ')
+  })
+
+  t.test('ส่งรถไฟฟ้า: อ่านเกณฑ์แบตจากสัญญาที่เซ็นแล้ว ; อ่านไม่ได้ต้องบอก ไม่ใช้ค่าอื่นแทนเงียบๆ', async () => {
+    const { useAgreedEnergy } = await hooked('components/cars/handover/useAgreedEnergy.ts')
+    const signed = rental({ contract_ok: true, contracts: [{ id: 'k2' }, { id: 'k1' }] }), H = (mode, r, c) => { const calls = []; return { calls, reply: null, mount() { globalThis.__office = async (f, a) => { calls.push([f, a.p_contract]); return this.reply }; return mountHook(() => useAgreedEnergy(mode, r, c), {}) } } }
+    const a = H('out', signed, car); a.reply = { ok: true, data: { snap: { terms: { energy_min: 70 } } } }
+    let m = a.mount(); await settle(m)
+    t.eq([a.calls, m.result.min, await m.result.read()], [[['car_contract', 'k2']], 70, { ok: true, min: 70 }]); t.eq(a.calls.length, 1, 'อ่านครั้งเดียว'); m.unmount()
+    const old = H('out', signed, car); old.reply = { ok: true, data: { snap: {} } }; m = old.mount(); await settle(m)
+    t.eq([m.result.min, (await m.result.read()).ok], [undefined, true], 'สัญญาเก่าไม่ได้เก็บเกณฑ์'); m.unmount()
+    const bad = H('out', signed, car); bad.reply = { ok: false, error: 'เน็ตหลุด' }; m = bad.mount(); await settle(m)
+    t.eq(await m.result.read(), { ok: false, error: 'เน็ตหลุด' }); bad.reply = { ok: true, data: { snap: { terms: { energy_min: 70 } } } }; t.eq(await m.result.read(), { ok: true, min: 70 }, 'กดซ้ำอ่านใหม่'); m.unmount()
+    for (const [mode, r, c] of [['done', signed, car], ['out', rental(), car], ['out', signed, { ...car, fuel: 'petrol' }]]) { const x = H(mode, r, c); m = x.mount(); await settle(m); t.eq([x.calls, await m.result.read()], [[], { ok: true }]); m.unmount() }
+    delete globalThis.__office
   })
 
   t.test('เปลี่ยนหรือปิดลิงก์ไม่สำเร็จ: อ่านลิงก์ใหม่ เพราะอาจบันทึกไปแล้ว', async () => {

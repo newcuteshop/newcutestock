@@ -71,6 +71,19 @@ export default async function (t) {
     t.eq(M.loadDraft(store, 'out', r), null)
     t.eq([M.loadDraft(null, 'out', r), M.pendingDrafts(null, [r], now).size], [null, 0])
   })
+  t.test('แบตรถไฟฟ้า: คืน 60% ขึ้นไปไม่เตือน ไม่คิดเงิน ; ต่ำกว่านั้นนับจาก 60 ; จำเกณฑ์ไว้ตั้งแต่ส่งรถ', () => {
+    const r = rental('out'), base = { patch() {}, onBusy() {}, onRental() {}, boot: boot() }, free = boot({ settings: { energy_fee: 0 } }).settings
+    const meter = energy => html(Steps.MeterStep, { ...base, x: ctx('done', r, { odo: '1100', energy }) }), money = (energy, s) => html(Back.ChargeStep, { ...base, x: ctx('done', r, { odo: '1100', energy }, s) })
+    t.ok(meter('60').includes('ตอนส่งรถ 90% คืนได้ตั้งแต่ 60%') && meter('60').includes('ไม่คิดเงิน') && !meter('60').includes('ขาด'), meter('60'))
+    t.ok(meter('50').includes('ต่ำกว่า 60% ที่ตกลงไว้ ขาด 10%'), meter('50'))
+    t.ok(money('50').includes('แบต/น้ำมันขาด 10%') && !money('60').includes('แบต/น้ำมันขาด'))
+    t.ok(money('50', free).includes('ใส่ค่าเติมแบตเตอรี่') && !money('60', free).includes('ใส่ค่าเติม'), 'ไม่ได้ตั้งราคาไว้: เตือนเฉพาะเมื่อต่ำกว่าเกณฑ์')
+    t.eq([M.infoOf(ctx('out', rental('booked'), full)).energy_min, M.infoOf({ ...ctx('out', rental('booked'), full), car: { ...car, fuel: 'petrol' } }).energy_min, M.infoOf(ctx('done', r, full)).energy_min], [60, undefined, undefined])
+    const agreed = { ...ctx('out', rental('booked'), full), s: { ...boot().settings, energy_min: 80 }, agreedMin: 60 }
+    t.eq(M.infoOf(agreed).energy_min, 60, 'ร้านแก้ตั้งค่าหลังลูกค้าเซ็น = ยึดตามสัญญา'); t.ok(html(End.SignStep, { ...base, x: agreed }).includes('แบตเหลือ 60%'))
+    t.ok(html(End.SignStep, { ...base, x: ctx('out', rental('booked'), { ...full, energy: '45' }) }).includes('แบตเหลือ 45%'), 'ส่งรถไม่ถึงเกณฑ์')
+    t.ok(html(End.SignStep, { ...base, x: ctx('out', rental('booked'), full) }).includes('แบตเตอรี่: คืนได้เมื่อแบตเหลือ 60% ขึ้นไป'))
+  })
   t.test('รับคืน: คิดค่าคืนช้า/ระยะทาง หักประกัน คืนส่วนที่เหลือ', () => {
     const r = rental('out'), s = boot().settings
     const m = M.returnMoney({ ...M.newDraft('done', r, now), odo: '1700', energy: '90' }, r, car, s)

@@ -7,10 +7,10 @@ import GrowBar from '@/components/motion/GrowBar'
 import { PhotoGrid, PhotoTile, useCarUrls } from '@/components/cars/kit/Photos'
 import { Field } from '@/components/cars/kit/ui'
 import { DateField, TimeField } from '@/components/wedding/booking-form/fields'
-import { agreedRule, carSpan, carWhen, kmAllowed, toBkkParts } from '@/lib/cars'
+import { agreedRule, carSpan, carWhen, energyNeed, kmAllowed, toBkkParts } from '@/lib/cars'
 import { parseMoneyInput } from '@/lib/money'
 import { BigTick, MarkList, Note, SpotTile, type StepProps } from './parts'
-import { checkItems, energyWord, handAt, infoOf, km, meterOf, spotsFor } from './model'
+import { checkItems, energyWord, handAt, infoOf, km, meterOf, spotsFor, tellEnergy } from './model'
 
 export function PhotosStep({ x, patch, queue }: StepProps) {
   const { mode, d, r, s } = x
@@ -66,7 +66,7 @@ export function MeterStep({ x, patch }: StepProps) {
   const at = handAt(d, r), late = at ? Date.parse(at) - Date.parse(r.end_at) : 0
   const pct = parseMoneyInput(d.energy)
   const bump = (n: number) => patch({ energy: String(Math.min(100, Math.max(0, Math.round((pct ?? (n > 0 ? 0 : 100)) + n)))) })
-  const had = r.out_info?.energy
+  const had = r.out_info?.energy, need = energyNeed(r.out_info, s, car.fuel), rule = tellEnergy(x)
   return (
     <div className="space-y-5">
       {mode === 'done' && (
@@ -89,7 +89,7 @@ export function MeterStep({ x, patch }: StepProps) {
       {m.used !== null && m.used >= 0 && (
         <p className="panel p-3 text-gray-800">ใช้ไป <b className="text-lg tabular-nums text-gray-900">{km(m.used)} กม.</b>{r.km_per_day ? ` จากสิทธิ์ ${km(kmAllowed(r, at, agreedRule(r, s)) ?? 0)} กม.` : ' (ไม่จำกัดระยะทาง)'}</p>
       )}
-      <Field label={`${word}เหลือ (%)`} required error={m.odo !== null && (m.used ?? 0) >= 0 ? m.error : ''} hint={had !== undefined && mode === 'done' ? `ตอนส่งรถ ${had}%` : s.energy_rule ? `ข้อตกลง: ${s.energy_rule}` : undefined}>
+      <Field label={`${word}เหลือ (%)`} required error={m.odo !== null && (m.used ?? 0) >= 0 ? m.error : ''} hint={had !== undefined && mode === 'done' ? `ตอนส่งรถ ${had}%${need !== null && need < had ? ` คืนได้ตั้งแต่ ${need}%` : ''}` : rule ? `ข้อตกลง: ${rule}` : undefined}>
         {p => (
           <div className="flex items-stretch gap-2">
             <button type="button" className="btn-secondary w-16 shrink-0" aria-label={`ลด${word}`} onClick={() => bump(ev ? -1 : -5)}><Minus {...ICON} /></button>
@@ -99,9 +99,11 @@ export function MeterStep({ x, patch }: StepProps) {
         )}
       </Field>
       <div className="grid grid-cols-4 gap-2" role="group" aria-label={`เลือกระดับ${word}`}>
-        {([[100, 'เต็ม'], [75, ev ? '75%' : '3 ใน 4'], [50, 'ครึ่ง'], [25, ev ? '25%' : '1 ใน 4']] as const).map(([n, t]) => <button key={n} type="button" className="choice" aria-pressed={pct === n} onClick={() => patch({ energy: String(n) })}>{t}</button>)}
+        {(ev ? [[100, 'เต็ม'], [80, '80%'], [60, '60%'], [40, '40%']] as const : [[100, 'เต็ม'], [75, '3 ใน 4'], [50, 'ครึ่ง'], [25, '1 ใน 4']] as const).map(([n, t]) => <button key={n} type="button" className="choice" aria-pressed={pct === n} onClick={() => patch({ energy: String(n) })}>{t}</button>)}
       </div>
-      {mode === 'done' && typeof had === 'number' && m.energy !== null && m.energy < had && <Note tone="warn">{word}น้อยกว่าตอนส่ง {had - m.energy}%{s.energy_fee > 0 ? ' ระบบคิดเงินให้ในขั้นคิดเงิน' : ''}</Note>}
+      {mode === 'done' && had !== undefined && need !== null && m.energy !== null && m.energy < had && (m.energy < need
+        ? <Note tone="warn">{word}{need < had ? `ต่ำกว่า ${need}% ที่ตกลงไว้` : 'น้อยกว่าตอนส่ง'} ขาด {need - m.energy}%{s.energy_fee > 0 ? ' ระบบคิดเงินให้ในขั้นคิดเงิน' : ''}</Note>
+        : <Note tone="ok">{word}เหลือ {need}% ขึ้นไปตามที่ตกลง ไม่คิดเงิน</Note>)}
     </div>
   )
 }

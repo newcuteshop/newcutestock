@@ -7,7 +7,7 @@ import { ICON, ICON_SM } from '@/components/theme/icons'
 import QrImage from '@/components/rental/QrImage'
 import PhotoPicker from '@/components/cars/kit/Photos'
 import { LinesEditor, newLine } from '@/components/cars/kit/ui'
-import { CAR_PAY_METHOD_LABEL, sumLines, type CarPayMethod, type Rental } from '@/lib/cars'
+import { CAR_PAY_METHOD_LABEL, energyNeed, sumLines, type CarPayMethod, type Rental } from '@/lib/cars'
 import { baht } from '@/lib/format'
 import { isValidPromptPayId, promptPayPayload } from '@/lib/promptpay'
 import { BigTick, MarkList, Note, newMark, type StepProps } from './parts'
@@ -66,9 +66,9 @@ export function ChargeStep({ x, patch, onBusy }: StepProps) {
   const fixed = x.driver ? shopLines(d) : [], own = d.lines.filter(l => !fixed.includes(l)) // คนส่งรถแก้บรรทัดที่ร้านใส่ไม่ได้
   const [more, setMore] = useState(own.length > 0)
   const presets = [{ name: 'ค่าทำความสะอาด', amount: s.clean_fee }, { name: 'ค่ากำจัดกลิ่นบุหรี่', amount: s.smoke_fee }].filter(p => p.amount > 0)
-  // แบต/น้ำมันกลับมาน้อยกว่าตอนส่ง แต่ร้านไม่ได้ตั้งราคาต่อ 1% ไว้: เตือนให้ใส่ค่าเติมตามจริง
-  const word = energyWord(car.fuel), had = r.out_info?.energy, got = meterOf('done', d, r, car).energy
-  const short = typeof had === 'number' && got !== null && got < had && !m.auto.some(c => c.key === 'energy') && !d.lines.some(l => l.name.startsWith('ค่าเติม')) ? had - got : 0
+  // แบต/น้ำมันกลับมาน้อยกว่าที่ต้องคืน แต่ร้านไม่ได้ตั้งราคาต่อ 1% ไว้: เตือนให้ใส่ค่าเติมตามจริง
+  const word = energyWord(car.fuel), had = r.out_info?.energy, need = energyNeed(r.out_info, s, car.fuel), got = meterOf('done', d, r, car).energy
+  const short = need !== null && got !== null && got < need && !m.auto.some(c => c.key === 'energy') && !d.lines.some(l => l.name.startsWith('ค่าเติม')) ? need - got : 0
   const setAuto = (key: (typeof m.auto)[number]['key'], base: number, amount: string) => patch(v => ({ auto: { ...v.auto, [key]: { amount, base } } }))
   const givesBack = m.back > 0 || m.refund > 0, key = cashKey(m)
   const moved = (['rent', 'deposit_out', 'refund'] as const).map(k => m.pay.find(p => p.kind === k)?.amount ?? 0), out = moved[1] + moved[2]
@@ -104,7 +104,7 @@ export function ChargeStep({ x, patch, onBusy }: StepProps) {
       <section className="space-y-2">
         <h3 className="section-title">รายการอื่น</h3>
         {short > 0 && (
-          <Note tone="warn">{word}น้อยกว่าตอนส่ง {short}% เก็บได้เท่าที่เติมจริง
+          <Note tone="warn">{word}{need === had ? 'น้อยกว่าตอนส่ง' : `ต่ำกว่า ${need}% ที่ตกลงไว้ ขาด`} {short}% เก็บได้เท่าที่เติมจริง
             <button type="button" className="btn-secondary mt-2 w-full" onClick={() => { setMore(true); patch({ lines: [...d.lines.filter(l => l.name.trim() || l.amount.trim()), newLine(`ค่าเติม${word} ${short}%`)] }) }}>ใส่ค่าเติม{word}</button>
           </Note>
         )}

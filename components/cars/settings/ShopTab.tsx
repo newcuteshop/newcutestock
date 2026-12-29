@@ -1,17 +1,18 @@
 'use client'
 // แท็บ "ร้าน": ข้อมูลที่ลูกค้าเห็น ผู้ให้เช่าในสัญญา และ VAT
 import { useRef, useState } from 'react'
-import { ImagePlus, Loader2, Receipt, ScrollText, Store, Trash2 } from 'lucide-react'
+import { ImagePlus, Loader2, PenLine, Receipt, ScrollText, Store, Trash2 } from 'lucide-react'
 import { ICON_SM } from '@/components/theme/icons'
 import CarMark from '@/components/cars/CarMark'
 import { DialogMessage } from '@/components/cars/kit/CarDialog'
+import SignaturePad from '@/components/cars/kit/Signature'
 import { DateField, SwitchRow } from '@/components/wedding/booking-form/fields'
-import { dayPriceFor, vatParts } from '@/lib/cars'
+import { dayPriceFor, isCompanyName, vatParts } from '@/lib/cars'
 import { uploadCarFile } from '@/lib/carsFiles'
 import { carPublicUrl } from '@/lib/carsServer'
 import { baht } from '@/lib/format'
 import { newUuid } from '@/lib/products'
-import { SectionCard, TextField, useSettings } from './parts'
+import { GroupError, SectionCard, TextField, useSettings } from './parts'
 import { sampleRates } from './ruleExamples'
 
 function LogoField() {
@@ -59,9 +60,9 @@ function LogoField() {
 }
 
 export default function ShopTab() {
-  const { form, set, live, boot } = useSettings()
+  const { form, set, errors, busy, live, boot } = useSettings()
   const price = dayPriceFor(sampleRates(boot.cars), 1), split = vatParts(price)
-  const isCompany = /บริษัท|บจก|หจก|ห้างหุ้นส่วน|บมจ/.test(form.lessor_name)
+  const isCompany = isCompanyName(form.lessor_name)
   const missing = [
     !form.lessor_name.trim() && 'ชื่อผู้ให้เช่า', !form.lessor_id_no.trim() && 'เลขประจำตัว', !form.lessor_address.trim() && 'ที่อยู่', !form.phone.trim() && 'เบอร์โทรร้าน',
     isCompany && !form.signer.trim() && 'ผู้มีอำนาจลงนาม',
@@ -90,6 +91,17 @@ export default function ShopTab() {
           <TextField k="lessor_address" label="ที่อยู่" rows={3} className="sm:col-span-2" placeholder="บ้านเลขที่ ถนน ตำบล อำเภอ จังหวัด รหัสไปรษณีย์" />
           <TextField k="signer" label="ผู้มีอำนาจลงนาม" placeholder="ชื่อ-สกุล" hint="ใส่เมื่อผู้ให้เช่าเป็นบริษัท" />
         </div>
+      </SectionCard>
+
+      <SectionCard icon={PenLine} title="ชื่อและลายเซ็นร้าน" note="เซ็นครั้งเดียว ระบบใส่ให้ในสัญญา ใบรับเงิน ใบตรวจรถ และหนังสือแจ้งชื่อผู้ขับ">
+        <div className="grid gap-4 lg:grid-cols-2">
+          <TextField k="sign_name" label="ชื่อผู้เซ็น" placeholder="ชื่อ-สกุล" hint="ไม่ใช้แล้ว = ลบชื่อและกดเซ็นใหม่ให้ช่องว่าง แล้วบันทึก" />
+          <div className="space-y-2">
+            <SignaturePad label="ลายเซ็น" value={form.sign_ink} disabled={busy} onChange={path => set('sign_ink', path)} />
+            <GroupError text={errors.sign_ink} />
+          </div>
+        </div>
+        <DialogMessage tone="info" text="พนักงานที่ออกเอกสารให้ลูกค้าจะได้เอกสารที่มีลายเซ็นนี้ ระบบจดชื่อคนที่กดไว้ทุกครั้ง สัญญาที่เซ็นไปแล้วไม่เปลี่ยน" />
       </SectionCard>
 
       <SectionCard icon={Receipt} title="ภาษีมูลค่าเพิ่ม (VAT)">

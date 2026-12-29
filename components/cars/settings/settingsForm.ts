@@ -1,8 +1,8 @@
 // ===== ตั้งค่าร้านเช่ารถ: ค่าในช่องกรอก ↔ car_settings + ตรวจข้อมูลก่อนส่ง =====
 // ฐานข้อมูล (car_save_settings) ไม่ตรวจทีละช่อง มีแค่เพดานรวม 200,000 ไบต์ → กติกาทั้งหมดอยู่ที่ไฟล์นี้ (ไม่มี React)
 // ส่งเฉพาะคีย์ที่แก้ ; รายการตรวจ มุมรูป และข้อสัญญาที่เหมือนชุดมาตรฐาน เก็บเป็น [] เพื่อให้ได้ข้อความใหม่เมื่อระบบปรับปรุงภายหลัง
-import { parseCarSettings, type CarBank, type CarClause, type CarSettings } from '@/lib/cars'
-import { CLAUSE_VARS, DEFAULT_CAR_CHECKLIST, DEFAULT_CAR_CLAUSES, DEFAULT_PHOTO_SPOTS } from '@/lib/carsContract'
+import { inked, parseCarSettings, type CarBank, type CarClause, type CarSettings } from '@/lib/cars'
+import { CLAUSE_VARS, DEFAULT_CAR_CHECKLIST, DEFAULT_CAR_CLAUSES, DEFAULT_PHOTO_SPOTS, freshClause } from '@/lib/carsContract'
 import { parseMoneyInput } from '@/lib/money'
 import { parsePromptPayId } from '@/lib/promptpay'
 import { BANK_FIELD_MAX, MAX_BANK_ACCOUNTS, bankErrorKey, clean, newBankKey, type BankRow } from '@/components/rental/settings/settingsForm'
@@ -10,7 +10,7 @@ import type { LineDraft } from '@/components/cars/kit/ui'
 
 // ---------- ช่องข้อความ: ความยาวสูงสุด ----------
 export const TEXT_MAX = {
-  shop_name: 80, lessor_name: 150, lessor_id_no: 40, lessor_address: 400, signer: 120, phone: 60, email: 120, line_id: 80, facebook: 200, promptpay: 30,
+  shop_name: 80, lessor_name: 150, lessor_id_no: 40, lessor_address: 400, signer: 120, sign_name: 120, phone: 60, email: 120, line_id: 80, facebook: 200, promptpay: 30,
   energy_rule: 300, area: 300, vat_from: 10,
 } as const
 export type TextKey = keyof typeof TEXT_MAX
@@ -27,6 +27,7 @@ export const NUM_RULES = {
   deposit: { unit: 'บาท', min: 0, max: 9_999_999 },
   km_per_day: { unit: 'กม./วัน', min: 0, max: 5_000, whole: true }, // 0 = ไม่จำกัด ; เพดานเดียวกับช่องของรถแต่ละคัน
   over_km_fee: { unit: 'บาท/กม.', min: 0, max: 100_000 },
+  energy_min: { unit: '%', min: 0, max: 95, whole: true }, // 0 = ใช้ energy_rule เหมือนรถน้ำมัน
   energy_fee: { unit: 'บาท/1%', min: 0, max: 100_000 },
   clean_fee: { unit: 'บาท', min: 0, max: 9_999_999 },
   smoke_fee: { unit: 'บาท', min: 0, max: 9_999_999 },
@@ -51,6 +52,7 @@ export const MAX_EXTRAS = 30
 export const MAX_CLAUSES = 40
 export const CLAUSE_TITLE_MAX = 150
 export const CLAUSE_BODY_MAX = 3000
+const SIGN_MAX = 40_000 // ลายเซ็นปกติ 2,000–8,000 ตัวอักษร ; ตั้งค่าทั้งร้านรวมกันมีเพดาน
 const MAX_BYTES = 150_000 // ต่ำกว่าเพดาน 200,000 ของตาราง เผื่อส่วนหัวของข้อมูล
 
 export interface Row { key: string; text: string }
@@ -59,6 +61,7 @@ export interface ClauseRow { key: string; title: string; body: string; base: num
 export type SettingsForm = Record<TextKey | NumKey, string> & Record<ListKey, Row[]> & {
   vat: boolean
   logo_path: string
+  sign_ink: string
   banks: BankRow[]
   extras: LineDraft[]
   clauses: ClauseRow[]
@@ -69,9 +72,9 @@ export type FormKey = keyof SettingsForm
 export type TabKey = 'shop' | 'money' | 'rules' | 'handover' | 'options' | 'clauses'
 export const TAB_LABEL: Readonly<Record<TabKey, string>> = { shop: 'ร้าน', money: 'การเงิน', rules: 'กติกาเช่า', handover: 'ส่ง-รับรถ', options: 'ตัวเลือก', clauses: 'ข้อสัญญา' }
 export const TAB_KEYS: Readonly<Record<TabKey, readonly FormKey[]>> = {
-  shop: ['logo_path', 'shop_name', 'phone', 'email', 'line_id', 'facebook', 'lessor_name', 'lessor_id_no', 'lessor_address', 'signer', 'vat', 'vat_from'],
+  shop: ['logo_path', 'shop_name', 'phone', 'email', 'line_id', 'facebook', 'lessor_name', 'lessor_id_no', 'lessor_address', 'signer', 'sign_name', 'sign_ink', 'vat', 'vat_from'],
   money: ['promptpay', 'banks'],
-  rules: ['grace_hours', 'late_fee_hour', 'late_day_after', 'buffer_hours', 'hold_hours', 'booking_money', 'deposit', 'deposit_return_days', 'km_per_day', 'over_km_fee', 'energy_fee', 'clean_fee', 'smoke_fee', 'deductible', 'energy_rule', 'area'],
+  rules: ['grace_hours', 'late_fee_hour', 'late_day_after', 'buffer_hours', 'hold_hours', 'booking_money', 'deposit', 'deposit_return_days', 'km_per_day', 'over_km_fee', 'energy_min', 'energy_fee', 'clean_fee', 'smoke_fee', 'deductible', 'energy_rule', 'area'],
   handover: ['staff', 'places', 'min_photos', 'photo_spots', 'checklist'],
   options: ['extras', 'sources'],
   clauses: ['clauses'],
@@ -97,13 +100,13 @@ const NUM_KEYS = Object.keys(NUM_RULES) as NumKey[]
 const LIST_KEYS = Object.keys(LIST_RULES) as ListKey[]
 
 export function toForm(s: CarSettings): SettingsForm {
-  const f = { vat: s.vat, logo_path: s.logo_path } as SettingsForm
+  const f = { vat: s.vat, logo_path: s.logo_path, sign_ink: s.sign_ink } as SettingsForm
   for (const k of TEXT_KEYS) f[k] = s[k]
   for (const k of NUM_KEYS) f[k] = String(s[k] ?? 0) // km_per_day null = ไม่จำกัด = 0
   for (const k of LIST_KEYS) f[k] = toRows(s[k].length > 0 ? s[k] : LIST_DEFAULTS[k] ?? [])
   f.banks = s.banks.map(b => ({ key: newBankKey(), bank: b.bank, account_no: b.no, account_name: b.name }))
   f.extras = s.extras.map(x => ({ key: newKey(), name: x.name, amount: String(x.amount) }))
-  f.clauses = toClauseRows(s.clauses.length > 0 ? s.clauses : DEFAULT_CAR_CLAUSES)
+  f.clauses = toClauseRows(s.clauses.length > 0 ? s.clauses.map(freshClause) : DEFAULT_CAR_CLAUSES)
   return f
 }
 
@@ -129,7 +132,7 @@ export const clauseValue = (c: ClauseRow): CarClause => ({ title: clean(c.title)
 export type Values = Partial<Record<FormKey, unknown>>
 /** errors: คีย์ = ชื่อช่อง หรือ 'ชื่อช่อง.แถว' ('clauses.<key>.title', 'staff.<key>', 'bank_accounts.0.bank') ; ช่องที่ผิดไม่มีใน values */
 export function collect(f: SettingsForm): { values: Values; errors: Record<string, string> } {
-  const values: Values = { vat: f.vat, logo_path: f.logo_path }
+  const values: Values = { vat: f.vat, logo_path: f.logo_path, sign_ink: f.sign_ink }
   const errors: Record<string, string> = {}
 
   for (const k of TEXT_KEYS) {
@@ -140,6 +143,13 @@ export function collect(f: SettingsForm): { values: Values; errors: Record<strin
   }
   if (values.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(values.email))) { errors.email = 'อีเมลไม่ถูกต้อง เช่น shop@example.com'; delete values.email }
   if (values.phone && String(values.phone).replace(/[^0-9๐-๙]/g, '').length < 9) { errors.phone = 'เบอร์โทรไม่ครบ (9 หลักขึ้นไป)'; delete values.phone }
+  // ชื่อกับลายเซ็นร้านบันทึกคู่กันเสมอ
+  if (!!values.sign_name !== !!f.sign_ink || (f.sign_ink && !inked(f.sign_ink)) || f.sign_ink.length > SIGN_MAX) {
+    if (f.sign_ink && !values.sign_name) errors.sign_name ??= 'ใส่ชื่อผู้เซ็น'
+    else errors.sign_ink = !f.sign_ink ? 'เซ็นชื่อในช่องนี้ หรือลบชื่อด้านบนออก' : !inked(f.sign_ink) ? 'ลายเซ็นสั้นเกินไป เซ็นใหม่อีกครั้ง' : 'ลายเซ็นยาวเกินไป กดเซ็นใหม่แล้วเซ็นให้สั้นลง'
+    delete values.sign_name
+    delete values.sign_ink
+  }
   if (values.promptpay) {
     const id = parsePromptPayId(String(values.promptpay))
     if (id) values.promptpay = id.display

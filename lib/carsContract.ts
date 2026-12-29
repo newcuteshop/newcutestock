@@ -3,7 +3,7 @@
 // เป็นธุรกิจที่ควบคุมสัญญา พ.ศ. 2568 (มีผล 30 ธ.ค. 2568) — เจ้าของร้านควรให้ทนายหรือ สคบ. (1166) ตรวจก่อนใช้จริง
 // ผู้จัดการแก้ได้ทุกข้อในหน้าตั้งค่า ; สัญญาที่เซ็นแล้วเก็บข้อความทั้งฉบับไว้ ไม่เปลี่ยนตามการตั้งค่าใหม่
 import type { Car, CarClause, CarSettings, Rental } from '@/lib/cars'
-import { CAR_FUEL_LABEL, CAR_GEAR_LABEL, carWhen, toBkkParts, vatOn, vatParts } from '@/lib/cars'
+import { CAR_FUEL_LABEL, CAR_GEAR_LABEL, carWhen, energyRule, toBkkParts, vatOn, vatParts } from '@/lib/cars'
 import { formatThaiDate } from '@/lib/format'
 
 /** ช่องที่ระบบเติมให้ในข้อสัญญา (แสดงเป็นปุ่มแทรกในหน้าตั้งค่า) */
@@ -20,7 +20,7 @@ export const DEFAULT_CAR_CLAUSES: readonly CarClause[] = [
   { title: `เงินประกัน`, body: `ผู้เช่าวางเงินประกัน {{deposit}} บาท เพื่อประกันความเสียหายและค่าใช้จ่ายที่ผู้เช่าต้องรับผิดชอบตามสัญญานี้ เงินประกันไม่ใช่ค่าเช่า เมื่อรับรถคืน ร้านต้องตรวจรถและอุปกรณ์ทันที ถ้าไม่มีความเสียหายที่ผู้เช่าต้องรับผิดชอบ ร้านคืนเงินประกันเต็มจำนวน ถ้ามี ร้านต้องแจ้งขณะรับรถคืน หักได้เฉพาะยอดที่เสียหายจริงและมีหลักฐานให้ตรวจสอบ แล้วคืนส่วนที่เหลือ เงินประกันที่รับเป็นเงินสด เงินโอน หรือเช็ค ร้านคืนภายในวันที่รับรถคืน เงินประกันที่รับผ่านบัตรเครดิต ร้านคืนภายใน {{deposit_return_days}} วันนับแต่วันที่รับรถคืน และไม่เกิน 45 วันไม่ว่ากรณีใด ร้านจะไม่หน่วงเงินประกันไว้เพื่อรอใบสั่งจราจร` },
   { title: `ระยะทาง`, body: `ค่าเช่ารวมการใช้รถเฉลี่ยวันละ {{km_per_day}} กิโลเมตร คิดรวมทั้งช่วงเวลาเช่า วันที่ใช้น้อยนำไปชดเชยวันที่ใช้มากได้ ระยะทางที่เกินจากยอดรวมคิดกิโลเมตรละ {{over_km_fee}} บาท โดยดูจากเลขไมล์ในใบตรวจสภาพรถตอนรับและตอนคืน ร้านไม่คิดระยะทางที่เกิดจากการนำรถไปซ่อมหรือเปลี่ยนรถซึ่งไม่ใช่ความผิดของผู้เช่า` },
   { title: `น้ำมันและแบตเตอรี่`, body: `ข้อตกลงเรื่องพลังงาน: {{energy_rule}}
-ร้านส่งมอบรถที่เติมน้ำมันเต็มถัง หรือชาร์จแบตเตอรี่เต็ม หรือเต็มทั้งสองอย่างตามชนิดรถ และผู้เช่าคืนรถในระดับเดียวกัน ถ้าตอนส่งมอบไม่เต็ม ให้บันทึกระดับจริงไว้และผู้เช่าคืนที่ระดับนั้น ถ้าคืนต่ำกว่าที่รับไป ร้านเรียกเก็บได้เฉพาะค่าน้ำมันหรือค่าไฟของส่วนที่ขาดตามที่จ่ายจริงและมีหลักฐาน ผู้เช่าเติมน้ำมันให้ถูกชนิด และสำหรับรถที่ชาร์จไฟได้ ให้ใช้สายและหัวชาร์จที่เข้ากับรถ ไม่ดัดแปลงสายหรือปลั๊ก` },
+ร้านส่งมอบรถที่เติมน้ำมันเต็มถัง หรือชาร์จแบตเตอรี่เต็ม หรือเต็มทั้งสองอย่างตามชนิดรถ และบันทึกระดับจริงไว้ ผู้เช่าคืนรถที่ระดับตามข้อตกลงข้างต้น ถ้าตอนส่งมอบมีน้อยกว่านั้น ให้คืนเท่าตอนส่งมอบ ถ้าคืนต่ำกว่าระดับที่ต้องคืน ร้านเรียกเก็บได้เฉพาะค่าน้ำมันหรือค่าไฟของส่วนที่ขาดตามที่จ่ายจริงและมีหลักฐาน ผู้เช่าเติมน้ำมันให้ถูกชนิด และสำหรับรถที่ชาร์จไฟได้ ให้ใช้สายและหัวชาร์จที่เข้ากับรถ ไม่ดัดแปลงสายหรือปลั๊ก` },
   { title: `ผู้ขับรถ`, body: `ผู้ที่ขับได้คือผู้เช่าและผู้ขับที่ระบุชื่อไว้ในสัญญา ทุกคนต้องมีใบอนุญาตขับรถที่ตรงกับชนิดรถและยังไม่หมดอายุตลอดเวลาเช่า ผู้ขับชาวต่างชาติต้องมีใบอนุญาตขับรถที่ใช้ในประเทศไทยได้ตามกฎหมาย ถ้าต้องการเพิ่มหรือเปลี่ยนผู้ขับ ให้แจ้งร้านและรอการยืนยันก่อนขับ ผู้เช่าจะนำรถไปให้เช่าช่วง ให้ยืม หรือส่งต่อให้ผู้อื่นใช้ไม่ได้ เว้นแต่ร้านอนุญาตเป็นหนังสือ` },
   { title: `การใช้รถที่ไม่อนุญาต`, body: `ผู้เช่าใช้รถเพื่อการส่วนตัวตามปกติภายในพื้นที่ {{area}} และจะไม่
 (1) ใช้ทำผิดกฎหมายหรือขนสิ่งผิดกฎหมาย
@@ -52,6 +52,10 @@ export const DEFAULT_CAR_CLAUSES: readonly CarClause[] = [
 ]
 /** รถที่ไม่จำกัดระยะทาง: ใช้ข้อความนี้แทนทั้งข้อที่มี {{km_per_day}} */
 export const UNLIMITED_KM_BODY = 'ค่าเช่านี้ไม่จำกัดระยะทาง ร้านไม่คิดค่ากิโลเมตรเพิ่ม'
+// ข้อความมาตรฐานเดิมบังคับคืนเท่าที่รับ ซึ่งขัดกับเกณฑ์แบต energy_min : ร้านที่เคยบันทึกข้อสัญญาไว้ได้ประโยคใหม่ ส่วนที่แก้เองยังอยู่
+const OLD_ENERGY = 'และผู้เช่าคืนรถในระดับเดียวกัน ถ้าตอนส่งมอบไม่เต็ม ให้บันทึกระดับจริงไว้และผู้เช่าคืนที่ระดับนั้น ถ้าคืนต่ำกว่าที่รับไป ร้านเรียกเก็บได้'
+const NEW_ENERGY = 'และบันทึกระดับจริงไว้ ผู้เช่าคืนรถที่ระดับตามข้อตกลงข้างต้น ถ้าตอนส่งมอบมีน้อยกว่านั้น ให้คืนเท่าตอนส่งมอบ ถ้าคืนต่ำกว่าระดับที่ต้องคืน ร้านเรียกเก็บได้'
+export const freshClause = (c: CarClause): CarClause => ({ title: c.title, body: c.body.replace(OLD_ENERGY, NEW_ENERGY) })
 const KM_BODY = DEFAULT_CAR_CLAUSES.find(c => c.body.includes('{{km_per_day}}'))?.body ?? ''
 
 const BODY_PARTS = [
@@ -106,16 +110,16 @@ export function fillClause(text: string, vars: Readonly<Record<string, string>>)
   return text.replace(/\{\{\s*([a-z_]+)\s*\}\}/g, (m, k: string) => vars[k] ?? m)
 }
 type RentTerms = Pick<Rental, 'deposit' | 'km_per_day' | 'over_km_fee' | 'late_fee_hour' | 'deductible'>
-export function clauseVars(r: RentTerms, s: CarSettings): Record<string, string> {
+export function clauseVars(r: RentTerms, s: CarSettings, fuel?: Car['fuel']): Record<string, string> {
   return {
     deposit: baht(r.deposit), deposit_return_days: String(s.deposit_return_days), km_per_day: r.km_per_day ? baht(r.km_per_day) : 'ไม่จำกัด', over_km_fee: baht(r.km_per_day ? r.over_km_fee : 0),
     late_fee_hour: baht(r.late_fee_hour), late_day_after: String(s.late_day_after), deductible: baht(r.deductible), clean_fee: baht(s.clean_fee), smoke_fee: baht(s.smoke_fee),
-    energy_rule: s.energy_rule, area: s.area, shop_phone: s.phone || '-',
+    energy_rule: energyRule(s, fuel), area: s.area, shop_phone: s.phone || '-',
   }
 }
-export function contractClauses(r: RentTerms, s: CarSettings): CarClause[] {
-  const vars = clauseVars(r, s)
-  return (s.clauses.length > 0 ? s.clauses : DEFAULT_CAR_CLAUSES).map(c => ({
+export function contractClauses(r: RentTerms, s: CarSettings, fuel?: Car['fuel']): CarClause[] {
+  const vars = clauseVars(r, s, fuel)
+  return (s.clauses.length > 0 ? s.clauses.map(freshClause) : DEFAULT_CAR_CLAUSES).map(c => ({
     title: fillClause(c.title, vars),
     body: fillClause(r.km_per_day ? c.body : c.body.replace(KM_BODY, UNLIMITED_KM_BODY), vars), // แทนเฉพาะประโยคมาตรฐาน ข้อความที่ร้านเพิ่มเองยังอยู่
   }))
@@ -181,7 +185,7 @@ export function buildContractSnap(r: Rental, car: Car, s: CarSettings): Contract
       rows: [{ name: `ค่าเช่า ${r.days} วัน วันละ ${baht(r.day_price)} บาท`, amount: r.days * r.day_price }, ...r.extras, ...(r.discount > 0 ? [{ name: 'ส่วนลด', amount: -r.discount }] : []), ...r.charges],
       total: r.total, vat: vatOn(s, toBkkParts(r.start_at).day) ? vatParts(r.total) : null, paid: r.paid, deposit: r.deposit, late_hour: r.late_fee_hour, late_day: r.day_price,
     },
-    clauses: contractClauses(r, s),
+    clauses: contractClauses(r, s, car.fuel),
   }
 }
 

@@ -33,9 +33,10 @@ export function ruleExample(k: NumKey, s: CarSettings, rates: readonly CarRate[]
       const c = returnCharges(trip, { at: iso(0), odo: s.km_per_day * 3 + 100 }, s).find(x => x.key === 'km')
       return `เช่น ขับเกิน 100 กม. คิด ${baht(c?.amount ?? 0)}`
     }
+    case 'energy_min': return s.energy_min > 0 ? `เช่น ส่งรถ 100% คืนมา ${s.energy_min}% ไม่คิดเงิน` : `รถไฟฟ้าใช้ข้อตกลง "${s.energy_rule}"`
     case 'energy_fee': {
       const c = returnCharges(trip, { at: iso(0), energy: 70 }, s).find(x => x.key === 'energy')
-      return c ? `เช่น ส่งรถ 90% คืนมา 70% คิด ${baht(c.amount)}` : 'ระบบไม่คิดให้ พนักงานใส่ยอดตามใบเสร็จเอง'
+      return c ? `เช่น รถน้ำมันส่ง 90% คืนมา 70% คิด ${baht(c.amount)}` : 'ระบบไม่คิดให้ พนักงานใส่ยอดตามใบเสร็จเอง'
     }
     case 'clean_fee': return `เช่น ค่าซักพิเศษ ${baht(s.clean_fee + 300)} เก็บลูกค้าได้ ${baht(s.clean_fee)}`
     case 'smoke_fee': return `เช่น ค่าอบกำจัดกลิ่น ${baht(s.smoke_fee + 500)} เก็บลูกค้าได้ ${baht(s.smoke_fee)}`

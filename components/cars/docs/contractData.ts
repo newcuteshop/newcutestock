@@ -1,11 +1,11 @@
 // ข้อมูลหน้าสัญญา: ชุดเดียวใช้ทั้งกระดาษ (ContractDoc) และจอมือถือที่ลูกค้าอ่านก่อนเซ็น (ContractSign) → สองที่ตรงกันเสมอ
-import { CAR_PAY_METHOD_LABEL, type Car, type CarPayKind, type CarSettings, type Rental } from '@/lib/cars'
+import { CAR_PAY_METHOD_LABEL, energyRule, type Car, type CarPayKind, type CarSettings, type Rental } from '@/lib/cars'
 import { buildContractSnap, type ContractSnap, type SnapRow } from '@/lib/carsContract'
 import { baht } from '@/lib/format'
 
 /** สัญญา + สิ่งที่แบบสัญญา สคบ. ให้มีเพิ่ม: สถานที่ทำสัญญา และวิธีชำระเงิน (สัญญาเก่าที่ไม่มีสองช่องนี้ยังเปิดได้) */
 /** terms = ค่าที่ใช้คิดเงินตามสัญญาฉบับนี้: ร้านแก้ตั้งค่าทีหลัง หน้าลูกค้าและการคิดเงินตอนคืนรถยังใช้ตามที่เซ็น (fix-44 car__rule_keep, fix-45 mycar_open) */
-const TERMS = ['grace_hours', 'late_day_after', 'clean_fee', 'smoke_fee', 'energy_fee', 'energy_rule', 'area'] as const
+const TERMS = ['grace_hours', 'late_day_after', 'clean_fee', 'smoke_fee', 'energy_fee', 'energy_min', 'energy_rule', 'area'] as const
 export interface DocSnap extends ContractSnap { place?: string; pay?: SnapRow[]; terms?: Pick<CarSettings, typeof TERMS[number]> }
 
 /** asOf = วันที่ร้านส่งสัญญาเข้าลิงก์: ลูกค้าอาจเซ็นทีหลังและโอนเงินเพิ่มระหว่างนั้น ยอดในสัญญาจึงบอกว่าเป็นยอดของวันไหน */
@@ -21,7 +21,7 @@ export function makeDocSnap(r: Rental, car: Car, s: CarSettings, place = '', asO
   ]
   const bank = s.banks.filter(b => b.no.trim()).map(b => `${b.bank} ${b.no} ${b.name}`.trim())
   if (bank.length > 0) pay.push({ label: 'บัญชีรับโอน', value: bank.join(' / ') })
-  return { ...buildContractSnap(r, car, s), place: place.trim(), pay, terms: Object.fromEntries(TERMS.map(k => [k, s[k]])) as DocSnap['terms'] }
+  return { ...buildContractSnap(r, car, s), place: place.trim(), pay, terms: { ...(Object.fromEntries(TERMS.map(k => [k, s[k]])) as NonNullable<DocSnap['terms']>), energy_min: car.fuel === 'ev' ? s.energy_min : 0, energy_rule: energyRule(s, car.fuel) } }
 }
 
 export function snapParts(s: DocSnap): { title: string; rows: SnapRow[] }[] {

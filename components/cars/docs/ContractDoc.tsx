@@ -67,7 +67,7 @@ export function contractBlocks(s: DocSnap, signs: ContractSigns | null, meta: Si
       <>
         <p style={{ marginTop: 8 }}>{online ? 'ทั้งสองฝ่ายอ่านและเข้าใจข้อความทั้งหมดแล้ว จึงลงลายมือชื่อทางอิเล็กทรอนิกส์ไว้' : 'ทั้งสองฝ่ายอ่านและเข้าใจข้อความทั้งหมดแล้ว จึงลงลายมือชื่อไว้ต่อหน้าพยาน'}</p>
         <Signers list={[
-          { role: 'ผู้เช่า', name: signs?.names?.customer || (signs ? s.customer.name : ''), ink: signs?.customer },
+          { role: 'ผู้เช่า', name: signs?.names?.customer || (meta ? s.customer.name : ''), ink: signs?.customer },
           { role: 'ผู้ให้เช่าหรือผู้รับมอบอำนาจ', name: signs?.names?.shop, ink: signs?.shop },
           ...(online ? [] : [{ role: 'พยาน', name: signs?.names?.witness1, ink: signs?.witness1 }, { role: 'พยาน', name: signs?.names?.witness2, ink: signs?.witness2 }]),
         ]} />

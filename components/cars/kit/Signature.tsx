@@ -8,12 +8,24 @@ import { ICON_SM } from '@/components/theme/icons'
 const W = 600
 const H = 200
 
+/** เส้นที่เก็บเป็นจุดต่อจุด → วาดเป็นเส้นโค้งผ่านกึ่งกลางของแต่ละช่วง ไม่ให้เห็นเป็นเหลี่ยม (ข้อมูลที่เก็บไม่เปลี่ยน) */
+export function smooth(path: string): string {
+  const strokes = path.split('M').slice(1).map(s => s.split('L').map(p => p.trim().split(/\s+/).map(Number)))
+  if (!strokes.every(s => s.every(p => p.length === 2 && p.every(Number.isFinite)))) return path
+  const mid = (a: number[], b: number[]) => `${(a[0] + b[0]) / 2} ${(a[1] + b[1]) / 2}`
+  return strokes.map(s => {
+    if (s.length < 3) return `M${s.map(p => p.join(' ')).join('L')}`
+    const last = s[s.length - 1]
+    return `M${s[0].join(' ')}L${mid(s[0], s[1])}${s.slice(1, -1).map((p, i) => `Q${p.join(' ')} ${mid(p, s[i + 2])}`).join('')}L${last.join(' ')}`
+  }).join('')
+}
+
 /** แสดงลายเซ็น (รับเฉพาะ path ที่ช่องเซ็นสร้าง) */
 export function SignatureView({ path, className }: { path?: string | null; className?: string }) {
   if (!path || !/^[ML0-9 .-]+$/.test(path)) return null
   return (
     <svg viewBox={`0 0 ${W} ${H}`} className={className} role="img" aria-label="ลายเซ็น">
-      <path d={path} fill="none" stroke="#12263A" strokeWidth={4} strokeLinecap="round" strokeLinejoin="round" />
+      <path d={smooth(path)} fill="none" stroke="#12263A" strokeWidth={4} strokeLinecap="round" strokeLinejoin="round" />
     </svg>
   )
 }
@@ -81,7 +93,7 @@ export default function SignaturePad({ label, value, onChange, disabled }: { lab
       >
         <line x1={40} x2={W - 40} y1={160} y2={160} stroke="#C9D6D6" strokeWidth={2} strokeDasharray="6 8" />
         {!value && !drawing && <text x={W / 2} y={110} textAnchor="middle" fontSize={26} fill="#6B7C80">เซ็นชื่อในกรอบนี้</text>}
-        <path d={`${value} ${drawing}`} fill="none" stroke="#12263A" strokeWidth={4} strokeLinecap="round" strokeLinejoin="round" />
+        <path d={smooth(`${value} ${drawing}`)} fill="none" stroke="#12263A" strokeWidth={4} strokeLinecap="round" strokeLinejoin="round" />
       </svg>
     </div>
   )

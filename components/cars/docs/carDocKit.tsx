@@ -15,6 +15,8 @@ const CAR_CSS = `
 .cardoc-stop { min-width: 0; padding: 0.55em 0.75em; border: 1px solid rgb(var(--c-brand-300)); border-radius: 0.5em; }
 .cardoc-stop b { display: block; font-size: calc(var(--wdoc-u) * 25); line-height: 1.35; color: rgb(var(--c-gray-900)); }
 .cardoc-words { font-size: calc(var(--wdoc-u) * 21); font-weight: 600; color: rgb(var(--c-gray-800)); }
+.wdoc .cardoc-ink { height: 3.4em; }
+.wdoc .cardoc-ink svg { display: block; width: auto; height: 100%; max-width: 100%; margin: 0 auto; }
 .wdoc-print .cardoc-cols { display: grid; grid-template-columns: 2fr 3fr; gap: 1.2em; }
 .wdoc-print .cardoc-car-pic { width: 24%; }
 .wdoc-print .wdoc-sec { margin-top: 0.75em; }

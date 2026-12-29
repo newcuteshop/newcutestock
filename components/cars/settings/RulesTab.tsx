@@ -4,7 +4,7 @@ import Link from 'next/link'
 import { CalendarClock, Clock, FileText, Gauge, Wallet } from 'lucide-react'
 import { ICON_SM } from '@/components/theme/icons'
 import { DialogMessage } from '@/components/cars/kit/CarDialog'
-import { carTitle, type Car } from '@/lib/cars'
+import { carTitle, energyRule, type Car } from '@/lib/cars'
 import { NumField, SectionCard, TextField, useSettings } from './parts'
 import { ruleExample, sampleRates } from './ruleExamples'
 import type { NumKey } from './settingsForm'
@@ -20,6 +20,7 @@ const LABEL: Readonly<Partial<Record<NumKey, [label: string, hint: string]>>> = 
   deposit_return_days: ['คืนเงินประกันที่รับผ่านบัตรเครดิตภายใน', 'กฎหมายให้ไม่เกิน 45 วัน · รับเป็นเงินสดหรือโอน ต้องคืนในวันที่รับรถคืน'],
   km_per_day: ['ระยะทางที่รวมในค่าเช่า', 'เฉลี่ยต่อวัน · ใส่ 0 = ไม่จำกัด'],
   over_km_fee: ['ค่ากิโลเมตรเกิน', 'คิดจากเลขไมล์ตอนส่งและตอนคืน'],
+  energy_min: ['รถไฟฟ้า คืนแบตได้ตั้งแต่', 'เหลือเท่านี้ขึ้นไปไม่ต้องชาร์จและไม่คิดเงิน · ใส่ 0 = ใช้ข้อตกลงเดียวกับรถน้ำมัน'],
   energy_fee: ['แบต/น้ำมันขาด คิดต่อ 1%', 'เก็บได้ไม่เกินค่าไฟหรือค่าน้ำมันที่จ่ายจริง · ใส่ 0 = ไม่คิดอัตโนมัติ'],
   clean_fee: ['ค่าทำความสะอาด สูงสุด', 'เก็บตามใบเสร็จจริง แต่ไม่เกินยอดนี้'],
   smoke_fee: ['ค่ากำจัดกลิ่นบุหรี่ สูงสุด', 'เก็บตามใบเสร็จจริง แต่ไม่เกินยอดนี้'],
@@ -55,11 +56,12 @@ export default function RulesTab() {
       <SectionCard icon={Wallet} title="มัดจำและเงินประกัน">{fields('booking_money', 'deposit', 'deposit_return_days')}</SectionCard>
       <SectionCard icon={Gauge} title="ระยะทางและค่าใช้จ่ายตอนคืนรถ">
         <DialogMessage tone="warn" text="ค่ากิโลเมตรเกิน ค่าทำความสะอาด ค่ากลิ่นบุหรี่ และค่าเสียหายส่วนแรก ไม่มีอยู่ในแบบสัญญาของ สคบ. ควรถาม สคบ. (โทร 1166) หรือทนายก่อนเก็บจริง ถ้าไม่เก็บให้ใส่ 0 และเอาข้อความออกจากข้อสัญญาด้วย" />
-        {fields('km_per_day', 'over_km_fee', 'energy_fee', 'clean_fee', 'smoke_fee', 'deductible')}
+        {fields('km_per_day', 'over_km_fee', 'energy_min', 'energy_fee', 'clean_fee', 'smoke_fee', 'deductible')}
       </SectionCard>
       <SectionCard icon={FileText} title="ข้อความที่ใส่ในสัญญา">
         <div className="grid gap-4 sm:grid-cols-2">
-          <TextField k="energy_rule" label="ข้อตกลงแบต/น้ำมัน" placeholder="รับเต็ม คืนเต็ม" hint="แบบสัญญาของ สคบ. ให้รับเต็มและคืนเต็ม" />
+          <TextField k="energy_rule" label="ข้อตกลงแบต/น้ำมัน" placeholder="รับเต็ม คืนเต็ม"
+            hint={live.energy_min > 0 ? `ใช้กับรถที่เติมน้ำมัน ส่วนรถไฟฟ้าลูกค้าเห็นว่า "${energyRule(live, 'ev')}"` : 'ใช้กับรถทุกคัน แบบสัญญาของ สคบ. ให้รับเต็มและคืนเต็ม'} />
           <TextField k="area" label="พื้นที่ใช้รถ" placeholder="ทั่วราชอาณาจักรไทย" hint="ออกนอกพื้นที่นี้ลูกค้าต้องขอร้านก่อน" />
         </div>
       </SectionCard>

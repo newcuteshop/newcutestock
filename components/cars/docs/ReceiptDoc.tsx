@@ -2,7 +2,8 @@
 // ใบรับเงิน / ใบรับเงินประกัน / หลักฐานการคืนเงิน ของรายการเงิน 1 รายการ (ไม่ใช่ใบกำกับภาษี)
 import { forwardRef } from 'react'
 import { docMoney, NoteBlock, SectionTitle, type DocMode } from '@/components/wedding/docs/docKit'
-import { CAR_PAY_METHOD_LABEL, carName, carWhen, vatOn, vatParts, type Car, type CarPayKind, type CarPayment, type CarSettings, type Rental } from '@/lib/cars'
+import { SignatureView } from '@/components/cars/kit/Signature'
+import { CAR_PAY_METHOD_LABEL, carName, carWhen, shopSign, vatOn, vatParts, type Car, type CarPayKind, type CarPayment, type CarSettings, type Rental } from '@/lib/cars'
 import { formatThaiDate, formatThaiDateTime } from '@/lib/format'
 import { bahtText, CarDocFrame, CarDocHead } from './carDocKit'
 
@@ -25,6 +26,8 @@ export default forwardRef<HTMLDivElement, { mode: DocMode; rental: Rental; car: 
   function ReceiptDoc({ mode, rental: r, car, settings: s, payment: p, logoSrc, now }, ref) {
     const t = TEXT[p.kind], c = r.customer, no = receiptNo(r, p)
     const vat = vatOn(s, p.paid_on) && !isDeposit(p.kind) ? vatParts(p.amount) : null
+    // ลายเซ็นที่บันทึกไว้ = ผู้ลงชื่อแทนร้าน คนบันทึกรายการยังแสดงอยู่ ; ใบที่ยกเลิกแล้วไม่ลงชื่อ
+    const shop = p.void_at ? null : shopSign(s), line = `wdoc-sign-line${shop ? ' cardoc-ink' : ''}`
     return (
       <CarDocFrame ref={ref} mode={mode} label={`${t.title} ${no}`}>
         <CarDocHead s={s} logoSrc={logoSrc} title={t.title} lessor meta={<><p>เลขที่ <b>{no}</b></p><p>วันที่ <b>{formatThaiDate(p.paid_on)}</b></p><p>ใบเช่า <b>{r.code}</b></p></>} />
@@ -71,8 +74,8 @@ export default forwardRef<HTMLDivElement, { mode: DocMode; rental: Rental; car: 
         </section>
 
         <div className="wdoc-sign">
-          <div><div className="wdoc-sign-line" /><p>({c.name})</p><p>{t.out ? 'ผู้รับเงินคืน' : 'ผู้ชำระเงิน'}</p></div>
-          <div><div className="wdoc-sign-line" /><p>({p.by_name || '..............................'})</p><p>{t.out ? 'ผู้คืนเงิน' : 'ผู้รับเงิน'}</p></div>
+          <div><div className={line} /><p>({c.name})</p><p>{t.out ? 'ผู้รับเงินคืน' : 'ผู้ชำระเงิน'}</p></div>
+          <div><div className={line}>{shop && <SignatureView path={shop.ink} />}</div><p>({shop?.name || p.by_name || '..............................'})</p><p>{t.out ? 'ผู้คืนเงิน' : 'ผู้รับเงิน'}</p>{shop && p.by_name && p.by_name !== shop.name && <p>ผู้บันทึก {p.by_name}</p>}</div>
         </div>
         <div className="wdoc-foot"><p className="wdoc-foot-text">เอกสารนี้ไม่ใช่ใบกำกับภาษี เก็บไว้เป็นหลักฐาน</p></div>
       </CarDocFrame>

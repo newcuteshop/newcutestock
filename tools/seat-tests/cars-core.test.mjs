@@ -47,6 +47,25 @@ eq(ch('2026-12-31', '16:00', { odo: 2200 }), [['late', 2500]], 'วันที�
 eq(ch('2026-12-31', '09:00', { odo: 9000 }, { ...r, km_per_day: null }), [], 'ไม่จำกัดระยะทาง')
 eq(ch('2026-12-31', '09:00', { odo: 9000, energy: 0 }, { ...r, out_info: null }), [], 'ไม่ได้จดตอนส่งมอบ')
 
+group = 'แบตเตอรี่รถไฟฟ้า'
+{
+  const S = C.parseCarSettings({}), at = '2026-12-31T00:00:00Z', fee = { ...S, energy_fee: 10 }
+  eq([S.energy_min, C.parseCarSettings({ energy_min: 0 }).energy_min, C.parseCarSettings({ energy_min: 900 }).energy_min], [60, 0, 100])
+  eq([C.energyRule(S, 'ev').includes('60%'), C.energyRule(S, 'petrol'), C.energyRule(S), C.energyRule({ ...S, energy_min: 0 }, 'ev')], [true, 'รับเต็ม คืนเต็ม', 'รับเต็ม คืนเต็ม', 'รับเต็ม คืนเต็ม'])
+  eq([C.energyRule(S, 'ev', { energy: 45 }), C.energyRule(S, 'ev', { energy: 90, energy_min: 50 }), C.energyRule(S, 'ev', { energy: null })].map(x => x.match(/\d+%/)[0]), ['45%', '50%', '60%'], 'ข้อความหลังส่งรถตรงกับที่คิดเงิน')
+  const need = (o, fuel = 'ev', s = S) => C.energyNeed(o, s, fuel)
+  eq([need({ energy: 100 }), need({ energy: 45 }), need({ energy: 100 }, 'petrol'), need({ energy: 100 }, 'ev', { ...S, energy_min: 0 }), need({}), need(null)], [60, 45, 100, 100, null, null], 'ส่งไม่ถึงเกณฑ์ = คืนเท่าที่รับ')
+  eq([need({ energy: 100, energy_min: 50 }), need({ energy: 100, energy_min: 0 })], [50, 100], 'ใช้เกณฑ์ตอนส่งรถ ร้านแก้ทีหลังไม่กระทบ')
+  const e = (energy, fuel = 'ev') => C.returnCharges({ ...r, out_info: { odo: 1000, energy: 100 } }, { at, odo: 1000, energy }, fee, fuel).map(q => [q.amount, q.name])
+  eq([e(60), e(99), e(59), e(40), e(60, 'petrol')], [[], [], [[10, 'แบต/น้ำมันขาด 1%']], [[200, 'แบต/น้ำมันขาด 20%']], [[400, 'แบต/น้ำมันขาด 40%']]], '60 ขึ้นไปไม่คิด ต่ำกว่าคิดเฉพาะส่วนที่ขาดจาก 60')
+}
+
+group = 'ลายเซ็นร้านที่บันทึกไว้'
+{
+  const INK = 'M10 10L40 90L80 20L120 80', P = C.parseCarSettings
+  eq([C.shopSign(P({})), C.shopSign(P({ sign_name: ' ', sign_ink: INK })), C.shopSign(P({ sign_name: 'ก', sign_ink: 'M1 1L1 1' })), C.shopSign(P({ sign_name: ' เจ้าของ สมมุติ ', sign_ink: INK }))], [null, null, null, { name: 'เจ้าของ สมมุติ', ink: INK }])
+}
+
 group = 'เงินประกัน'
 eq(C.settleDeposit(0, 5000), { use: 0, back: 5000, more: 0, refund: 0 })
 eq(C.settleDeposit(1200.5, 5000), { use: 1200.5, back: 3799.5, more: 0, refund: 0 })

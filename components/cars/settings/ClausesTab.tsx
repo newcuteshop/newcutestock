@@ -20,7 +20,7 @@ const LAW = [
 ]
 
 export default function ClausesTab() {
-  const { form, set, errors, tried, live, ask } = useSettings()
+  const { form, set, errors, tried, live, boot, ask } = useSettings()
   const rows = form.clauses
   const [open, setOpen] = useState<string | null>(null)
   const [preview, setPreview] = useState(false)
@@ -36,7 +36,7 @@ export default function ClausesTab() {
   useEffect(() => { touched.current = false }, [open])
 
   const patch = (key: string, p: Partial<ClauseRow>) => set('clauses', rows.map(r => (r.key === key ? { ...r, ...p } : r)))
-  const filled = (list: readonly ClauseRow[]) => contractClauses(live, { ...live, clauses: list.map(clauseValue) })
+  const filled = (list: readonly ClauseRow[]) => contractClauses(live, { ...live, clauses: list.map(clauseValue) }, boot.cars.find(c => c.status !== 'off')?.fuel) // ตัวอย่างตามรถคันแรกของร้าน
   const standard = rows.length === DEFAULT_CAR_CLAUSES.length && rows.every((r, i) => r.base === i && !isEdited(r))
   const removed = DEFAULT_CAR_CLAUSES.map((c, i) => ({ c, i })).filter(x => !rows.some(r => r.base === x.i))
   const warned = rows.filter(r => clauseWarnings(rows, r).length > 0).length

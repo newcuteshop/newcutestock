@@ -51,7 +51,7 @@ export default async function (t) {
 
   t.test('ช่องที่ผิดบันทึกไม่ได้', () => {
     for (const [k, v] of [['min_photos', '8.5'], ['min_photos', '21'], ['deposit_return_days', '46'], ['deposit_return_days', '0'], ['km_per_day', '5001'], ['late_fee_hour', '-5'], ['deposit', ''], ['deposit', 'ห้าพัน'],
-      ['late_day_after', '0'], ['email', 'a@b'], ['phone', '123'], ['promptpay', '08123'], ['energy_rule', ' '], ['area', '']]) t.ok(errs({ [k]: v })[k] && changed({ [k]: v }).includes(k), `${k} = "${v}"`)
+      ['late_day_after', '0'], ['energy_min', '96'], ['energy_min', '59.5'], ['email', 'a@b'], ['phone', '123'], ['promptpay', '08123'], ['energy_rule', ' '], ['area', '']]) t.ok(errs({ [k]: v })[k] && changed({ [k]: v }).includes(k), `${k} = "${v}"`)
     t.ok(errs({ grace_hours: '6' }).late_day_after, 'ผ่อนผันนานกว่าเกณฑ์คิดเป็นวัน')
     t.ok(errs({ checklist: [] }).checklist && errs({ photo_spots: F.toRows(['']) }).photo_spots, 'รายการว่าง = ปิดงานส่งรถไม่ได้')
     t.ok(errs({ checklist: F.toRows(['สายชาร์จ (รถไฟฟ้า)']) }).checklist, 'รถน้ำมันจะไม่เหลือข้อตรวจ')
@@ -84,6 +84,19 @@ export default async function (t) {
     t.eq(F.moveRow([1, 2, 3], 0, -1), [1, 2, 3]); t.eq(F.moveRow([1, 2, 3], 1, 1), [1, 3, 2])
   })
 
+  t.test('ลายเซ็นร้าน: บันทึกชื่อกับลายเซ็นคู่กัน ขาดอย่างใดอย่างหนึ่งบันทึกไม่ได้ ลบออกได้', () => {
+    const INK = 'M10 10L40 90L80 20L120 80', send = over => { const c = F.collect(form(over)); return [c.errors.sign_name ? 'ชื่อ' : c.errors.sign_ink ? 'เส้น' : '', F.changedKeys(c.values, was).sort()] }, both = ['sign_ink', 'sign_name']
+    t.eq(send({ sign_name: ' เจ้าของ สมมุติ ', sign_ink: INK }), ['', both])
+    t.eq([send({ sign_name: 'ก' }), send({ sign_ink: INK }), send({ sign_name: 'ก', sign_ink: 'M1 1L1 1' }), send({ sign_name: 'ก', sign_ink: INK.repeat(2000) }), send({ sign_name: 'ก'.repeat(121), sign_ink: INK })], [['เส้น', both], ['ชื่อ', both], ['เส้น', both], ['เส้น', both], ['ชื่อ', both]])
+    const has = C.parseCarSettings({ ...saved, sign_name: 'ก', sign_ink: INK }), off = F.collect({ ...F.toForm(has), sign_name: '', sign_ink: '' })
+    t.eq([off.errors, F.changedKeys(off.values, F.collect(F.toForm(has)).values), off.values.sign_ink], [{}, ['sign_name', 'sign_ink'], ''], 'ส่งค่าว่างไปล้าง')
+  })
+
+  t.test('ข้อสัญญาเดิมที่บันทึกไว้: ได้ประโยคเรื่องแบตชุดใหม่ และเปิดหน้าเฉยๆ ไม่ถือว่าแก้', () => {
+    const s = C.parseCarSettings({ clauses: [{ title: 'ก', body: 'ร้าน และผู้เช่าคืนรถในระดับเดียวกัน ถ้าตอนส่งมอบไม่เต็ม ให้บันทึกระดับจริงไว้และผู้เช่าคืนที่ระดับนั้น ถ้าคืนต่ำกว่าที่รับไป ร้านเรียกเก็บได้' }] })
+    t.ok(F.toForm(s).clauses[0].body.includes('ระดับตามข้อตกลงข้างต้น')); t.eq(F.changedKeys(F.collect(F.toForm(s)).values, F.collect(F.toForm(s)).values), [])
+  })
+
   t.test('หลังบันทึก: ช่องที่ตรงกันไม่ถูกสร้างใหม่ ช่องที่คนอื่นแก้ได้ค่าล่าสุด', () => {
     const f = form({ deposit: '7,000' }), next = F.mergeSaved(f, C.parseCarSettings({ ...saved, deposit: 7000, area: 'ภาคกลาง' }))
     t.eq([next.deposit, next.area, next.clauses === f.clauses], ['7,000', 'ภาคกลาง', true])
@@ -98,6 +111,7 @@ export default async function (t) {
     t.ok(ex('km_per_day', { km_per_day: null }).includes('ไม่จำกัด') && ex('over_km_fee', { km_per_day: null }).includes('ไม่จำกัด'))
     t.ok(ex('energy_fee', { energy_fee: 10 }).includes('฿200') && ex('deposit', { deposit: 1000 }).includes('เก็บเพิ่ม ฿200'))
     t.ok(ex('deposit_return_days', { deposit_return_days: 45 }).includes('09/02/2570'), ex('deposit_return_days', { deposit_return_days: 45 }))
+    t.ok(ex('energy_min').includes('คืนมา 60% ไม่คิดเงิน') && ex('energy_min', { energy_min: 0 }).includes('รับเต็ม คืนเต็ม'))
     t.eq(E.sampleRates([{ status: 'off', rates }, { status: 'ready', rates: [] }]), [{ min: 1, price: 1500 }], 'ยังไม่มีรถที่ตั้งราคา')
   })
 
@@ -111,6 +125,7 @@ export default async function (t) {
   t.test('เรนเดอร์ทุกแท็บ', async () => {
     const shop = await render('ShopTab', { vat: true })
     t.ok(shop.includes('สัญญายังขาด: ชื่อผู้ให้เช่า') && shop.includes('฿2,336.45'), 'เตือนข้อมูลที่ขาด + ตัวอย่าง VAT')
+    t.ok(shop.includes('ชื่อและลายเซ็นร้าน') && (await render('ShopTab', { sign_name: 'ก' }, {}, [car], 1)).includes('เซ็นชื่อในช่องนี้'), 'ช่องลายเซ็นร้าน')
     t.ok((await render('ShopTab', { lessor_name: 'บริษัท สมมุติ จำกัด', lessor_id_no: '1', lessor_address: 'x' })).includes('สัญญายังขาด: ผู้มีอำนาจลงนาม'))
     t.ok((await render('MoneyTab', { promptpay: '0812345678' })).includes('QR ทดสอบ') && !(await render('MoneyTab', { promptpay: '08' })).includes('QR ทดสอบ'))
     const rules = await render('RulesTab')

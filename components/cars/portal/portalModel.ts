@@ -1,5 +1,5 @@
 // ข้อความและตัวเลขของหน้าลูกค้า (ฟังก์ชันล้วน ทดสอบได้) — กติกาคิดเงินใช้สูตรเดียวกับตอนรับคืนรถใน lib/cars.ts
-import { carSpan, carWhen, kmAllowed, rentalFlag, returnCharges } from '@/lib/cars'
+import { carSpan, carWhen, energyRule, kmAllowed, rentalFlag, returnCharges } from '@/lib/cars'
 import type { ContractSigns, ContractSnap } from '@/lib/carsContract'
 import type { MyCar } from '@/lib/carsLink'
 import { baht } from '@/lib/format'
@@ -76,7 +76,9 @@ export function ruleRows(r: MyCar): Rule[] {
       odo !== null && `รับรถที่เลขไมล์ ${n(odo)} ใช้ได้ถึงเลขไมล์ ${n(odo + km)}`, r.over_km_fee > 0 && `ส่วนที่เกินคิดกิโลเมตรละ ${baht(r.over_km_fee)}`)
   }
   add('คืนรถช้า', ...lateLines(r))
-  add(energyWord(r), t.energy_rule.trim(), level !== null && `ตอนรับรถมี ${n(level)}%`, t.energy_fee > 0 && `คืนมาน้อยกว่าตอนรับ คิด 1% ละ ${baht(t.energy_fee)}`)
+  // ค่าในตั้งค่าร้านคือกติกาของรถน้ำมัน : รถไฟฟ้าใช้ได้เฉพาะเมื่อมาจากสัญญา
+  const known = r.car.fuel !== 'ev' || t.energy_min !== undefined || r.contract.state === 'wait' || r.contract.state === 'signed' || !!r.prev
+  add(energyWord(r), known ? energyRule({ energy_min: t.energy_min ?? 0, energy_rule: t.energy_rule.trim() }, r.car.fuel, r.out) : 'คืนที่ระดับตามที่ระบุในสัญญา', level !== null && `ตอนรับรถมี ${n(level)}%`, known && t.energy_fee > 0 && `คืนต่ำกว่าที่ตกลง คิดส่วนที่ขาด 1% ละ ${baht(t.energy_fee)}`)
   add('ถ้ารถเสียหาย', `ถ้าคุณหรือผู้ขับเป็นฝ่ายผิดและประกันคุ้มครอง ${r.deductible > 0 ? `จ่ายค่าเสียหายส่วนแรกตามจริง ไม่เกิน ${baht(r.deductible)} ต่อครั้ง` : 'ไม่ต้องจ่ายค่าเสียหายส่วนแรก'}`,
     'ถ้าประกันไม่คุ้มครองเพราะทำผิดสัญญา เช่น เมาแล้วขับ หรือไม่มีใบขับขี่ ต้องจ่ายตามค่าเสียหายจริง')
   add('ความสะอาด', t.clean_fee > 0 && `ถ้าสกปรกจนต้องล้างหรือซักพิเศษ คิดไม่เกิน ${baht(t.clean_fee)}`)

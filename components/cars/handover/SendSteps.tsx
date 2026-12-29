@@ -160,7 +160,7 @@ export function PayStep({ x, patch, boot, onRental }: StepProps) {
   )
 }
 
-export function ContractStep({ x, onRental }: StepProps) {
+export function ContractStep({ x, boot, onRental }: StepProps) {
   const { r, car, s } = x
   const [open, setOpen] = useState(false)
   const [again, setAgain] = useState(false) // เซ็นผ่านลิงก์แล้ว แต่ชื่อหรือเลขบัตรไม่ตรงกับบัตรตัวจริง
@@ -168,7 +168,7 @@ export function ContractStep({ x, onRental }: StepProps) {
     return (
       <div className="space-y-4">
         {again && r.contract_ok && <button type="button" className="btn-secondary" onClick={() => setAgain(false)}><RotateCcw {...ICON_SM} />ใช้สัญญาฉบับเดิม</button>}
-        <ContractSign rental={r} car={car} settings={s} onSigned={v => { setAgain(false); onRental(v) }} onReload={onRental} />
+        <ContractSign rental={r} car={car} settings={s} manager={boot.manager} onSigned={v => { setAgain(false); onRental(v) }} onReload={onRental} />
       </div>
     )
   }

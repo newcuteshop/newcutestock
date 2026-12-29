@@ -3,7 +3,7 @@
 // ช่องตามใบตรวจสภาพท้ายประกาศ 2568: ปกติ / ไม่ปกติ / หมายเหตุ ลงชื่อสองฝ่าย + พยาน 2 คน
 import { forwardRef } from 'react'
 import { amount } from '@/components/rental/docs/docKit'
-import { carName, carSpan, carWhen, type Car, type CarSettings, type HandoverInfo, type Rental } from '@/lib/cars'
+import { carName, carSpan, carWhen, shopSign, type Car, type CarSettings, type HandoverInfo, type Rental } from '@/lib/cars'
 import { checklistFor } from '@/lib/carsContract'
 import { PaperDoc, Rows, Signers, Tick, type PaperBlock, type PaperProps } from './paper'
 
@@ -23,6 +23,7 @@ export function inspectBlocks({ kind, rental: r, car, settings, photos, logoSrc 
   const used = back && typeof now?.odo === 'number' && typeof out?.odo === 'number' ? now.odo - out.odo : undefined
   const late = back && r.in_at ? Date.parse(r.in_at) - Date.parse(r.end_at) : 0
   const pics = inspectPhotos(now)
+  const shop = now ? shopSign(settings) : null, did = back ? 'ผู้รับคืน' : 'ผู้ส่งมอบ' // แบบฟอร์มว่าง = เว้นให้เซ็นด้วยปากกา
 
   const cols = <colgroup><col />{back && <col style={{ width: 86 }} />}<col style={{ width: 62 }} /><col style={{ width: 86 }} /><col style={{ width: back ? '29%' : '36%' }} /></colgroup>
   const head = <table className="cdoc-line">{cols}<thead><tr><th>รายการตรวจ</th>{back && <th className="mid">ตอนส่ง</th>}<th className="mid">ปกติ</th><th className="mid">ไม่ปกติ</th><th>หมายเหตุ</th></tr></thead></table>
@@ -96,7 +97,7 @@ export function inspectBlocks({ kind, rental: r, car, settings, photos, logoSrc 
       node: (
         <>
           <p style={{ marginTop: 8 }}>{back ? 'ทั้งสองฝ่ายตรวจรถพร้อมกันตอนรับคืน และรับรองว่าบันทึกนี้ตรงตามจริง' : 'ผู้เช่าตรวจรถพร้อมร้านและรับรถไปในสภาพตามบันทึกนี้ ร่องรอยที่จดไว้แล้วผู้เช่าไม่ต้องรับผิดชอบ'}</p>
-          <Signers four list={[{ role: back ? 'ผู้เช่า (ผู้คืนรถ)' : 'ผู้เช่า (ผู้รับรถ)', name: now?.sign ? r.customer.name : '', ink: now?.sign }, { role: back ? 'ร้าน (ผู้รับคืน)' : 'ร้าน (ผู้ส่งมอบ)', name: now?.by }, { role: 'พยาน' }, { role: 'พยาน' }]} />
+          <Signers four list={[{ role: back ? 'ผู้เช่า (ผู้คืนรถ)' : 'ผู้เช่า (ผู้รับรถ)', name: now?.sign ? r.customer.name : '', ink: now?.sign }, shop ? { role: now?.by && now.by !== shop.name ? `ผู้ให้เช่า (${did} ${now.by})` : `ผู้ให้เช่า (${did})`, ...shop } : { role: `ร้าน (${did})`, name: now?.by }, { role: 'พยาน' }, { role: 'พยาน' }]} />
         </>
       ),
     },

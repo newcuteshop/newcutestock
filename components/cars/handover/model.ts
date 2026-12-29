@@ -1,6 +1,6 @@
 // ===== ส่ง-รับรถ: ขั้นตอน ร่างที่เก็บในเครื่อง สิ่งที่ยังขาด และเงินตอนรับคืน (ฟังก์ชันล้วน มีชุดทดสอบ cars-handover) =====
 import {
-  HANDOVER_STEP_LABEL, agreedRule, carWhen, fromBkkParts, handoverMissing, rentDays, rentalTotal, returnCharges, settleDeposit, toBkkParts, usedDays,
+  HANDOVER_STEP_LABEL, agreedRule, carWhen, energyRule, fromBkkParts, handoverMissing, rentDays, rentalTotal, returnCharges, settleDeposit, toBkkParts, usedDays,
   type Car, type CarPayInput, type CarPayMethod, type CarSettings, type HandoverCheck, type HandoverInfo, type HandoverPhoto, type HandoverStep,
   type MoneyLine, type Rental, type RentalRow, type RentalStatus, type SuggestedCharge,
 } from '@/lib/cars'
@@ -209,7 +209,7 @@ export interface ReturnMoney {
   pay: CarPayInput[]
   error: string
 }
-export function returnMoney(d: Draft, r: Rental, car: Pick<Car, 'odo'>, settings: CarSettings): ReturnMoney {
+export function returnMoney(d: Draft, r: Rental, car: Pick<Car, 'odo' | 'fuel'>, settings: CarSettings): ReturnMoney {
   const s = agreedRule(r, settings), at = handAt(d, r), m = meterOf('done', d, r, car)
   const used = at ? usedDays(r, at, s.grace_hours) : r.days
   // วันที่ไม่ได้ใช้นับจากช่วงที่ตกลงกัน (ร้านอาจคิดเงินมากหรือน้อยกว่าจำนวน 24 ชม.)
@@ -217,7 +217,7 @@ export function returnMoney(d: Draft, r: Rental, car: Pick<Car, 'odo'>, settings
   const early = charge < r.days ? charge : 0
   const days = early > 0 && d.days === 'less' ? early : r.days
   let error = ''
-  const auto = at ? returnCharges({ ...r, days }, { at, odo: m.odo, energy: m.energy }, s).map(c => {
+  const auto = at ? returnCharges({ ...r, days }, { at, odo: m.odo, energy: m.energy }, s, car.fuel).map(c => {
     const own = d.auto[c.key]
     const text = own && own.base === c.amount ? own.amount : String(c.amount) // แก้เลขไมล์/เวลาแล้ว = กลับไปใช้ยอดที่คิดใหม่
     return { ...c, text, on: text.trim() !== '' }
@@ -252,7 +252,7 @@ export const oweKey = (r: Pick<RentalRow, 'due' | 'deposit' | 'held'>): string =
 
 // ---------- ข้อมูลที่ส่งบันทึก + สิ่งที่ยังขาด ----------
 /** driver = มีแค่สิทธิ์ส่ง-รับรถ : แก้ของที่ร้านใส่ไว้และย้อนเวลาเกิน 1 วันไม่ได้ (car_move ใน fix-43) */
-export interface Ctx { mode: Mode; d: Draft; r: Rental; car: Car; s: CarSettings; now: number; driver?: boolean }
+export interface Ctx { mode: Mode; d: Draft; r: Rental; car: Car; s: CarSettings; now: number; driver?: boolean; agreedMin?: number } // agreedMin = เกณฑ์แบตในสัญญาที่เซ็นแล้ว (useAgreedEnergy)
 /** สิ่งที่ลูกค้าเห็นตอนเซ็น ; เปลี่ยนหลังเซ็น = ลายเซ็นเดิมใช้ไม่ได้ */
 export function signKey({ mode, d, r, car, s }: Ctx): string {
   const bad = d.checks.filter(c => !c.ok).map(c => `${c.name}:${c.note ?? ''}`)
@@ -261,6 +261,8 @@ export function signKey({ mode, d, r, car, s }: Ctx): string {
   const m = returnMoney(d, r, car, s)
   return JSON.stringify([m.at, d.odo.trim(), d.energy.trim(), bad, marks, m.charges.map(c => [c.name, c.amount]), m.days, m.total, m.use, m.back, m.more, m.refund])
 }
+/** ข้อตกลงแบต/น้ำมันที่บอกลูกค้าตอนส่งรถ */
+export const tellEnergy = ({ d, car, s, agreedMin }: Ctx): string => energyRule(s, car.fuel, { energy: parseMoneyInput(d.energy), energy_min: agreedMin })
 export function infoOf(x: Ctx): HandoverInfo {
   const { mode, d, r, car, s } = x, m = meterOf(mode, d, r, car), marks = liveMarks(mode, d)
   return {
@@ -268,7 +270,7 @@ export function infoOf(x: Ctx): HandoverInfo {
     checks: d.checks.map(c => ({ name: c.name, ok: c.ok, ...(c.note?.trim() ? { note: c.note.trim() } : {}) })),
     photos: [...d.photos, ...marks.flatMap(k => k.photos.map(path => ({ spot: '', path })))],
     damage: marks.map(k => k.note.trim() + (mode === 'done' && parseMoneyInput(k.amount) ? ` (${baht(parseMoneyInput(k.amount))})` : '')).filter(Boolean).join(' · '),
-    ...(mode === 'out' ? { id_ok: ID_TICKS.every(k => d.idTicks.includes(k)), rule: { grace_hours: s.grace_hours, late_day_after: s.late_day_after } } : {}),
+    ...(mode === 'out' ? { id_ok: ID_TICKS.every(k => d.idTicks.includes(k)), rule: { grace_hours: s.grace_hours, late_day_after: s.late_day_after }, ...(car.fuel === 'ev' ? { energy_min: x.agreedMin ?? s.energy_min } : {}) } : {}),
     ...(d.sign && d.signFor === signKey(x) ? { sign: d.sign } : {}),
   }
 }

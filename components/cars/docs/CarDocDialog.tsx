@@ -12,7 +12,7 @@ import { WedA4PageStyle, type DocMode } from '@/components/wedding/docs/docKit'
 import ImageExportBar, { ExportMessageBox, ExportResultView } from '@/components/wedding/docs/ImageExportBar'
 import ScaledPreview from '@/components/wedding/docs/ScaledPreview'
 import { useImageExport, type ImageExport } from '@/components/wedding/docs/useImageExport'
-import { CAR_PAY_KIND_LABEL, fromBkkParts, type Car, type CarPayment, type CarSettings, type Rental } from '@/lib/cars'
+import { CAR_PAY_KIND_LABEL, fromBkkParts, shopSign, type Car, type CarPayment, type CarSettings, type Rental } from '@/lib/cars'
 import { contractGaps, type SignedContract } from '@/lib/carsContract'
 import { carRpc } from '@/lib/carsRpc'
 import { addDaysToKey, baht, bangkokTodayKey, formatThaiDate, formatThaiDateTime, formatThaiDayLong } from '@/lib/format'
@@ -192,7 +192,8 @@ function ContractBody({ rental: r, car, settings: s, onClose }: BodyProps) {
   const snap = useMemo(() => signed?.snap ?? makeDocSnap(r, car, s), [signed, r, car, s])
   const images = useDocImages(waiting ? [] : [snap.shop.logo_path])
   const gaps = draft ? contractGaps(r, car, s) : []
-  const doc = { snap, signs: signed?.signs ?? null, meta: signed ? { no: signed.no, sha: signed.sha, at: signed.created_at, by: signed.by_name } : null, logoSrc: images.src[snap.shop.logo_path] ?? null, cuts }
+  const shop = shopSign(s), unsigned = shop && !waiting ? { customer: '', shop: shop.ink, names: { customer: r.customer.kind === 'company' ? r.customer.contact_name : r.customer.name, shop: shop.name } } : null // ฉบับที่ยังไม่เซ็น: ร้านลงชื่อไว้ให้ ลูกค้าเซ็นด้วยปากกาได้
+  const doc = { snap, signs: signed?.signs ?? unsigned, meta: signed ? { no: signed.no, sha: signed.sha, at: signed.created_at, by: signed.by_name } : null, logoSrc: images.src[snap.shop.logo_path] ?? null, cuts }
   const exp = useImageExport({ getNode: () => node.current, fileBase: `contract-${r.code}`, ready: !!signed && images.ready && cuts !== null, autoPrepare: false, pixelRatio: 2, signature: [pick, images.failed, cuts?.join()].join('|') })
   return (
     <Shell

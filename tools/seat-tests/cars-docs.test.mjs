@@ -50,6 +50,8 @@ const SIGN = 'M10 10L40 90L80 20L120 80'
 const signed = { snap, signs: { customer: SIGN, shop: SIGN, names: { customer: 'ลูกค้า สมมุติ', shop: 'พนักงาน ก', witness1: 'พยาน หนึ่ง' } }, meta: { no: 2, sha: 'ab12cd', at: '2026-12-28T03:05:00Z', by: 'พนักงาน ก' } }
 const done = html(Contract.default, { mode: 'print', cuts: [0, 5], ...signed })
 has('สัญญาที่เซ็นแล้ว', plain(done), 'ทำที่ สนามบินสมมุติ', 'วันจันทร์ที่ 28 ธ.ค. 2569', 'ฉบับผู้ให้เช่า', 'ฉบับผู้เช่า', 'หน้า 1/2', 'หน้า 2/2', 'ห้าพันบาทถ้วน', 'ครั้งที่ 2', 'AB12CD', 'พยาน หนึ่ง', 'ใบตรวจสภาพรถ', 'รับแล้ว', '(โอน)')
+has('พิมพ์ฉบับที่ลูกค้ายังไม่เซ็น: ไม่มีชื่อผู้ลงนามแทนบริษัท = เส้นว่าง', plain(html(Contract.default, { mode: 'print', cuts: null, snap, signs: { customer: '', shop: SIGN, names: { customer: '', shop: 'เจ้าของ สมมุติ' } }, meta: null })), '(เจ้าของ สมมุติ)', '(....')
+hasNot('ฉบับที่ยังไม่เซ็นไม่พิมพ์ชื่อเดาใต้เส้น', plain(html(Contract.default, { mode: 'print', cuts: null, snap, signs: { customer: '', shop: SIGN, names: { customer: '', shop: 'เจ้าของ สมมุติ' } }, meta: null })), '(ลูกค้า สมมุติ)')
 t.test('สองฉบับข้อความเหมือนกัน', () => {
   const [a, b] = done.replace(/^<div[^>]*>/, '').split(/(?=<div data-copy="1")/).reduce((o, x, i) => { o[i ? 1 : 0] += x; return o }, ['', ''])
   const text = (x, i) => plain(x).replaceAll(Contract.COPIES[i], '').trim()
@@ -81,6 +83,28 @@ has('ใบรับค่าเช่าร้านจด VAT', rec(rent, V), 
 has('คืนเงินประกัน', rec(pay('p3', 'deposit_out', 4400.5, '2026-12-31T06:00:00Z')), 'หลักฐานการคืนเงินประกัน', 'ผู้รับเงินคืน')
 has('รายการที่ยกเลิก', rec({ ...rent, void_at: '2026-12-27T00:00:00Z', void_reason: 'ลงผิด' }), 'ยกเลิกแล้ว', 'ลงผิด')
 
+// ลายเซ็นร้านที่บันทึกไว้: ขึ้นทุกใบที่มีช่องลงชื่อร้าน ; ใบที่ยกเลิกและแบบฟอร์มว่างไม่ขึ้น
+{
+  const { smooth } = await t.load('components/cars/kit/Signature.tsx')
+  const OWN = 'M5 5L55 95L95 15L150 70L200 20', B = { ...S, sign_name: 'เจ้าของ สมมุติ', sign_ink: OWN }, d = smooth(OWN)
+  const raw = (C, p) => html(C, p), count = s => s.split(`d="${d}"`).length - 1
+  const receipt = (p, s = B) => raw(Receipt.default, { mode: 'image', rental: R, car: CAR, settings: s, payment: p, logoSrc: null, now: '2026-12-28T04:00:00Z' })
+  const inspect = (kind, rental, s = B) => raw(Inspect.default, { mode: 'print', cuts: null, kind, rental, car: CAR, settings: s, photos: {} })
+  const notice = s => raw(Notice.default, { mode: 'print', cuts: null, rental: R, car: CAR, settings: s, today: '2026-12-30', form: { day: '', time: '', no: '', place: '', unit: '', offence: '', got: '', who: -1 } })
+  t.test('ลายเซ็นร้านขึ้นเองทุกเอกสาร', () => {
+    t.eq([count(receipt(rent)), count(receipt(dep)), count(inspect('out', back)), count(inspect('in', back)), count(notice(B))], [1, 1, 1, 1, 1])
+    t.eq([count(receipt({ ...rent, void_at: '2026-12-27T00:00:00Z', void_reason: 'ลงผิด' })), count(inspect('out', R))], [0, 0], 'ยกเลิกแล้ว / แบบฟอร์มว่าง')
+    for (const s of [S, { ...B, sign_name: '' }]) t.eq([receipt(rent, s), inspect('out', back, s), notice(s)].map(x => x.includes(d)), [false, false, false], 'ยังไม่ได้บันทึก = เส้นว่างเหมือนเดิม')
+  })
+  has('ใบรับเงินยังบอกคนบันทึก', plain(receipt(rent)), '(เจ้าของ สมมุติ)', 'ผู้รับเงิน', 'ผู้บันทึก พนักงาน ก'); hasNot('เจ้าของบันทึกเอง ไม่ต้องบอกซ้ำ', plain(receipt({ ...rent, by_name: 'เจ้าของ สมมุติ' })), 'ผู้บันทึก')
+  has('ใบตรวจรถยังบอกคนส่ง', plain(inspect('out', back)), 'ผู้ให้เช่า (ผู้ส่งมอบ พนักงาน ก)', '(เจ้าของ สมมุติ)'); has('ใบตรวจรถยังบอกคนรับ', plain(inspect('in', back)), 'ผู้ให้เช่า (ผู้รับคืน พนักงาน ก)')
+  t.test('วาดลายเซ็นเป็นเส้นโค้ง: จุดหัวท้ายเดิม ข้อมูลแปลกไม่แตะ', () => {
+    t.eq(smooth('M0 0L10 10L20 0'), 'M0 0L5 5Q10 10 15 5L20 0')
+    t.eq(smooth('M1 2L1 2'), 'M1 2L1 2'); t.eq(smooth('M0 0L10 10L20 0 M5 5L5 5'), 'M0 0L5 5Q10 10 15 5L20 0M5 5L5 5', 'หลายเส้น')
+    for (const x of ['', 'M1 2L3', 'M1 2L3 4 5']) t.eq(smooth(x), x)
+  })
+}
+
 // ใบยืนยัน
 const choices = (x, s = S) => Confirm.payChoices({ ...R, ...x }, s).map(c => [c.label, c.amount])
 t.test('ยอดที่ให้จ่ายตอนนี้', () => {
@@ -90,6 +114,18 @@ t.test('ยอดที่ให้จ่ายตอนนี้', () => {
 })
 const conf = (r, p = null, s = S) => plain(html(Confirm.default, { mode: 'image', rental: r, car: CAR, settings: s, pay: p, logoSrc: null, carSrc: null, qrSrc: null }))
 has('ใบยืนยัน', conf(R, { label: 'ค่าเช่าที่เหลือ', amount: 6700 }), 'ใบยืนยันการจองรถ', '฿6,700.00', 'ใบขับขี่', 'ชั่วโมงละ ฿200', 'วันละ 300 กม.', '081-234-5678')
+has('ใบยืนยันรถไฟฟ้า', conf(R), 'แบตเตอรี่: คืนได้เมื่อแบตเหลือ 60% ขึ้นไป'); hasNot('รถไฟฟ้าไม่บอกให้คืนเต็ม', conf(R), 'รับเต็ม คืนเต็ม')
+t.test('สัญญา: กติกาแบตตามชนิดรถ และข้อความไม่ขัดกันเอง', () => {
+  const energy = (car, s = S) => { const x = makeDocSnap(R, car, s); return { body: x.clauses.find(c => c.title === 'น้ำมันและแบตเตอรี่').body, rule: x.terms.energy_rule } }
+  const ev = energy(CAR), gas = energy({ ...CAR, fuel: 'petrol' })
+  t.ok(ev.body.includes('คืนได้เมื่อแบตเหลือ 60% ขึ้นไป') && ev.rule.includes('60%') && !ev.body.includes('คืนรถในระดับเดียวกัน'), ev.body)
+  t.eq([makeDocSnap(R, CAR, S).terms.energy_min, makeDocSnap(R, { ...CAR, fuel: 'petrol' }, S).terms.energy_min], [60, 0], 'เก็บเกณฑ์ไว้ในสัญญา')
+  t.ok(gas.body.includes('รับเต็ม คืนเต็ม') && gas.rule === 'รับเต็ม คืนเต็ม', gas.body)
+  // ร้านที่เคยกดบันทึกข้อสัญญาไว้มีประโยคเดิมติดอยู่
+  const old = 'หัวเรื่อง และผู้เช่าคืนรถในระดับเดียวกัน ถ้าตอนส่งมอบไม่เต็ม ให้บันทึกระดับจริงไว้และผู้เช่าคืนที่ระดับนั้น ถ้าคืนต่ำกว่าที่รับไป ร้านเรียกเก็บได้ ข้อความของร้าน'
+  const fixed = energy(CAR, { ...S, clauses: [{ title: 'น้ำมันและแบตเตอรี่', body: old }] }).body
+  t.ok(!fixed.includes('คืนรถในระดับเดียวกัน') && fixed.startsWith('หัวเรื่อง และบันทึกระดับจริงไว้') && fixed.endsWith('ข้อความของร้าน'), fixed)
+})
 has('ข้อสัญญาที่ร้านเขียนเอง: ไม่เดากติกายกเลิก', conf(R, null, { ...S, clauses: [{ title: 'x', body: 'y' }] }), 'ตามข้อตกลงในสัญญาเช่า')
 hasNot('ยกเลิกแล้วไม่เรียกเก็บเงิน', conf({ ...R, status: 'cancelled' }), 'ยอดที่ต้องชำระ', 'สิ่งที่ต้องนำมา')
 

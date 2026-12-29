@@ -156,7 +156,7 @@ export default function RentalDetailClient({ boot, initial, canManage, me }: { b
     return (
       <div ref={top} className="scroll-mt-4 space-y-4 sm:space-y-5">
         <button type="button" className="btn-secondary" onClick={close}><ArrowLeft {...ICON_SM} />กลับไปใบเช่า</button>
-        <ContractSign rental={r} car={car} settings={settings} onSigned={x => done(x, 'บันทึกสัญญาที่เซ็นแล้ว')} onReload={x => { seq.current++; setR(x) }} />
+        <ContractSign rental={r} car={car} settings={settings} manager={canManage} onSigned={x => done(x, 'บันทึกสัญญาที่เซ็นแล้ว')} onReload={x => { seq.current++; setR(x) }} />
       </div>
     )
   }
@@ -218,7 +218,7 @@ export default function RentalDetailClient({ boot, initial, canManage, me }: { b
       {open?.k === 'note' && <NoteDialog rental={r} onClose={close} onReload={afterStale} onSaved={x => done(x, 'บันทึกโน้ตแล้ว')} />}
       {open?.k === 'charges' && <ChargesDialog rental={r} settings={settings} onClose={close} onReload={afterStale} onSaved={x => done(x, `บันทึกค่าใช้จ่ายแล้ว${x.due > 0 ? ` ค้างชำระ ${baht(x.due)}` : ''}`)} />}
       {open?.k === 'line' && <LineDialog rental={r} car={car} settings={settings} link={sendable} first={open.first} onClose={close} />}
-      {open?.k === 'link' && car && <MakeLinkDialog rental={r} car={car} settings={settings} link={box.link} onClose={close} onMade={(raw, text) => { linkDone(raw, text); showLink() }} onReload={x => { seq.current++; setR(x) }} onCustomer={() => setOpen({ k: 'customer', back: true })} />}
+      {open?.k === 'link' && car && <MakeLinkDialog rental={r} car={car} settings={settings} link={box.link} manager={canManage} onClose={close} onMade={(raw, text) => { linkDone(raw, text); showLink(); router.refresh() }} onReload={x => { seq.current++; setR(x) }} onCustomer={() => setOpen({ k: 'customer', back: true })} />}
       {open?.k === 'ask' && <LinkAskDialog what={open.what} rentalId={r.id} onClose={close} onDone={linkDone} onFail={() => void box.load()} />}
       {open?.k === 'customer' && <CustomerDialog initial={r.customer} canManage={canManage} onClose={close} onSaved={c => { done({ ...r, customer: c, name: c.name, phone: c.phone, line: c.line, black: c.black }, 'บันทึกข้อมูลลูกค้าแล้ว'); if (open.back) setOpen({ k: 'link' }) }} />}
       {open?.k === 'doc' && car && <CarDocDialog kind={open.doc} rental={r} car={car} settings={settings} payment={open.pay} onClose={close} />}

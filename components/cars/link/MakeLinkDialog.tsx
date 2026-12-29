@@ -6,19 +6,20 @@ import { ChevronDown, Link2, Loader2, Pencil } from 'lucide-react'
 import ContractText from '@/components/cars/docs/ContractText'
 import { makeDocSnap } from '@/components/cars/docs/contractData'
 import CarDialog, { DialogMessage } from '@/components/cars/kit/CarDialog'
-import SignaturePad from '@/components/cars/kit/Signature'
+import ShopSign, { useShopSign } from '@/components/cars/kit/ShopSign'
 import { Field } from '@/components/cars/kit/ui'
 import { ICON_SM } from '@/components/theme/icons'
-import { carTitle, carWhen, type Car, type CarSettings, type Rental } from '@/lib/cars'
+import { carTitle, carWhen, inked, type Car, type CarSettings, type Rental } from '@/lib/cars'
 import { contractGaps } from '@/lib/carsContract'
 import type { CarLink } from '@/lib/carsLink'
 import { carRpc } from '@/lib/carsRpc'
 import { baht, formatThaiDate } from '@/lib/format'
 import { hasTail, linkError } from './linkModel'
 
-export default function MakeLinkDialog({ rental: r, car, settings: s, link, onClose, onMade, onReload, onCustomer }: {
+export default function MakeLinkDialog({ rental: r, car, settings: s, link, manager, onClose, onMade, onReload, onCustomer }: {
   rental: Rental; car: Car; settings: CarSettings
   link: CarLink | null                 // มีลิงก์อยู่แล้ว = ส่งสัญญาฉบับใหม่เข้าลิงก์เดิม
+  manager: boolean                     // จำลายเซ็นร้านไว้ใช้ทุกเอกสารได้
   onClose(): void
   onMade(raw: unknown, text: string): void
   onReload(r: Rental): void            // ใบเช่าหรือข้อมูลลูกค้าเปลี่ยนระหว่างทำ: ส่งชุดล่าสุดให้หน้าแม่
@@ -28,8 +29,7 @@ export default function MakeLinkDialog({ rental: r, car, settings: s, link, onCl
   const [asOf] = useState(() => formatThaiDate(new Date())) // วันที่ของยอดเงินในสัญญา = วันที่เปิดหน้านี้ ข้ามเที่ยงคืนลายเซ็นไม่หาย
   const snap = useMemo(() => makeDocSnap(r, car, s, place, asOf), [r, car, s, place, asOf])
   const key = useMemo(() => JSON.stringify(snap), [snap])
-  const [ink, setInk] = useState({ key: '', path: '' })
-  const [name, setName] = useState(r.send_by || s.signer)
+  const shop = useShopSign(r, s, key, manager)
   const [reading, setReading] = useState(false)
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState<{ tone: 'err' | 'warn'; text: string } | null>(null)
@@ -38,7 +38,6 @@ export default function MakeLinkDialog({ rental: r, car, settings: s, link, onCl
   useEffect(() => { alive.current = true; return () => { alive.current = false } }, [])
 
   const signed = r.contract_ok // ลูกค้าเซ็นแล้ว: ลิงก์ใช้ดูรายละเอียดอย่างเดียว ร้านไม่ต้องเซ็นอีก
-  const sign = ink.key === key ? ink.path : ''
   const gaps = signed ? [] : contractGaps(r, car, s)
   const people = Array.from(new Set([r.send_by, s.signer, ...s.staff].map(x => x.trim()).filter(Boolean)))
   const phoneOk = hasTail(r.customer), reuse = !!link?.open
@@ -46,20 +45,22 @@ export default function MakeLinkDialog({ rental: r, car, settings: s, link, onCl
 
   async function save() {
     if (lock.current) return
-    const wrong = !phoneOk ? 'ใส่เบอร์โทรลูกค้าก่อน' : signed ? '' : !name.trim() ? 'ใส่ชื่อผู้เซ็นฝั่งร้าน' : sign.length <= 20 ? 'เซ็นชื่อฝั่งร้านในช่องลายเซ็นก่อน' : '' // แตะจุดเดียวไม่ใช่ลายเซ็น
+    const wrong = !phoneOk ? 'ใส่เบอร์โทรลูกค้าก่อน' : signed ? '' : !shop.name ? 'ใส่ชื่อผู้เซ็นฝั่งร้าน' : !inked(shop.ink) ? 'เซ็นชื่อฝั่งร้านในช่องลายเซ็นก่อน' : ''
     if (wrong) { setMsg({ tone: 'err', text: wrong }); return }
     lock.current = true
     setBusy(true)
     setMsg(null)
-    const res = await carRpc('car_link_make', { p_id: r.id, p_snap: signed ? null : snap, p_shop: signed ? null : { name: name.trim(), sign, cus_at: r.customer.updated_at }, p_seen: r.updated_at })
+    const kept = signed ? '' : await shop.remember()
+    if (kept) { lock.current = false; if (alive.current) { setBusy(false); setMsg({ tone: 'err', text: kept }) } return }
+    const res = await carRpc('car_link_make', { p_id: r.id, p_snap: signed ? null : snap, p_shop: signed ? null : { name: shop.name, sign: shop.ink, cus_at: r.customer.updated_at }, p_seen: r.updated_at })
     const fresh = !res.ok && res.stale ? await carRpc<Rental>('car_booking', { p_id: r.id }) : null
     lock.current = false
     if (!alive.current) return
     setBusy(false)
     if (res.ok) { onMade(res.data, signed ? 'สร้างลิงก์แล้ว ส่งให้ลูกค้าได้เลย' : 'สัญญาพร้อมให้ลูกค้าเซ็นแล้ว ส่งลิงก์ให้ลูกค้าได้เลย'); return }
-    if (!fresh?.ok) { setMsg({ tone: 'err', text: fresh ? fresh.error : `${linkError(res.error)}${sign ? '\nลายเซ็นยังอยู่ กดอีกครั้งได้' : ''}` }); return }
+    if (!fresh?.ok) { setMsg({ tone: 'err', text: fresh ? fresh.error : `${linkError(res.error)}${shop.drawn ? '\nลายเซ็นยังอยู่ กดอีกครั้งได้' : ''}` }); return }
     const same = JSON.stringify(makeDocSnap(fresh.data, car, s, place, asOf)) === key
-    setMsg({ tone: 'warn', text: fresh.data.contract_ok ? 'ลูกค้าเพิ่งเซ็นสัญญาแล้ว ร้านไม่ต้องเซ็นอีก กดสร้างลิงก์ได้เลย' : same ? 'ข้อมูลเพิ่งถูกแก้จากอีกเครื่อง แต่ข้อความในสัญญาเหมือนเดิม กดส่งอีกครั้งได้' : 'ข้อมูลเพิ่งถูกแก้จากอีกเครื่อง ข้อความในสัญญาเปลี่ยน ตรวจแล้วเซ็นชื่อฝั่งร้านใหม่' })
+    setMsg({ tone: 'warn', text: fresh.data.contract_ok ? 'ลูกค้าเพิ่งเซ็นสัญญาแล้ว ร้านไม่ต้องเซ็นอีก กดสร้างลิงก์ได้เลย' : same ? 'ข้อมูลเพิ่งถูกแก้จากอีกเครื่อง แต่ข้อความในสัญญาเหมือนเดิม กดส่งอีกครั้งได้' : `ข้อมูลเพิ่งถูกแก้จากอีกเครื่อง ข้อความในสัญญาเปลี่ยน ${shop.live ? 'ตรวจแล้วเซ็นชื่อฝั่งร้านใหม่' : 'ตรวจอีกครั้งแล้วกดส่ง'}` })
     onReload(fresh.data)
   }
 
@@ -93,13 +94,11 @@ export default function MakeLinkDialog({ rental: r, car, settings: s, link, onCl
               {phoneOk && gaps.some(g => g.where === 'customer') && <button type="button" className="btn-secondary w-full" disabled={busy} onClick={onCustomer}><Pencil {...ICON_SM} />แก้ข้อมูลลูกค้า</button>}
             </div>
           )}
-          <Field label="ทำสัญญาที่" hint={sign ? 'เซ็นแล้วแก้ไม่ได้ ถ้าต้องแก้ให้กดเซ็นใหม่ก่อน' : 'พิมพ์ลงในสัญญา'}>{p => <input {...p} className="input" value={place} maxLength={160} disabled={busy || !!sign} onChange={e => setPlace(e.target.value)} />}</Field>
+          <Field label="ทำสัญญาที่" hint={shop.drawn ? 'เซ็นแล้วแก้ไม่ได้ ถ้าต้องแก้ให้กดเซ็นใหม่ก่อน' : 'พิมพ์ลงในสัญญา'}>{p => <input {...p} className="input" value={place} maxLength={160} disabled={busy || shop.drawn} onChange={e => setPlace(e.target.value)} />}</Field>
           <button type="button" className="btn-secondary w-full" aria-expanded={reading} onClick={() => setReading(v => !v)}><ChevronDown {...ICON_SM} className={reading ? 'rotate-180' : undefined} />{reading ? 'ปิดข้อความสัญญา' : 'อ่านสัญญาทั้งฉบับ'}</button>
           {reading && <ContractText snap={snap} />}
-          <div className="space-y-3 border-t border-gray-200 pt-4">
-            <Field label="ชื่อผู้เซ็นฝั่งร้าน" required>{p => <input {...p} className="input" value={name} maxLength={120} autoComplete="off" disabled={busy} onChange={e => setName(e.target.value)} />}</Field>
-            {people.length > 1 && <div className="flex flex-wrap gap-2" role="group" aria-label="เลือกชื่อผู้เซ็นฝั่งร้าน">{people.map(n => <button key={n} type="button" className="chip-toggle" aria-pressed={name === n} disabled={busy} onClick={() => setName(n)}>{n}</button>)}</div>}
-            <SignaturePad label="ลายเซ็นผู้ให้เช่า" value={sign} disabled={busy} onChange={path => { setInk({ key, path }); setMsg(null) }} />
+          <div className="border-t border-gray-200 pt-4">
+            <ShopSign v={shop} people={people} disabled={busy} onTouch={() => setMsg(null)} />
           </div>
           <DialogMessage tone="info" text="เซ็นผ่านลิงก์จะไม่มีพยาน แบบสัญญาเช่ารถตามกฎหมายมีช่องพยาน 2 คน ถ้าต้องการพยานให้เซ็นต่อหน้ากันตอนรับรถแทน" />
         </>

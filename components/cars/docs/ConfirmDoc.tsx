@@ -2,7 +2,7 @@
 // ใบยืนยันการจองรถ (รูปส่ง LINE และ A4) สีของร้าน
 import { forwardRef } from 'react'
 import { BankList, docMoney, SectionTitle, type DocMode } from '@/components/wedding/docs/docKit'
-import { CAR_FUEL_LABEL, carName, carWhen, type Car, type CarSettings, type Rental } from '@/lib/cars'
+import { CAR_FUEL_LABEL, carName, carWhen, energyRule, type Car, type CarSettings, type Rental } from '@/lib/cars'
 import { baht, formatThaiDateTime } from '@/lib/format'
 import { formatPromptPayId, isValidPromptPayId } from '@/lib/promptpay'
 import { CarDocFrame, CarDocHead } from './carDocKit'
@@ -29,11 +29,12 @@ export default forwardRef<HTMLDivElement, { mode: DocMode; rental: Rental; car: 
     const leftDeposit = Math.max(0, r.deposit - r.held)
     const banks = s.banks.filter(b => b.no.trim()).map(b => ({ bank: b.bank, account_no: b.no, account_name: b.name }))
     const pp = isValidPromptPayId(s.promptpay)
+    const energy = energyRule(s, car.fuel, r.out_info)
     const rules = [
       s.clauses.length > 0 ? 'ยกเลิก: ตามข้อตกลงในสัญญาเช่า' : 'ยกเลิกก่อนรับรถ: หักเฉพาะค่าใช้จ่ายที่เกิดขึ้นจริง ไม่เกินมัดจำจอง ส่วนที่เหลือคืนให้',
       `คืนช้า: ${s.grace_hours > 0 ? `ไม่เกิน ${s.grace_hours} ชม. ไม่คิดเงิน เกินนั้น` : ''}ชั่วโมงละ ${baht(r.late_fee_hour)} ช้าเกิน ${s.late_day_after} ชม. คิดเป็นวันละ ${baht(r.day_price)}`,
       `ระยะทาง: ${r.km_per_day ? `วันละ ${r.km_per_day.toLocaleString('en-US')} กม. เกินคิด กม. ละ ${baht(r.over_km_fee)}` : 'ไม่จำกัด'}`,
-      ...(s.energy_rule ? [`${car.fuel === 'ev' ? 'แบตเตอรี่' : 'น้ำมัน'}: ${s.energy_rule}`] : []),
+      ...(energy ? [`${car.fuel === 'ev' ? 'แบตเตอรี่' : 'น้ำมัน'}: ${energy}`] : []),
     ]
     return (
       <CarDocFrame ref={ref} mode={mode} label={`${TITLE[r.status]} ${r.code}`}>

@@ -153,6 +153,7 @@ export interface HandoverInfo {
   damage?: string // ร่องรอย/ความเสียหายที่พบ
   id_ok?: boolean // ตรวจบัตรประชาชน + ใบขับขี่ตัวจริงแล้ว (ตอนส่งรถ)
   sign?: string // ลายเซ็นลูกค้า (เส้น SVG)
+  energy_min?: number // รถไฟฟ้า: คืนแบตได้ตั้งแต่กี่ % ตอนส่งรถ (ร้านแก้ตั้งค่าทีหลังไม่กระทบใบนี้)
   rule?: Pick<CarSettings, 'grace_hours' | 'late_day_after'> & Partial<Pick<CarSettings, 'energy_fee'>> // กติกาคืนช้าตอนเซ็นสัญญา (ร้านแก้ตั้งค่าทีหลังไม่กระทบใบที่ออกไปแล้ว)
   charges?: MoneyLine[] // ค่าใช้จ่ายที่ลูกค้าเห็นตอนเซ็นรับคืน
   by?: string
@@ -246,6 +247,8 @@ export interface CarSettings {
   lessor_id_no: string
   lessor_address: string
   signer: string         // ผู้มีอำนาจลงนาม (เมื่อผู้ให้เช่าเป็นบริษัท)
+  sign_name: string      // ชื่อ + ลายเซ็นฝั่งร้านที่ใส่ให้ทุกเอกสาร (อ่านผ่าน shopSign)
+  sign_ink: string       // เส้น SVG จากช่องเซ็น
   vat_from: string       // วันที่เริ่มจด VAT ('' = ทุกวัน) เงินที่รับก่อนวันนี้ไม่แยก VAT
   vat: boolean           // จด VAT แล้ว = ราคาที่กรอกรวม VAT 7% และสัญญา/ใบเสร็จแยกยอดให้เห็น
   phone: string
@@ -270,7 +273,8 @@ export interface CarSettings {
   smoke_fee: number
   deductible: number
   deposit_return_days: number // เฉพาะประกันที่รับผ่านบัตรเครดิต (กฎหมายให้ไม่เกิน 45 วัน) ; เงินสด/โอนต้องคืนในวันที่รับรถคืน
-  energy_rule: string      // ข้อตกลงน้ำมัน/แบตเตอรี่
+  energy_min: number       // รถไฟฟ้า: แบตเหลือกี่ % ขึ้นไปคืนได้เลย (0 = ใช้ energy_rule เหมือนรถน้ำมัน)
+  energy_rule: string      // ข้อตกลงน้ำมัน/แบตเตอรี่ — แสดงให้ลูกค้าเห็นผ่าน energyRule เสมอ
   area: string             // พื้นที่ที่ใช้รถได้
   extras: MoneyLine[]      // บริการเสริมที่เลือกได้ตอนจอง
   places: string[]         // จุดรับ-คืนรถ
@@ -283,9 +287,9 @@ export interface CarSettings {
 }
 // ตัวเลขเริ่มต้นเป็นคำแนะนำ — ผู้จัดการแก้ได้ในหน้าตั้งค่า
 export const DEFAULT_CAR_SETTINGS: CarSettings = {
-  shop_name: '', lessor_name: '', lessor_id_no: '', lessor_address: '', signer: '', vat: false, vat_from: '', phone: '', email: '', line_id: '', facebook: '', logo_path: '', banks: [], promptpay: '',
+  shop_name: '', lessor_name: '', lessor_id_no: '', lessor_address: '', signer: '', sign_name: '', sign_ink: '', vat: false, vat_from: '', phone: '', email: '', line_id: '', facebook: '', logo_path: '', banks: [], promptpay: '',
   grace_hours: 1, late_day_after: 5, late_fee_hour: 200, buffer_hours: 2, hold_hours: 24, booking_money: 1000, deposit: 5000, km_per_day: 300, over_km_fee: 5,
-  energy_fee: 0, clean_fee: 500, smoke_fee: 2000, deductible: 5000, deposit_return_days: 30, energy_rule: 'รับเต็ม คืนเต็ม', area: 'ทั่วราชอาณาจักรไทย',
+  energy_fee: 0, clean_fee: 500, smoke_fee: 2000, deductible: 5000, deposit_return_days: 30, energy_min: 60, energy_rule: 'รับเต็ม คืนเต็ม', area: 'ทั่วราชอาณาจักรไทย',
   extras: [
     { name: 'ส่ง-รับรถนอกสถานที่', amount: 500 },
     { name: 'เบาะนั่งเด็ก', amount: 200 },
@@ -311,19 +315,23 @@ export function parseCarSettings(raw: unknown): CarSettings {
   const n = (k: keyof CarSettings) => (typeof o[k] === 'number' && Number.isFinite(o[k]) && (o[k] as number) >= 0 ? (o[k] as number) : (d[k] as number))
   return {
     shop_name: str(o.shop_name).trim(), lessor_name: str(o.lessor_name), lessor_id_no: str(o.lessor_id_no), lessor_address: str(o.lessor_address),
-    signer: str(o.signer), vat: o.vat === true, vat_from: str(o.vat_from), email: str(o.email), phone: str(o.phone), line_id: str(o.line_id), facebook: str(o.facebook), logo_path: str(o.logo_path), promptpay: str(o.promptpay),
+    signer: str(o.signer), sign_name: str(o.sign_name).trim(), sign_ink: str(o.sign_ink), vat: o.vat === true, vat_from: str(o.vat_from), email: str(o.email), phone: str(o.phone), line_id: str(o.line_id), facebook: str(o.facebook), logo_path: str(o.logo_path), promptpay: str(o.promptpay),
     banks: list(o.banks, x => ({ bank: str(x.bank), no: str(x.no), name: str(x.name) })),
     grace_hours: n('grace_hours'), late_day_after: n('late_day_after'), late_fee_hour: n('late_fee_hour'), buffer_hours: n('buffer_hours'), hold_hours: n('hold_hours'),
     booking_money: n('booking_money'), deposit: n('deposit'),
     // 0 = ไม่จำกัด (เก็บ null ไม่ได้: ฐานข้อมูลตัดคีย์ที่เป็น null ออก)
     km_per_day: n('km_per_day') || null,
     over_km_fee: n('over_km_fee'), energy_fee: n('energy_fee'), clean_fee: n('clean_fee'), smoke_fee: n('smoke_fee'), deductible: n('deductible'),
-    deposit_return_days: Math.min(45, n('deposit_return_days')), energy_rule: str(o.energy_rule, d.energy_rule), area: str(o.area, d.area),
+    deposit_return_days: Math.min(45, n('deposit_return_days')), energy_min: Math.min(100, n('energy_min')), energy_rule: str(o.energy_rule, d.energy_rule), area: str(o.area, d.area),
     extras: Array.isArray(o.extras) ? parseMoneyLines(o.extras) : d.extras,
     places: words(o.places, d.places), sources: words(o.sources, d.sources), checklist: words(o.checklist, d.checklist), photo_spots: words(o.photo_spots, d.photo_spots), min_photos: Math.min(20, Math.round(n('min_photos'))), staff: words(o.staff, d.staff),
     clauses: list(o.clauses, x => ({ title: str(x.title), body: str(x.body) })),
   }
 }
+/** แตะจุดเดียวไม่ใช่ลายเซ็น (ฐานข้อมูลใช้เกณฑ์เดียวกัน) */
+export const inked = (path: string): boolean => path.length > 20
+/** ลายเซ็นร้านที่บันทึกไว้ ; ไม่ครบทั้งชื่อและเส้น = ยังไม่มี */
+export const shopSign = (s: Pick<CarSettings, 'sign_name' | 'sign_ink'>): { name: string; ink: string } | null => (s.sign_name && inked(s.sign_ink) ? { name: s.sign_name, ink: s.sign_ink } : null)
 export function parseMoneyLines(v: unknown): MoneyLine[] {
   return list(v, x => (str(x.name).trim() ? { name: str(x.name).trim(), amount: round2(num(x.amount)) } : null))
 }
@@ -454,11 +462,25 @@ export function lateParts(endAt: string, backAt: string, s: LateRule): { days: n
 export function kmAllowed(r: Pick<Rental, 'km_per_day' | 'days' | 'end_at'>, backAt: string | null, s: LateRule): number | null {
   return r.km_per_day ? r.km_per_day * (r.days + (backAt ? lateParts(r.end_at, backAt, s).days : 0)) : null
 }
+/** ชื่อผู้ให้เช่าเป็นนิติบุคคล (ต้องมีผู้มีอำนาจลงนาม) */
+export const isCompanyName = (name: string) => /บริษัท|บจก|หจก|ห้างหุ้นส่วน|บมจ/.test(name)
+/** ข้อตกลงแบต/น้ำมันของรถชนิดนี้ (ข้อความในสัญญา หน้าลูกค้า LINE และขั้นส่งรถ) */
+export function energyRule(s: Pick<CarSettings, 'energy_min' | 'energy_rule'>, fuel?: Car['fuel'], out?: { energy?: number | null; energy_min?: number } | null): string {
+  const min = fuel === 'ev' ? out?.energy_min ?? s.energy_min : 0 // out = ส่งรถแล้ว: ส่งไม่ถึงเกณฑ์ บอกเท่าที่ส่งจริง (ตรงกับ energyNeed)
+  return min > 0 ? `คืนได้เมื่อแบตเหลือ ${Math.min(min, out?.energy ?? min)}% ขึ้นไป ไม่ต้องชาร์จเต็ม` : s.energy_rule
+}
+/** ระดับที่ลูกค้าต้องคืน (%): เท่าตอนส่งมอบ ; รถไฟฟ้าไม่เกินเกณฑ์ของร้าน ; null = ไม่ได้จดตอนส่ง */
+export function energyNeed(out: HandoverInfo | null, s: Partial<Pick<CarSettings, 'energy_min'>>, fuel?: Car['fuel']): number | null {
+  if (typeof out?.energy !== 'number') return null
+  const min = fuel === 'ev' ? out.energy_min ?? s.energy_min ?? 0 : 0
+  return min > 0 ? Math.min(out.energy, min) : out.energy
+}
 /** ค่าปรับที่ระบบคิดให้ตอนรับคืน (พนักงานแก้/เอาออกได้) */
 export function returnCharges(
   r: Pick<Rental, 'end_at' | 'days' | 'day_price' | 'late_fee_hour' | 'km_per_day' | 'over_km_fee' | 'out_info'>,
   back: { at: string; odo?: number | null; energy?: number | null },
-  s: Pick<CarSettings, 'grace_hours' | 'late_day_after' | 'energy_fee'>,
+  s: Pick<CarSettings, 'grace_hours' | 'late_day_after' | 'energy_fee'> & Partial<Pick<CarSettings, 'energy_min'>>,
+  fuel?: Car['fuel'],
 ): SuggestedCharge[] {
   const out: SuggestedCharge[] = []
   const lateMs = Date.parse(back.at) - Date.parse(r.end_at)
@@ -476,9 +498,9 @@ export function returnCharges(
     const used = back.odo - from, free = kmAllowed(r, back.at, s) ?? 0
     if (used > free) out.push({ key: 'km', name: `ระยะทางเกิน ${(used - free).toLocaleString('en-US')} กม.`, amount: round2((used - free) * r.over_km_fee), why: `ใช้ ${used.toLocaleString('en-US')} กม. จากสิทธิ์ ${free.toLocaleString('en-US')} กม.` })
   }
-  const had = r.out_info?.energy
-  if (s.energy_fee > 0 && typeof had === 'number' && typeof back.energy === 'number' && back.energy < had) {
-    out.push({ key: 'energy', name: `แบต/น้ำมันขาด ${had - back.energy}%`, amount: round2((had - back.energy) * s.energy_fee), why: `ตอนส่งมอบ ${had}% ตอนคืน ${back.energy}%` })
+  const had = r.out_info?.energy, need = energyNeed(r.out_info, s, fuel)
+  if (s.energy_fee > 0 && need !== null && typeof back.energy === 'number' && back.energy < need) {
+    out.push({ key: 'energy', name: `แบต/น้ำมันขาด ${need - back.energy}%`, amount: round2((need - back.energy) * s.energy_fee), why: `ตอนส่งมอบ ${had}% ${need === had ? '' : `ต้องคืนอย่างน้อย ${need}% `}ตอนคืน ${back.energy}%` })
   }
   return out
 }

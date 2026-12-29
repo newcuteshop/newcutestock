@@ -293,6 +293,10 @@ export default async function (t) {
     t.eq([damage.length, free.length, damage[1] === free[1]], [2, 2, true]); has(damage[0], ['ประกันคุ้มครอง', 'ไม่เกิน ฿5,000 ต่อครั้ง']); has(damage[1], ['ไม่คุ้มครอง', 'เมาแล้วขับ', 'ใบขับขี่', 'ค่าเสียหายจริง']); has(free[0], ['ไม่ต้องจ่าย'], ['฿'])
     has(rows()['คืนรถช้า'].join('\n'), ['ช้าเกิน 5 ชม. คิดเป็น 1 วัน ฿1,000', 'ช้าหลายวัน คิดเพิ่มทุก 24 ชม.'])
     t.eq([25, 30, 54].map(x => M.lateCost(rent({ status: 'out', end_at: at(-x) }), NOW)), [1100, 2000, 3000], 'ข้อความตรงกับสูตรคิดเงินจริง')
+    const ev = (x, terms) => { const r = rent(x); return (Object.fromEntries(M.ruleRows({ ...r, car: { ...r.car, fuel: 'ev' }, terms: { ...r.terms, energy_fee: 20, ...terms } }).map(y => [y.label, y.lines]))['แบตเตอรี่']).join('\n') }
+    const from = { energy_min: 60, energy_rule: 'คืนได้เมื่อแบตเหลือ 60% ขึ้นไป ไม่ต้องชาร์จเต็ม' }, raw = { energy_min: undefined, energy_rule: 'รับเต็ม คืนเต็ม' }, wait = { state: 'signed', no: 1, at: null, key: '' }
+    has(ev({ contract: wait, out: { odo: 1, energy: 45, damage: '' } }, from), ['แบตเหลือ 45% ขึ้นไป', 'ตอนรับรถมี 45%', '1% ละ ฿20'], ['60%']); has(ev({ contract: wait, out: null }, from), ['แบตเหลือ 60% ขึ้นไป'])
+    has(ev({ contract: { ...wait, state: 'stale' }, prev: null, out: null }, raw), ['ตามที่ระบุในสัญญา'], ['คืนเต็ม', '1% ละ']); has(ev({ contract: wait, out: null }, raw), ['รับเต็ม คืนเต็ม'])
     const { energyWord } = await t.load('components/cars/handover/model.ts')
     for (const fuel of ['ev', 'gas', 'petrol', 'diesel', 'hybrid']) t.eq(M.energyWord({ car: { fuel } }), energyWord(fuel), fuel)
   })

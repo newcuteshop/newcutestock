@@ -18,6 +18,7 @@ import { ChargeStep, DamageStep } from './ReturnSteps'
 import { ContractStep, IdStep, PayStep } from './SendSteps'
 import { ContactRow, Note, type Patch, type StepProps } from './parts'
 import { STEPS, deviceStore, dropDrafts, infoOf, loadDraft, modeOf, moveArgs, newDraft, placeLink, problems, saveDraft, stepTitle, syncLines, type Ctx, type Draft, type Mode, type Problem, type StepKey } from './model'
+import { useAgreedEnergy } from './useAgreedEnergy'
 import { usePhotoQueue } from './usePhotoQueue'
 
 /** sent = เปิดจากรายการ "ส่งรถเสร็จแล้ววันนี้" → โชว์ผลและเอกสารของการส่ง ไม่ใช่หน้ารับคืน */
@@ -105,7 +106,8 @@ function Wizard({ mode, rental: r, car, boot, staff, onRental, onFinish }: {
     ? { photos: [...v.photos.filter(p => p.spot !== to.slice(5)), { spot: to.slice(5), path }] }
     : { marks: v.marks.map(m => (`mark:${m.key}` === to ? { ...m, photos: [...m.photos, path] } : m)) }))
 
-  const x: Ctx = useMemo(() => ({ mode, d, r, car, s: boot.settings, now: clock, driver: !staff }), [mode, d, r, car, boot.settings, clock, staff])
+  const agreed = useAgreedEnergy(mode, r, car)
+  const x: Ctx = useMemo(() => ({ mode, d, r, car, s: boot.settings, now: clock, driver: !staff, agreedMin: agreed.min }), [mode, d, r, car, boot.settings, clock, staff, agreed.min])
   const left = useMemo(() => problems(x), [x])
   const step = d.step, at = steps.indexOf(step), here = left.filter(p => p.step === step)
 
@@ -137,7 +139,9 @@ function Wizard({ mode, rental: r, car, boot, staff, onRental, onFinish }: {
     lock.current = true
     setBusy(true)
     setError('')
-    const res = await carRpc<Rental>('car_move', { p_id: id, p_to: mode, p: moveArgs(x, skip) })
+    const rule = await agreed.read()
+    if (!rule.ok) { lock.current = false; setBusy(false); return `อ่านเกณฑ์แบตในสัญญาไม่สำเร็จ ${rule.error}` }
+    const res = await carRpc<Rental>('car_move', { p_id: id, p_to: mode, p: moveArgs({ ...x, agreedMin: rule.min }, skip) })
     // เน็ตหลุดหลังบันทึก: ดูสถานะจริงก่อนบอกว่าไม่สำเร็จ
     const now = res.ok ? res : await carRpc<Rental>('car_booking', { p_id: id })
     lock.current = false
