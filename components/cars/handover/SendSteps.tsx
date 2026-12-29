@@ -5,6 +5,7 @@ import { CheckCircle2, Contact, FileSignature, FileText, Loader2, Pencil, Rotate
 import { ICON_SM } from '@/components/theme/icons'
 import CarDialog, { DialogMessage } from '@/components/cars/kit/CarDialog'
 import PayDialog from '@/components/cars/kit/PayDialog'
+import SlipNotice from './SlipNotice'
 import PhotoPicker from '@/components/cars/kit/Photos'
 import { Field } from '@/components/cars/kit/ui'
 import { SIGNED_BY_LINK, SIGN_AGAIN, signedByLink } from '@/components/cars/link/linkModel'
@@ -146,6 +147,7 @@ export function PayStep({ x, patch, boot, onRental }: StepProps) {
   }
   return (
     <div className="space-y-4">
+      <SlipNotice r={r} boot={boot} driver={x.driver} onRental={onRental} />
       {line('ค่าเช่าที่ยังค้าง', due, 'rent', r.total > 0 ? 'รับค่าเช่าครบแล้ว' : 'ไม่มียอดค้าง')}
       {line('เงินประกันที่ต้องเก็บ', short, 'deposit_in', r.held > 0 ? `ถือประกันไว้แล้ว ${baht(r.held)}` : 'ใบนี้ไม่ต้องวางประกัน')}
       {r.due < -0.005 && <Note tone="warn">ลูกค้าจ่ายเกินไว้ {baht(-r.due)} ให้ร้านคืนเงิน หรือหักตอนคืนรถ</Note>}

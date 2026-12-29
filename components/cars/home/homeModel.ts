@@ -9,7 +9,7 @@ export function parseHome(raw: unknown): CarHome {
   return { ...o, now: o.now ?? '', today: o.today ?? '', rows: Array.isArray(o.rows) ? o.rows : [], blocks: Array.isArray(o.blocks) ? o.blocks : [], income_today: num(o.income_today) }
 }
 
-const RANK = ['overdue', 'late_pickup', 'hold', 'contract', 'due', 'refund', 'deposit'] as const
+const RANK = ['overdue', 'slip', 'late_pickup', 'hold', 'contract', 'due', 'refund', 'deposit'] as const
 export interface Todo { kind: (typeof RANK)[number]; title: string; what: string; action: string; handover?: boolean; at: string }
 /** 1 ใบเช่า = 1 แถว (เรื่องด่วนสุดเป็นหัว เรื่องอื่นของใบเดียวกันต่อท้าย) */
 export interface TodoRow extends Todo { row: RentalRow; more: string[] }
@@ -21,6 +21,7 @@ function todosOf(r: RentalRow, rows: readonly RentalRow[], now: number): Todo[] 
     const next = rows.find(x => x.id !== r.id && x.car_id === r.car_id && (x.status === 'booked' || (x.status === 'hold' && rentalFlag(x, now) !== 'hold_expired')) && Date.parse(x.start_at) <= now + 24 * HOUR)
     out.push({ kind: 'overdue', title: `เลยกำหนดคืน ${carSpan(now - Date.parse(r.end_at))}`, what: next ? `คันนี้มีคิวต่อ ${carWhen(next.start_at, true)} (${next.name}) รีบโทรตามรถคืน` : 'โทรตามลูกค้า แล้วรับรถคืน', action: 'รับรถคืน', handover: true, at: r.end_at })
   }
+  if (r.slip) out.push({ kind: 'slip', title: 'ลูกค้าส่งสลิปแล้ว รอตรวจ', what: r.status === 'cancelled' ? 'ใบนี้ยกเลิกแล้ว ถ้าเงินเข้าจริงต้องคืนลูกค้า' : 'ดูว่าเงินเข้าแล้วกดรับในใบเช่า', action: 'ตรวจสลิป', at: r.start_at })
   if (r.status === 'booked' && flag === 'late_pickup') out.push({ kind: 'late_pickup', title: `เลยเวลารับรถ ${carSpan(now - start)}`, what: 'โทรถามลูกค้า แล้วส่งรถ หรือยกเลิกใบนี้', action: 'ส่งรถ', handover: true, at: r.start_at })
   if (r.status === 'hold') {
     const left = r.hold_until ? Date.parse(r.hold_until) - now : Infinity

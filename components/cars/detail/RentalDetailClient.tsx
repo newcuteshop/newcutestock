@@ -6,10 +6,10 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import clsx from 'clsx'
-import { ArrowLeft, Ban, CalendarClock, CarFront, CheckCircle2, FileSignature, KeyRound, Link2, Loader2, MessageCircle, Pencil, RefreshCw, Undo2, Wallet } from 'lucide-react'
+import { ArrowLeft, Ban, CalendarClock, CarFront, CheckCircle2, FileSignature, KeyRound, Link2, Loader2, MessageCircle, Pencil, ReceiptText, RefreshCw, Undo2, Wallet } from 'lucide-react'
 import { ICON, ICON_SM } from '@/components/theme/icons'
 import { baht } from '@/lib/format'
-import { CAR_PAY_KIND_LABEL, carTitle, carWhen, rentalFlag, toBkkParts, vatOn, type CarBoot, type CarPayKind, type CarPayment, type Rental } from '@/lib/cars'
+import { CAR_PAY_KIND_LABEL, carTitle, carWhen, rentalFlag, toBkkParts, vatOn, waitingSlips, type CarBoot, type CarPayKind, type CarPayment, type CarSlip, type Rental } from '@/lib/cars'
 import { carRpc, type CarResult } from '@/lib/carsRpc'
 import ConfirmDialog from '@/components/integrations/ConfirmDialog'
 import ReasonDialog from '@/components/rental/booking/ReasonDialog'
@@ -20,6 +20,7 @@ import CarDocDialog, { type CarDocKind } from '@/components/cars/docs/CarDocDial
 import ContractSign from '@/components/cars/docs/ContractSign'
 import { DialogMessage } from '@/components/cars/kit/CarDialog'
 import PayDialog from '@/components/cars/kit/PayDialog'
+import SlipDialog from '@/components/cars/kit/SlipDialog'
 import { ContactButtons, RentalAlerts, StatusBadge } from '@/components/cars/kit/ui'
 import LinkAskDialog, { type LinkAsk } from '@/components/cars/link/LinkAskDialog'
 import LinkBlock from '@/components/cars/link/LinkBlock'
@@ -42,6 +43,7 @@ type Open =
   | { k: 'ask'; what: LinkAsk }
   | { k: 'pay'; kind?: CarPayKind }
   | { k: 'void'; pay: CarPayment }
+  | { k: 'slip'; slip: CarSlip }
   | { k: 'doc'; doc: CarDocKind; pay?: CarPayment }
 
 /** ขั้นตอนที่ผู้จัดการย้อนได้ */
@@ -137,6 +139,7 @@ export default function RentalDetailClient({ boot, initial, canManage, me }: { b
     else if (open) setActError(res.error)
     else { setToast({ ok: false, text: res.error }); if (res.stale) void reload() }
   }
+  const reopenSlip = (s: CarSlip) => void act(() => carRpc('car_slip_set', { p_id: s.id, p_what: 'wait', p: {} }), 'เปิดสลิปให้ตรวจใหม่แล้ว')
   const move = (to: string, reason?: string) => carRpc<Rental>('car_move', { p_id: r.id, p_to: to, p: reason ? { reason } : {} })
   const holdHours = settings.hold_hours || HOLD_MORE_FALLBACK
   const holdLeft = r.status === 'hold' && !!r.hold_until && Date.parse(r.hold_until) > now
@@ -182,7 +185,8 @@ export default function RentalDetailClient({ boot, initial, canManage, me }: { b
 
       <div className="flex flex-col gap-4 lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,22rem)] lg:items-start lg:gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(0,26rem)]">
         <div className="contents min-w-0 lg:block lg:space-y-5">
-          <NextCard step={step} href={`/cars/handover/${r.id}`} onAct={() => setOpen(step.act === 'sign' ? { k: 'sign' } : { k: 'pay', kind: step.kind })}>
+          <NextCard step={step} href={`/cars/handover/${r.id}`} onAct={() => setOpen(step.act === 'sign' ? { k: 'sign' } : step.act === 'slip' ? { k: 'slip', slip: waitingSlips(r)[0] } : { k: 'pay', kind: step.kind })}>
+            {step.act === 'slip' && (r.status === 'booked' || r.status === 'out') && <Link href={`/cars/handover/${r.id}`} className="btn-secondary"><KeyRound {...ICON_SM} />{r.status === 'out' ? 'รับรถคืน' : 'ไปส่งรถ'}</Link>}
             {r.status === 'hold' && <button type="button" className="btn-secondary" disabled={busy !== null} onClick={() => setOpen({ k: 'confirm' })}><CheckCircle2 {...ICON_SM} />ยืนยันโดยไม่รับมัดจำ</button>}
             {holdLeft && <button type="button" className="btn-secondary" disabled={busy !== null} onClick={() => void keepHold()}>{busy === 'act' && <Loader2 {...ICON_SM} className="animate-spin" />}ล็อกคิวต่ออีก {holdHours} ชม.</button>}
             {step.act === 'sign' && <Link href={`/cars/handover/${r.id}`} className="btn-secondary"><KeyRound {...ICON_SM} />ไปส่งรถเลย (เซ็นตอนส่ง)</Link>}
@@ -200,7 +204,7 @@ export default function RentalDetailClient({ boot, initial, canManage, me }: { b
         </div>
         <div className="contents min-w-0 lg:block lg:space-y-5">
           <MoneyBlock className="order-3" r={r} vat={vatOn(settings, toBkkParts(r.start_at).day)} onPay={() => setOpen({ k: 'pay' })} onCharges={() => setOpen({ k: 'charges' })} />
-          <PaymentsBlock className="order-4" r={r} today={boot.today} manager={canManage} me={me} onVoid={pay => setOpen({ k: 'void', pay })} onReceipt={car && (pay => setOpen({ k: 'doc', doc: 'receipt', pay }))} />
+          <PaymentsBlock className="order-4" r={r} today={boot.today} manager={canManage} me={me} busy={busy !== null} onSlip={slip => setOpen({ k: 'slip', slip })} onReopen={reopenSlip} onVoid={pay => setOpen({ k: 'void', pay })} onReceipt={car && (pay => setOpen({ k: 'doc', doc: 'receipt', pay }))} />
           <CustomerBlock className="order-5" r={r} onEdit={() => setOpen({ k: 'customer' })} />
           {(cancellable || undo) && (
             <div className="order-9 flex flex-col gap-2">
@@ -213,6 +217,7 @@ export default function RentalDetailClient({ boot, initial, canManage, me }: { b
       </div>
 
       {open?.k === 'pay' && <PayDialog rental={r} settings={settings} today={boot.today} manager={canManage} initialKind={open.kind} onClose={() => { close(); void reload() }} onSaved={x => done(x, 'บันทึกรายการเงินแล้ว')} />}
+      {open?.k === 'slip' && <SlipDialog rental={r} slip={open.slip} today={boot.today} manager={canManage} onClose={() => { close(); void reload() }} onReload={afterStale} onSaved={done} />}
       {open?.k === 'extend' && <ExtendDialog rental={r} car={car} settings={settings} now={now} onClose={close} onReload={afterStale} onSaved={x => done(x, `เปลี่ยนเวลาคืนเป็น ${carWhen(x.end_at, true)} แล้ว${x.due > 0 ? ` ค้างชำระ ${baht(x.due)}` : ''}`)} />}
       {open?.k === 'assign' && <AssignDialog rental={r} staff={settings.staff} onClose={close} onReload={afterStale} onSaved={x => done(x, 'บันทึกพนักงานแล้ว')} />}
       {open?.k === 'note' && <NoteDialog rental={r} onClose={close} onReload={afterStale} onSaved={x => done(x, 'บันทึกโน้ตแล้ว')} />}
@@ -235,6 +240,7 @@ export default function RentalDetailClient({ boot, initial, canManage, me }: { b
           }}
         >
           <p>รถจะว่างให้คนอื่นจองได้ทันที</p>
+          {waitingSlips(r).length > 0 && <DialogMessage tone="warn" text="ลูกค้าส่งสลิปมาแล้วแต่ยังไม่ได้ตรวจ ตรวจสลิปก่อนยกเลิก" />}
           {(r.paid > 0 || r.held > 0) && (
             <DialogMessage tone="warn" text={[
               r.paid > 0 ? `รับค่าเช่า/มัดจำไว้แล้ว ${baht(r.paid)}` : '', r.held > 0 ? `ถือเงินประกันอยู่ ${baht(r.held)} ต้องคืนลูกค้า` : '',
@@ -284,7 +290,7 @@ const TONE = {
   warn: ['border-amber-300 bg-amber-50', 'icon-bubble-warn'], err: ['border-red-300 bg-red-50', 'icon-bubble-err'],
 } as const
 function NextCard({ step, href, onAct, children }: { step: NextStep; href: string; onAct(): void; children?: ReactNode }) {
-  const Icon = step.act === 'pay' ? Wallet : step.act === 'sign' ? FileSignature : step.act === 'handover' ? CarFront : CheckCircle2
+  const Icon = step.act === 'slip' ? ReceiptText : step.act === 'pay' ? Wallet : step.act === 'sign' ? FileSignature : step.act === 'handover' ? CarFront : CheckCircle2
   const main = 'btn-primary w-full min-h-[48px] sm:w-auto sm:min-w-[10rem] sm:shrink-0'
   return (
     <section className={clsx('order-1 space-y-3 rounded-xl border p-4 sm:p-5', TONE[step.tone][0])} aria-label="ขั้นต่อไป">

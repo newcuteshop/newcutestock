@@ -45,7 +45,7 @@ export default function DayPanel({ day, today, cars, rows, blocks, now, onDay, o
         <h2 id="car-day-title" className="min-w-0 text-center text-base font-semibold text-gray-900" aria-live="polite">{formatThaiDayLong(day)}{day === today && <span className="block text-xs font-medium text-brand-800">วันนี้</span>}</h2>
         <button type="button" onClick={() => onDay(addDaysToKey(day, 1))} className="btn-icon shrink-0" aria-label="วันถัดไป"><ChevronRight {...ICON_SM} /></button>
       </div>
-      <ul className="grid gap-3 p-3 sm:p-4 lg:grid-cols-2 2xl:grid-cols-3">
+      <ul className="grid gap-3 p-3 sm:p-4 lg:grid-cols-2 w1400:grid-cols-1">
         {cars.map(car => {
           const d = carDay(car.id, day, rows, blocks, now)
           return (

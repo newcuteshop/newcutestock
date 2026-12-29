@@ -1,6 +1,7 @@
 // ===== ร้านเช่ารถ: ฝั่งเซิร์ฟเวอร์ของลิงก์ลูกค้า (หน้า /my-car และ POST /api/my-car) — ห้าม import ในไฟล์ 'use client' =====
 // ฟังก์ชัน mycar_* ให้สิทธิ์เฉพาะ service_role (supabase-fix-45) ลูกค้าจึงแตะฐานข้อมูลเองไม่ได้ ทุกอย่างผ่านไฟล์นี้
 // ไม่ log โทเคน เบอร์ ตำแหน่ง หรือเนื้อคำขอ — log แค่ชื่อฟังก์ชันกับรหัสข้อผิดพลาด
+import { createHash } from 'node:crypto'
 import { cache } from 'react'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { clientIp, isRateLimited, type RateRule } from '@/app/api/book/_lib/rateLimit'
@@ -13,10 +14,11 @@ export const MY_CAR_MSG = {
   bad: 'ข้อมูลที่ส่งมาไม่ถูกต้อง กรุณาโหลดหน้าใหม่แล้วลองอีกครั้ง',
   missing: 'หน้านี้ยังไม่พร้อมใช้งาน กรุณาติดต่อร้านโดยตรง',
   busy: 'ส่งบ่อยเกินไป กรุณารอสักครู่แล้วลองใหม่',
+  image: 'ไฟล์นี้ไม่ใช่รูปภาพที่ระบบอ่านได้ เลือกรูปสลิปใหม่',
   unsure: 'เชื่อมต่อไม่สำเร็จ กรุณาลองใหม่อีกครั้ง',
 } as const
 
-type Fn = 'mycar_open' | 'mycar_sign' | 'mycar_point' | 'mycar_stop' | 'mycar_sweep'
+type Fn = 'mycar_open' | 'mycar_sign' | 'mycar_point' | 'mycar_stop' | 'mycar_sweep' | 'mycar_slip'
 type Call = { ok: true; data: unknown } | { ok: false; kind: 'missing' | 'stale' | 'thai' | 'unsure'; message: string }
 
 export async function callMyCar(admin: SupabaseClient | null, fn: Fn, args: Record<string, unknown> = {}): Promise<Call> {
@@ -53,6 +55,7 @@ const RULES: Readonly<Record<string, readonly RateRule[]>> = {
   sign: [{ tag: 'm', limit: 30, windowSeconds: 600 }],
   point: [{ tag: 'm', limit: 400, windowSeconds: 600 }],
   photos: [{ tag: 'm', limit: 60, windowSeconds: 600 }],
+  slip: [{ tag: 'm', limit: 20, windowSeconds: 600 }],
 }
 
 function reply(status: number, body: { ok: true; data: unknown } | { ok: false; message: string; stale?: boolean }): Response {
@@ -75,7 +78,9 @@ function strip(data: unknown): unknown {
 }
 
 export async function handleMyCar(req: Request, admin: SupabaseClient | null = adminOrNull()): Promise<Response> {
-  if (!(req.headers.get('content-type') ?? '').toLowerCase().startsWith('application/json')) return bad()
+  const type = (req.headers.get('content-type') ?? '').toLowerCase()
+  if (type.startsWith('multipart/form-data')) return handleSlip(req, admin)
+  if (!type.startsWith('application/json')) return bad()
   if (Number(req.headers.get('content-length')) > MAX_BODY) return bad()
   let b: Record<string, unknown>
   try {
@@ -116,6 +121,49 @@ export async function handleMyCar(req: Request, admin: SupabaseClient | null = a
   if (!res.ok) return reply(res.kind === 'stale' || res.kind === 'thai' ? 409 : 503, { ok: false, message: res.message, ...(res.kind === 'stale' ? { stale: true } : {}) })
   if (op === 'photos') return photoLinks(admin as SupabaseClient, res.data)
   return reply(200, { ok: true, data: strip(res.data) })
+}
+
+const MAX_SLIP = 4_000_000 // Vercel รับคำขอได้ไม่เกิน 4.5 MB ; หน้าลูกค้าย่อรูปก่อนส่งแล้ว
+/** ดูชนิดรูปจากเนื้อไฟล์ ไม่เชื่อชื่อหรือชนิดที่ส่งมา */
+function imageKind(b: Buffer): { ext: 'jpg' | 'png' | 'webp'; type: string } | null {
+  if (b.length < 100) return null
+  if (b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return { ext: 'jpg', type: 'image/jpeg' }
+  if (b.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return { ext: 'png', type: 'image/png' }
+  return b.toString('latin1', 0, 4) === 'RIFF' && b.toString('latin1', 8, 12) === 'WEBP' ? { ext: 'webp', type: 'image/webp' } : null
+}
+
+/** ลูกค้าแนบสลิป: ตรวจกับฐานข้อมูล → เก็บรูปในถังส่วนตัว → บันทึก ; รหัสเดิมส่งซ้ำได้ (เน็ตหลุด) รูปที่เก็บแล้วไม่ถูกเขียนทับ */
+async function handleSlip(req: Request, admin: SupabaseClient | null): Promise<Response> {
+  if (Number(req.headers.get('content-length')) > MAX_SLIP + 10_000) return bad()
+  let f: FormData
+  try { f = await req.formData() } catch { return bad() }
+  const token = f.get('token'), id = f.get('id'), kind = f.get('kind'), pin = f.get('pin') ?? '', money = f.get('amount'), file = f.get('file')
+  if (!isCarToken(token) || !isUuid(id) || (kind !== 'book' && kind !== 'rest') || typeof pin !== 'string' || !/^([0-9]{4})?$/.test(pin)) return bad()
+  if (typeof money !== 'string' || !/^[0-9]{1,7}(\.[0-9]{1,2})?$/.test(money) || !file || typeof file === 'string' || file.size > MAX_SLIP) return bad()
+  const body = Buffer.from(await file.arrayBuffer()), img = imageKind(body)
+  if (!img) return reply(400, { ok: false, message: MY_CAR_MSG.image })
+  if (admin && await isRateLimited(admin, 'mycar-slip', req, RULES.slip)) return reply(429, { ok: false, message: MY_CAR_MSG.busy })
+  const args = { p_token: token, p_pin: pin || null, p_id: id.toLowerCase(), p_sha: createHash('sha256').update(body).digest('hex'), p_ext: img.ext, p_kind: kind, p_amount: Number(money) }
+  const step = async (p_save: boolean) => {
+    const res = await callMyCar(admin, 'mycar_slip', { ...args, p_save })
+    if (!res.ok) return { fail: reply(res.kind === 'thai' ? 409 : 503, { ok: false, message: res.message }) }
+    const d = (res.data ?? {}) as { view?: unknown; path?: unknown }
+    return d.view ? { fail: reply(200, { ok: true, data: strip(d.view) }) } : { path: d.path }
+  }
+  const check = await step(false)
+  if (check.fail) return check.fail
+  if (typeof check.path !== 'string' || !check.path.startsWith('pay/')) return reply(503, { ok: false, message: MY_CAR_MSG.unsure })
+  try {
+    const { error } = await (admin as SupabaseClient).storage.from(CAR_FILES_BUCKET).upload(check.path, body, { contentType: img.type, cacheControl: '31536000', upsert: false })
+    const e = error as { statusCode?: unknown; message?: unknown } | null
+    if (e && String(e.statusCode) !== '409' && !/already exists|duplicate/i.test(String(e.message))) {
+      console.error('[my-car] slip upload failed', String(e.statusCode ?? ''))
+      return reply(503, { ok: false, message: MY_CAR_MSG.unsure })
+    }
+  } catch {
+    return reply(503, { ok: false, message: MY_CAR_MSG.unsure })
+  }
+  return (await step(true)).fail ?? reply(503, { ok: false, message: MY_CAR_MSG.unsure })
 }
 
 /** ลิงก์รูปรับ-คืนรถ (ถังส่วนตัว) อายุ 1 ชม. เฉพาะรูปของใบนี้และเมื่อเบอร์ถูก */

@@ -7,7 +7,7 @@ import { useRouter } from 'next/navigation'
 import clsx from 'clsx'
 import {
   AlertTriangle, ArrowDownLeft, ArrowUpRight, Banknote, CalendarClock, CalendarDays, CalendarPlus, Car as CarIcon, CheckCircle2, ChevronRight,
-  FileSignature, FileWarning, Hourglass, KeyRound, ListChecks, Phone, Plus, RefreshCw, Scale, ShieldCheck, TrendingUp, Wallet, type LucideIcon,
+  FileSignature, FileWarning, Hourglass, KeyRound, ListChecks, Phone, Plus, ReceiptText, RefreshCw, Scale, ShieldCheck, TrendingUp, Wallet, type LucideIcon,
 } from 'lucide-react'
 import { carAlerts, carTitle, carWhen, type CarBoot, type CarHome, type Car } from '@/lib/cars'
 import { coverPath } from '@/lib/carModelPhotos'
@@ -27,7 +27,7 @@ import { freeNow, todoList, type TodoRow } from './homeModel'
 
 const PREVIEW = 6
 const TODO_ICON: Record<TodoRow['kind'], LucideIcon> = {
-  overdue: AlertTriangle, late_pickup: CalendarClock, hold: Hourglass, contract: FileSignature, due: Banknote, refund: Banknote, deposit: ShieldCheck,
+  overdue: AlertTriangle, slip: ReceiptText, late_pickup: CalendarClock, hold: Hourglass, contract: FileSignature, due: Banknote, refund: Banknote, deposit: ShieldCheck,
 }
 
 export default function HomeClient({ boot, home }: { boot: CarBoot; home: CarHome }) {

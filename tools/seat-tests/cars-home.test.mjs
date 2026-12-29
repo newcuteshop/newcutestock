@@ -107,19 +107,36 @@ export default async function (t) {
     t.ok(page.includes('/cars/rentals/new?car=3&amp;from=2026-12-26') && !page.includes('new?car=2&amp;from'), 'คันที่งดอยู่ไม่มีปุ่มจอง')
     t.ok(html(Finder, { cars: [], settings: L.DEFAULT_CAR_SETTINGS, today: '2026-12-26', day: '2026-12-31', onClose() {} }).includes('value="2027-01-01"'))
   })
-  const { default: Board } = await import(pathToFileURL(path.join(t.repo, 'components/cars/calendar/FleetBoard.tsx')).href + '?hook')
-  await t.test('ผังรถ: แตะช่องว่าง/แถบลาย/เลขวัน ได้คันและวันที่ถูกต้อง', () => {
-    // DOM ปลอมเท่าที่ใช้: แถวหัว (ช่องชื่อ + เลขวัน) แล้วตามด้วย 1 แถวต่อรถ (ชื่อ + ช่องเวลากว้าง 3100px = วันละ 100px)
-    const cell = o => ({ closest: () => null, contains: x => x === o.me, getBoundingClientRect: () => ({ left: 0, width: 3100 }), ...o })
-    const line = kids => ({ children: kids, lastElementChild: kids[kids.length - 1], contains: x => kids.includes(x) })
-    const heads = Array.from({ length: 32 }, () => cell({})), tracks = [0, 1].map(() => { const c = cell({}); c.contains = x => x === c; return c })
-    const got = [], to = k => (...a) => got.push([k, ...a.map(x => x.id ?? x)])
-    const m = mountHook(Board, { month: '2026-12', today: '2026-12-26', cars: [car('1'), car('2')], rows: [], blocks: [{ id: 'k', car_id: '2', start_at: T(10, '00:00'), end_at: T(12, '00:00'), reason: '' }], now, onDay: to('day'), onSlot: to('slot'), onBlock: to('block') })
-    const box = m.result.props.children[0]
-    box.ref.current = { querySelector: () => ({ children: [line(heads), ...tracks.map(x => line([cell({}), x]))] }) }
-    const tap = (target, clientX = 0) => box.props.onClick({ target, clientX })
-    tap(tracks[0], 1050); tap(tracks[1], 1050); tap(tracks[1], 1250); tap(tracks[0], 3100); tap(heads[26]); tap(cell({ closest: () => ({}) }))
-    t.eq(got, [['slot', '1', '2026-12-11'], ['block', 'k'], ['slot', '2', '2026-12-13'], ['slot', '1', '2026-12-31'], ['day', '2026-12-26']])
+  t.test('ตารางเดือน: ข้อความในช่องวัน รวมทุกคัน เรียงตามเวลา', () => {
+    const cars = [car('1'), car('2'), car('3', { status: 'repair' })]
+    const rows = [row('a', 'booked', T(27, '14:00'), T(29, '11:00')), row('b', 'booked', T(27, '09:00'), T(27, '18:00'), { car_id: '2' }), row('c', 'cancelled', T(27), T(28))]
+    const blocks = [{ id: 'k', car_id: '2', start_at: T(28, '00:00'), end_at: T(29, '00:00'), reason: 'เข้าศูนย์' }]
+    const words = d => { const x = M.daySum(cars, `2026-12-${d}`, rows, blocks, now); return [x.list.map(e => M.itemShort(e, `2026-12-${d}`, now)), x.ready, x.free.map(c => c.id)] }
+    const n = rows[0].name
+    t.eq(words(27), [[`รับ 09:00 ${rows[1].name}`, `รับ 14:00 ${n}`], 2, ['2']])
+    t.eq(words(28), [[n, 'งดให้เช่า เข้าศูนย์'].sort((a, b) => (a === n ? -1 : 1)), 2, []])
+    t.eq(words(29), [[`คืน 11:00 ${n}`], 2, ['1', '2']])
+    t.eq(words(30), [[], 2, ['1', '2']])
+    const five = ['1', '2', '4', '5', '6'].map(k => car(k)), long = ['1', '2', '4'].map(k => row(`m${k}`, 'out', T(20), T(30), { car_id: k }))
+    const busy = M.daySum(five, '2026-12-28', [...long, row('in', 'out', T(26), T(28, '15:00'), { car_id: '5' }), row('go', 'booked', T(28, '10:00'), T(30), { car_id: '6' })], [], now)
+    t.eq(busy.list.map(e => e.row.id), ['go', 'in', 'm1', 'm2', 'm4'], 'งานรับ-คืนของวันขึ้นก่อน')
+    const late = M.daySum([car('1')], '2026-12-26', [row('z', 'out', T(20), T(25))], [], now)
+    t.ok(M.itemShort(late.list[0], '2026-12-26', now).startsWith('เลยกำหนดคืน') && !M.itemShort(late.list[0], '2026-12-22', now).startsWith('เลย'))
+  })
+  const { default: Board } = await import(pathToFileURL(path.join(t.repo, 'components/cars/calendar/MonthBoard.tsx')).href + '?hook')
+  await t.test('ตารางเดือน: ชี้ด้วยเมาส์แล้วการ์ดขยาย แตะด้วยนิ้วไม่ขยาย กดแล้วเลือกวัน', () => {
+    const got = [], m = mountHook(Board, { month: '2026-12', today: '2026-12-26', selected: '2026-12-26', cars: [car('1')], rows: [row('a', 'booked', T(27), T(29))], blocks: [], now, onSelect: d => got.push(d) })
+    const all = (n, ok, out = []) => { if (Array.isArray(n)) n.forEach(x => all(x, ok, out)); else if (n && typeof n === 'object' && n.props) { if (ok(n)) out.push(n); all(n.props.children, ok, out) } return out }
+    const days = () => all(m.result, n => n.type === 'button'), lift = () => all(m.result, n => n.props.spot)
+    const el = { offsetLeft: 10, offsetTop: 20, offsetWidth: 100, offsetHeight: 108, matches: () => true }
+    t.eq([days().length % 7, days().filter(n => n.props['aria-current'] === 'date').length, lift().length], [0, 1, 0])
+    const at = days().findIndex(n => n.props['aria-current'] === 'date') + 1
+    days()[at].props.onPointerEnter({ pointerType: 'touch', currentTarget: el }); m.flush(); t.eq(lift().length, 0)
+    days()[at].props.onPointerEnter({ pointerType: 'mouse', currentTarget: el }); m.flush(); t.eq(lift().map(n => n.props.spot), [{ day: '2026-12-27', x: 10, y: 20, w: 100, h: 108 }])
+    all(m.result, n => n.props.onPointerLeave)[0].props.onPointerLeave(); m.flush(); t.eq(lift().length, 0)
+    days()[at].props.onFocus({ currentTarget: el }); m.flush(); t.eq(lift().length, 1); days()[at].props.onBlur(); m.flush(); t.eq(lift().length, 0)
+    days()[at].props.onClick(); t.eq(got, ['2026-12-27'])
+    t.ok(days()[at].props['aria-label'].includes('ไม่มีรถว่าง') && days()[at].props['aria-label'].includes('รับ '))
   })
   const { default: BlockHook } = await import(pathToFileURL(path.join(t.repo, 'components/cars/calendar/BlockDialog.tsx')).href + '?hook')
   const find = (n, ok) => { if (!n || typeof n !== 'object') return null; if (Array.isArray(n)) { for (const x of n) { const r = find(x, ok); if (r) return r } return null } return n.props && ok(n) ? n : find([n.props?.children, n.props?.footer], ok) }

@@ -5,7 +5,7 @@ import { Wallet } from 'lucide-react'
 import type { MyCar } from '@/lib/carsLink'
 import { baht } from '@/lib/format'
 import { Message, Section } from './parts'
-import { depositLeft, holdOver } from './portalModel'
+import { SLIP_TEXT, depositLeft, holdOver, slipWhen } from './portalModel'
 
 function Line({ name, amount, note, strong }: { name: string; amount: number; note?: string; strong?: boolean }) {
   return (
@@ -37,7 +37,20 @@ export default function MoneyCard({ rent: r, now }: { rent: MyCar; now: number }
           ? r.held > 0 && <Line name="เงินประกันที่ยังอยู่กับร้าน" amount={r.held} strong note={r.dep_used > 0 && r.dep_back <= 0 ? placed : undefined} />
           : r.deposit > 0 && <Line name="เงินประกัน" amount={r.deposit} strong note={`${left <= 0 ? 'วางครบแล้ว' : r.held > 0 ? `วางแล้ว ${baht(r.held)} เหลืออีก ${baht(left)}` : 'ยังไม่ได้วาง'} ไม่ใช่ค่าเช่า ได้คืนเมื่อคืนรถเรียบร้อย`} />}
       </ul>
-      {(owe > 0 || left > 0) && holdOver(r, now) && <Message tone="warn">เลยเวลาเก็บคิวรถแล้ว ยังไม่ต้องโอนเงิน ติดต่อร้านก่อน</Message>}
+      {!!r.slips?.length && (
+        <div>
+          <h3 className="text-base font-semibold text-gray-900">สลิปที่ส่งให้ร้าน</h3>
+          <ul className="divide-y divide-gray-100">
+            {r.slips.map((x, i) => (
+              <li key={i} className="flex items-baseline justify-between gap-4 py-2 text-base">
+                <span className="min-w-0 text-gray-900">{x.state === 'wait' && x.amount > 0 && <span className="block tabular-nums">ยอดที่ขอให้โอน {baht(x.amount)}</span>}<span className="block">ส่งเมื่อ {slipWhen(x)}</span></span>
+                <span className={clsx('shrink-0 font-medium', x.state === 'ok' ? 'text-green-800' : x.state === 'no' ? 'text-red-800' : 'text-amber-900')}>{SLIP_TEXT[x.state]}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {(owe > 0 || left > 0) && holdOver(r, now) && !r.slips?.some(x => x.state === 'wait') && <Message tone="warn">เลยเวลาเก็บคิวรถแล้ว ยังไม่ต้องโอนเงิน ติดต่อร้านก่อน</Message>}
     </Section>
   )
 }

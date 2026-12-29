@@ -45,6 +45,7 @@ export function useCallback(fn, deps) {
   return useMemo(() => fn, deps)
 }
 
+export const useLayoutEffect = (fn, deps) => useEffect(fn, deps)
 export function useEffect(fn, deps) {
   const i = idx++
   if (i in slots && !changed(slots[i].deps, deps)) return

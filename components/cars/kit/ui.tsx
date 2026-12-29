@@ -3,7 +3,7 @@
 import { useId, type ReactNode } from 'react'
 import Link from 'next/link'
 import clsx from 'clsx'
-import { AlertTriangle, FileWarning, MessageCircle, Phone, Plus, ShieldAlert, Trash2 } from 'lucide-react'
+import { AlertTriangle, FileWarning, MessageCircle, Phone, Plus, ReceiptText, ShieldAlert, Trash2 } from 'lucide-react'
 import { ICON_SM, ICON_XS } from '@/components/theme/icons'
 import { baht } from '@/lib/format'
 import { parseMoneyInput } from '@/lib/money'
@@ -30,6 +30,7 @@ export function RentalAlerts({ row, now }: { row: RentalRow; now: number }) {
   const flag = rentalFlag(row, now)
   const items: { text: string; tone: 'err' | 'warn' | 'info'; icon?: ReactNode }[] = []
   if (flag === 'overdue') items.push({ text: `เลยกำหนดคืน ${carSpan(now - Date.parse(row.end_at))}`, tone: 'err', icon: <AlertTriangle {...ICON_XS} size={13} /> })
+  if (row.slip) items.push({ text: 'รอตรวจสลิป', tone: 'warn', icon: <ReceiptText {...ICON_XS} size={13} /> })
   if (flag === 'late_pickup') items.push({ text: 'ถึงเวลารับรถแล้ว', tone: 'warn' })
   if (flag === 'hold_expired') items.push({ text: 'ล็อกคิวหมดเวลา', tone: 'warn' })
   if (row.status !== 'cancelled' && row.due > 0) items.push({ text: `ค้าง ${baht(row.due)}`, tone: row.status === 'done' ? 'err' : 'warn' })

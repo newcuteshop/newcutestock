@@ -14,7 +14,7 @@ import Notice from './Notice'
 import { Message } from './parts'
 import PayCard from './PayCard'
 import PhotosCard from './PhotosCard'
-import { canSign, payView, type ContractPage, type SignDraft } from './portalModel'
+import { canSign, payStage, type ContractPage, type SignDraft } from './portalModel'
 import RulesCard from './RulesCard'
 import ShareCard from './ShareCard'
 import Shell from './Shell'
@@ -65,7 +65,7 @@ export default function MyCarClient({ token, initial, preview }: { token: string
   if (!rent) return <Shell shop={known.current}><Notice kind={view.state === 'ok' ? 'none' : view.state} shop={known.current} code={view.state === 'closed' || view.state === 'cancelled' ? view.code : ''} /></Shell>
 
   const contract = <ContractCard rent={rent} now={now} onOpen={show} />
-  const pay = <PayCard rent={rent} now={now} />, payNow = payView(rent, now)?.open === true
+  const pay = <PayCard rent={rent} now={now} api={my} preview={preview} />, payNow = payStage(rent, now).top
   const using = rent.status === 'booked' || rent.status === 'out'
   return (
     <Shell shop={rent.shop}>

@@ -1,7 +1,7 @@
 // ข้อความและตัวเลขของหน้าลูกค้า (ฟังก์ชันล้วน ทดสอบได้) — กติกาคิดเงินใช้สูตรเดียวกับตอนรับคืนรถใน lib/cars.ts
 import { carSpan, carWhen, energyRule, kmAllowed, payAsk, toBkkParts, rentalFlag, returnCharges } from '@/lib/cars'
 import type { ContractSigns, ContractSnap } from '@/lib/carsContract'
-import type { MyCar } from '@/lib/carsLink'
+import type { MyCar, MySlip } from '@/lib/carsLink'
 import { baht, formatThaiDate } from '@/lib/format'
 
 const HOUR = 3600_000
@@ -26,18 +26,18 @@ export function bookingDue(r: Pick<MyCar, 'status' | 'due' | 'paid' | 'terms'>):
 export const depositLeft = (r: Pick<MyCar, 'status' | 'deposit' | 'held'>) => (r.status === 'done' ? 0 : Math.max(0, r.deposit - r.held))
 
 /** การ์ดโอนเงิน ; open = แสดง QR เลย (ยังไม่ถึงช่วงวันรับรถ = ให้กดเปิดเอง) ; label = คำบนรูป QR */
-export interface PayView { title: string; label: string; amount: number; lines: string[]; open: boolean }
+export interface PayView { kind: 'book' | 'rest'; title: string; label: string; amount: number; lines: string[]; open: boolean }
 export function payView(r: MyCar, now: number): PayView | null {
   const ask = holdOver(r, now) ? null : payAsk(r, r.terms.booking_money, now)
   if (!ask) return null
   const pick = formatThaiDay(r.start_at)
   if (ask.kind === 'book') return {
-    title: 'โอนเงินจอง', label: 'เงินจอง', amount: ask.amount, open: true,
+    kind: 'book', title: 'โอนเงินจอง', label: 'เงินจอง', amount: ask.amount, open: true,
     lines: [r.status === 'hold' ? `โอน${r.hold_until ? `ภายใน ${at(r.hold_until)} ` : ''}เพื่อยืนยันคิวรถ` : '', ask.later > 0 ? `ที่เหลืออีก ${baht(ask.later)} โอนช่วงวันรับรถ ${pick}` : ''].filter(Boolean),
   }
   const before = r.status === 'hold' || r.status === 'booked', both = ask.rent > 0 && ask.deposit > 0
   return {
-    title: before ? 'โอนเงินที่เหลือ' : 'ยอดที่ต้องโอน', label: ask.rent > 0 ? (before ? 'เงินที่เหลือ' : 'ยอดค้าง') : 'เงินประกัน', amount: ask.amount, open: ask.now,
+    kind: 'rest', title: before ? 'โอนเงินที่เหลือ' : 'ยอดที่ต้องโอน', label: ask.rent > 0 ? (before ? 'เงินที่เหลือ' : 'ยอดค้าง') : 'เงินประกัน', amount: ask.amount, open: ask.now,
     lines: [
       r.status === 'done' && r.held > 0 ? `ยอดค้าง ${baht(r.due)} หักจากเงินประกันที่อยู่กับร้าน ${baht(r.held)} แล้ว` : '',
       both ? `ค่าเช่า ${baht(ask.rent)} และเงินประกัน ${baht(ask.deposit)}` : '', ask.deposit > 0 ? `${both ? 'เงินประกัน' : 'เป็นเงินประกัน'}ได้คืนเมื่อคืนรถเรียบร้อย` : '',
@@ -45,6 +45,29 @@ export function payView(r: MyCar, now: number): PayView | null {
     ].filter(Boolean),
   }
 }
+
+/** การ์ดโอนเงินอยู่ขั้นไหน: pay ให้โอน ; wait ส่งสลิปแล้ว รอร้านตรวจ ; late เลยเวลาเก็บคิว แนบได้เฉพาะคนที่โอนไปแล้ว ; none ไม่มีอะไรต้องโอน */
+export interface PayStage {
+  stage: 'pay' | 'wait' | 'late' | 'none'
+  view: PayView | null
+  slip: { kind: 'book' | 'rest'; amount: number } | null // null = ยังแนบสลิปในหน้านี้ไม่ได้
+  waiting: MySlip[]
+  rejected: MySlip | null // ใบล่าสุดร้านแจ้งว่าไม่ผ่าน
+  top: boolean            // วางไว้บนๆ ของหน้า
+}
+export function payStage(r: MyCar, now: number): PayStage {
+  const view = payView(r, now), slips = r.slips ?? [], ask = payAsk(r, r.terms.booking_money, now)
+  const waiting = slips.filter(x => x.state === 'wait'), last = slips[0]
+  // สลิปเงินจองไม่ผ่าน แต่ร้านรับเงินจองทางอื่นแล้ว = ไม่ต้องเตือนอีก
+  const rejected = last?.state === 'no' && (last.kind === 'rest' || ask?.kind === 'book' || (r.paid <= 0 && r.held <= 0)) ? last : null
+  const stage = waiting.length > 0 ? 'wait' : view ? 'pay' : r.slips && ask && holdOver(r, now) ? 'late' : 'none'
+  return {
+    stage, view, waiting, rejected, top: stage === 'wait' || stage === 'late' || view?.open === true,
+    slip: r.slips ? { kind: ask?.kind ?? 'rest', amount: ask?.amount ?? 0 } : null,
+  }
+}
+export const SLIP_TEXT: Readonly<Record<MySlip['state'], string>> = { wait: 'รอร้านตรวจ', ok: 'ร้านรับเงินแล้ว', no: 'ไม่ผ่าน' }
+export const slipWhen = (s: Pick<MySlip, 'at'>) => at(s.at)
 
 /** ค่าคืนช้าถ้าคืนตอนนี้ */
 export function lateCost(r: MyCar, now: number): number {
@@ -56,6 +79,7 @@ export function headline(r: MyCar, now: number): Headline {
   const flag = rentalFlag(r, now)
   if (r.status === 'hold') {
     const pay = bookingDue(r)
+    if (r.slips?.some(x => x.state === 'wait')) return flag === 'hold_expired' ? { title: 'รอร้านตรวจสลิป', sub: `รับรถ ${at(r.start_at)}`, lines: ['ร้านได้รับสลิปแล้ว แต่เลยเวลาเก็บคิวรถแล้ว ติดต่อร้านเพื่อยืนยันว่ายังมีรถ'], tone: 'warn' } : { title: 'รอร้านตรวจสลิป', sub: `รับรถ ${at(r.start_at)}`, lines: ['ร้านได้รับสลิปแล้ว ตรวจเสร็จจะยืนยันคิวรถให้'], tone: 'plain' }
     if (flag === 'hold_expired') return { title: 'รอโอนเงินจอง', sub: `รับรถ ${at(r.start_at)}`, lines: ['เลยเวลาเก็บคิวรถแล้ว ติดต่อร้านก่อนโอนเงิน'], tone: 'warn' }
     return { title: pay > 0 ? 'รอโอนเงินจอง' : 'รอร้านยืนยัน', sub: `รับรถ ${at(r.start_at)}`, lines: [pay > 0 ? `โอนเงินจอง ${baht(pay)}${r.hold_until ? ` ภายใน ${at(r.hold_until)}` : ''} เพื่อยืนยันคิวรถ` : 'รอร้านยืนยันการจอง'], tone: 'plain' }
   }

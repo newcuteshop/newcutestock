@@ -3,10 +3,11 @@
 // คำตอบที่มาถึงหลังจากมีคำขอใหม่กว่า หรือหลังปิดหน้า ถูกทิ้ง ; รีเฟรชไม่สำเร็จ = แสดงข้อมูลเดิมต่อ
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { parseMyCar, type MyCarView, type PinState } from '@/lib/carsLink'
-import { patchMemory, postMyCar, readMemory } from './api'
+import { patchMemory, postMyCar, postSlip, readMemory, type SlipInput } from './api'
 
 const AWAY_MS = 30_000        // ออกจากหน้านานเท่านี้แล้วกลับมา = โหลดใหม่
 const EVERY_MS = 5 * 60_000   // เปิดค้างไว้: โหลดใหม่ทุก 5 นาที
+const SLIP_MS = 60_000       // รอร้านตรวจสลิป: โหลดใหม่ทุก 1 นาที
 const TICK_MS = 30_000
 
 export type PinResult = { pin: PinState } | { error: string }
@@ -24,6 +25,8 @@ export function useMyCar(token: string, initial: MyCarView, preview: boolean) {
   const seq = useRef(0)
   const acting = useRef(0)   // ลูกค้ากดอยู่ (ตรวจเบอร์/เซ็น) — ไม่ให้รีเฟรชเบื้องหลังมาทับ
   const loading = useRef(0)
+  const checking = useRef(false) // มีสลิปรอร้านตรวจ
+  checking.current = view.state === 'ok' && !!view.rent.slips?.some(x => x.state === 'wait')
   const last = useRef(0)
   const skew = useRef(0)
 
@@ -72,7 +75,7 @@ export function useMyCar(token: string, initial: MyCarView, preview: boolean) {
     const timer = window.setInterval(() => {
       if (document.visibilityState !== 'visible') return
       setNow(Date.now() + skew.current)
-      if (Date.now() - last.current > EVERY_MS && loading.current === 0) void reload()
+      if (Date.now() - last.current > (checking.current ? SLIP_MS : EVERY_MS) && loading.current === 0) void reload()
     }, TICK_MS)
     document.addEventListener('visibilitychange', back)
     window.addEventListener('online', online)
@@ -110,9 +113,22 @@ export function useMyCar(token: string, initial: MyCarView, preview: boolean) {
     return { kind: res.stale ? 'stale' : 'error', message: res.message }
   }, [token, take, reload])
 
+  /** ส่งสลิป → '' = ถึงร้านแล้ว ; อื่นๆ = เหตุผลที่ส่งไม่ได้ */
+  const slip = useCallback(async (p: SlipInput): Promise<string> => {
+    const my = ++seq.current, used = pin.current
+    acting.current++
+    const res = await postSlip(token, used, p)
+    acting.current--
+    if (!alive.current) return ''
+    if (!res.ok) return res.message
+    if (my === seq.current) take(res.data, used)
+    else await reload()
+    return ''
+  }, [token, take, reload])
+
   /** ลิงก์รูปรับ-คืนรถ (อายุ 1 ชม.) */
   const photos = useCallback(() => postMyCar({ op: 'photos', token, pin: pin.current }), [token])
 
-  return { view, failed, now, reload, checkPin, sign, photos }
+  return { view, failed, now, reload, checkPin, sign, slip, photos }
 }
 export type MyCarApi = ReturnType<typeof useMyCar>

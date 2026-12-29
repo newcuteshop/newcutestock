@@ -11,6 +11,7 @@ import { CAR_PAY_METHOD_LABEL, energyNeed, sumLines, type CarPayMethod, type Ren
 import { baht } from '@/lib/format'
 import { isValidPromptPayId, promptPayPayload } from '@/lib/promptpay'
 import { BigTick, MarkList, Note, newMark, type StepProps } from './parts'
+import SlipNotice from './SlipNotice'
 import { cashDeposit, cashKey, energyWord, meterOf, returnMoney, shopLines, type Cash } from './model'
 
 export function DamageStep({ x, patch, queue }: StepProps) {
@@ -60,7 +61,7 @@ const Sum = ({ label, value, strong }: { label: string; value: string; strong?: 
   <div className={clsx('flex justify-between gap-3 py-1', strong && 'border-t border-gray-300 pt-2 text-lg font-bold')}><dt>{label}</dt><dd className="money whitespace-nowrap">{value}</dd></div>
 )
 
-export function ChargeStep({ x, patch, onBusy }: StepProps) {
+export function ChargeStep({ x, patch, boot, onRental, onBusy }: StepProps) {
   const { d, r, car, s } = x
   const m = returnMoney(d, r, car, s)
   const fixed = x.driver ? shopLines(d) : [], own = d.lines.filter(l => !fixed.includes(l)) // คนส่งรถแก้บรรทัดที่ร้านใส่ไม่ได้
@@ -74,6 +75,7 @@ export function ChargeStep({ x, patch, onBusy }: StepProps) {
   const moved = (['rent', 'deposit_out', 'refund'] as const).map(k => m.pay.find(p => p.kind === k)?.amount ?? 0), out = moved[1] + moved[2]
   return (
     <div className="space-y-5">
+      <SlipNotice r={r} boot={boot} driver={x.driver} onRental={onRental} />
       {m.early > 0 && (
         <section className="space-y-2">
           <h3 className="section-title">ลูกค้าคืนก่อนกำหนด</h3>

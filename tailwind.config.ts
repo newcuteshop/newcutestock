@@ -217,6 +217,7 @@ const config: Config = {
       animation: {
         'pop-in': 'pop-in 0.15s ease-out both',
         'fade-up': 'fade-up 0.18s ease-out both',
+        'cell-lift': 'cell-lift 0.16s ease-out both',
       },
     },
   },

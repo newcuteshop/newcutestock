@@ -6,15 +6,25 @@ const TIMEOUT_MS = 20_000
 
 export type Answer = { ok: true; data: unknown } | { ok: false; message: string; stale: boolean }
 
+const SLIP_TIMEOUT_MS = 60_000 // รูปใหญ่กว่าคำสั่งอื่น เน็ตมือถือช้าได้
+
 /** ไม่ throw ; stale = ร้านแก้สัญญาหลังจากเปิดหน้านี้ */
-export async function postMyCar(op: MyCarOp): Promise<Answer> {
+export const postMyCar = (op: MyCarOp): Promise<Answer> =>
+  post({ headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(op), keepalive: op.op === 'stop' }, TIMEOUT_MS) // keepalive: กดหยุดแชร์แล้วปิดหน้าทันที คำสั่งยังไปถึง
+/** แนบสลิป (รูปที่ย่อแล้ว) ; id เดิมส่งซ้ำได้ ไม่เกิดรายการซ้ำ */
+export interface SlipInput { id: string; blob: Blob; kind: 'book' | 'rest'; amount: number }
+export function postSlip(token: string, pin: string, p: SlipInput): Promise<Answer> {
+  const f = new FormData()
+  for (const [k, v] of Object.entries({ token, pin, id: p.id, kind: p.kind, amount: String(p.amount) })) f.append(k, v)
+  f.append('file', p.blob, 'slip')
+  return post({ body: f }, SLIP_TIMEOUT_MS)
+}
+
+async function post(init: RequestInit, ms: number): Promise<Answer> {
   const ctrl = new AbortController()
-  const timer = setTimeout(() => ctrl.abort(), TIMEOUT_MS)
+  const timer = setTimeout(() => ctrl.abort(), ms)
   try {
-    const res = await fetch('/api/my-car', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(op), cache: 'no-store', referrerPolicy: 'no-referrer',
-      signal: ctrl.signal, keepalive: op.op === 'stop', // กดหยุดแชร์แล้วปิดหน้าทันที คำสั่งยังไปถึง
-    })
+    const res = await fetch('/api/my-car', { method: 'POST', cache: 'no-store', referrerPolicy: 'no-referrer', signal: ctrl.signal, ...init })
     const b = (await res.json()) as { ok?: unknown; data?: unknown; message?: unknown; stale?: unknown } | null
     if (b?.ok === true) return { ok: true, data: b.data }
     return { ok: false, message: typeof b?.message === 'string' && b.message ? b.message : OFFLINE_MSG, stale: b?.stale === true }

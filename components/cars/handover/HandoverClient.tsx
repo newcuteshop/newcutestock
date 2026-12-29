@@ -124,13 +124,13 @@ function Wizard({ mode, rental: r, car, boot, staff, onRental, onFinish }: {
     top.current?.scrollIntoView({ block: 'start' })
     top.current?.focus({ preventScroll: true })
   }, [step])
-  // ก่อนคิดเงินตอนรับคืนและก่อนตรวจทาน อ่านใบเช่าล่าสุด : ร้านอาจเพิ่งแก้ยอด เพิ่มใบสั่ง หรือรับเงิน
+  // ก่อนคิดเงินและก่อนตรวจทาน อ่านใบเช่าล่าสุด : ร้านอาจเพิ่งแก้ยอดหรือรับเงิน ลูกค้าอาจเพิ่งส่งสลิป
   useEffect(() => {
-    if (step !== 'finish' && !(mode === 'done' && step === 'money')) return
+    if (step !== 'finish' && step !== 'money') return
     let alive = true
     void carRpc<Rental>('car_booking', { p_id: id }).then(res => { if (alive && res.ok) onRental(res.data) })
     return () => { alive = false }
-  }, [step, mode, id, onRental])
+  }, [step, id, onRental])
 
   /** null = เสร็จ ; ข้อความ = ยังไม่สำเร็จ */
   async function save(skip = ''): Promise<string | null> {

@@ -55,6 +55,32 @@ export function carDay(carId: string, day: string, rows: readonly RentalRow[], b
   }
   return { items: list, gaps, open: gaps.length > 0 && gaps[gaps.length - 1][1] === z }
 }
+/** ทุกอย่างของวันนั้นรวมทุกคัน (ช่องวันในปฏิทินเดือน) */
+export interface DayEntry extends DayItem { car: Car; first: string; last: string } // วันที่รับรถ / วันที่คืนรถ
+export interface DaySum { list: DayEntry[]; ready: number; free: Car[] } // ready = คันที่ให้เช่าได้ ; free = เริ่มเช่าวันนั้นได้
+export function daySum(cars: readonly Car[], day: string, rows: readonly RentalRow[], blocks: readonly CarBlock[], now: number): DaySum {
+  const sum: DaySum = { list: [], ready: 0, free: [] }
+  for (const car of cars) {
+    const d = carDay(car.id, day, rows, blocks, now)
+    for (const i of d.items) sum.list.push({ ...i, car, first: toBkkParts(i.from).day, last: toBkkParts(i.to - 1).day })
+    if (car.status !== 'ready') continue
+    sum.ready++
+    if (d.open) sum.free.push(car)
+  }
+  // ช่องวันแสดงได้ไม่กี่บรรทัด : เลยกำหนดคืน แล้วงานรับ-คืนของวันนั้นตามเวลา มาก่อนรถที่อยู่กลางช่วงเช่า
+  const rank = (e: DayEntry) => (!e.row ? 2 : lateOn(e, day, now) ? 0 : e.first === day || e.last === day ? 1 : 2)
+  const at = (e: DayEntry) => (e.first !== day && e.last === day ? e.to : e.from)
+  sum.list.sort((a, b) => rank(a) - rank(b) || at(a) - at(b))
+  return sum
+}
+/** เลยกำหนดคืน นับตั้งแต่วันที่ต้องคืน (วันก่อนหน้านั้นยังเป็นช่วงเช่าปกติ) */
+export const lateOn = (e: DayEntry, day: string, now: number) => !!e.row && rentalFlag(e.row, now) === 'overdue' && day >= toBkkParts(e.row.end_at).day
+/** ข้อความสั้นในช่องวัน: "รับ 10:00 ชื่อ" / "คืน 14:00 ชื่อ" / ชื่ออย่างเดียวเมื่ออยู่กลางช่วงเช่า */
+export function itemShort(e: DayEntry, day: string, now: number): string {
+  if (!e.row) return `งดให้เช่า${e.block?.reason ? ` ${e.block.reason}` : ''}`
+  if (lateOn(e, day, now)) return `เลยกำหนดคืน ${e.row.name}`
+  return `${e.first === day ? `รับ ${timeOf(e.from)} ` : e.last === day ? `คืน ${timeOf(e.to)} ` : ''}${e.row.name}`
+}
 export function gapText(d: CarDay, day: string): string {
   const [a, z] = dayBounds(day)
   if (d.gaps.length === 0) return 'ไม่ว่าง'

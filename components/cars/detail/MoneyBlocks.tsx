@@ -1,12 +1,12 @@
 'use client'
 // หน้าใบเช่า: ยอดเงิน + รายการรับ/คืน (ตัวเลขมาจากฐานข้อมูล ไม่คิดใหม่)
 import clsx from 'clsx'
-import { Ban, Receipt, ReceiptText, Wallet } from 'lucide-react'
+import { Ban, Receipt, ReceiptText, RotateCcw, Wallet } from 'lucide-react'
 import CountUp from '@/components/motion/CountUp'
 import { ICON_SM } from '@/components/theme/icons'
 import { baht, formatThaiDate } from '@/lib/format'
 import { round2 } from '@/lib/money'
-import { CAR_PAY_KIND_LABEL, CAR_PAY_METHOD_LABEL, vatParts, type CarPayment, type Rental } from '@/lib/cars'
+import { CAR_PAY_KIND_LABEL, CAR_PAY_METHOD_LABEL, carWhen, vatParts, type CarPayment, type CarSlip, type Rental } from '@/lib/cars'
 import { payKinds } from '@/components/cars/kit/PayDialog'
 import { canVoid } from './logic'
 import { Block, PhotoButton, Row } from './parts'
@@ -44,11 +44,36 @@ export function MoneyBlock({ r, vat, onPay, onCharges, className }: { r: Rental;
   )
 }
 
-export function PaymentsBlock({ r, today, manager, me, onVoid, onReceipt, className }: {
-  r: Rental; today: string; manager: boolean; me: string; onVoid(p: CarPayment): void; onReceipt?(p: CarPayment): void; className?: string
+const SLIP_BADGE = { wait: ['badge-return', 'รอตรวจ'], no: ['badge-out', 'ไม่ผ่าน'], ok: ['badge-adjust', 'ปิดแล้ว'] } as const
+/** สลิปที่ไม่มีรายการเงินรองรับ: รอตรวจ ไม่ผ่าน หรือปิดโดยไม่ลงเงิน (ที่รับเงินแล้วเปิดดูได้จากรายการเงินของมัน) */
+export const looseSlips = (r: Pick<Rental, 'slips' | 'payments'>): CarSlip[] => (r.slips ?? []).filter(s => s.state !== 'ok' || !r.payments.some(p => p.slip === s.path && !p.void_at))
+function Slips({ list, busy, onSlip, onReopen }: { list: CarSlip[]; busy: boolean; onSlip(s: CarSlip): void; onReopen(s: CarSlip): void }) {
+  return (
+    <ul className="space-y-2">
+      {list.map(s => (
+        <li key={s.id} className={clsx('space-y-2 rounded-lg border p-3', s.state === 'wait' ? 'border-amber-300 bg-amber-50' : 'border-gray-200')}>
+          <div className="text-sm">
+            <p className="font-medium text-gray-900">สลิปจากลูกค้า<span className={clsx(SLIP_BADGE[s.state][0], 'ml-2')}>{SLIP_BADGE[s.state][1]}</span></p>
+            <p className="break-words text-gray-700">{carWhen(s.at, true)}{s.amount > 0 && ` · ยอดที่ขอให้โอน ${baht(s.amount)}`}</p>
+            {s.reason && <p className="break-words text-red-700">{s.reason}{s.by_name && ` (${s.by_name})`}</p>}
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {s.state === 'wait' ? <button type="button" className="btn-primary px-4" onClick={() => onSlip(s)}><ReceiptText {...ICON_SM} />ตรวจสลิป</button>
+              : <><PhotoButton path={s.path} label="ดูสลิป" /><button type="button" className="btn-secondary px-3" disabled={busy} onClick={() => onReopen(s)}><RotateCcw {...ICON_SM} />ตรวจใหม่</button></>}
+          </div>
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+export function PaymentsBlock({ r, today, manager, me, busy, onSlip, onReopen, onVoid, onReceipt, className }: {
+  r: Rental; today: string; manager: boolean; me: string; busy: boolean; onSlip(s: CarSlip): void; onReopen(s: CarSlip): void; onVoid(p: CarPayment): void; onReceipt?(p: CarPayment): void; className?: string
 }) {
+  const loose = looseSlips(r)
   return (
     <Block title="รายการเงิน" icon={Receipt} className={className}>
+      {loose.length > 0 && <Slips list={loose} busy={busy} onSlip={onSlip} onReopen={onReopen} />}
       {r.payments.length === 0 ? <p className="text-sm text-gray-600">ยังไม่มีรายการเงิน กด "รับ / คืนเงิน" เมื่อรับเงินจากลูกค้า</p> : (
         <ul className="-my-3 divide-y divide-gray-150">
           {r.payments.map(p => {

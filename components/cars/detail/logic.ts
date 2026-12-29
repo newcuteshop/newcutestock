@@ -1,7 +1,7 @@
 // หน้าใบเช่า: กฎที่ไม่ผูกกับหน้าจอ (ขั้นต่อไป รูปเทียบส่ง/คืน บันทึกการแก้)
 import { baht, bangkokDateKey } from '@/lib/format'
 import { num } from '@/lib/money'
-import { carSpan, carWhen, occupiedRange, rentalFlag, settleDeposit, type CarPayKind, type CarPayment, type HandoverPhoto, type Rental, type RentalRow } from '@/lib/cars'
+import { carSpan, carWhen, occupiedRange, rentalFlag, settleDeposit, waitingSlips, type CarPayKind, type CarPayment, type HandoverPhoto, type Rental, type RentalRow } from '@/lib/cars'
 import { carRpc, type CarResult } from '@/lib/carsRpc'
 
 export interface NextStep {
@@ -9,13 +9,17 @@ export interface NextStep {
   title: string
   text: string
   label?: string // ข้อความบนปุ่ม ; ไม่มี = ไม่มีอะไรต้องทำ
-  act?: 'pay' | 'sign' | 'handover'
+  act?: 'pay' | 'sign' | 'handover' | 'slip'
   kind?: CarPayKind
 }
 
 /** งานถัดไปอย่างเดียวของใบนี้ */
 export function nextStep(r: Rental, now: number): NextStep {
-  const flag = rentalFlag(r, now)
+  const flag = rentalFlag(r, now), slip = waitingSlips(r)[0]
+  if (slip && flag !== 'overdue') return { // รถเลยกำหนดคืนด่วนกว่า (สลิปยังอยู่ในรายการเงิน)
+    tone: 'warn', title: 'ตรวจสลิปจากลูกค้า', label: 'ตรวจสลิป', act: 'slip',
+    text: `ส่งมาเมื่อ ${carWhen(slip.at, true)}${slip.amount > 0 ? ` ยอดที่ขอให้โอน ${baht(slip.amount)}` : ''} ดูว่าเงินเข้าแล้วค่อยกดรับ`,
+  }
   if (r.status === 'hold') {
     return {
       tone: flag === 'hold_expired' ? 'warn' : 'info', title: 'รับมัดจำเพื่อยืนยันคิว', label: 'รับมัดจำ', act: 'pay', kind: r.due > 0 ? 'rent' : 'deposit_in',

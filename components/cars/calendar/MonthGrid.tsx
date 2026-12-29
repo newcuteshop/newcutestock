@@ -24,8 +24,8 @@ export default function MonthGrid({ month, today, selected, cars, rows, blocks, 
           return (
             <button key={day} type="button" onClick={() => onSelect(day)} aria-pressed={day === selected} aria-current={day === today ? 'date' : undefined}
               aria-label={[formatThaiDayLong(day), label && (free === 0 ? 'ไม่มีรถว่าง' : `ว่าง ${free} คัน`), out > 0 && `รถออก ${out}`, back > 0 && `รถคืน ${back}`].filter(Boolean).join(' ')}
-              className={clsx('flex min-h-[58px] min-w-0 flex-col items-center gap-0.5 rounded-lg border py-1',
-                day === selected ? 'border-brand-600 ring-1 ring-brand-600' : 'border-transparent',
+              className={clsx('flex min-h-[58px] min-w-0 flex-col items-center gap-0.5 rounded-lg border py-1 transition',
+                day === selected ? 'relative z-10 -translate-y-0.5 scale-105 border-brand-600 shadow-lg ring-1 ring-brand-600' : 'border-gray-200',
                 label === '' || monthOfDay(day) !== month ? 'bg-white' : free === 0 ? 'bg-gray-150' : 'bg-brand-50')}>
               <span className={clsx('flex h-6 min-w-6 items-center justify-center rounded-full px-1 text-sm tabular-nums', day === today ? 'bg-brand-600 font-semibold text-white' : monthOfDay(day) === month && day >= today ? 'font-medium text-gray-900' : 'text-gray-500')}>{dayOfMonth(day)}</span>
               <span className={clsx('whitespace-nowrap text-[11px] leading-none', free === 0 ? 'text-gray-600' : 'font-medium text-brand-800')}>{label}</span>

@@ -12,6 +12,7 @@ import { DateField, TimeField } from '@/components/wedding/booking-form/fields'
 import { CAR_FUEL_LABEL, CAR_PAY_KIND_LABEL, CAR_PAY_METHOD_LABEL, carTitle, carWhen, toBkkParts, type Car, type CarBoot, type CarPayment, type Rental } from '@/lib/cars'
 import { carRpc } from '@/lib/carsRpc'
 import { baht } from '@/lib/format'
+import SlipNotice from './SlipNotice'
 import { BigTick, Note, toggle, type StepProps } from './parts'
 import { STEPS, TELL_KEYS, energyWord, handAt, infoOf, km, returnMoney, signKey, stepTitle, tellEnergy, type Ctx, type Mode, type Problem, type StepKey } from './model'
 
@@ -127,6 +128,7 @@ export function FinishedView({ r, car, boot, staff, just, onRental }: { r: Renta
       </section>
       {!off && !out && (r.due > 0.005 || r.due < -0.005 || r.held > 0.005) && (
         <div className="space-y-2">
+          <SlipNotice r={r} boot={boot} driver={!staff} onRental={onRental} />
           <Note tone="err">{[r.due > 0.005 && `ลูกค้ายังค้าง ${baht(r.due)}`, r.due < -0.005 && `ต้องคืนค่าเช่า ${baht(-r.due)}`, r.held > 0.005 && `ยังไม่ได้คืนประกัน ${baht(r.held)}`].filter(Boolean).join(' และ')}</Note>
           <button type="button" className="btn-soft w-full min-h-[52px]" onClick={() => setPay(true)}><Wallet {...ICON_SM} />รับหรือคืนเงิน</button>
         </div>

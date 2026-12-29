@@ -1,27 +1,26 @@
 'use client'
-// ปฏิทินรถ: จอกว้าง = ผังรถทั้งเดือน (1 แถว 1 คัน) · มือถือ/แท็บเล็ต = ปฏิทินเดือนย่อ — ใต้ลงมาเป็นรายคันของวันที่เลือก
+// ปฏิทินรถ: จอกว้าง = ตารางเดือน ชี้แล้วช่องนูนขยายรายละเอียด · มือถือ/แท็บเล็ต = ปฏิทินเดือนย่อ — ใต้ลงมาเป็นรายคันของวันที่เลือก
 // เดือนและรถที่กรองเขียนลง URL (?month= ?car=) เปิดลิงก์แล้วอยู่ที่เดิม
 import { useCallback, useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import clsx from 'clsx'
-import { CalendarPlus, ChevronDown, ChevronLeft, ChevronRight, Plus, RefreshCw, Search, Wrench, XCircle } from 'lucide-react'
-import { carTitle, type Car, type CarBlock, type CarBoot } from '@/lib/cars'
+import { ChevronDown, ChevronLeft, ChevronRight, Plus, RefreshCw, Search, Wrench, XCircle } from 'lucide-react'
+import { carTitle, type CarBlock, type CarBoot } from '@/lib/cars'
 import { carRpc } from '@/lib/carsRpc'
-import { bangkokTodayKey, formatThaiDayLong } from '@/lib/format'
+import { bangkokTodayKey } from '@/lib/format'
 import { ICON_SM } from '@/components/theme/icons'
-import CarDialog from '@/components/cars/kit/CarDialog'
 import { addMonths, monthFirstDay, monthGridRange, monthLabel, monthOfDay } from '@/components/rental/calendar/dates'
 import { useNow } from '@/components/rental/calendar/useNow'
 import { monthLabelShort } from '@/components/wedding/calendar/calendarModel'
 import MonthPickerDialog from '@/components/wedding/calendar/MonthPickerDialog'
 import PageToast, { useToast } from '@/components/wedding/settings/PageToast'
 import BlockDialog from './BlockDialog'
-import DayPanel, { DayItems } from './DayPanel'
-import FleetBoard from './FleetBoard'
+import DayPanel from './DayPanel'
 import FreeFinder from './FreeFinder'
+import MonthBoard from './MonthBoard'
 import MonthGrid from './MonthGrid'
-import { carDay, gapText, newRentalHref, parseCal, type CalData } from './calendarModel'
+import { parseCal, type CalData } from './calendarModel'
 
 const STALE_MS = 60_000   // กลับมาที่แท็บนานกว่านี้ → โหลดใหม่เงียบๆ (มีคนรับจองจากเครื่องอื่น)
 type Cal = { month: string; data: CalData }
@@ -36,11 +35,11 @@ export default function CalendarClient({ boot, initialMonth, initialCar, initial
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   const [open, setOpen] = useState<'month' | 'find' | null>(null)
-  const [slot, setSlot] = useState<{ car: Car; day: string } | null>(null)
   const [block, setBlock] = useState<{ carId: string; day?: string; initial: CarBlock | null } | null>(null)
   const [toast, setToast] = useToast()
   const seq = useRef(0)
   const loadedAt = useRef(0)
+  const panel = useRef<HTMLDivElement>(null)
   const served = useRef(initial)
   const monthRef = useRef(month)
   monthRef.current = month
@@ -95,6 +94,11 @@ export default function CalendarClient({ boot, initialMonth, initialCar, initial
     void load(m)
   }
   const goDay = (d: string) => (monthOfDay(d) === month ? setDay(d) : goMonth(monthOfDay(d), d))
+  /** กดช่องในตารางใหญ่: จอที่รายการของวันอยู่ใต้ปฏิทิน เลื่อนลงไปให้เห็น */
+  function pick(d: string) {
+    goDay(d)
+    if (window.matchMedia('(min-width: 1024px) and (max-width: 1399.98px)').matches) requestAnimationFrame(() => panel.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }))
+  }
   function saved(b: CarBlock | null) {
     const was = block?.initial
     setBlock(null)
@@ -109,8 +113,7 @@ export default function CalendarClient({ boot, initialMonth, initialCar, initial
   const cars = carId ? boot.cars.filter(c => c.id === carId) : listed
   const ready = cal.month === month
   const shared = { today, cars, rows, blocks, now }
-  const slotDay = slot && carDay(slot.car.id, slot.day, rows, blocks, now)
-  const editBlock = (b: CarBlock) => { setSlot(null); setBlock({ carId: b.car_id, initial: b }) }
+  const editBlock = (b: CarBlock) => setBlock({ carId: b.car_id, initial: b })
 
   return (
     <div className="space-y-4 sm:space-y-6">
@@ -161,12 +164,12 @@ export default function CalendarClient({ boot, initialMonth, initialCar, initial
             <div className="card space-y-3 p-4" role="status"><span className="sr-only">กำลังโหลดปฏิทิน...</span>{[0, 1, 2, 3, 4].map(i => <div key={i} className="skeleton h-14 rounded-lg" />)}</div>
           )}
           {ready && (
-            <div className={clsx('space-y-4 transition-opacity', loading && 'opacity-60')} aria-busy={loading}>
-              <section className="card overflow-hidden" aria-label={`ปฏิทินรถเดือน${monthLabel(month)}`}>
+            <div className={clsx('space-y-4 transition-opacity w1400:grid w1400:grid-cols-[minmax(0,1fr)_340px] w1400:items-start w1400:gap-4 w1400:space-y-0', loading && 'opacity-60')} aria-busy={loading}>
+              <section className="card" aria-label={`ปฏิทินรถเดือน${monthLabel(month)}`}>
                 <div className="lg:hidden"><MonthGrid month={month} selected={day} onSelect={goDay} {...shared} /></div>
-                <div className="hidden lg:block"><FleetBoard month={month} onDay={goDay} onBlock={editBlock} onSlot={(car, d) => { goDay(d); if (d >= today) setSlot({ car, day: d }) }} {...shared} /></div>
+                <div className="hidden lg:block"><MonthBoard month={month} selected={day} onSelect={pick} {...shared} /></div>
               </section>
-              <DayPanel day={day} onDay={goDay} onAdd={(id, d) => setBlock({ carId: id, day: d, initial: null })} onBlock={editBlock} {...shared} />
+              <div ref={panel} className="min-w-0 scroll-mb-4 w1400:sticky w1400:top-4 w1400:max-h-[calc(100dvh-2rem)] w1400:overflow-y-auto"><DayPanel day={day} onDay={goDay} onAdd={(id, d) => setBlock({ carId: id, day: d, initial: null })} onBlock={editBlock} {...shared} /></div>
             </div>
           )}
         </>
@@ -175,18 +178,6 @@ export default function CalendarClient({ boot, initialMonth, initialCar, initial
       {open === 'month' && <MonthPickerDialog month={month} todayMonth={monthOfDay(today)} onPick={m => goMonth(m)} onClose={() => setOpen(null)} />}
       {open === 'find' && <FreeFinder cars={boot.cars} settings={boot.settings} today={today} day={day < today ? today : day} onClose={() => setOpen(null)} />}
       {block && <BlockDialog cars={boot.cars} carId={block.carId} initial={block.initial} day={block.day} onClose={() => setBlock(null)} onSaved={saved} />}
-      {slot && slotDay && (
-        <CarDialog title={carTitle(slot.car)} subtitle={formatThaiDayLong(slot.day)} icon={<CalendarPlus {...ICON_SM} />} onClose={() => setSlot(null)}
-          footer={
-            <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-              <button type="button" className="btn-secondary w-full px-5 sm:w-auto" onClick={() => { setSlot(null); setBlock({ carId: slot.car.id, day: slot.day, initial: null }) }}><Wrench {...ICON_SM} />งดให้เช่า</button>
-              {slot.car.status === 'ready' && <Link href={newRentalHref(slot.car.id, slot.day)} className="btn-primary w-full px-5 sm:w-auto"><CalendarPlus {...ICON_SM} />จองคันนี้</Link>}
-            </div>
-          }>
-          <p className="font-medium text-gray-900">{slot.car.status === 'ready' ? gapText(slotDay, slot.day) : 'รถคันนี้อยู่สถานะซ่อม/งดให้เช่า เปลี่ยนได้ที่เมนูรถ'}</p>
-          <DayItems d={slotDay} day={slot.day} now={now} onBlock={editBlock} />
-        </CarDialog>
-      )}
       <PageToast toast={toast} onClose={() => setToast(null)} />
     </div>
   )

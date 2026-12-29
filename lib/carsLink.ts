@@ -110,6 +110,9 @@ export function parseCarWhere(raw: unknown): CarWhere[] {
 export interface MyCarShop { shop_name: string; logo_path: string; phone: string; email: string; line_id: string; facebook: string }
 /** '' = ยังไม่ได้ใส่ ; ok ; wrong ; locked = ผิดเกินกำหนด พัก 1 ชม. */
 export type PinState = '' | 'ok' | 'wrong' | 'locked'
+/** สลิปที่ลูกค้าส่งจากหน้านี้ ; amount = ยอดที่หน้าเว็บขอให้โอนตอนนั้น ; wait ร้านยังไม่ตรวจ, ok ร้านรับเงินแล้ว, no ไม่ผ่าน (reason) */
+export type SlipState = 'wait' | 'ok' | 'no'
+export interface MySlip { at: string; kind: 'book' | 'rest'; amount: number; state: SlipState; reason: string }
 export interface MyCarCondition { odo: number | null; energy: number | null; damage: string }
 export interface MyCar {
   now: string
@@ -149,6 +152,7 @@ export interface MyCar {
   /** ฉบับที่ลูกค้าเซ็นไว้เดิม แต่ร้านแก้ใบเช่าหลังเซ็น (contract.state ไม่ใช่ signed) ; snap/signs/sha มีเมื่อ pin = 'ok' */
   prev: { no: number; at: string; snap: ContractSnap | null; signs: ContractSigns | null; sha: string } | null
   share: { can: boolean; on: boolean; at: string | null }
+  slips: MySlip[] | null // ใหม่ → เก่า ; null = ยังแนบสลิปในหน้านี้ไม่ได้ (ยังไม่ได้รัน fix-47)
   // มีเฉพาะเมื่อ pin = 'ok'
   name: string
   snap: ContractSnap | null
@@ -162,6 +166,7 @@ export type MyCarView = { state: 'none' } | { state: 'closed' | 'cancelled'; sho
 const shopOf = (v: unknown): MyCarShop => { const o = obj(v); return { shop_name: str(o.shop_name), logo_path: str(o.logo_path), phone: str(o.phone), email: str(o.email), line_id: str(o.line_id), facebook: str(o.facebook) } }
 const condition = (v: unknown): MyCarCondition | null => (v && typeof v === 'object' ? { odo: optNum(obj(v).odo), energy: optNum(obj(v).energy), damage: str(obj(v).damage) } : null)
 
+const slip = (v: unknown): MySlip => { const o = obj(v); return { at: str(o.at), kind: o.kind === 'book' ? 'book' : 'rest', amount: num(o.amount), state: o.state === 'ok' || o.state === 'no' ? o.state : 'wait', reason: str(o.reason) } }
 const papers = (o: Obj, pin: PinState) => ({
   snap: pin === 'ok' && Array.isArray(obj(o.snap).clauses) ? o.snap as ContractSnap : null,
   signs: pin === 'ok' && o.signs && typeof o.signs === 'object' ? o.signs as ContractSigns : null, sha: str(o.sha),
@@ -198,13 +203,14 @@ export function parseMyCar(raw: unknown): MyCarView {
       contract: { state: linkState(k.state), no: optNum(k.no), at: opt(k.at), key: str(k.key) },
       prev: pv.at ? { no: num(pv.no), at: str(pv.at), ...papers(pv, pin) } : null,
       share: { can: s.can === true, on: s.on === true, at: opt(s.at) },
+      slips: Array.isArray(o.slips) ? o.slips.map(slip) : null,
       name: str(o.name),
       ...papers(o, pin), photos: { out: count(ph.out), in: count(ph.in) },
     },
   }
 }
 
-/** คำสั่งของ POST /api/my-car (ตอบ { ok: true, data } | { ok: false, message, stale? }) */
+/** คำสั่งของ POST /api/my-car ; แนบสลิป = multipart (postSlip ใน components/cars/portal/api.ts) (ตอบ { ok: true, data } | { ok: false, message, stale? }) */
 export type MyCarOp =
   | { op: 'open'; token: string; pin?: string; seen?: boolean }                                        // data = MyCarView ดิบ → parseMyCar
   | { op: 'sign'; token: string; pin: string; id: string; key: string; name: string; sign: string }     // data = MyCarView ดิบ ; stale = ร้านแก้สัญญาแล้ว ให้เปิดใหม่

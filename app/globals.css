@@ -1263,6 +1263,11 @@ html[data-nav='mini'] { --nav-w: calc(4.75rem + max(0px, env(safe-area-inset-lef
   100% { opacity: 1; transform: scale(1); }
 }
 /* ชีตล่าง/ป็อปอัปเลื่อนขึ้นเล็กน้อย */
+/* ช่องวันในปฏิทินรถนูนขึ้นจากตำแหน่งเดิม (components/cars/calendar/MonthBoard) */
+@keyframes cell-lift {
+  from { opacity: 0; transform: scale(0.8); }
+  to { opacity: 1; transform: none; }
+}
 @keyframes fade-up {
   0% { opacity: 0; transform: translateY(8px); }
   100% { opacity: 1; transform: translateY(0); }

@@ -140,6 +140,7 @@ export interface RentalRow {
   due: number     // ค้างชำระ (ติดลบ = ต้องคืนลูกค้า)
   contract_ok: boolean
   hold_until: string | null
+  slip?: number   // สลิปจากลูกค้าที่ร้านยังไม่ตรวจ (มีเมื่อรัน fix-47 แล้ว)
   pickup_place: string
   return_place: string
   send_by: string // พนักงานที่มอบหมายให้ส่งรถ
@@ -192,6 +193,21 @@ export interface CarPayment {
 }
 /** ที่ส่งไปบันทึก (id สร้างจากหน้าจอ: ส่งซ้ำไม่รับซ้ำ) */
 export interface CarPayInput { id: string; kind: CarPayKind; amount: number; method: CarPayMethod; paid_on?: string; slip?: string | null; note?: string }
+/** สลิปที่ลูกค้าส่งจากลิงก์ (supabase-fix-47) ; amount = ยอดที่หน้าลูกค้าขอให้โอน ไม่ใช่ยอดที่อ่านจากสลิป ; เงินลงบัญชีเมื่อร้านกดรับเท่านั้น */
+export interface CarSlip {
+  id: string
+  at: string
+  path: string
+  kind: 'book' | 'rest'
+  amount: number
+  state: 'wait' | 'ok' | 'no'
+  reason: string
+  by_name: string
+  done_at: string | null
+  dup: string | null // เลขใบเช่าที่เคยได้รูปเดียวกันนี้แล้ว
+}
+/** สลิปที่ร้านยังไม่ตรวจ เก่าสุดก่อน */
+export const waitingSlips = (r: { slips?: CarSlip[] }): CarSlip[] => (r.slips ?? []).filter(s => s.state === 'wait').reverse()
 export interface CarContractMeta { id: string; booking_id: string; no: number; sha: string; by_name: string; created_at: string }
 export interface CarLog { id: number; at: string; by_name: string; what: string; data: unknown }
 
@@ -215,6 +231,7 @@ export interface Rental extends RentalRow {
   updated_at: string // ส่งกลับเป็น p_seen ตอนแก้ (กันทับกัน)
   customer: CarCustomer
   payments: CarPayment[]
+  slips?: CarSlip[]  // ใหม่ → เก่า ; undefined = ยังไม่ได้รัน fix-47
   contracts: CarContractMeta[]
   logs: CarLog[]
   next: RentalRow | null // ใบเช่าถัดไปของรถคันนี้
