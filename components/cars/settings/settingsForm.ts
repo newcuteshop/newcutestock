@@ -2,7 +2,7 @@
 // ฐานข้อมูล (car_save_settings) ไม่ตรวจทีละช่อง มีแค่เพดานรวม 200,000 ไบต์ → กติกาทั้งหมดอยู่ที่ไฟล์นี้ (ไม่มี React)
 // ส่งเฉพาะคีย์ที่แก้ ; รายการตรวจ มุมรูป และข้อสัญญาที่เหมือนชุดมาตรฐาน เก็บเป็น [] เพื่อให้ได้ข้อความใหม่เมื่อระบบปรับปรุงภายหลัง
 import { inked, parseCarSettings, type CarBank, type CarClause, type CarSettings } from '@/lib/cars'
-import { CLAUSE_VARS, DEFAULT_CAR_CHECKLIST, DEFAULT_CAR_CLAUSES, DEFAULT_PHOTO_SPOTS, freshClause } from '@/lib/carsContract'
+import { CLAUSE_VARS, DEFAULT_CAR_CHECKLIST, DEFAULT_CAR_CLAUSES, DEFAULT_PHOTO_SPOTS, freshClauses } from '@/lib/carsContract'
 import { parseMoneyInput } from '@/lib/money'
 import { parsePromptPayId } from '@/lib/promptpay'
 import { BANK_FIELD_MAX, MAX_BANK_ACCOUNTS, bankErrorKey, clean, newBankKey, type BankRow } from '@/components/rental/settings/settingsForm'
@@ -31,6 +31,7 @@ export const NUM_RULES = {
   energy_fee: { unit: 'บาท/1%', min: 0, max: 100_000 },
   clean_fee: { unit: 'บาท', min: 0, max: 9_999_999 },
   smoke_fee: { unit: 'บาท', min: 0, max: 9_999_999 },
+  scratch_fee: { unit: 'บาท/รอย', min: 0, max: 100_000 }, // 0 = ไม่ใช้
   deductible: { unit: 'บาท', min: 0, max: 9_999_999 },
   deposit_return_days: { unit: 'วัน', min: 1, max: 45, whole: true },
   min_photos: { unit: 'รูป', min: 0, max: 20, whole: true }, // ฐานข้อมูลอ่านเป็นจำนวนเต็ม: เก็บทศนิยม = ปิดงานส่งรถไม่ได้ทั้งร้าน
@@ -74,7 +75,7 @@ export const TAB_LABEL: Readonly<Record<TabKey, string>> = { shop: 'ร้าน
 export const TAB_KEYS: Readonly<Record<TabKey, readonly FormKey[]>> = {
   shop: ['logo_path', 'shop_name', 'phone', 'email', 'line_id', 'facebook', 'lessor_name', 'lessor_id_no', 'lessor_address', 'signer', 'sign_name', 'sign_ink', 'vat', 'vat_from'],
   money: ['promptpay', 'promptpay_name', 'banks'],
-  rules: ['grace_hours', 'late_fee_hour', 'late_day_after', 'buffer_hours', 'hold_hours', 'booking_money', 'deposit', 'deposit_return_days', 'km_per_day', 'over_km_fee', 'energy_min', 'energy_fee', 'clean_fee', 'smoke_fee', 'deductible', 'energy_rule', 'area'],
+  rules: ['grace_hours', 'late_fee_hour', 'late_day_after', 'buffer_hours', 'hold_hours', 'booking_money', 'deposit', 'deposit_return_days', 'km_per_day', 'over_km_fee', 'energy_min', 'energy_fee', 'clean_fee', 'smoke_fee', 'scratch_fee', 'deductible', 'energy_rule', 'area'],
   handover: ['staff', 'places', 'min_photos', 'photo_spots', 'checklist'],
   options: ['extras', 'sources'],
   clauses: ['clauses'],
@@ -106,7 +107,7 @@ export function toForm(s: CarSettings): SettingsForm {
   for (const k of LIST_KEYS) f[k] = toRows(s[k].length > 0 ? s[k] : LIST_DEFAULTS[k] ?? [])
   f.banks = s.banks.map(b => ({ key: newBankKey(), bank: b.bank, account_no: b.no, account_name: b.name }))
   f.extras = s.extras.map(x => ({ key: newKey(), name: x.name, amount: String(x.amount) }))
-  f.clauses = toClauseRows(s.clauses.length > 0 ? s.clauses.map(freshClause) : DEFAULT_CAR_CLAUSES)
+  f.clauses = toClauseRows(s.clauses.length > 0 ? freshClauses(s.clauses) : DEFAULT_CAR_CLAUSES)
   return f
 }
 

@@ -6,12 +6,15 @@ import { ArrowLeftRight, Camera } from 'lucide-react'
 import { ICON_SM } from '@/components/theme/icons'
 import { agreedRule, carWhen, kmAllowed, type CarSettings, type HandoverInfo, type Rental } from '@/lib/cars'
 import { photoSpotsOf } from '@/lib/carsContract'
+import { baht } from '@/lib/format'
 import { DialogMessage } from '@/components/cars/kit/CarDialog'
 import { PhotoTile, useCarUrls } from '@/components/cars/kit/Photos'
+import type { VideoQueue } from '@/components/cars/kit/useVideoQueue'
 import { SignatureView } from '@/components/cars/kit/Signature'
 import { photoPairs } from './logic'
 import { skipOf } from './logText'
 import { Block } from './parts'
+import RentalVideos from './RentalVideos'
 
 const int = (n: number | undefined, unit: string) => (typeof n === 'number' ? `${n.toLocaleString('en-US')} ${unit}` : '-')
 
@@ -30,7 +33,7 @@ function Side({ title, info }: { title: string; info: HandoverInfo | null }) {
   )
 }
 
-export default function HandoverBlock({ r, settings, className }: { r: Rental; settings: CarSettings; className?: string }) {
+export default function HandoverBlock({ r, settings, videos, className }: { r: Rental; settings: CarSettings; videos: VideoQueue; className?: string }) {
   const [photos, setPhotos] = useState(false)
   const a = r.out_info, b = r.in_info
   const pairs = useMemo(() => photoPairs(a?.photos, b?.photos, photoSpotsOf(settings)), [a, b, settings])
@@ -64,6 +67,8 @@ export default function HandoverBlock({ r, settings, className }: { r: Rental; s
         <Side title="ตอนส่งรถ" info={a} />
         <Side title="ตอนรับคืน" info={b} />
       </div>
+      {!!a.scratch_fee && <p className="text-sm text-gray-700">ลูกค้าเซ็นตกลงค่าซ่อมรอยใหม่ รอยละ {baht(a.scratch_fee)}</p>}
+      <RentalVideos r={r} queue={videos} />
       {paths.length > 0 && <button type="button" className="btn-secondary w-full" aria-expanded={photos} onClick={() => setPhotos(v => !v)}><Camera {...ICON_SM} />{photos ? 'ซ่อนรูป' : `${b ? 'ดูรูปเทียบตอนส่ง-ตอนคืน' : 'ดูรูปตอนส่งรถ'} (${paths.length} รูป)`}</button>}
       {photos && pairs.map(p => (
         <div key={p.spot} className="space-y-1.5">

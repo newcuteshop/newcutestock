@@ -20,11 +20,13 @@ export default function HandoverTab({ canUsers }: { canUsers: boolean }) {
     sign: ['ลูกค้าเซ็นว่ารับรถแล้ว', 'ลูกค้าเซ็นว่าคืนรถแล้ว'],
   }
   // รายการมาจากเงื่อนไขจริงที่ใช้กันปิดงาน ไม่ได้พิมพ์ซ้ำ
+  const film = { out: 'เดินช้าๆ 1 รอบ ให้เห็นรอยเดิม ก่อนมอบกุญแจ', done: 'เดินรอบรถแบบเดิมต่อหน้าลูกค้า เทียบกับตอนส่ง' }
   const duty = (title: string, to: 'out' | 'done', last: string) => (
     <div className="panel p-3 sm:p-4">
       <h3 className="text-base font-semibold text-gray-900">{title}</h3>
       <ol className="mt-2 list-decimal space-y-1.5 pl-5 text-sm text-gray-700">
         {handoverMissing(to, {}, false, photos).map(k => <li key={k}><b className="font-semibold text-gray-900">{HANDOVER_STEP_LABEL[k]}</b> {how[k][to === 'out' ? 0 : 1]}</li>)}
+        <li><b className="font-semibold text-gray-900">วิดีโอรอบคัน</b> {film[to]}</li>
         <li>{last}</li>
       </ol>
     </div>

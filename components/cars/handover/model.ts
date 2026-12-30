@@ -1,7 +1,7 @@
 // ===== ส่ง-รับรถ: ขั้นตอน ร่างที่เก็บในเครื่อง สิ่งที่ยังขาด และเงินตอนรับคืน (ฟังก์ชันล้วน มีชุดทดสอบ cars-handover) =====
 import {
   HANDOVER_STEP_LABEL, agreedRule, carWhen, energyRule, fromBkkParts, handoverMissing, rentDays, rentalTotal, returnCharges, settleDeposit, toBkkParts, usedDays,
-  type Car, type CarPayInput, type CarPayMethod, type CarSettings, type HandoverCheck, type HandoverInfo, type HandoverPhoto, type HandoverStep,
+  type Car, type CarPayInput, type CarPayMethod, type CarSettings, type CarVideo, type HandoverCheck, type HandoverInfo, type HandoverPhoto, type HandoverStep,
   type MoneyLine, type Rental, type RentalRow, type RentalStatus, type SuggestedCharge,
 } from '@/lib/cars'
 import { checklistFor, photoSpotsOf } from '@/lib/carsContract'
@@ -11,13 +11,13 @@ import { newUuid } from '@/lib/products'
 
 /** out = ส่งรถให้ลูกค้า · done = รับรถคืน (ชื่อเดียวกับสถานะปลายทางของ car_move) */
 export type Mode = 'out' | 'done'
-export type StepKey = 'id' | 'photos' | 'meter' | 'checks' | 'damage' | 'money' | 'contract' | 'sign' | 'finish'
+export type StepKey = 'id' | 'video' | 'photos' | 'meter' | 'checks' | 'damage' | 'money' | 'contract' | 'sign' | 'finish'
 export const STEPS: Readonly<Record<Mode, readonly StepKey[]>> = {
-  out: ['id', 'photos', 'meter', 'checks', 'money', 'contract', 'sign', 'finish'],
-  done: ['meter', 'photos', 'checks', 'damage', 'money', 'sign', 'finish'],
+  out: ['id', 'video', 'photos', 'meter', 'checks', 'money', 'contract', 'sign', 'finish'],
+  done: ['meter', 'video', 'photos', 'checks', 'damage', 'money', 'sign', 'finish'],
 }
 const TITLE: Readonly<Record<StepKey, string>> = {
-  id: 'ตรวจบัตรตัวจริง', photos: 'ถ่ายรูปรถ', meter: 'เลขไมล์', checks: 'ตรวจรถและอุปกรณ์', damage: 'ความเสียหาย',
+  id: 'ตรวจบัตรตัวจริง', video: 'ถ่ายวิดีโอรอบคัน', photos: 'ถ่ายรูปรถ', meter: 'เลขไมล์', checks: 'ตรวจรถและอุปกรณ์', damage: 'ความเสียหาย',
   money: 'รับเงิน', contract: 'เซ็นสัญญา', sign: 'อธิบายและเซ็นรับรถ', finish: 'ตรวจทานและยืนยัน',
 }
 export function stepTitle(mode: Mode, step: StepKey, fuel: Car['fuel']): string {
@@ -31,7 +31,7 @@ export const modeOf = (s: RentalStatus): Mode | null => (s === 'hold' || s === '
 
 // ---------- ร่างในเครื่อง ----------
 /** ร่องรอยเดิม (ตอนส่ง) / ความเสียหายใหม่ (ตอนรับ) */
-export interface Mark { key: string; note: string; photos: string[]; amount: string }
+export interface Mark { key: string; note: string; photos: string[]; amount: string; scratch?: boolean } // scratch = รอยใหม่ คิดตามอัตราที่ตกลงกันไว้
 export interface Cash { method: CarPayMethod; slip: string[]; later: boolean }
 export interface TextLine { key: string; name: string; amount: string }
 export interface Draft {
@@ -48,12 +48,14 @@ export interface Draft {
   odoOk: string // เลขไมล์ผิดปกติที่พนักงานยืนยันแล้ว
   energy: string
   idTicks: string[]
+  videos: CarVideo[] // คลิปที่ส่งถึงร้านแล้ว (ที่กำลังส่งอยู่ใน useVideoQueue)
   photos: HandoverPhoto[]
   marks: Mark[]
   noDamage: boolean
   checks: HandoverCheck[]
   moneyOk: string // ยอดที่พนักงานยืนยันแล้ว: ตอนส่ง = ให้รถไปก่อนทั้งที่ค้าง · ตอนรับ = เก็บ/คืนเงินตามนี้แล้ว (ยอดเปลี่ยน = ยืนยันใหม่)
   told: string[]
+  noFee: boolean // ลูกค้าไม่ตกลงอัตราค่ารอยใหม่ (สัญญาที่เซ็นไว้ก็ไม่มีข้อนี้) : ส่งรถได้ แต่ตอนคืนคิดตามค่าซ่อมจริง
   sign: string
   signFor: string // ข้อมูลที่ลูกค้าเห็นตอนเซ็น : เปลี่ยนแล้วต้องเซ็นใหม่
   lines: TextLine[]
@@ -74,7 +76,7 @@ export function newDraft(mode: Mode, r: Rental, now: string | number): Draft {
   const cash = (): Cash => ({ method: 'transfer', slip: [], later: false })
   return {
     v: 1, stamp: stampOf(r, mode), savedAt: 0, step: STEPS[mode][0], payIds: { use: newUuid(), rent: newUuid(), out: newUuid(), refund: newUuid() },
-    day: at.day, time: at.time, odo: '', odoOk: '', energy: '', idTicks: [], photos: [], marks: [], noDamage: false, checks: [], moneyOk: '', told: [], sign: '', signFor: '',
+    day: at.day, time: at.time, odo: '', odoOk: '', energy: '', idTicks: [], videos: [], photos: [], marks: [], noDamage: false, checks: [], moneyOk: '', told: [], noFee: false, sign: '', signFor: '',
     lines: ownLines(r).map((l, i) => ({ key: `r${i}`, name: l.name, amount: String(l.amount) })), base: ownLines(r),
     auto: {}, days: '', split: 'use', back: cash(), more: cash(),
   }
@@ -231,7 +233,7 @@ export function returnMoney(d: Draft, r: Rental, car: Pick<Car, 'odo' | 'fuel'>,
     return { name: name.trim().slice(0, 120), amount }
   }
   const has = (l: MoneyLine | null): l is MoneyLine => l !== null
-  const damages = liveMarks('done', d).filter(x => x.amount.trim()).map(x => line(`ค่าเสียหาย: ${x.note.trim() || 'ดูตามรูป'}`, x.amount)).filter(has)
+  const damages = liveMarks('done', d).filter(x => x.amount.trim()).map(x => line(`${x.scratch ? 'ค่าซ่อมรอยใหม่' : 'ค่าเสียหาย'}: ${x.note.trim() || 'ดูตามรูป'}`, x.amount)).filter(has)
   const charges = [
     ...auto.filter(c => c.on).map(c => line(c.name, c.text)).filter(has), ...damages,
     ...d.lines.filter(l => l.name.trim() || l.amount.trim()).map(l => line(l.name, l.amount)).filter(has),
@@ -255,12 +257,20 @@ export const oweKey = (r: Pick<RentalRow, 'due' | 'deposit' | 'held'>): string =
 
 // ---------- ข้อมูลที่ส่งบันทึก + สิ่งที่ยังขาด ----------
 /** driver = มีแค่สิทธิ์ส่ง-รับรถ : แก้ของที่ร้านใส่ไว้และย้อนเวลาเกิน 1 วันไม่ได้ (car_move ใน fix-43) */
-export interface Ctx { mode: Mode; d: Draft; r: Rental; car: Car; s: CarSettings; now: number; driver?: boolean; agreedMin?: number } // agreedMin = เกณฑ์แบตในสัญญาที่เซ็นแล้ว (useAgreedEnergy)
+export interface Ctx { mode: Mode; d: Draft; r: Rental; car: Car; s: CarSettings; now: number; driver?: boolean; agreedMin?: number; agreedFee?: number; clips?: number } // agreedMin, agreedFee = เกณฑ์แบตและค่ารอยในสัญญาที่เซ็นแล้ว (useAgreedTerms) ; clips = วิดีโอของงานนี้ที่ยังอยู่ในคิวส่ง
+/** ค่าซ่อมรอยใหม่ รอยละกี่บาทของใบนี้ (0 = ไม่มีข้อตกลง) : สัญญาที่เซ็นแล้ว → ตั้งค่าร้าน ; ตอนรับคืนยึดที่ลูกค้าเซ็นตอนรับรถเท่านั้น */
+export function scratchOf({ mode, d, r, s, agreedFee }: Ctx): number {
+  if (mode === 'done') return r.out_info?.scratch_fee ?? 0
+  if (!(s.scratch_fee > 0)) return 0
+  return agreedFee || (d.noFee ? 0 : s.scratch_fee)
+}
+export const tellKeys = (x: Ctx): string[] => [...TELL_KEYS, ...(scratchOf(x) > 0 ? ['scratch'] : [])]
 /** สิ่งที่ลูกค้าเห็นตอนเซ็น ; เปลี่ยนหลังเซ็น = ลายเซ็นเดิมใช้ไม่ได้ */
-export function signKey({ mode, d, r, car, s }: Ctx): string {
+export function signKey(x: Ctx): string {
+  const { mode, d, r, car, s } = x, fee = scratchOf(x)
   const bad = d.checks.filter(c => !c.ok).map(c => `${c.name}:${c.note ?? ''}`)
   const marks = liveMarks(mode, d).map(m => `${m.note.trim()}:${m.amount.trim()}`)
-  if (mode === 'out') return JSON.stringify([d.odo.trim(), d.energy.trim(), bad, marks, r.end_at])
+  if (mode === 'out') return JSON.stringify([d.odo.trim(), d.energy.trim(), bad, marks, r.end_at, ...(fee > 0 ? [fee] : [])])
   const m = returnMoney(d, r, car, s)
   return JSON.stringify([m.at, d.odo.trim(), d.energy.trim(), bad, marks, m.charges.map(c => [c.name, c.amount]), m.days, m.total, m.use, m.back, m.more, m.refund])
 }
@@ -268,13 +278,17 @@ export function signKey({ mode, d, r, car, s }: Ctx): string {
 export const tellEnergy = ({ d, car, s, agreedMin }: Ctx): string => energyRule(s, car.fuel, { energy: parseMoneyInput(d.energy), energy_min: agreedMin })
 export function infoOf(x: Ctx): HandoverInfo {
   const { mode, d, r, car, s } = x, m = meterOf(mode, d, r, car), marks = liveMarks(mode, d)
+  const signed = !!d.sign && d.signFor === signKey(x), fee = scratchOf(x)
+  // ลูกค้าไม่ได้เซ็นใบนี้ = ใช้อัตราค่ารอยได้เฉพาะเมื่ออยู่ในสัญญาที่เซ็นแล้ว
+  const agreed = mode === 'out' && fee > 0 && (signed || !!x.agreedFee) ? { scratch_fee: fee } : {}
   return {
     ...(m.odo !== null ? { odo: m.odo } : {}), ...(m.energy !== null ? { energy: m.energy } : {}),
     checks: d.checks.map(c => ({ name: c.name, ok: c.ok, ...(c.note?.trim() ? { note: c.note.trim() } : {}) })),
     photos: [...d.photos, ...marks.flatMap(k => k.photos.map(path => ({ spot: '', path })))],
     damage: marks.map(k => k.note.trim() + (mode === 'done' && parseMoneyInput(k.amount) ? ` (${baht(parseMoneyInput(k.amount))})` : '')).filter(Boolean).join(' · '),
-    ...(mode === 'out' ? { id_ok: ID_TICKS.every(k => d.idTicks.includes(k)), rule: { grace_hours: s.grace_hours, late_day_after: s.late_day_after }, ...(car.fuel === 'ev' ? { energy_min: x.agreedMin ?? s.energy_min } : {}) } : {}),
-    ...(d.sign && d.signFor === signKey(x) ? { sign: d.sign } : {}),
+    ...(mode === 'out' ? { id_ok: ID_TICKS.every(k => d.idTicks.includes(k)), rule: { grace_hours: s.grace_hours, late_day_after: s.late_day_after, ...agreed }, ...agreed, ...(car.fuel === 'ev' ? { energy_min: x.agreedMin ?? s.energy_min } : {}) } : {}),
+    ...(d.videos.length > 0 ? { videos: d.videos } : {}),
+    ...(signed ? { sign: d.sign } : {}),
   }
 }
 /** hard = ข้อมูลผิด ข้ามไม่ได้แม้เป็นผู้จัดการ */
@@ -297,6 +311,7 @@ export function problems(x: Ctx): Problem[] {
   if (m.error) add('meter', m.error, true)
   else if (m.odo === null || m.energy === null) add('meter', [m.odo === null && 'ใส่เลขไมล์', m.energy === null && `ใส่ระดับ${energyWord(car.fuel)}`].filter(Boolean).join(' และ'))
   else if (m.warn && d.odoOk !== String(m.odo)) add('meter', 'เลขไมล์ผิดปกติ ดูหน้าปัดอีกครั้งแล้วกดยืนยัน')
+  if (d.videos.length === 0 && !x.clips) add('video', `ยังไม่ได้ถ่ายวิดีโอรอบคัน${mode === 'out' ? 'ก่อนส่งรถ' : 'ตอนรับคืน'}`)
   const shots = info.photos?.length ?? 0
   if (shots < s.min_photos) add('photos', `ถ่ายรูปอีกอย่างน้อย ${s.min_photos - shots} รูป`)
   const left = checkItems(s, car.fuel).filter(n => !d.checks.some(c => c.name === n)).length
@@ -305,10 +320,14 @@ export function problems(x: Ctx): Problem[] {
   if (mode === 'out') {
     if (!r.contract_ok) add('contract', 'ลูกค้ายังไม่เซ็นสัญญา')
     if ((r.due > 0.005 || depositShort(r) > 0.005) && d.moneyOk !== oweKey(r)) add('money', 'ยังเก็บเงินไม่ครบ รับเงิน หรือกดยืนยันว่าให้รถไปก่อน')
-    if (d.told.length < TELL_KEYS.length) add('sign', `อธิบายลูกค้าอีก ${TELL_KEYS.length - d.told.length} เรื่อง`)
+    const tell = tellKeys(x).filter(k => !d.told.includes(k)).length
+    if (tell > 0) add('sign', `อธิบายลูกค้าอีก ${tell} เรื่อง`)
   } else {
     if (!d.noDamage && liveMarks(mode, d).length === 0) add('damage', 'เลือกว่ารถมีความเสียหายใหม่หรือไม่')
     if (liveMarks(mode, d).some(k => !k.note.trim())) add('damage', 'บอกว่าเสียหายตรงไหน อย่างไร')
+    const paid = liveMarks(mode, d).filter(k => k.scratch && (parseMoneyInput(k.amount) ?? 0) > 0), fee = scratchOf(x)
+    if (paid.some(k => k.photos.length === 0)) add('damage', 'ถ่ายรูปรอยใหม่ให้เห็นชัดก่อนคิดเงิน')
+    if (paid.some(k => (parseMoneyInput(k.amount) ?? 0) > fee)) add('damage', `ค่าซ่อมรอยใหม่เกินรอยละ ${baht(fee)} ที่ตกลงไว้ ถ้าเป็นรอยบุบ แตก หรือต้องเปลี่ยนชิ้นส่วน ให้เพิ่มเป็นความเสียหายอื่น`)
     const money = returnMoney(d, r, car, s)
     if (money.error) add('money', money.error, true)
     if (money.early > 0 && !d.days) add('money', 'ลูกค้าคืนก่อนกำหนด เลือกว่าจะคิดกี่วัน')
@@ -325,7 +344,8 @@ export function problems(x: Ctx): Problem[] {
 export function moveArgs(x: Ctx, skip = ''): Record<string, unknown> {
   const { mode, d, r, car, s } = x
   const at = handAt(d, r)
-  const base = { ...(at ? { at } : {}), info: infoOf(x), ...(skip ? { skip } : {}) }
+  const info = infoOf(x)
+  const base = { ...(at ? { at } : {}), info: skip && !info.videos && !x.clips ? { ...info, video_skip: skip } : info, ...(skip ? { skip } : {}) }
   if (mode === 'out') return base
   const m = returnMoney(d, r, car, s)
   // ผู้จัดการข้ามขั้นคิดเงิน = ยังไม่มีใครยืนยันว่ารับ/คืนเงินแล้ว จึงไม่ลงรายการเงิน (ยอดค้างขึ้นเตือนต่อ)

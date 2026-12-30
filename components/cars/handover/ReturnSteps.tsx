@@ -6,25 +6,30 @@ import { CircleSlash, Hammer, RotateCcw } from 'lucide-react'
 import { ICON, ICON_SM } from '@/components/theme/icons'
 import QrImage from '@/components/rental/QrImage'
 import PhotoPicker from '@/components/cars/kit/Photos'
+import { ClipsButton } from '@/components/cars/kit/Videos'
 import { LinesEditor, newLine } from '@/components/cars/kit/ui'
 import { CAR_PAY_METHOD_LABEL, energyNeed, sumLines, type CarPayMethod, type Rental } from '@/lib/cars'
 import { baht } from '@/lib/format'
+import { parseMoneyInput } from '@/lib/money'
 import { isValidPromptPayId, promptPayPayload } from '@/lib/promptpay'
-import { BigTick, MarkList, Note, newMark, useBusyAny, type StepProps } from './parts'
+import { BigTick, MarkList, Note, newMark, newScratch, useBusyAny, type StepProps } from './parts'
 import SlipNotice from './SlipNotice'
-import { cashDeposit, cashKey, energyWord, meterOf, returnMoney, shopLines, type Cash } from './model'
+import { cashDeposit, cashKey, energyWord, liveMarks, meterOf, returnMoney, scratchOf, shopLines, type Cash } from './model'
 
 export function DamageStep({ x, patch, queue }: StepProps) {
-  const { d, r } = x
+  const { d, r } = x, fee = scratchOf(x)
   const before = r.out_info?.checks ?? []
   // ข้อที่ตอนส่งปกติแต่ตอนนี้ไม่ปกติ : เสนอเพิ่มเป็นรายการเสียหาย
   const found = d.checks.filter(c => !c.ok && before.find(b => b.name === c.name)?.ok !== false).map(c => `${c.name}${c.note?.trim() ? `: ${c.note.trim()}` : ''}`)
   const left = found.filter(t => !d.marks.some(m => m.note === t))
+  const marks = liveMarks('done', d).filter(m => m.scratch), sum = marks.reduce((n, m) => n + (parseMoneyInput(m.amount) ?? 0), 0)
   return (
     <div className="space-y-4">
+      {r.out_info?.damage?.trim() && <Note><span className="font-semibold">รอยเดิมตอนส่งรถ ไม่คิดเงิน:</span> {r.out_info.damage}</Note>}
+      <ClipsButton videos={r.out_info?.videos} label="วิดีโอตอนส่งรถ" />
       <div className="grid grid-cols-2 gap-3">
-        <button type="button" className="choice tone-leaf min-h-[96px] text-base" aria-pressed={d.noDamage} onClick={() => patch({ noDamage: true })}><CircleSlash {...ICON} />ไม่มีความเสียหายใหม่</button>
-        <button type="button" className="choice tone-cherry min-h-[96px] text-base" aria-pressed={!d.noDamage && d.marks.length > 0} onClick={() => patch(v => ({ noDamage: false, marks: v.marks.length > 0 ? v.marks : [newMark()] }))}><Hammer {...ICON} />มีความเสียหาย</button>
+        <button type="button" className="choice tone-leaf min-h-[96px] text-base" aria-pressed={d.noDamage} onClick={() => patch({ noDamage: true })}><CircleSlash {...ICON} />ไม่มีรอยหรือความเสียหายใหม่</button>
+        <button type="button" className="choice tone-cherry min-h-[96px] text-base" aria-pressed={!d.noDamage && d.marks.length > 0} onClick={() => patch(v => ({ noDamage: false, marks: v.marks.length > 0 ? v.marks : [fee > 0 ? newScratch(fee) : newMark()] }))}><Hammer {...ICON} />{fee > 0 ? 'มีรอยใหม่หรือเสียหาย' : 'มีความเสียหาย'}</button>
       </div>
       {left.length > 0 && (
         <Note tone="warn">
@@ -34,8 +39,9 @@ export function DamageStep({ x, patch, queue }: StepProps) {
       )}
       {!d.noDamage && d.marks.length > 0 && (
         <>
-          <Note>หักเงินได้เฉพาะค่าซ่อมจริงที่มีหลักฐาน เช่น ใบเสนอราคาหรือบิล ให้ลูกค้าดูรูปตอนส่งเทียบกับตอนนี้ด้วยกัน{r.deductible > 0 ? ` กรณีเคลมประกันภัย สัญญาตกลงค่าเสียหายส่วนแรกไว้ ${baht(r.deductible)}` : ''}</Note>
+          <Note>{fee > 0 ? `รอยขีดข่วนใหม่ คิดค่าซ่อมรอยละ ${baht(fee)} ตามที่ลูกค้าเซ็นตกลงไว้ ชี้รอยและเปิดรูปหรือวิดีโอตอนส่งให้ลูกค้าดูก่อน ส่วนรอยบุบ แตก หรือต้องเปลี่ยนชิ้นส่วน คิดตามใบเสนอราคาหรือบิล ไม่คิดซ้ำกับค่ารอย` : 'หักเงินได้เฉพาะค่าซ่อมจริงที่มีหลักฐาน เช่น ใบเสนอราคาหรือบิล ให้ลูกค้าดูรูปหรือวิดีโอตอนส่งเทียบกับตอนนี้ด้วยกัน'}{r.deductible > 0 ? ` กรณีเคลมประกันภัย สัญญาตกลงค่าเสียหายส่วนแรกไว้ ${baht(r.deductible)}` : ''}</Note>
           <MarkList x={x} patch={patch} queue={queue} />
+          {marks.length > 0 && <p className="flex items-baseline justify-between gap-3 border-t border-gray-300 pt-3 text-gray-900" aria-live="polite"><span className="font-semibold">รอยใหม่ {marks.length} รอย รวม</span><span className="money text-2xl font-bold">{baht(sum)}</span></p>}
         </>
       )}
     </div>

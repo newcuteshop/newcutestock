@@ -1,5 +1,5 @@
 // ข้อความและตัวเลขของหน้าลูกค้า (ฟังก์ชันล้วน ทดสอบได้) — กติกาคิดเงินใช้สูตรเดียวกับตอนรับคืนรถใน lib/cars.ts
-import { carSpan, carWhen, energyRule, kmAllowed, payAsk, toBkkParts, rentalFlag, returnCharges } from '@/lib/cars'
+import { carSpan, carWhen, energyRule, kmAllowed, payAsk, toBkkParts, rentalFlag, returnCharges, scratchRule } from '@/lib/cars'
 import type { ContractSigns, ContractSnap } from '@/lib/carsContract'
 import type { MyCar, MySlip } from '@/lib/carsLink'
 import { baht, formatThaiDate } from '@/lib/format'
@@ -131,6 +131,7 @@ export function ruleRows(r: MyCar): Rule[] {
   add(energyWord(r), known ? energyRule({ energy_min: t.energy_min ?? 0, energy_rule: t.energy_rule.trim() }, r.car.fuel, r.out) : 'คืนที่ระดับตามที่ระบุในสัญญา', level !== null && `ตอนรับรถมี ${n(level)}%`, known && t.energy_fee > 0 && `คืนต่ำกว่าที่ตกลง คิดส่วนที่ขาด 1% ละ ${baht(t.energy_fee)}`)
   add('ถ้ารถเสียหาย', `ถ้าคุณหรือผู้ขับเป็นฝ่ายผิดและประกันคุ้มครอง ${r.deductible > 0 ? `จ่ายค่าเสียหายส่วนแรกตามจริง ไม่เกิน ${baht(r.deductible)} ต่อครั้ง` : 'ไม่ต้องจ่ายค่าเสียหายส่วนแรก'}`,
     'ถ้าประกันไม่คุ้มครองเพราะทำผิดสัญญา เช่น เมาแล้วขับ หรือไม่มีใบขับขี่ ต้องจ่ายตามค่าเสียหายจริง')
+  add('รอยขีดข่วนใหม่', scratchRule(t.scratch_fee))
   add('ความสะอาด', t.clean_fee > 0 && `ถ้าสกปรกจนต้องล้างหรือซักพิเศษ คิดไม่เกิน ${baht(t.clean_fee)}`)
   add('สูบบุหรี่', t.smoke_fee > 0 && `ห้ามสูบในรถ ถ้ามีกลิ่นหรือรอยไหม้ คิดไม่เกิน ${baht(t.smoke_fee)}`)
   add('พื้นที่ใช้รถ', t.area.trim())

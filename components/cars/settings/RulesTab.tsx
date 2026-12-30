@@ -24,6 +24,7 @@ const LABEL: Readonly<Partial<Record<NumKey, [label: string, hint: string]>>> = 
   energy_fee: ['แบต/น้ำมันขาด คิดต่อ 1%', 'เก็บได้ไม่เกินค่าไฟหรือค่าน้ำมันที่จ่ายจริง · ใส่ 0 = ไม่คิดอัตโนมัติ'],
   clean_fee: ['ค่าทำความสะอาด สูงสุด', 'เก็บตามใบเสร็จจริง แต่ไม่เกินยอดนี้'],
   smoke_fee: ['ค่ากำจัดกลิ่นบุหรี่ สูงสุด', 'เก็บตามใบเสร็จจริง แต่ไม่เกินยอดนี้'],
+  scratch_fee: ['ค่าซ่อมรอยใหม่ รอยละ', 'ลูกค้าเซ็นตกลงก่อนรับรถ ตอนรับคืนระบบคิดให้ตามจำนวนรอย · ใส่ 0 = ไม่ใช้'],
   deductible: ['ค่าเสียหายส่วนแรก สูงสุด', 'ส่วนที่ลูกค้าจ่ายเองเมื่อเป็นฝ่ายผิด ต่อ 1 เหตุการณ์'],
 }
 const OWN: readonly [keyof Pick<Car, 'deposit' | 'km_per_day' | 'over_km_fee' | 'late_fee_hour' | 'deductible'>, string][] = [
@@ -55,8 +56,8 @@ export default function RulesTab() {
       <SectionCard icon={CalendarClock} title="คิวรถ">{fields('buffer_hours', 'hold_hours')}</SectionCard>
       <SectionCard icon={Wallet} title="มัดจำและเงินประกัน">{fields('booking_money', 'deposit', 'deposit_return_days')}</SectionCard>
       <SectionCard icon={Gauge} title="ระยะทางและค่าใช้จ่ายตอนคืนรถ">
-        <DialogMessage tone="warn" text="ค่ากิโลเมตรเกิน ค่าทำความสะอาด ค่ากลิ่นบุหรี่ และค่าเสียหายส่วนแรก ไม่มีอยู่ในแบบสัญญาของ สคบ. ควรถาม สคบ. (โทร 1166) หรือทนายก่อนเก็บจริง ถ้าไม่เก็บให้ใส่ 0 และเอาข้อความออกจากข้อสัญญาด้วย" />
-        {fields('km_per_day', 'over_km_fee', 'energy_min', 'energy_fee', 'clean_fee', 'smoke_fee', 'deductible')}
+        <DialogMessage tone="warn" text="ค่ากิโลเมตรเกิน ค่าทำความสะอาด ค่ากลิ่นบุหรี่ ค่าซ่อมรอยใหม่ และค่าเสียหายส่วนแรก ไม่มีอยู่ในแบบสัญญาของ สคบ. ควรถาม สคบ. (โทร 1166) หรือทนายก่อนเก็บจริง ถ้าไม่เก็บให้ใส่ 0 และเอาข้อความออกจากข้อสัญญาด้วย" />
+        {fields('km_per_day', 'over_km_fee', 'energy_min', 'energy_fee', 'clean_fee', 'smoke_fee', 'scratch_fee', 'deductible')}
       </SectionCard>
       <SectionCard icon={FileText} title="ข้อความที่ใส่ในสัญญา">
         <div className="grid gap-4 sm:grid-cols-2">

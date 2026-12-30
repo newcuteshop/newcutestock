@@ -15,6 +15,7 @@ export const CAR_SHOP_KIND = 'ระบบเช่ารถ · สัญญา 
 export const CARS_MISSING_MSG = 'ฐานข้อมูลของร้านเช่ารถยังติดตั้งไม่ครบ — รันไฟล์ supabase-fix-39, 40, 41 และ 42 ตามลำดับก่อน'
 
 export const CAR_FILES_BUCKET = 'car-files'   // รูปบัตร รูปรับ-คืนรถ สลิป (ส่วนตัว)
+export const CAR_VIDEO_BUCKET = 'car-video'   // วิดีโอรอบคันตอนส่ง-รับรถ (ส่วนตัว)
 export const CAR_PUBLIC_BUCKET = 'car-public' // รูปรถ โลโก้
 
 // ---------- รถ ----------
@@ -151,17 +152,22 @@ export interface RentalRow {
 export interface HandoverCheck { name: string; ok: boolean; note?: string }
 /** รูปรถ 1 รูป: spot = มุมตามรายการในตั้งค่า (ใช้วางเทียบส่ง/รับ) ; '' = รูปเพิ่มเติม/ร่องรอย */
 export interface HandoverPhoto { spot: string; path: string }
+/** วิดีโอรอบคัน (ถัง car-video) ; late = แนบหลังกดยืนยันแล้ว (at/by มาจากฐานข้อมูล) */
+export interface CarVideo { path: string; sec?: number; at?: string; by?: string; late?: boolean }
 /** ข้อมูลตอนส่งมอบ (out_info) / รับคืน (in_info) — ฐานข้อมูลบังคับให้ครบ ดู handoverMissing */
 export interface HandoverInfo {
   odo?: number
   energy?: number // น้ำมัน/แบตเตอรี่ 0–100 %
   checks?: HandoverCheck[]
   photos?: HandoverPhoto[] // ในถัง car-files
+  videos?: CarVideo[]
+  video_skip?: string // ผู้จัดการข้ามการถ่ายวิดีโอ เพราะอะไร
   damage?: string // ร่องรอย/ความเสียหายที่พบ
+  scratch_fee?: number // ค่าซ่อมรอยใหม่ รอยละกี่บาท ที่ลูกค้าเซ็นตกลงตอนรับรถใบนี้ (ไม่มี = ไม่ได้ตกลงกันไว้)
   id_ok?: boolean // ตรวจบัตรประชาชน + ใบขับขี่ตัวจริงแล้ว (ตอนส่งรถ)
   sign?: string // ลายเซ็นลูกค้า (เส้น SVG)
   energy_min?: number // รถไฟฟ้า: คืนแบตได้ตั้งแต่กี่ % ตอนส่งรถ (ร้านแก้ตั้งค่าทีหลังไม่กระทบใบนี้)
-  rule?: Pick<CarSettings, 'grace_hours' | 'late_day_after'> & Partial<Pick<CarSettings, 'energy_fee'>> // กติกาคืนช้าตอนเซ็นสัญญา (ร้านแก้ตั้งค่าทีหลังไม่กระทบใบที่ออกไปแล้ว)
+  rule?: Pick<CarSettings, 'grace_hours' | 'late_day_after'> & Partial<Pick<CarSettings, 'energy_fee' | 'scratch_fee'>> // กติกาคืนช้าตอนเซ็นสัญญา (ร้านแก้ตั้งค่าทีหลังไม่กระทบใบที่ออกไปแล้ว)
   charges?: MoneyLine[] // ค่าใช้จ่ายที่ลูกค้าเห็นตอนเซ็นรับคืน
   by?: string
 }
@@ -299,6 +305,7 @@ export interface CarSettings {
   energy_fee: number       // แบต/น้ำมันขาด คิด % ละกี่บาท (0 = ไม่คิดอัตโนมัติ)
   clean_fee: number
   smoke_fee: number
+  scratch_fee: number      // ค่าซ่อมรอยขีดข่วนใหม่ รอยละ (0 = ไม่ใช้) — ข้อความที่ลูกค้าเห็นมาจาก scratchRule เสมอ
   deductible: number
   deposit_return_days: number // เฉพาะประกันที่รับผ่านบัตรเครดิต (กฎหมายให้ไม่เกิน 45 วัน) ; เงินสด/โอนต้องคืนในวันที่รับรถคืน
   energy_min: number       // รถไฟฟ้า: แบตเหลือกี่ % ขึ้นไปคืนได้เลย (0 = ใช้ energy_rule เหมือนรถน้ำมัน)
@@ -317,7 +324,7 @@ export interface CarSettings {
 export const DEFAULT_CAR_SETTINGS: CarSettings = {
   shop_name: '', lessor_name: '', lessor_id_no: '', lessor_address: '', signer: '', sign_name: '', sign_ink: '', vat: false, vat_from: '', phone: '', email: '', line_id: '', facebook: '', logo_path: '', banks: [], promptpay: '', promptpay_name: '',
   grace_hours: 1, late_day_after: 5, late_fee_hour: 200, buffer_hours: 2, hold_hours: 24, booking_money: 1000, deposit: 5000, km_per_day: 300, over_km_fee: 5,
-  energy_fee: 0, clean_fee: 500, smoke_fee: 2000, deductible: 5000, deposit_return_days: 30, energy_min: 60, energy_rule: 'รับเต็ม คืนเต็ม', area: 'ทั่วราชอาณาจักรไทย',
+  energy_fee: 0, clean_fee: 500, smoke_fee: 2000, scratch_fee: 500, deductible: 5000, deposit_return_days: 30, energy_min: 60, energy_rule: 'รับเต็ม คืนเต็ม', area: 'ทั่วราชอาณาจักรไทย',
   extras: [
     { name: 'ส่ง-รับรถนอกสถานที่', amount: 500 },
     { name: 'เบาะนั่งเด็ก', amount: 200 },
@@ -350,7 +357,7 @@ export function parseCarSettings(raw: unknown): CarSettings {
     booking_money: n('booking_money'), deposit: n('deposit'),
     // 0 = ไม่จำกัด (เก็บ null ไม่ได้: ฐานข้อมูลตัดคีย์ที่เป็น null ออก)
     km_per_day: n('km_per_day') || null,
-    over_km_fee: n('over_km_fee'), energy_fee: n('energy_fee'), clean_fee: n('clean_fee'), smoke_fee: n('smoke_fee'), deductible: n('deductible'),
+    over_km_fee: n('over_km_fee'), energy_fee: n('energy_fee'), clean_fee: n('clean_fee'), smoke_fee: n('smoke_fee'), scratch_fee: n('scratch_fee'), deductible: n('deductible'),
     deposit_return_days: Math.min(45, n('deposit_return_days')), energy_min: Math.min(100, n('energy_min')), energy_rule: str(o.energy_rule, d.energy_rule), area: str(o.area, d.area),
     extras: Array.isArray(o.extras) ? parseMoneyLines(o.extras) : d.extras,
     places: words(o.places, d.places), sources: words(o.sources, d.sources), checklist: words(o.checklist, d.checklist), photo_spots: words(o.photo_spots, d.photo_spots), min_photos: Math.min(20, Math.round(n('min_photos'))), staff: words(o.staff, d.staff),
@@ -505,6 +512,14 @@ export const isCompanyName = (name: string) => /บริษัท|บจก|ห
 export function energyRule(s: Pick<CarSettings, 'energy_min' | 'energy_rule'>, fuel?: Car['fuel'], out?: { energy?: number | null; energy_min?: number } | null): string {
   const min = fuel === 'ev' ? out?.energy_min ?? s.energy_min : 0 // out = ส่งรถแล้ว: ส่งไม่ถึงเกณฑ์ บอกเท่าที่ส่งจริง (ตรงกับ energyNeed)
   return min > 0 ? `คืนได้เมื่อแบตเหลือ ${Math.min(min, out?.energy ?? min)}% ขึ้นไป ไม่ต้องชาร์จเต็ม` : s.energy_rule
+}
+/**
+ * ข้อตกลงค่ารอยขีดข่วนใหม่: สัญญา ใบตรวจสภาพรถ และตอนอธิบายก่อนเซ็นใช้ข้อความนี้ชุดเดียว ; '' = ไม่ได้ใช้
+ * แบบสัญญาเช่ารถของ สคบ. (พ.ศ. 2568 ข้อ 8.2) ให้เรียกได้เท่าที่เสียหายจริงและต้องทักท้วงตอนรับรถคืน → เป็นอัตราค่าซ่อมที่ตกลงกัน ไม่ใช่ค่าปรับตายตัว
+ */
+export function scratchRule(fee: number | null | undefined): string {
+  if (!fee || fee <= 0) return ''
+  return `รอยขีดข่วนใหม่ที่เกิดจากผู้เช่าหรือผู้ขับ คิดค่าซ่อมรอยละ ${fee.toLocaleString('en-US')} บาท ถ้าค่าซ่อมจริงถูกกว่านี้คิดเท่าที่จ่ายจริง ร้านต้องชี้รอยและเปิดรูปหรือวิดีโอก่อนและหลังให้ดูตอนรับรถคืน รอยเดิมที่บันทึกไว้ตอนส่งรถ รอยสึกหรอจากการใช้งานปกติ และรอยที่ผู้เช่าไม่ได้มีส่วนผิดไม่คิดเงิน ส่วนรอยบุบ แตก ร้าว หรือชิ้นส่วนที่ต้องเปลี่ยน คิดตามค่าซ่อมจริงแทน ไม่คิดซ้ำกับค่ารอย`
 }
 /** ระดับที่ลูกค้าต้องคืน (%): เท่าตอนส่งมอบ ; รถไฟฟ้าไม่เกินเกณฑ์ของร้าน ; null = ไม่ได้จดตอนส่ง */
 export function energyNeed(out: HandoverInfo | null, s: Partial<Pick<CarSettings, 'energy_min'>>, fuel?: Car['fuel']): number | null {

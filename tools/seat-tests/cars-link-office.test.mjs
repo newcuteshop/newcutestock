@@ -245,16 +245,16 @@ export default async function (t) {
   })
 
   t.test('ส่งรถไฟฟ้า: อ่านเกณฑ์แบตจากสัญญาที่เซ็นแล้ว ; อ่านไม่ได้ต้องบอก ไม่ใช้ค่าอื่นแทนเงียบๆ', async () => {
-    const { useAgreedEnergy } = await hooked('components/cars/handover/useAgreedEnergy.ts')
-    const signed = rental({ contract_ok: true, contracts: [{ id: 'k2' }, { id: 'k1' }] }), H = (mode, r, c) => { const calls = []; return { calls, reply: null, mount() { globalThis.__office = async (f, a) => { calls.push([f, a.p_contract]); return this.reply }; return mountHook(() => useAgreedEnergy(mode, r, c), {}) } } }
-    const a = H('out', signed, car); a.reply = { ok: true, data: { snap: { terms: { energy_min: 70 } } } }
+    const { useAgreedTerms } = await hooked('components/cars/handover/useAgreedTerms.ts')
+    const signed = rental({ contract_ok: true, contracts: [{ id: 'k2' }, { id: 'k1' }] }), H = (mode, r) => { const calls = []; return { calls, reply: null, mount() { globalThis.__office = async (f, a) => { calls.push([f, a.p_contract]); return this.reply }; return mountHook(() => useAgreedTerms(mode, r), {}) } } }
+    const a = H('out', signed, car); a.reply = { ok: true, data: { snap: { terms: { energy_min: 70, scratch_fee: 300 } } } }
     let m = a.mount(); await settle(m)
-    t.eq([a.calls, m.result.min, await m.result.read()], [[['car_contract', 'k2']], 70, { ok: true, min: 70 }]); t.eq(a.calls.length, 1, 'อ่านครั้งเดียว'); m.unmount()
+    t.eq([a.calls, m.result.min, await m.result.read()], [[['car_contract', 'k2']], 70, { ok: true, min: 70, fee: 300 }]); t.eq(a.calls.length, 1, 'อ่านครั้งเดียว'); m.unmount()
     const old = H('out', signed, car); old.reply = { ok: true, data: { snap: {} } }; m = old.mount(); await settle(m)
-    t.eq([m.result.min, (await m.result.read()).ok], [undefined, true], 'สัญญาเก่าไม่ได้เก็บเกณฑ์'); m.unmount()
+    t.eq([m.result.min, (await m.result.read()).ok], [undefined, true], 'สัญญาเก่าไม่ได้เก็บเกณฑ์'); t.eq((await m.result.read()).fee, undefined); m.unmount()
     const bad = H('out', signed, car); bad.reply = { ok: false, error: 'เน็ตหลุด' }; m = bad.mount(); await settle(m)
-    t.eq(await m.result.read(), { ok: false, error: 'เน็ตหลุด' }); bad.reply = { ok: true, data: { snap: { terms: { energy_min: 70 } } } }; t.eq(await m.result.read(), { ok: true, min: 70 }, 'กดซ้ำอ่านใหม่'); m.unmount()
-    for (const [mode, r, c] of [['done', signed, car], ['out', rental(), car], ['out', signed, { ...car, fuel: 'petrol' }]]) { const x = H(mode, r, c); m = x.mount(); await settle(m); t.eq([x.calls, await m.result.read()], [[], { ok: true }]); m.unmount() }
+    t.eq(await m.result.read(), { ok: false, error: 'เน็ตหลุด' }); bad.reply = { ok: true, data: { snap: { terms: { energy_min: 70 } } } }; t.eq(await m.result.read(), { ok: true, min: 70 }, 'กดซ้ำอ่านใหม่'); await settle(m); t.eq([m.result.min, bad.calls.length], [70, 3], 'อ่านได้แล้วจอตรงกับที่ใช้บันทึก'); m.unmount()
+    for (const [mode, r] of [['done', signed], ['out', rental()]]) { const x = H(mode, r); m = x.mount(); await settle(m); t.eq([x.calls, await m.result.read()], [[], { ok: true }]); m.unmount() }
     delete globalThis.__office
   })
 

@@ -3,7 +3,7 @@
 // ช่องตามใบตรวจสภาพท้ายประกาศ 2568: ปกติ / ไม่ปกติ / หมายเหตุ ลงชื่อสองฝ่าย + พยาน 2 คน
 import { forwardRef } from 'react'
 import { amount } from '@/components/rental/docs/docKit'
-import { carName, carShopName, carSpan, carWhen, shopSign, type Car, type CarSettings, type HandoverInfo, type Rental } from '@/lib/cars'
+import { carName, carShopName, carSpan, carWhen, scratchRule, shopSign, type Car, type CarSettings, type HandoverInfo, type Rental } from '@/lib/cars'
 import { checklistFor } from '@/lib/carsContract'
 import { PaperDoc, Rows, Signers, Tick, type PaperBlock, type PaperProps } from './paper'
 
@@ -22,7 +22,8 @@ export function inspectBlocks({ kind, rental: r, car, settings, photos, logoSrc 
   const before = new Map((out?.checks ?? []).map(c => [c.name, c]))
   const used = back && typeof now?.odo === 'number' && typeof out?.odo === 'number' ? now.odo - out.odo : undefined
   const late = back && r.in_at ? Date.parse(r.in_at) - Date.parse(r.end_at) : 0
-  const pics = inspectPhotos(now)
+  const pics = inspectPhotos(now), clips = now?.videos?.length ?? 0
+  const rule = scratchRule(out ? out.scratch_fee : settings.scratch_fee) // แบบฟอร์มว่าง = อัตราของร้านตอนนี้
   const shop = now ? shopSign(settings) : null, did = back ? 'ผู้รับคืน' : 'ผู้ส่งมอบ' // แบบฟอร์มว่าง = เว้นให้เซ็นด้วยปากกา
 
   const cols = <colgroup><col />{back && <col style={{ width: 86 }} />}<col style={{ width: 62 }} /><col style={{ width: 86 }} /><col style={{ width: back ? '29%' : '36%' }} /></colgroup>
@@ -90,6 +91,8 @@ export function inspectBlocks({ kind, rental: r, car, settings, photos, logoSrc 
           {back && <div>ตอนส่งมอบ: {out?.damage?.trim() || 'ไม่มีบันทึก'}</div>}
           <div>{back && 'ตอนรับคืน: '}<b>{now ? now.damage?.trim() || 'ไม่พบ' : `${LINE}${LINE}${LINE}${LINE}${LINE}`}</b></div>
           {back && !!now?.charges?.length && <div>รายการที่เรียกเก็บตอนคืนรถ: {now.charges.map(l => `${l.name} ${amount(l.amount)} บาท`).join(', ')}</div>}
+          {clips > 0 && <div>วิดีโอรอบคัน {clips} คลิป เก็บไว้ที่ร้าน ผู้เช่าขอดูได้</div>}
+          {rule && <div style={{ marginTop: 5 }}><b>ข้อตกลงค่าซ่อมรอยใหม่:</b> {rule}</div>}
         </>
       ),
     },

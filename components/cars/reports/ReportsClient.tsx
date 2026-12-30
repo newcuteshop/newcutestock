@@ -21,6 +21,7 @@ import { vatOn, vatParts, type CarBoot } from '@/lib/cars'
 import { carRpc, type CarResult } from '@/lib/carsRpc'
 import { baht, daysBetweenKeys } from '@/lib/format'
 import { round2, sumBy } from '@/lib/money'
+import VideoStorage from './VideoStorage'
 import { VAT_LIMIT, buildReport, fileSize, parseCarReport, vatWarning, type CarRow, type MonthRow, type ReportData } from './reportSum'
 
 const CarBarChart = dynamic(() => import('@/components/cars/kit/CarBarChart'), { ssr: false, loading: () => <div className="skeleton h-full rounded-lg" /> })
@@ -95,13 +96,14 @@ export default function ReportsClient({ boot, first }: { boot: CarBoot; first: R
               <Shares empty="ยังไม่มีการเช่าในช่วงนี้" rows={r.sources.map(s => ({ key: s.label, label: s.label, value: `${count(s.trips)} เที่ยว`, pct: share(s.trips, r.sourceTrips) }))} />
               <p className="field-hint">นับใบเช่าที่เริ่มเช่าในช่วงนี้ ไม่รวมใบที่ยกเลิก</p>
             </Box>
-            <Box title="ภาษี เงินประกัน และพื้นที่เก็บรูป" icon={<Info {...ICON} />}>
+            <Box title="ภาษี เงินประกัน และพื้นที่เก็บไฟล์" icon={<Info {...ICON} />}>
               <dl className="divide-y divide-gray-150">
                 <Fact label="ลูกค้าบริษัทหัก ณ ที่จ่าย" sub="ช่วงที่เลือก รวมอยู่ในรายได้แล้ว ใช้ใบ 50 ทวิ หักภาษีปลายปี" value={baht(r.wht)} />
                 {boot.settings.vat && <Fact label="VAT ที่อยู่ในรายได้" sub="คิดจากยอด 7% รวมใน ให้นักบัญชีตรวจอีกครั้ง" value={baht(vatParts(sumBy(view.data.money.payments.filter(p => !p.void_at && vatOn(boot.settings, p.paid_on)), p => effectOf(p).income)).vat)} />}
                 <Fact label="เงินประกันที่ถืออยู่ตอนนี้" sub="ทุกใบเช่า เป็นเงินของลูกค้า ไม่ใช่รายได้" value={baht(view.data.report.held_now)} />
-                <Fact label="พื้นที่เก็บรูปที่ใช้ไป" sub="รูปรถ บัตร สลิป และรูปรับ-คืนรถทั้งหมด" value={fileSize(view.data.report.files)} />
+                <Fact label="พื้นที่เก็บรูปและวิดีโอ" sub="รูปรถ บัตร สลิป รูปและวิดีโอรับ-คืนรถทั้งหมด" value={fileSize(view.data.report.files)} />
               </dl>
+              <VideoStorage />
             </Box>
           </div>
 

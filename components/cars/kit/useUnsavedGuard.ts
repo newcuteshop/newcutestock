@@ -2,8 +2,10 @@
 // กันข้อมูลที่ยังไม่บันทึกหาย: ปิด/รีเฟรชแท็บ = เบราว์เซอร์ถาม · กดลิงก์ในแอป = หยุดไว้ แล้วให้หน้าถามเอง
 import { useCallback, useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
+import { useBackLayer } from './useBackLayer'
 
-export function useUnsavedGuard(dirty: boolean): { leaveTo: string | null; stay(): void; leave(): void } {
+/** backTo = กันปุ่มย้อนกลับของมือถือด้วย (งานที่ออกแล้วหายจริง) ยืนยันออก = ไปหน้านี้ */
+export function useUnsavedGuard(dirty: boolean, backTo = ''): { leaveTo: string | null; stay(): void; leave(): void } {
   const router = useRouter()
   const [leaveTo, setLeaveTo] = useState<string | null>(null)
   useEffect(() => {
@@ -29,6 +31,8 @@ export function useUnsavedGuard(dirty: boolean): { leaveTo: string | null; stay(
       document.removeEventListener('click', onClick, true)
     }
   }, [dirty])
+  useBackLayer(dirty && backTo !== '', () => setLeaveTo(backTo))
+  useEffect(() => { if (!dirty) setLeaveTo(null) }, [dirty]) // ส่งหรือบันทึกเสร็จระหว่างที่ถามอยู่ = ไม่มีอะไรหายแล้ว
   const stay = useCallback(() => setLeaveTo(null), [])
   const leave = useCallback(() => { if (leaveTo) { setLeaveTo(null); router.push(leaveTo) } }, [leaveTo, router])
   return { leaveTo, stay, leave }

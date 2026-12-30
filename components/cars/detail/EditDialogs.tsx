@@ -60,6 +60,7 @@ export function ChargesDialog({ rental: r, settings, onClose, onSaved, onReload 
   const parsed = fromDrafts(lines)
   const diff = parsed ? round2(sumLines(parsed) - sumLines(r.charges)) : 0
   const same = !!parsed && JSON.stringify(parsed) === JSON.stringify(r.charges.map(l => ({ name: l.name, amount: l.amount })))
+  const scratch = r.out_info?.scratch_fee ?? 0, marks = lines.filter(l => l.name.startsWith('ค่าซ่อมรอยใหม่')).length
   const presets = [{ name: 'ค่าทำความสะอาด', amount: settings.clean_fee }, { name: 'ค่ากำจัดกลิ่นบุหรี่', amount: settings.smoke_fee }, { name: 'ค่าเสียหายส่วนแรก', amount: r.deductible }].filter(p => p.amount > 0)
   function submit() {
     setTried(true)
@@ -71,6 +72,7 @@ export function ChargesDialog({ rental: r, settings, onClose, onSaved, onReload 
       footer={<SaveFooter save={save} label="บันทึกค่าใช้จ่าย" disabled={same} onSave={submit} onClose={onClose} onReload={onReload} />}>
       <div className="flex flex-wrap gap-2" role="group" aria-label="เพิ่มรายการที่ใช้บ่อย">
         {['ใบสั่งจราจร', 'ค่าทางด่วน', 'ค่าซ่อม'].map(n => <button key={n} type="button" className="chip-toggle" disabled={save.busy} onClick={() => setLines([...lines, newLine(n)])}>+ {n}</button>)}
+        {scratch > 0 && <button type="button" className="chip-toggle" disabled={save.busy} onClick={() => setLines([...lines, newLine(`ค่าซ่อมรอยใหม่ รอยที่ ${marks + 1}`, scratch)])}>+ ค่าซ่อมรอยใหม่ {baht(scratch)}</button>}
       </div>
       <LinesEditor lines={lines} onChange={setLines} presets={presets} addLabel="รายการอื่น" disabled={save.busy} />
       {tried && !parsed && <DialogMessage tone="err" text="ใส่ชื่อและจำนวนเงินให้ครบทุกรายการ หรือลบบรรทัดที่ไม่ใช้" />}

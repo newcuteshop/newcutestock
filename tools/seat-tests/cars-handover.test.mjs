@@ -29,6 +29,7 @@ export default async function (t) {
   const { default: Client } = await t.load('components/cars/handover/HandoverClient.tsx')
   const End = await t.load('components/cars/handover/EndSteps.tsx'), Steps = await t.load('components/cars/handover/CarSteps.tsx')
   const Send = await t.load('components/cars/handover/SendSteps.tsx'), Back = await t.load('components/cars/handover/ReturnSteps.tsx')
+  const { default: Film } = await t.load('components/cars/handover/VideoStep.tsx')
 
   const T = (d, tm = '10:00') => L.fromBkkParts(`2026-12-${d}`, tm), now = Date.parse(T(26, '12:00'))
   const car = { id: '1', plate: '1กข 1234', brand: 'ทดสอบ', model: 'รุ่นหนึ่ง', color: '', fuel: 'ev', gear: 'auto', seats: 5, rates: [], deposit: 5000, photos: [], status: 'ready', odo: 1000 }
@@ -39,12 +40,13 @@ export default async function (t) {
   const ctx = (mode, r, d = {}, s = boot().settings) => ({ mode, d: { ...M.newDraft(mode, r, now), ...d }, r, car, s, now })
   const sign = x => { x.d.sign = 'data:image/png;base64,AAAAAAAAAAAAAAAAAAAA'; x.d.signFor = M.signKey(x); return x }
   const photos = [{ spot: 'ด้านหน้า', path: 'rent/1.jpg' }, { spot: 'ด้านหลัง', path: 'rent/2.jpg' }]
-  const full = { idTicks: [...M.ID_TICKS], photos, odo: '1000', energy: '90', told: [...M.TELL_KEYS] }
+  const videos = [{ path: 'rent/r1/v1.mp4', sec: 42 }]
+  const full = { idTicks: [...M.ID_TICKS], videos, photos, odo: '1000', energy: '90', told: [...M.TELL_KEYS, 'scratch'] }
   const steps = x => [...new Set(M.problems(x).map(p => p.step))]
   const allChecks = M.checkItems(boot().settings, 'ev').map(name => ({ name, ok: true, note: '' }))
 
   t.test('ส่งรถ: บอกทุกขั้นที่ขาดตามลำดับ ครบแล้วตรงกับที่ฐานข้อมูลขอ', () => {
-    t.eq(steps(ctx('out', rental('booked', { contract_ok: false, due: 2500 }))), ['id', 'photos', 'meter', 'checks', 'money', 'contract', 'sign'])
+    t.eq(steps(ctx('out', rental('booked', { contract_ok: false, due: 2500 }))), ['id', 'video', 'photos', 'meter', 'checks', 'money', 'contract', 'sign'])
     const x = sign(ctx('out', rental('booked'), { ...full, checks: allChecks }))
     t.eq(M.problems(x), [])
     t.eq(L.handoverMissing('out', M.infoOf(x), true, 2), [])
@@ -56,6 +58,43 @@ export default async function (t) {
     t.eq(steps(sign(ctx('out', owe, { ...full, checks: allChecks }))), ['money'])
     t.eq(steps(sign(ctx('out', owe, { ...full, checks: allChecks, moneyOk: M.oweKey(owe) }))), [])
     t.eq(steps(sign(ctx('out', { ...owe, due: 3000 }, { ...full, checks: allChecks, moneyOk: M.oweKey(owe) }))), ['money'], 'ยอดเปลี่ยน ต้องยืนยันใหม่')
+  })
+  t.test('วิดีโอรอบคัน: ต้องมีก่อนปิดงาน คลิปที่กำลังส่งนับว่าถ่ายแล้ว ผู้จัดการข้ามได้โดยจดเหตุผล', () => {
+    const none = { ...full, checks: allChecks, videos: [] }, x = sign(ctx('out', rental('booked'), none))
+    t.eq(M.problems(x), [{ step: 'video', text: 'ยังไม่ได้ถ่ายวิดีโอรอบคันก่อนส่งรถ' }])
+    t.eq([M.problems({ ...x, clips: 1 }), M.infoOf({ ...x, clips: 1 }).videos], [[], undefined], 'ส่งไม่ทันก็ยืนยันได้ แนบตามทีหลัง')
+    t.eq([M.moveArgs(x, 'กล้องเสีย').info.video_skip, M.moveArgs({ ...x, clips: 1 }, 'ก').info.video_skip, M.moveArgs(sign(ctx('out', rental('booked'), { ...full, checks: allChecks })), 'ก').info.video_skip, M.moveArgs(x).info.video_skip], ['กล้องเสีย', undefined, undefined, undefined])
+    t.eq(M.infoOf(sign(ctx('out', rental('booked'), { ...full, checks: allChecks }))).videos, videos)
+    const later = { ...x, d: { ...x.d, videos } }
+    t.eq(M.infoOf(later).sign, x.d.sign, 'คลิปถึงร้านหลังลูกค้าเซ็น ลายเซ็นยังใช้ได้')
+  })
+  t.test('ค่ารอยใหม่: ยึดสัญญาที่เซ็น → ตั้งค่าร้าน ; ลงใบส่งรถเฉพาะเมื่อลูกค้าเซ็นตกลง ; ตอนคืนคิดเฉพาะใบที่ตกลงไว้', () => {
+    const S = (n = 500) => boot({ settings: { scratch_fee: n } }).settings, out = (d = {}, s = S(), o = {}) => ({ ...ctx('out', rental('booked'), { ...full, checks: allChecks, ...d }, s), ...o })
+    t.eq([M.scratchOf(out()), M.scratchOf(out({}, S(0))), M.scratchOf(out({}, S(800), { agreedFee: 500 })), M.scratchOf(out({}, S(0), { agreedFee: 500 })), M.scratchOf(out({ noFee: true })), M.scratchOf(out({ noFee: true }, S(), { agreedFee: 500 }))], [500, 0, 500, 0, 0, 500])
+    t.eq([M.tellKeys(out()).includes('scratch'), M.tellKeys(out({ noFee: true })).includes('scratch')], [true, false])
+    t.eq(M.problems(sign(out({ told: [...M.TELL_KEYS] }))).map(p => p.text), ['อธิบายลูกค้าอีก 1 เรื่อง'])
+    t.eq(M.problems(sign(out({ told: [...M.TELL_KEYS] }, S(0)))), [])
+    const fee = x => { const i = M.infoOf(x); return [i.scratch_fee, i.rule.scratch_fee] }
+    t.eq([fee(sign(out())), fee(out()), fee(out({}, S(), { agreedFee: 500 })), fee(sign(out({ noFee: true }))), fee(sign(out({}, S(0))))], [[500, 500], [undefined, undefined], [500, 500], [undefined, undefined], [undefined, undefined]], 'ยังไม่เซ็น = ยังไม่ตกลง ยกเว้นอยู่ในสัญญา')
+    const was = sign(out()); t.eq(M.infoOf({ ...was, s: S(700) }).sign, undefined, 'อัตราเปลี่ยนหลังเซ็น ต้องเซ็นใหม่')
+    const agreed = rental('out', { out_info: { ...rental('out').out_info, scratch_fee: 500 } }), ph = ['rent/r1/s.jpg']
+    const mark = (o = {}) => ({ key: 'a' + Math.random(), note: 'ประตูซ้าย', photos: ph, amount: '500', scratch: true, ...o })
+    const back = (marks, r = agreed) => ctx('done', r, { odo: '1100', energy: '90', videos, photos, checks: allChecks, marks }, S(900))
+    const names = x => M.returnMoney(x.d, x.r, x.car, x.s).damages.map(l => [l.name, l.amount]), bad = x => M.problems(x).filter(p => p.step === 'damage').map(p => p.text)
+    t.eq([M.scratchOf(back([])), M.scratchOf(back([], rental('out')))], [500, 0], 'ร้านแก้อัตราทีหลังไม่มีผลกับใบที่ออกไปแล้ว')
+    t.eq(names(back([mark(), mark({ note: 'กันชนหลัง', amount: '350' }), mark({ note: 'ไฟแตก', amount: '4000', scratch: undefined })])), [['ค่าซ่อมรอยใหม่: ประตูซ้าย', 500], ['ค่าซ่อมรอยใหม่: กันชนหลัง', 350], ['ค่าเสียหาย: ไฟแตก', 4000]])
+    t.eq(bad(back([mark(), mark({ amount: '4000', scratch: undefined, photos: [] })])), [])
+    t.eq(bad(back([mark({ photos: [] })])), ['ถ่ายรูปรอยใหม่ให้เห็นชัดก่อนคิดเงิน'])
+    t.ok(bad(back([mark({ amount: '501' })]))[0].startsWith('ค่าซ่อมรอยใหม่เกินรอยละ ฿500'))
+    const view = (C, x) => html(C, { x, queue: { shots: [] }, videos: { clips: [] }, boot: boot(), patch() {}, onRental() {}, onBusy() {}, onHold() {} })
+    const w = view(Back.DamageStep, back([mark(), mark()])), old = view(Back.DamageStep, back([], rental('out')))
+    for (const k of ['เพิ่มรอยใหม่ (฿500)', 'รอยใหม่ 2 รอย รวม', '฿1,000', 'เพิ่มความเสียหายอื่น']) t.ok(w.includes(k), k)
+    t.ok(!old.includes('รอยละ') && old.includes('มีความเสียหาย'), 'ใบที่ไม่ได้ตกลงไว้ ไม่เสนอราคาต่อรอย')
+    const sg = view(End.SignStep, out()), no = view(End.SignStep, out({ noFee: true })), held = view(End.SignStep, out({}, S(), { agreedFee: 500 }))
+    t.ok(sg.includes(L.scratchRule(500)) && sg.includes('ตกลงเรื่องค่าซ่อมรอยใหม่') && sg.includes('ลูกค้าไม่ตกลงค่าซ่อมรอยใหม่'))
+    t.ok(!no.includes('ตกลงเรื่องค่าซ่อมรอยใหม่') && no.includes('คิดตามค่าซ่อมจริงที่มีหลักฐาน'))
+    t.ok(held.includes(L.scratchRule(500)) && !held.includes('ลูกค้าไม่ตกลงค่าซ่อมรอยใหม่'), 'อยู่ในสัญญาที่เซ็นแล้ว ไม่ถามซ้ำ')
+    t.eq([L.scratchRule(0), L.scratchRule(null), L.scratchRule(undefined)], ['', '', ''])
   })
   t.test('ร่างในเครื่อง: เปิดกลับมาทำต่อ รหัสเงินเดิม ทิ้งเมื่อสถานะเปลี่ยน', () => {
     const m = new Map(), store = { get length() { return m.size }, key: i => [...m.keys()][i] ?? null, getItem: k => m.get(k) ?? null, setItem: (k, v) => m.set(k, v), removeItem: k => m.delete(k) }
@@ -123,7 +162,7 @@ export default async function (t) {
     t.eq('days' in M.moveArgs({ ...x, d: { ...x.d, odo: '1100', days: 'full' } }), false)
     t.ok(M.problems(ctx('done', r, { day: '2026-12-24', time: '09:00' })).some(p => p.hard))
     t.eq(M.moveArgs(x, 'ลูกค้าไม่อยู่').skip, 'ลูกค้าไม่อยู่')
-    const ok = ctx('done', rental('out'), { odo: '1100', energy: '90', photos, checks: allChecks, noDamage: true })
+    const ok = ctx('done', rental('out'), { odo: '1100', energy: '90', videos, photos, checks: allChecks, noDamage: true })
     t.eq(steps(sign(ok)), ['money'], 'ต้องยืนยันยอดเงินก่อนเสมอ')
     ok.d.moneyOk = M.cashKey(M.returnMoney(ok.d, ok.r, car, ok.s))
     t.eq([steps(ok), L.handoverMissing('done', M.infoOf(ok), true, 2)], [[], []])
@@ -164,16 +203,16 @@ export default async function (t) {
   })
   t.test('หน้าทำงาน: โหมดตามสถานะ ทุกขั้นวาดได้แม้ยังไม่มีข้อมูล', () => {
     const page = (r, b = boot(), staff = false) => html(Client, { initial: r, boot: b, staff })
-    t.ok(page(rental('booked')).includes('ขั้นที่ 1 จาก 8') && page(rental('out')).includes('ขั้นที่ 1 จาก 7'))
+    t.ok(page(rental('booked')).includes('ขั้นที่ 1 จาก 9') && page(rental('out')).includes('ขั้นที่ 1 จาก 8'))
     const done = page(rental('done', { in_at: T(26), in_info: { odo: 1500 }, held: 5000, payments: [{ id: 'p', kind: 'rent', amount: 5000, method: 'cash', at: T(24), void_at: null }] }))
     t.ok(done.includes('รับรถคืนเรียบร้อย') && done.includes('ยังไม่ได้คืนประกัน ฿5,000') && done.includes('ใบรับเงิน') && !done.includes('/cars/rentals/'))
     t.ok(page(rental('cancelled', { cancel_reason: 'ลูกค้าเลื่อน' }), boot(), true).includes('ลูกค้าเลื่อน'))
     t.ok(page(rental('booked', { car_id: 'หาย' })).includes('ไม่พบรถ'))
-    const queue = { shots: [], waiting: 0, add() {}, retry() {}, drop() {} }
-    const view = (C, x, o = {}) => html(C, { x, queue, boot: boot(), patch() {}, onRental() {}, onBusy() {}, onHold() {}, ...o })
+    const queue = { shots: [], waiting: 0, add() {}, retry() {}, drop() {} }, videos = { clips: [], add() {}, retry() {}, drop() {}, fail() {} }
+    const view = (C, x, o = {}) => html(C, { x, queue, videos, boot: boot(), patch() {}, onRental() {}, onBusy() {}, onHold() {}, ...o })
     const a = ctx('out', rental('hold', { due: 5000, held: 0, contract_ok: false })), b = ctx('done', rental('out', { out_info: null, payments: [{ kind: 'deposit_in', method: 'cash', void_at: null }] }))
-    for (const C of [Send.IdStep, Send.PayStep, Send.ContractStep, Steps.PhotosStep, Steps.MeterStep, Steps.ChecksStep, End.SignStep]) view(C, a)
-    for (const C of [Steps.PhotosStep, Steps.MeterStep, Steps.ChecksStep, Back.DamageStep, Back.ChargeStep, End.SignStep]) view(C, b)
+    for (const C of [Send.IdStep, Send.PayStep, Send.ContractStep, Film, Steps.PhotosStep, Steps.MeterStep, Steps.ChecksStep, End.SignStep]) view(C, a)
+    for (const C of [Film, Steps.PhotosStep, Steps.MeterStep, Steps.ChecksStep, Back.DamageStep, Back.ChargeStep, End.SignStep]) view(C, b)
     t.ok(view(Back.ChargeStep, b).includes('กฎหมายให้คืนภายในวันที่รับรถคืน'))
     t.ok(view(Steps.ChecksStep, ctx('done', rental('out'))).includes('มีอยู่แล้วตอนส่ง: ไม่มีมาแต่แรก'))
     t.ok(view(End.FinishStep, a, { left: M.problems(a), go() {} }).includes('ลูกค้ายังไม่เซ็นสัญญา'))

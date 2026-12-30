@@ -40,6 +40,7 @@ export function ruleExample(k: NumKey, s: CarSettings, rates: readonly CarRate[]
     }
     case 'clean_fee': return `เช่น ค่าซักพิเศษ ${baht(s.clean_fee + 300)} เก็บลูกค้าได้ ${baht(s.clean_fee)}`
     case 'smoke_fee': return `เช่น ค่าอบกำจัดกลิ่น ${baht(s.smoke_fee + 500)} เก็บลูกค้าได้ ${baht(s.smoke_fee)}`
+    case 'scratch_fee': return s.scratch_fee > 0 ? `เช่น พบรอยใหม่ 3 รอย คิด ${baht(s.scratch_fee * 3)}` : 'ไม่คิดตามจำนวนรอย ใส่ค่าซ่อมจริงเองตอนรับคืน'
     case 'deductible': return `เช่น ลูกค้าเป็นฝ่ายผิด ค่าซ่อม ${baht(s.deductible + 20_000)} ลูกค้าจ่าย ${baht(s.deductible)} ที่เหลือประกันจ่าย`
     case 'min_photos': return ''
   }

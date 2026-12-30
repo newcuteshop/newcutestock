@@ -115,6 +115,7 @@ export default function ContractSign({ rental: r, car, settings: s, manager, dri
     [`ค่าเช่ารวม ${r.days} วัน`, baht(r.total)], ['ค่าเช่าที่เหลือ', baht(Math.max(0, r.due))], ['เงินประกัน', baht(r.deposit)],
     ['ระยะทาง', r.km_per_day ? `วันละ ${r.km_per_day.toLocaleString('en-US')} กม. เกินคิด กม. ละ ${baht(r.over_km_fee)}` : 'ไม่จำกัด'],
     ['คืนช้า', `ชั่วโมงละ ${baht(r.late_fee_hour)} หรือวันละ ${baht(r.day_price)}`], ['ค่าเสียหายส่วนแรก', `ไม่เกิน ${baht(r.deductible)}`],
+    ...(snap.terms?.scratch_fee ? [['ค่าซ่อมรอยขีดข่วนใหม่', `รอยละ ${baht(snap.terms.scratch_fee)}`]] as [string, string][] : []),
   ]
 
   return (

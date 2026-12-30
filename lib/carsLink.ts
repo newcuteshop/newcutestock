@@ -157,7 +157,7 @@ export interface MyCar {
   return_place: string
   place_hidden: boolean // มีสถานที่ที่จะเห็นหลังใส่เบอร์ (อาจเป็นบ้านหรือห้องพักของลูกค้า)
   car: Pick<Car, 'brand' | 'model' | 'plate' | 'province' | 'color' | 'year' | 'seats' | 'fuel' | 'gear' | 'features' | 'photos' | 'ins_company' | 'ins_policy' | 'ins_class'>
-  terms: { banks: CarBank[]; promptpay: string; promptpay_name: string; booking_money: number; grace_hours: number; late_day_after: number; clean_fee: number; smoke_fee: number; energy_fee: number; energy_min?: number; energy_rule: string; area: string }
+  terms: { banks: CarBank[]; promptpay: string; promptpay_name: string; booking_money: number; grace_hours: number; late_day_after: number; clean_fee: number; smoke_fee: number; scratch_fee?: number; energy_fee: number; energy_min?: number; energy_rule: string; area: string }
   out: MyCarCondition | null
   in: MyCarCondition | null
   contract: { state: LinkState; no: number | null; at: string | null; key: string }
@@ -222,6 +222,7 @@ export function parseMyCar(raw: unknown): MyCarView {
       terms: {
         banks: arr(t.banks).map(obj).filter(b => str(b.no).trim()).map(b => ({ bank: str(b.bank), no: str(b.no), name: str(b.name) })), promptpay: str(t.promptpay), promptpay_name: payTo.id && payTo.id === str(t.promptpay) ? str(payTo.name) : '',
         booking_money: num(t.booking_money), grace_hours: num(t.grace_hours), late_day_after: num(t.late_day_after), clean_fee: num(t.clean_fee), smoke_fee: num(t.smoke_fee),
+        ...((optNum(obj(o.terms).scratch_fee) ?? 0) > 0 ? { scratch_fee: optNum(obj(o.terms).scratch_fee) ?? 0 } : {}), // เฉพาะที่ลูกค้าตกลงแล้ว ไม่ใช้ค่าเริ่มต้นของร้าน
         energy_fee: num(t.energy_fee), energy_min: optNum(t.energy_min) ?? undefined, energy_rule: str(t.energy_rule), area: str(t.area),
       },
       out: condition(o.out), in: condition(o.in),

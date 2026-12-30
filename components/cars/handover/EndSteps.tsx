@@ -8,13 +8,15 @@ import { ICON_SM } from '@/components/theme/icons'
 import PayDialog from '@/components/cars/kit/PayDialog'
 import SignaturePad from '@/components/cars/kit/Signature'
 import CarDocDialog, { type CarDocKind } from '@/components/cars/docs/CarDocDialog'
+import { ClipCard, ClipsButton, VideoAdder } from '@/components/cars/kit/Videos'
+import type { VideoQueue } from '@/components/cars/kit/useVideoQueue'
 import { DateField, TimeField } from '@/components/wedding/booking-form/fields'
-import { CAR_FUEL_LABEL, CAR_PAY_KIND_LABEL, CAR_PAY_METHOD_LABEL, carTitle, carWhen, toBkkParts, type Car, type CarBoot, type CarPayment, type Rental } from '@/lib/cars'
+import { CAR_FUEL_LABEL, CAR_PAY_KIND_LABEL, CAR_PAY_METHOD_LABEL, carTitle, carWhen, scratchRule, toBkkParts, type Car, type CarBoot, type CarPayment, type Rental } from '@/lib/cars'
 import { carRpc } from '@/lib/carsRpc'
 import { baht } from '@/lib/format'
 import SlipNotice from './SlipNotice'
 import { BigTick, Note, toggle, type StepProps } from './parts'
-import { STEPS, TELL_KEYS, energyWord, handAt, infoOf, km, returnMoney, signKey, stepTitle, tellEnergy, type Ctx, type Mode, type Problem, type StepKey } from './model'
+import { STEPS, energyWord, handAt, infoOf, km, returnMoney, scratchOf, signKey, stepTitle, tellEnergy, tellKeys, type Ctx, type Mode, type Problem, type StepKey } from './model'
 
 /** รายการเงินที่จะเกิดเมื่อยืนยันรับรถคืน */
 function MoneyLines({ x }: { x: Ctx }) {
@@ -38,8 +40,9 @@ export function SignStep({ x, patch, queue }: StepProps) {
   const { mode, d, r, car, s } = x
   // ร่องรอยที่ไม่ได้พิมพ์บอก นับเมื่อรูปถึงร้าน : เซ็นก่อนรูปถึง ลายเซ็นจะใช้ไม่ได้
   const wait = !d.sign && queue.shots.some(q => !q.error && d.marks.some(m => q.to === `mark:${m.key}` && !m.note.trim() && m.photos.length === 0))
-  const info = infoOf(x), bad = (info.checks ?? []).filter(c => !c.ok)
-  const tell = {
+  const info = infoOf(x), bad = (info.checks ?? []).filter(c => !c.ok), fee = mode === 'out' ? scratchOf(x) : 0
+  const tell: Record<string, { title: string; sub: string }> = {
+    scratch: { title: `ค่าซ่อมรอยใหม่ รอยละ ${baht(fee)}`, sub: 'คิดเฉพาะรอยที่ไม่มีตอนส่งรถ ค่าซ่อมจริงถูกกว่านี้คิดตามจริง' },
     use: car.fuel === 'ev' ? { title: 'วิธีใช้รถและวิธีชาร์จ', sub: 'สตาร์ต เปลี่ยนเกียร์ เปิดช่องชาร์จ ใช้สายและตู้ชาร์จ' } : { title: 'วิธีใช้รถและชนิดน้ำมัน', sub: `สตาร์ต เปลี่ยนเกียร์ เปิดฝาถัง ${car.fuel === 'hybrid' ? 'เติมน้ำมันตามที่เขียนไว้ที่ฝาถัง' : `เติม${CAR_FUEL_LABEL[car.fuel]}`}` },
     back: { title: 'กำหนดคืนรถ', sub: [`${carWhen(r.end_at)} ${r.return_place || 'ที่ร้าน'}`, r.late_fee_hour > 0 && `คืนช้าคิดชั่วโมงละ ${baht(r.late_fee_hour)}`, tellEnergy(x) && `${energyWord(car.fuel)}: ${tellEnergy(x)}`].filter(Boolean).join(' · ') },
     smoke: { title: 'ห้ามสูบบุหรี่ในรถ', sub: s.smoke_fee > 0 ? `ถ้ามีกลิ่นบุหรี่ คิดค่ากำจัดกลิ่นไม่เกิน ${baht(s.smoke_fee)}` : 'รวมถึงบุหรี่ไฟฟ้า' },
@@ -50,7 +53,10 @@ export function SignStep({ x, patch, queue }: StepProps) {
       {mode === 'out' ? (
         <section className="space-y-2">
           <h3 className="section-title">บอกลูกค้าแล้วติ๊กทีละเรื่อง</h3>
-          {TELL_KEYS.map(k => <BigTick key={k} on={d.told.includes(k)} onToggle={() => patch(v => ({ told: toggle(v.told, k) }))} {...tell[k]} />)}
+          {tellKeys(x).map(k => <BigTick key={k} on={d.told.includes(k)} onToggle={() => patch(v => ({ told: toggle(v.told, k) }))} {...tell[k]} />)}
+          {s.scratch_fee > 0 && !x.agreedFee && (d.noFee
+            ? <Note tone="warn">ลูกค้าไม่ตกลงอัตราค่ารอย ถ้ามีรอยใหม่ให้คิดตามค่าซ่อมจริงที่มีหลักฐาน<button type="button" className="btn-secondary mt-2 w-full" onClick={() => patch({ noFee: false })}>ลูกค้าตกลงแล้ว</button></Note>
+            : <button type="button" className="btn-ghost w-full" onClick={() => patch(v => ({ noFee: true, told: v.told.filter(k => k !== 'scratch') }))}>ลูกค้าไม่ตกลงค่าซ่อมรอยใหม่</button>)}
         </section>
       ) : <MoneyLines x={x} />}
       <section className="space-y-3">
@@ -59,9 +65,10 @@ export function SignStep({ x, patch, queue }: StepProps) {
           <p>เลขไมล์ {info.odo !== undefined ? `${km(info.odo)} กม.` : '-'} · {energyWord(car.fuel)} {info.energy ?? '-'}%</p>
           <p className="break-words">{bad.length > 0 ? `ผิดปกติ: ${bad.map(c => `${c.name}${c.note ? ` (${c.note})` : ''}`).join(', ')}` : 'อุปกรณ์ปกติทุกข้อที่ตรวจ'}</p>
           <p className="break-words">{info.damage ? `${mode === 'out' ? 'ร่องรอยเดิม' : 'เสียหาย'}: ${info.damage}` : mode === 'out' ? 'ไม่ได้จดร่องรอยเดิม' : 'ไม่มีความเสียหายใหม่'}</p>
+          {fee > 0 && <p className="break-words border-t border-gray-200 pt-2"><b className="text-gray-900">ข้อตกลงค่าซ่อมรอยใหม่:</b> {scratchRule(fee)}</p>}
         </div>
         {d.sign && !info.sign && <Note tone="warn">ข้อมูลเปลี่ยนหลังจากเซ็น ให้ลูกค้าดูอีกครั้งแล้วเซ็นใหม่</Note>}
-        <p className="break-words font-medium text-gray-900">{r.customer.contact_name || r.name} {mode === 'out' ? 'ได้รับรถและอุปกรณ์ตามข้อมูลด้านบน' : 'รับทราบตามข้อมูลด้านบน'}</p>
+        <p className="break-words font-medium text-gray-900">{r.customer.contact_name || r.name} {mode === 'out' ? `ได้รับรถและอุปกรณ์ตามข้อมูลด้านบน${fee > 0 ? ' และตกลงเรื่องค่าซ่อมรอยใหม่' : ''}` : 'รับทราบตามข้อมูลด้านบน'}</p>
         {wait ? <Note tone="warn">รอรูปร่องรอยส่งถึงร้านก่อน แล้วช่องเซ็นจะขึ้นตรงนี้</Note> : <SignaturePad label="ลายเซ็นลูกค้า" value={info.sign ?? ''} onChange={sign => patch(v => ({ sign, signFor: sign ? signKey({ ...x, d: v }) : '' }))} />}
         <p className="text-sm text-gray-600">หันจอให้ลูกค้าเซ็นด้วยนิ้ว ถ้าลูกค้าไม่อยู่หรือไม่ยอมเซ็น ให้โทรหาผู้จัดการ</p>
       </section>
@@ -103,7 +110,7 @@ export function FinishStep({ x, patch, left, go }: StepProps & { left: Problem[]
 }
 
 /** ทำเสร็จแล้ว หรือเปิดใบที่จบไปแล้ว : ผล เอกสาร และเงินที่ยังไม่ลงตัว */
-export function FinishedView({ r, car, boot, staff, just, onRental }: { r: Rental; car: Car; boot: CarBoot; staff: boolean; just: Mode | null; onRental(r: Rental): void }) {
+export function FinishedView({ r, car, boot, staff, just, videos, onRental }: { r: Rental; car: Car; boot: CarBoot; staff: boolean; just: Mode | null; videos: VideoQueue; onRental(r: Rental): void }) {
   const [doc, setDoc] = useState<{ kind: CarDocKind; payment?: CarPayment } | null>(null)
   const [pay, setPay] = useState(false)
   // ปิดหน้าต่างเงินแล้วอ่านยอดใหม่ : เน็ตหลุดหลังบันทึกไปแล้ว จะได้ไม่ลงซ้ำ
@@ -113,7 +120,8 @@ export function FinishedView({ r, car, boot, staff, just, onRental }: { r: Renta
     if (res.ok) onRental(res.data)
   }
   const off = r.status === 'cancelled', out = just === 'out' || r.status === 'out'
-  const info = out ? r.out_info : r.in_info, paid = r.payments.filter(p => !p.void_at && p.kind !== 'deposit_use')
+  const info = out ? r.out_info : r.in_info, side: Mode = out ? 'out' : 'done', saved = info?.videos ?? []
+  const paid = r.payments.filter(p => !p.void_at && p.kind !== 'deposit_use')
   const btn = (kind: CarDocKind, label: string, main = false) => (
     <button type="button" className={clsx(main ? 'btn-primary' : 'btn-secondary', 'w-full min-h-[56px] text-base')} onClick={() => setDoc({ kind })}>{kind === 'contract' ? <FileText {...ICON_SM} /> : <FileCheck2 {...ICON_SM} />}{label}</button>
   )
@@ -134,6 +142,16 @@ export function FinishedView({ r, car, boot, staff, just, onRental }: { r: Renta
           <Note tone="err">{[r.due > 0.005 && `ลูกค้ายังค้าง ${baht(r.due)}`, r.due < -0.005 && `ต้องคืนค่าเช่า ${baht(-r.due)}`, r.held > 0.005 && `ยังไม่ได้คืนประกัน ${baht(r.held)}`].filter(Boolean).join(' และ')}</Note>
           <button type="button" className="btn-soft w-full min-h-[52px]" onClick={() => setPay(true)}><Wallet {...ICON_SM} />รับหรือคืนเงิน</button>
         </div>
+      )}
+      {!off && info && (
+        <section className="card space-y-3 p-4 sm:p-5">
+          <h3 className="section-title">วิดีโอรอบคัน{out ? 'ตอนส่งรถ' : 'ตอนรับคืน'}</h3>
+          {videos.clips.length > 0 && <Note tone="warn">วิดีโอยังส่งไม่ถึงร้าน เปิดหน้านี้และเปิดจอค้างไว้จนส่งเสร็จ</Note>}
+          {videos.clips.map((c, i) => <ClipCard key={c.key} clip={c} no={i + 1} name={`${r.code}-${c.side === 'out' ? 'send' : 'return'}`} queue={videos} onRemove={c.error ? () => videos.drop(c.key) : undefined} />)}
+          {saved.length > 0 ? <ClipsButton videos={saved} label="วิดีโอ" /> : videos.clips.length === 0 && <p className="text-sm text-gray-600">ยังไม่มีวิดีโอ ถ่ายหรือเลือกจากเครื่องแนบได้</p>}
+          {!out && <ClipsButton videos={r.out_info?.videos} label="วิดีโอตอนส่งรถ" />}
+          <VideoAdder side={side} queue={videos} count={saved.length + videos.clips.length} />
+        </section>
       )}
       {!off && !out && r.next && <Note>คิวถัดไปของรถคันนี้: {r.next.name} รับรถ {carWhen(r.next.start_at)}</Note>}
       <section className="card space-y-2 p-4 sm:p-5">

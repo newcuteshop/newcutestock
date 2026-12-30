@@ -73,7 +73,8 @@ export async function startMock({ port = 54321, host = '127.0.0.1', log = false,
   const passwords = new Map(); // email → { id, password }
   const refresh = new Map();   // refresh token → user id
   const files = new Map();     // `${bucket}/${name}` → { bytes, type }
-  const signTokens = new Map(); // token → `${bucket}/${name}`
+  const signTokens = new Map();
+  const uploads = new Map();    // ไฟล์ที่ส่งค้างอยู่ (TUS)
   const stats = { requests: 0, errors: [] };
 
   // ---------- ข้อมูล schema (cache) ----------
@@ -682,6 +683,42 @@ export async function startMock({ port = 54321, host = '127.0.0.1', log = false,
     const auth = authOf(req);
     const p = decodeURIComponent(url.pathname.replace(/^\/storage\/v1/, ''));
     let m;
+    // ส่งไฟล์ใหญ่ทีละท่อน (TUS) : ตรวจสิทธิ์ตอนเริ่ม ทุกท่อน และตอนครบ เหมือนของจริง
+    if (p === '/upload/resumable' || (m = /^\/upload\/resumable\/([^/]+)$/.exec(p))) {
+      const tus = (status, h = {}) => { res.writeHead(status, { ...cors(req), 'tus-resumable': '1.0.0', ...h }); res.end(); };
+      const allowed = async (u, keep) => {
+        try {
+          await tx(auth, async () => { await db.query(`insert into storage.objects (bucket_id, name, owner, metadata) values ($1, $2, $3, $4::jsonb)`, [u.bucket, u.name, auth.uid, JSON.stringify({ size: u.size, mimetype: u.type })]); if (!keep) throw Object.assign(new Error('probe'), { code: 'probe' }); });
+        } catch (e) { return e.code === 'probe' ? '' : e.code === '23505' ? 'The resource already exists' : 'new row violates row-level security policy'; }
+        return '';
+      };
+      if (req.method === 'POST' && !m) {
+        const meta = Object.fromEntries(String(req.headers['upload-metadata'] || '').split(',').map((x) => { const [k, v] = x.trim().split(' '); return [k, Buffer.from(v || '', 'base64').toString('utf8')]; }));
+        const u = { bucket: meta.bucketName, name: meta.objectName, type: meta.contentType, size: Number(req.headers['upload-length']), bytes: Buffer.alloc(0) };
+        const b = await asOwner(async () => (await db.query(`select file_size_limit, allowed_mime_types from storage.buckets where id = $1`, [u.bucket])).rows[0]);
+        if (!b) return storageErr(res, req, 400, 404, 'Bucket not found');
+        if (b.file_size_limit && u.size > Number(b.file_size_limit)) return storageErr(res, req, 413, 413, 'The object exceeded the maximum allowed size');
+        const mimes = pgArr(b.allowed_mime_types);
+        if (mimes.length && !mimes.includes(u.type)) return storageErr(res, req, 415, 415, `mime type ${u.type} is not supported`);
+        const no = await allowed(u, false);
+        if (no) return storageErr(res, req, /exists/.test(no) ? 409 : 403, 403, no);
+        const id = randomUUID(); uploads.set(id, u);
+        return tus(201, { location: `http://inside:5000/storage/v1/upload/resumable/${id}` });
+      }
+      const u = m && uploads.get(m[1]);
+      if (!u) return tus(404);
+      if (req.method === 'HEAD') return tus(200, { 'upload-offset': String(u.bytes.length), 'upload-length': String(u.size) });
+      if (req.method === 'PATCH') {
+        if (Number(req.headers['upload-offset']) !== u.bytes.length) return storageErr(res, req, 409, 409, 'Upload-Offset conflict');
+        if (rawBody.length > 6 * 1024 * 1024) return storageErr(res, req, 413, 413, 'mock: ท่อนใหญ่เกิน 6 MB');
+        const next = Buffer.concat([u.bytes, rawBody]), full = next.length >= u.size;
+        const no = await allowed(u, full);
+        if (no) return storageErr(res, req, /exists/.test(no) ? 409 : 403, 403, no);
+        u.bytes = next;
+        if (full) files.set(`${u.bucket}/${u.name}`, { bytes: next, type: u.type });
+        return tus(204, { 'upload-offset': String(next.length) });
+      }
+    }
     // GET public
     if ((m = /^\/object\/public\/([^/]+)\/(.+)$/.exec(p)) && (req.method === 'GET' || req.method === 'HEAD')) {
       const [, bucket, name] = m;
@@ -696,7 +733,14 @@ export async function startMock({ port = 54321, host = '127.0.0.1', log = false,
       const key = signTokens.get(url.searchParams.get('token'));
       const f = key && files.get(key);
       if (!f || key !== `${m[1]}/${m[2]}`) return storageErr(res, req, 400, 400, 'invalid signature');
-      res.writeHead(200, { ...cors(req), 'content-type': f.type });
+      // วิดีโอขอทีละช่วง (Safari ไม่เล่นถ้าไม่รองรับ)
+      const r = /^bytes=(\d+)-(\d*)$/.exec(String(req.headers.range || ''));
+      if (r) {
+        const a = Number(r[1]), z = Math.min(f.bytes.length - 1, r[2] ? Number(r[2]) : Infinity);
+        res.writeHead(206, { ...cors(req), 'content-type': f.type, 'accept-ranges': 'bytes', 'content-range': `bytes ${a}-${z}/${f.bytes.length}`, 'content-length': String(z - a + 1) });
+        return res.end(f.bytes.subarray(a, z + 1));
+      }
+      res.writeHead(200, { ...cors(req), 'content-type': f.type, 'accept-ranges': 'bytes' });
       return res.end(f.bytes);
     }
     // POST sign (หลายไฟล์)
@@ -776,7 +820,7 @@ export async function startMock({ port = 54321, host = '127.0.0.1', log = false,
       'access-control-allow-credentials': 'true',
       'access-control-allow-methods': 'GET,POST,PUT,PATCH,DELETE,HEAD,OPTIONS',
       'access-control-allow-headers': req.headers['access-control-request-headers'] || 'authorization,apikey,content-type,prefer,accept,x-client-info,x-upsert,range,accept-profile,content-profile',
-      'access-control-expose-headers': 'content-range,x-total-count,content-profile,link',
+      'access-control-expose-headers': 'content-range,x-total-count,content-profile,link,location,upload-offset,upload-length',
       'access-control-max-age': '600',
     };
   }

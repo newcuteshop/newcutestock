@@ -1,18 +1,18 @@
 // ข้อมูลหน้าสัญญา: ชุดเดียวใช้ทั้งกระดาษ (ContractDoc) และจอมือถือที่ลูกค้าอ่านก่อนเซ็น (ContractSign) → สองที่ตรงกันเสมอ
-import { CAR_PAY_METHOD_LABEL, agreedRule, energyRule, type Car, type CarPayKind, type CarSettings, type Rental } from '@/lib/cars'
+import { CAR_PAY_METHOD_LABEL, agreedRule, energyRule, scratchRule, type Car, type CarPayKind, type CarSettings, type Rental } from '@/lib/cars'
 import { buildContractSnap, type ContractSnap, type SnapRow } from '@/lib/carsContract'
 import { baht } from '@/lib/format'
 import { formatPromptPayId, isValidPromptPayId } from '@/lib/promptpay'
 
 /** สัญญา + สิ่งที่แบบสัญญา สคบ. ให้มีเพิ่ม: สถานที่ทำสัญญา และวิธีชำระเงิน (สัญญาเก่าที่ไม่มีสองช่องนี้ยังเปิดได้) */
 /** terms = ค่าที่ใช้คิดเงินตามสัญญาฉบับนี้: ร้านแก้ตั้งค่าทีหลัง หน้าลูกค้าและการคิดเงินตอนคืนรถยังใช้ตามที่เซ็น (fix-44 car__rule_keep, fix-45 mycar_open) */
-const TERMS = ['grace_hours', 'late_day_after', 'clean_fee', 'smoke_fee', 'energy_fee', 'energy_min', 'energy_rule', 'area'] as const
+const TERMS = ['grace_hours', 'late_day_after', 'clean_fee', 'smoke_fee', 'scratch_fee', 'energy_fee', 'energy_min', 'energy_rule', 'area'] as const
 export interface DocSnap extends ContractSnap { place?: string; pay?: SnapRow[]; terms?: Pick<CarSettings, typeof TERMS[number]> & { pay_to?: { id: string; name: string } } } // pay_to = ชื่อบัญชีพร้อมเพย์ให้หน้าลูกค้า (ใช้เมื่อเลขยังตรงกับที่ร้านตั้งอยู่)
 
 /** asOf = วันที่ร้านส่งสัญญาเข้าลิงก์: ลูกค้าอาจเซ็นทีหลังและโอนเงินเพิ่มระหว่างนั้น ยอดในสัญญาจึงบอกว่าเป็นยอดของวันไหน */
 export function makeDocSnap(r: Rental, car: Car, now: CarSettings, place = '', asOf = ''): DocSnap {
   // ส่งรถไปแล้ว: ฉบับใหม่ใช้กติกาชุดที่ใช้คิดเงินตอนคืนรถ ไม่ใช่ตั้งค่าที่ร้านแก้ทีหลัง
-  const min = r.out_info?.energy_min ?? now.energy_min, s = r.out_info ? { ...agreedRule(r, now), energy_min: Math.min(min, r.out_info.energy ?? min) } : now
+  const min = r.out_info?.energy_min ?? now.energy_min, s = r.out_info ? { ...agreedRule(r, now), energy_min: Math.min(min, r.out_info.energy ?? min), scratch_fee: r.out_info.scratch_fee ?? 0 } : now
   const on = asOf && ` (ณ ${asOf})`
   const how = (kind: CarPayKind) => Array.from(new Set(r.payments.filter(p => p.kind === kind && !p.void_at).map(p => CAR_PAY_METHOD_LABEL[p.method]))).join(', ')
   const got = (n: number, kind: CarPayKind) => `${baht(n)}${how(kind) && ` (${how(kind)})`}`
@@ -25,7 +25,9 @@ export function makeDocSnap(r: Rental, car: Car, now: CarSettings, place = '', a
   const bank = s.banks.filter(b => b.no.trim()).map(b => `${b.bank} ${b.no} ${b.name}`.trim())
   if (isValidPromptPayId(s.promptpay)) bank.push(`พร้อมเพย์ ${formatPromptPayId(s.promptpay)} ${s.promptpay_name}`.trim())
   if (bank.length > 0) pay.push({ label: 'บัญชีรับโอน', value: bank.join(' / ') })
-  return { ...buildContractSnap(r, car, s), place: place.trim(), pay, terms: { ...(Object.fromEntries(TERMS.map(k => [k, s[k]])) as unknown as NonNullable<DocSnap['terms']>), energy_min: car.fuel === 'ev' ? s.energy_min : 0, energy_rule: energyRule(s, car.fuel), ...(s.promptpay && s.promptpay_name ? { pay_to: { id: s.promptpay, name: s.promptpay_name } } : {}) } }
+  // ลูกค้าตกลงค่ารอยในสัญญาเฉพาะเมื่อมีข้อความนั้นอยู่จริง (ร้านแก้หรือเอาข้อนั้นออกได้) ไม่มี = ถามตอนส่งรถ
+  const snap = buildContractSnap(r, car, s), scratch = scratchRule(s.scratch_fee), scratch_fee = scratch && snap.clauses.some(c => c.body.includes(scratch)) ? s.scratch_fee : 0
+  return { ...snap, place: place.trim(), pay, terms: { ...(Object.fromEntries(TERMS.map(k => [k, s[k]])) as unknown as NonNullable<DocSnap['terms']>), scratch_fee, energy_min: car.fuel === 'ev' ? s.energy_min : 0, energy_rule: energyRule(s, car.fuel), ...(s.promptpay && s.promptpay_name ? { pay_to: { id: s.promptpay, name: s.promptpay_name } } : {}) } }
 }
 
 export function snapParts(s: DocSnap): { title: string; rows: SnapRow[] }[] {

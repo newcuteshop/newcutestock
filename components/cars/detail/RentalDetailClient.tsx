@@ -4,7 +4,6 @@
 // - มือถือ: การ์ดเรียงตามลำดับงาน (order) · จอใหญ่: 2 คอลัมน์
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import Link from 'next/link'
-import { useRouter } from 'next/navigation'
 import clsx from 'clsx'
 import { ArrowLeft, Ban, CalendarClock, CarFront, CheckCircle2, ClipboardCheck, ClipboardPen, FileSignature, KeyRound, Link2, Loader2, MessageCircle, Pencil, ReceiptText, RefreshCw, Undo2, Wallet } from 'lucide-react'
 import { ICON, ICON_SM } from '@/components/theme/icons'
@@ -20,6 +19,9 @@ import CarDocDialog, { type CarDocKind } from '@/components/cars/docs/CarDocDial
 import ContractSign from '@/components/cars/docs/ContractSign'
 import { DialogMessage } from '@/components/cars/kit/CarDialog'
 import PayDialog from '@/components/cars/kit/PayDialog'
+import { useLateRefresh } from '@/components/cars/kit/useBackLayer'
+import { useUnsavedGuard } from '@/components/cars/kit/useUnsavedGuard'
+import { useAttachVideos, useVideoQueue, withVideos } from '@/components/cars/kit/useVideoQueue'
 import SlipDialog from '@/components/cars/kit/SlipDialog'
 import { ContactButtons, RentalAlerts, StatusBadge } from '@/components/cars/kit/ui'
 import LinkAskDialog, { type LinkAsk } from '@/components/cars/link/LinkAskDialog'
@@ -59,7 +61,6 @@ const CANCEL_REASONS = ['ลูกค้าขอยกเลิก', 'ลูก
 const HOLD_MORE_FALLBACK = 24
 
 export default function RentalDetailClient({ boot, initial, canManage, me }: { boot: CarBoot; initial: Rental; canManage: boolean; me: string }) {
-  const router = useRouter()
   const [r, setR] = useState(initial)
   const [open, setOpen] = useState<Open | null>(null)
   const [busy, setBusy] = useState<'load' | 'act' | null>(null)
@@ -70,6 +71,10 @@ export default function RentalDetailClient({ boot, initial, canManage, me }: { b
   const top = useRef<HTMLDivElement>(null)
   const linkAt = useRef<HTMLDivElement>(null)
   const box = useCarLink(r)
+  const videos = useVideoQueue(r.id)
+  useAttachVideos(videos, r, x => setR(v => withVideos(v, x)))
+  const guard = useUnsavedGuard(videos.clips.length > 0, '/cars/rentals')
+  const refresh = useLateRefresh(videos.clips.length > 0)
   const now = useNow() ?? Date.parse(boot.now)
   const { settings, cars } = useMemo(() => freshBoot(boot, r), [boot, r]) // ข้อมูลรถและร้านชุดที่มากับใบเช่า ใหม่กว่าตอนเปิดหน้า
   const car = cars.find(c => c.id === r.car_id)
@@ -82,8 +87,8 @@ export default function RentalDetailClient({ boot, initial, canManage, me }: { b
     setOpen(null)
     setActError('')
     setToast({ ok: true, text })
-    router.refresh()
-  }, [router, setToast])
+    refresh()
+  }, [refresh, setToast])
 
   // มีป็อปอัปเปิดอยู่ = ไม่เปลี่ยนข้อมูลใต้ฟอร์มหรือใต้สัญญาที่ลูกค้ากำลังอ่าน
   const idle = useRef(true)
@@ -189,15 +194,15 @@ export default function RentalDetailClient({ boot, initial, canManage, me }: { b
   useEffect(() => {
     if (!freshSign) return
     void reload('ลูกค้าเซ็นสัญญาแล้ว') // อาจเซ็นที่ร้านจากอีกเครื่อง
-    router.refresh()
-  }, [freshSign, reload, router])
+    refresh()
+  }, [freshSign, reload, refresh])
   // ลูกค้าเพิ่งส่งข้อมูลจากลิงก์: โหลดใบเช่าใหม่ให้เห็นข้อมูลที่กรอกมา
   const freshInfo = !!box.link?.info && !r.info && !r.contract_ok && open === null
   useEffect(() => {
     if (!freshInfo) return
     void reload('ลูกค้าส่งข้อมูลผู้เช่าแล้ว')
-    router.refresh()
-  }, [freshInfo, reload, router])
+    refresh()
+  }, [freshInfo, reload, refresh])
   const showLink = () => window.setTimeout(() => linkAt.current?.scrollIntoView({ block: 'start', behavior: 'smooth' }), 50)
   /** ลิงก์เปลี่ยนแล้ว (สร้าง ปิด ลบตำแหน่ง) → แสดงผลทันที แล้วอ่านใบเช่าใหม่เงียบๆ ให้ประวัติตรง */
   function linkDone(raw: unknown, text: string) {
@@ -237,11 +242,18 @@ export default function RentalDetailClient({ boot, initial, canManage, me }: { b
   const waiting = isWaiting(box.link, r)
   const sendable = box.status === 'ready' ? box.link : null // หน้าลูกค้ายังใช้ไม่ได้ = ไม่มีข้อความแบบแนบลิงก์
 
+  const ask = (
+    <ConfirmDialog open={guard.leaveTo !== null} title="วิดีโอยังส่งไม่ถึงร้าน" confirmLabel="ออกโดยไม่เก็บวิดีโอ" tone="danger" onConfirm={guard.leave} onCancel={guard.stay}>
+      <p>ถ้าออกตอนนี้ วิดีโอที่กำลังส่ง {videos.clips.length} คลิปจะหาย</p>
+    </ConfirmDialog>
+  )
+
   // ลูกค้าอ่านและเซ็นบนจอนี้: ซ่อนส่วนอื่นของใบเช่า (ประวัติ โน้ต บัญชีดำ) ไว้ก่อน
   if (signing && car) {
     return (
       <div ref={top} className="scroll-mt-4 space-y-4 sm:space-y-5">
         <button type="button" className="btn-secondary" onClick={close}><ArrowLeft {...ICON_SM} />กลับไปใบเช่า</button>
+        {ask}
         <ContractSign rental={r} car={car} settings={settings} manager={canManage} onSigned={x => done(x, 'บันทึกสัญญาที่เซ็นแล้ว')} onReload={x => { seq.current++; setR(x) }} onCustomer={() => setOpen({ k: 'customer', back: 'sign' })} />
       </div>
     )
@@ -249,6 +261,7 @@ export default function RentalDetailClient({ boot, initial, canManage, me }: { b
 
   return (
     <div className="space-y-4 sm:space-y-5">
+      {ask}
       <div className="space-y-2">
         <Link href="/cars/rentals" className="link text-sm"><ArrowLeft {...ICON_SM} />จอง/สัญญาเช่า</Link>
         <div className="page-header">
@@ -286,7 +299,7 @@ export default function RentalDetailClient({ boot, initial, canManage, me }: { b
           <LinkBlock box={box} r={r} car={car} settings={settings} now={now} anchor={linkAt} onMake={() => openContract('link')} onFill={() => void askInfo()} onCheck={() => void openCheck()} onLine={first => setOpen({ k: 'line', first })} onAsk={what => setOpen({ k: 'ask', what })} />
           <TimeBlock className="order-2" r={r} car={car} now={now} settings={settings} onExtend={() => setOpen({ k: 'extend' })} onAssign={() => setOpen({ k: 'assign' })} onNote={() => setOpen({ k: 'note' })} />
           <DocsBlock className="order-6" r={r} car={car} settings={settings} manager={canManage} onCustomer={() => setOpen({ k: 'customer' })} onAsk={canAsk ? () => void askInfo() : undefined} onSign={() => openContract('sign')} onResign={() => setOpen({ k: 'resign' })} onDoc={doc => setOpen({ k: 'doc', doc })} />
-          <HandoverBlock className="order-7" r={r} settings={settings} />
+          <HandoverBlock className="order-7" r={r} settings={settings} videos={videos} />
           <HistoryBlock className="order-8" r={r} cars={cars} />
         </div>
         <div className="contents min-w-0 lg:block lg:space-y-5">
@@ -310,7 +323,7 @@ export default function RentalDetailClient({ boot, initial, canManage, me }: { b
       {open?.k === 'note' && <NoteDialog rental={r} onClose={close} onReload={afterStale} onSaved={x => done(x, 'บันทึกโน้ตแล้ว')} />}
       {open?.k === 'charges' && <ChargesDialog rental={r} settings={settings} onClose={close} onReload={afterStale} onSaved={x => done(x, `บันทึกค่าใช้จ่ายแล้ว${x.due > 0 ? ` ค้างชำระ ${baht(x.due)}` : ''}`)} />}
       {open?.k === 'line' && <LineDialog rental={r} car={car} settings={settings} link={sendable} first={open.first} onClose={() => { close(); if (open.first) void reload() }} />}
-      {open?.k === 'link' && car && <MakeLinkDialog rental={r} car={car} settings={settings} link={box.link} manager={canManage} onClose={close} onMade={(raw, text) => { linkDone(raw, text); showLink(); router.refresh() }} onReload={x => { seq.current++; setR(x) }} onCustomer={() => setOpen({ k: 'customer', back: 'link' })} onAsk={canAsk ? () => void askInfo() : undefined} />}
+      {open?.k === 'link' && car && <MakeLinkDialog rental={r} car={car} settings={settings} link={box.link} manager={canManage} onClose={close} onMade={(raw, text) => { linkDone(raw, text); showLink(); refresh() }} onReload={x => { seq.current++; setR(x) }} onCustomer={() => setOpen({ k: 'customer', back: 'link' })} onAsk={canAsk ? () => void askInfo() : undefined} />}
       {open?.k === 'ask' && <LinkAskDialog what={open.what} rentalId={r.id} onClose={close} onDone={linkDone} onFail={() => void box.load()} />}
       {open?.k === 'customer' && <CustomerDialog initial={r.customer} canManage={canManage} saveLabel={open.back !== 'check' ? undefined : r.status === 'hold' ? 'ข้อมูลถูกต้อง' : 'ข้อมูลถูกต้อง ไปส่งสัญญา'} onClose={close} onSaved={c => customerSaved(c, open.back, open.at)} />}
       {open?.k === 'doc' && car && <CarDocDialog kind={open.doc} rental={r} car={car} settings={settings} payment={open.pay} onClose={close} />}

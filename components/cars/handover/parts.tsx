@@ -6,13 +6,15 @@ import { AlertTriangle, Camera, Check, Info, Loader2, MapPin, Plus, RotateCcw, T
 import { ICON, ICON_LG, ICON_SM } from '@/components/theme/icons'
 import { PhotoTile, useCarUrls } from '@/components/cars/kit/Photos'
 import { ContactButtons, Field } from '@/components/cars/kit/ui'
+import type { VideoQueue } from '@/components/cars/kit/useVideoQueue'
 import type { CarBoot, Rental } from '@/lib/cars'
-import { placeLink, type Ctx, type Draft, type Mark } from './model'
+import { baht } from '@/lib/format'
+import { placeLink, scratchOf, type Ctx, type Draft, type Mark } from './model'
 import type { PhotoQueue, Shot } from './usePhotoQueue'
 
 export type Patch = (p: Partial<Draft> | ((d: Draft) => Partial<Draft>)) => void
 /** onBusy = มีรูปบัตร/สลิปกำลังอัปโหลด (ยังเปลี่ยนขั้นไม่ได้) ; onHold = มีงานที่เปลี่ยนขั้นแล้วจะหาย ('' = ไม่มี) */
-export interface StepProps { x: Ctx; patch: Patch; queue: PhotoQueue; boot: CarBoot; onRental(r: Rental): void; onBusy(b: boolean): void; onHold(why: string): void }
+export interface StepProps { x: Ctx; patch: Patch; queue: PhotoQueue; videos: VideoQueue; boot: CarBoot; onRental(r: Rental): void; onBusy(b: boolean): void; onHold(why: string): void }
 
 /** หลายช่องอัปโหลดในขั้นเดียว: ว่างเมื่อทุกช่องเสร็จ ไม่ใช่ช่องแรกที่เสร็จ */
 export function useBusyAny(onBusy: (b: boolean) => void): (key: string, busy: boolean) => void {
@@ -116,18 +118,18 @@ export function MarkList({ x, patch, queue }: Pick<StepProps, 'x' | 'patch' | 'q
   const { d, mode } = x
   const urls = useCarUrls(d.marks.flatMap(m => m.photos))
   const set = (key: string, p: (m: Mark) => Partial<Mark>) => patch(v => ({ marks: v.marks.map(m => (m.key === key ? { ...m, ...p(m) } : m)) }))
-  const what = mode === 'out' ? 'ร่องรอย' : 'รายการเสียหาย'
+  const fee = scratchOf(x) // อัตราต่อรอยที่ลูกค้าเซ็นตกลงตอนรับรถ (0 = ไม่มี)
   return (
     <div className="space-y-3">
       {d.marks.map((m, i) => {
-        const to = `mark:${m.key}`
+        const to = `mark:${m.key}`, what = mode === 'out' ? 'ร่องรอย' : m.scratch ? 'รอยใหม่' : 'รายการเสียหาย'
         return (
           <div key={m.key} className="panel space-y-3 p-3">
             <div className="flex items-center justify-between gap-2">
               <p className="font-semibold text-gray-900">{what}ที่ {i + 1}</p>
               <button type="button" className="btn-icon btn-icon-plain" aria-label={`ลบ${what}ที่ ${i + 1}`} onClick={() => { queue.shots.filter(s => s.to === to).forEach(s => queue.drop(s.key)); patch(v => ({ marks: v.marks.filter(k => k.key !== m.key) })) }}><Trash2 {...ICON_SM} /></button>
             </div>
-            <Field label={mode === 'out' ? 'เป็นรอยอะไร ตรงไหน' : 'เสียหายอะไร ตรงไหน'}>
+            <Field label={mode === 'out' ? 'เป็นรอยอะไร ตรงไหน' : m.scratch ? 'รอยอยู่ตรงไหน' : 'เสียหายอะไร ตรงไหน'}>
               {p => <input {...p} className="input" maxLength={200} placeholder="เช่น รอยขีดประตูหน้าซ้าย ยาว 5 ซม." value={m.note} onChange={e => { const note = e.target.value; set(m.key, () => ({ note })) }} />}
             </Field>
             <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
@@ -136,17 +138,19 @@ export function MarkList({ x, patch, queue }: Pick<StepProps, 'x' | 'patch' | 'q
               <CameraInput label={`ถ่ายรูป${what}ที่ ${i + 1}`} multiple onFiles={f => queue.add(to, f)} className="flex aspect-[4/3] flex-col items-center justify-center gap-1 rounded-xl border-2 border-dashed border-brand-600 bg-white p-1 text-center text-xs font-semibold text-brand-700"><Camera {...ICON} />ถ่ายใกล้ๆ</CameraInput>
             </div>
             {mode === 'done' && (
-              <Field label="เรียกเก็บลูกค้า (บาท)" hint="ยังไม่รู้ราคาให้เว้นว่าง เพิ่มทีหลังได้เมื่อมีใบเสนอราคาหรือบิล">
+              <Field label="เรียกเก็บลูกค้า (บาท)" hint={m.scratch ? `ตกลงไว้รอยละ ${baht(fee)} ค่าซ่อมจริงถูกกว่านี้ให้แก้เป็นเท่าที่จ่ายจริง` : 'ยังไม่รู้ราคาให้เว้นว่าง เพิ่มทีหลังได้เมื่อมีใบเสนอราคาหรือบิล'}>
                 {p => <input {...p} className="input text-right text-lg font-semibold tabular-nums" inputMode="decimal" maxLength={12} placeholder="0" value={m.amount} onChange={e => { const amount = e.target.value; set(m.key, () => ({ amount })) }} />}
               </Field>
             )}
           </div>
         )
       })}
-      <button type="button" className="btn-dashed w-full min-h-[52px]" onClick={() => patch(v => ({ marks: [...v.marks, newMark()], noDamage: false }))}><Plus {...ICON_SM} />เพิ่ม{what}</button>
+      {mode === 'done' && fee > 0 && <button type="button" className="btn-soft w-full min-h-[52px]" onClick={() => patch(v => ({ marks: [...v.marks, newScratch(fee)], noDamage: false }))}><Plus {...ICON_SM} />เพิ่มรอยใหม่ ({baht(fee)})</button>}
+      <button type="button" className="btn-dashed w-full min-h-[52px]" onClick={() => patch(v => ({ marks: [...v.marks, newMark()], noDamage: false }))}><Plus {...ICON_SM} />{mode === 'out' ? 'เพิ่มร่องรอย' : fee > 0 ? 'เพิ่มความเสียหายอื่น' : 'เพิ่มรายการเสียหาย'}</button>
     </div>
   )
 }
 let seq = 0
 // เวลาในรหัสกันซ้ำกับร่างที่เปิดกลับมาทำต่อ
 export const newMark = (note = ''): Mark => ({ key: `m${Date.now()}-${++seq}`, note, photos: [], amount: '' })
+export const newScratch = (fee: number): Mark => ({ ...newMark(), amount: String(fee), scratch: true })

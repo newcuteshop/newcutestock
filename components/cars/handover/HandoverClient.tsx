@@ -2,13 +2,15 @@
 // งานส่งรถ / รับรถคืน 1 ใบ: ทีละขั้น ปุ่มใหญ่ล่างจอ จำร่างไว้ในเครื่อง แล้วบันทึกทั้งหมดในคำสั่งเดียว (car_move)
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
-import { useRouter } from 'next/navigation'
 import clsx from 'clsx'
 import { ArrowLeft, ArrowRight, CalendarClock, Car as CarIcon, Check, ChevronDown, FileCheck2, FileText, Loader2, MapPin, RotateCcw, SkipForward } from 'lucide-react'
 import { ICON, ICON_SM } from '@/components/theme/icons'
 import ConfirmDialog from '@/components/integrations/ConfirmDialog'
 import ReasonDialog from '@/components/rental/booking/ReasonDialog'
 import { useUnsavedGuard } from '@/components/cars/kit/useUnsavedGuard'
+import { setPageUrl, useLateRefresh } from '@/components/cars/kit/useBackLayer'
+import { useAttachVideos, useVideoQueue, withVideos, type VideoQueue } from '@/components/cars/kit/useVideoQueue'
+import { ClipCard } from '@/components/cars/kit/Videos'
 import CarDocDialog, { type CarDocKind } from '@/components/cars/docs/CarDocDialog'
 import { carTitle, carWhen, freshBoot, toBkkParts, type Car, type CarBoot, type Rental } from '@/lib/cars'
 import { carRpc } from '@/lib/carsRpc'
@@ -16,20 +18,25 @@ import { ChecksStep, MeterStep, PhotosStep } from './CarSteps'
 import { FinishStep, FinishedView, SignStep } from './EndSteps'
 import { ChargeStep, DamageStep } from './ReturnSteps'
 import { ContractStep, IdStep, PayStep } from './SendSteps'
+import VideoStep from './VideoStep'
 import { ContactRow, Note, type Patch, type StepProps } from './parts'
 import { STEPS, deviceStore, dropDrafts, infoOf, loadDraft, modeOf, moveArgs, newDraft, placeLink, problems, saveDraft, stepTitle, syncLines, type Ctx, type Draft, type Mode, type Problem, type StepKey } from './model'
-import { useAgreedEnergy } from './useAgreedEnergy'
+import { useAgreedTerms } from './useAgreedTerms'
 import { usePhotoQueue } from './usePhotoQueue'
 
 /** sent = เปิดจากรายการ "ส่งรถเสร็จแล้ววันนี้" → โชว์ผลและเอกสารของการส่ง ไม่ใช่หน้ารับคืน */
 export default function HandoverClient({ initial, boot: opened, staff, sent = false }: { initial: Rental; boot: CarBoot; staff: boolean; sent?: boolean }) {
-  const router = useRouter()
   const [rental, setRental] = useState(initial)
   const [just, setJust] = useState<Mode | null>(sent && initial.status === 'out' ? 'out' : null)
   const [note, setNote] = useState('')
   const mode = just ? null : modeOf(rental.status)
   const boot = useMemo(() => freshBoot(opened, rental), [opened, rental]) // ข้อมูลรถและร้านชุดที่มากับใบเช่า ใหม่กว่าตอนเปิดหน้า
   const car = boot.cars.find(c => c.id === rental.car_id)
+  const videos = useVideoQueue(rental.id)
+  useAttachVideos(videos, rental, x => setRental(v => withVideos(v, x)), mode)
+  const guard = useUnsavedGuard(!mode && videos.clips.length > 0, '/cars/handover') // ระหว่างทำงานส่ง-รับ Wizard ถามเอง
+  const refresh = useLateRefresh(videos.clips.length > 0)
+  const others = mode ? videos.clips.filter(c => c.side !== mode) : [] // เครื่องอื่นปิดงานไปก่อน คลิปของขั้นก่อนยังส่งอยู่
 
   const onRental = useCallback((r: Rental) => {
     if (modeOf(r.status) !== mode) {
@@ -42,8 +49,9 @@ export default function HandoverClient({ initial, boot: opened, staff, sent = fa
     setNote(mine ? '' : 'มีคนบันทึกใบนี้จากเครื่องอื่นไปก่อนแล้ว ข้อมูลที่กรอกในเครื่องนี้ไม่ได้ถูกใช้')
     setRental(r)
     setJust(m)
-    router.refresh() // ตัวเลขงานบนเมนู
-  }, [router])
+    if (m === 'out') setPageUrl('?done=out') // หน้าถูกโหลดใหม่ = กลับมาหน้าผลการส่ง ไม่ใช่หน้ารับคืน
+    refresh() // ตัวเลขงานบนเมนู
+  }, [refresh])
 
   return (
     <div className="space-y-4">
@@ -52,19 +60,23 @@ export default function HandoverClient({ initial, boot: opened, staff, sent = fa
         {mode && <Link href="/cars/handover" className="btn-secondary shrink-0"><ArrowLeft {...ICON_SM} />งานทั้งหมด</Link>}
       </div>
       {note && <div className="mx-auto max-w-2xl"><Note tone="warn">{note}</Note></div>}
+      {others.length > 0 && <div className="mx-auto max-w-2xl space-y-3"><Note tone="warn">กำลังส่งวิดีโอตอนส่งรถอีก {others.length} คลิป อย่าเพิ่งปิดหน้านี้</Note>{others.filter(c => c.error).map((c, i) => <ClipCard key={c.key} clip={c} no={i + 1} name={`${rental.code}-send`} queue={videos} onRemove={() => videos.drop(c.key)} />)}</div>}
       {!car ? <Note tone="err">ไม่พบรถของใบเช่านี้ โทรแจ้งร้านก่อนทำต่อ</Note>
-        : mode ? <Wizard key={mode} mode={mode} rental={rental} car={car} boot={boot} staff={staff} onRental={onRental} onFinish={onFinish} />
-        : <FinishedView r={rental} car={car} boot={boot} staff={staff} just={just} onRental={setRental} />}
+        : mode ? <Wizard key={mode} mode={mode} rental={rental} car={car} boot={boot} staff={staff} videos={videos} onRental={onRental} onFinish={onFinish} />
+        : <FinishedView r={rental} car={car} boot={boot} staff={staff} just={just} videos={videos} onRental={setRental} />}
+      <ConfirmDialog open={guard.leaveTo !== null} title="วิดีโอยังส่งไม่ถึงร้าน" confirmLabel="ออกโดยไม่เก็บวิดีโอ" tone="danger" onConfirm={guard.leave} onCancel={guard.stay}>
+        <p>ถ้าออกตอนนี้ วิดีโอ {videos.clips.length} คลิปจะหาย รอให้ส่งเสร็จก่อน หรือกดเก็บลงเครื่องแล้วค่อยแนบทีหลัง</p>
+      </ConfirmDialog>
     </div>
   )
 }
 
 const VIEWS: Readonly<Record<Exclude<StepKey, 'finish'>, (p: StepProps) => JSX.Element>> = {
-  id: IdStep, photos: PhotosStep, meter: MeterStep, checks: ChecksStep, damage: DamageStep, money: PayStep, contract: ContractStep, sign: SignStep,
+  id: IdStep, video: VideoStep, photos: PhotosStep, meter: MeterStep, checks: ChecksStep, damage: DamageStep, money: PayStep, contract: ContractStep, sign: SignStep,
 }
 
-function Wizard({ mode, rental: r, car, boot, staff, onRental, onFinish }: {
-  mode: Mode; rental: Rental; car: Car; boot: CarBoot; staff: boolean; onRental(r: Rental): void; onFinish(r: Rental, m: Mode, mine: boolean): void
+function Wizard({ mode, rental: r, car, boot, staff, videos, onRental, onFinish }: {
+  mode: Mode; rental: Rental; car: Car; boot: CarBoot; staff: boolean; videos: VideoQueue; onRental(r: Rental): void; onFinish(r: Rental, m: Mode, mine: boolean): void
 }) {
   const steps = STEPS[mode], id = r.id
   const [d, setD] = useState<Draft>(() => newDraft(mode, r, boot.now))
@@ -108,8 +120,18 @@ function Wizard({ mode, rental: r, car, boot, staff, onRental, onFinish }: {
     ? { photos: [...v.photos.filter(p => p.spot !== to.slice(5)), { spot: to.slice(5), path }] }
     : { marks: v.marks.map(m => (`mark:${m.key}` === to ? { ...m, photos: [...m.photos, path] } : m)) }))
 
-  const agreed = useAgreedEnergy(mode, r, car)
-  const x: Ctx = useMemo(() => ({ mode, d, r, car, s: boot.settings, now: clock, driver: !staff, agreedMin: agreed.min }), [mode, d, r, car, boot.settings, clock, staff, agreed.min])
+  // ส่งถึงร้านแล้ว = เก็บในร่าง : ปิดหน้าแล้วกลับมาทำต่อ คลิปยังอยู่
+  const clips = videos.clips.filter(c => c.side === mode)
+  useEffect(() => {
+    const sent = videos.clips.filter(c => c.side === mode && c.stage === 'sent' && !d.videos.some(v => v.path === c.path))
+    if (sent.length === 0) return
+    setDirty(true) // ไม่ใช้ patch : ข้อความที่บอกว่ายืนยันไม่ผ่านต้องยังอยู่
+    setD(v => ({ ...v, videos: [...v.videos, ...sent.filter(c => !v.videos.some(q => q.path === c.path)).map(c => ({ path: c.path, ...(c.sec ? { sec: c.sec } : {}) }))] }))
+  }, [videos.clips, mode, d.videos])
+  const usable = clips.filter(c => !(c.error && c.stage === 'shrink')).length // ไฟล์ที่เปิดหรือย่อไม่ได้ = ยังไม่มีวิดีโอ
+
+  const agreed = useAgreedTerms(mode, r)
+  const x: Ctx = useMemo(() => ({ mode, d, r, car, s: boot.settings, now: clock, driver: !staff, agreedMin: agreed.min, agreedFee: agreed.fee, clips: usable }), [mode, d, r, car, boot.settings, clock, staff, agreed.min, agreed.fee, usable])
   const left = useMemo(() => problems(x), [x])
   const step = d.step, at = steps.indexOf(step), here: Problem[] = hold ? [{ step, text: hold }] : left.filter(p => p.step === step)
 
@@ -135,6 +157,10 @@ function Wizard({ mode, rental: r, car, boot, staff, onRental, onFinish }: {
     return () => { alive = false }
   }, [step, id, onRental])
 
+  // อ่านสัญญาไม่ได้ตอนเปิดหน้า: ลองใหม่ก่อนถึงขั้นที่ใช้
+  const { read } = agreed
+  useEffect(() => { if (step === 'sign' || step === 'finish') void read() }, [step, read])
+
   /** null = เสร็จ ; ข้อความ = ยังไม่สำเร็จ */
   async function save(skip = ''): Promise<string | null> {
     if (lock.current) return 'กำลังบันทึก รอสักครู่'
@@ -143,8 +169,16 @@ function Wizard({ mode, rental: r, car, boot, staff, onRental, onFinish }: {
     setBusy(true)
     setError('')
     const rule = await agreed.read()
-    if (!rule.ok) { lock.current = false; setBusy(false); return `อ่านเกณฑ์แบตในสัญญาไม่สำเร็จ ${rule.error}` }
-    const res = await carRpc<Rental>('car_move', { p_id: id, p_to: mode, p: moveArgs({ ...x, agreedMin: rule.min }, skip) })
+    if (!rule.ok) { lock.current = false; setBusy(false); return `อ่านข้อตกลงในสัญญาไม่สำเร็จ ${rule.error}` }
+    const y = { ...x, agreedMin: rule.min, agreedFee: rule.fee }
+    if (infoOf(x).sign && !infoOf(y).sign) { // เพิ่งรู้ข้อตกลงในสัญญา ซึ่งไม่ตรงกับที่ลูกค้าเห็นตอนเซ็น
+      lock.current = false
+      setBusy(false)
+      setAsk(null)
+      go('sign', 'sign')
+      return 'ข้อตกลงในสัญญาไม่ตรงกับที่ขึ้นบนจอตอนเซ็น ให้ลูกค้าดูและเซ็นใหม่'
+    }
+    const res = await carRpc<Rental>('car_move', { p_id: id, p_to: mode, p: moveArgs(y, skip) })
     // เน็ตหลุดหลังบันทึก: ดูสถานะจริงก่อนบอกว่าไม่สำเร็จ
     const now = res.ok ? res : await carRpc<Rental>('car_booking', { p_id: id })
     lock.current = false
@@ -165,11 +199,12 @@ function Wizard({ mode, rental: r, car, boot, staff, onRental, onFinish }: {
     if (e) setError(e)
   }
 
-  const guard = useUnsavedGuard(dirty || !!hold)
+  const unsent = videos.clips.filter(c => c.side !== mode || c.stage !== 'sent').length, lost = unsent > 0 || queue.shots.length > 0 || !!hold
+  const guard = useUnsavedGuard(dirty || lost, lost ? '/cars/handover' : '')
   const last = step === 'finish'
   const View = last ? null : mode === 'done' && step === 'money' ? ChargeStep : VIEWS[step]
-  const props: StepProps = { x, patch, queue, boot, onRental, onBusy: setUploading, onHold: setHold }
-  const failed = queue.shots.length - queue.waiting
+  const props: StepProps = { x, patch, queue, videos, boot, onRental, onBusy: setUploading, onHold: setHold }
+  const failed = queue.shots.length - queue.waiting, going = clips.filter(c => c.stage !== 'sent'), stuck = going.filter(c => c.error).length
 
   return (
     <div className="mx-auto w-full max-w-2xl space-y-4 pb-40">
@@ -203,6 +238,8 @@ function Wizard({ mode, rental: r, car, boot, staff, onRental, onFinish }: {
         <div className="mx-auto max-w-2xl space-y-2 px-3 pt-3 pb-[calc(0.75rem_+_env(safe-area-inset-bottom))]">
           {error && <Note tone="err">{error}</Note>}
           {queue.waiting > 0 && !error && <p className="flex items-center gap-2 text-sm text-gray-700" role="status"><Loader2 {...ICON_SM} className="animate-spin" />กำลังส่งรูปอีก {queue.waiting} รูป ทำขั้นต่อไปได้เลย</p>}
+          {going.length > stuck && step !== 'video' && !error && <p className="flex items-center gap-2 text-sm text-gray-700" role="status"><Loader2 {...ICON_SM} className="animate-spin" />กำลังส่งวิดีโอ {going.find(c => !c.error)?.pct}% ทำขั้นต่อไปได้เลย อย่าปิดหน้านี้</p>}
+          {stuck > 0 && step !== 'video' && <button type="button" className="alert-warn w-full text-left" onClick={() => leave('video')}>วิดีโอส่งไม่สำเร็จ {stuck} คลิป แตะเพื่อกลับไปส่งต่อ</button>}
           {failed > 0 && step !== 'photos' && <button type="button" className="alert-warn w-full text-left" onClick={() => leave(queue.shots.find(s => s.error)?.to.startsWith('mark:') && mode === 'done' ? 'damage' : 'photos')}>มีรูปส่งไม่สำเร็จ {failed} รูป แตะเพื่อกลับไปส่งใหม่</button>}
           {nag === step && here.length > 0 && <Todo list={here} onLater={last || hold ? undefined : () => go(steps[at + 1])} />}
           <div className="flex gap-2">
@@ -228,11 +265,11 @@ function Wizard({ mode, rental: r, car, boot, staff, onRental, onFinish }: {
         </ReasonDialog>
       )}
       <ConfirmDialog open={ask === 'reset'} title="เริ่มใหม่ทั้งหมด" confirmLabel="ล้างแล้วเริ่มใหม่" tone="danger" onCancel={() => setAsk(null)}
-        onConfirm={() => { queue.shots.forEach(s => queue.drop(s.key)); dropDrafts(deviceStore(), id); setD(newDraft(mode, r, Date.now())); setDirty(false); setResumed(0); setNag(null); setAsk(null) }}>
-        <p>รูป เลขไมล์ รายการตรวจ และลายเซ็นที่ทำค้างไว้จะหาย เงินที่รับแล้วและสัญญาที่เซ็นแล้วยังอยู่</p>
+        onConfirm={() => { queue.shots.forEach(s => queue.drop(s.key)); clips.forEach(c => videos.drop(c.key)); dropDrafts(deviceStore(), id); setD(newDraft(mode, r, Date.now())); setDirty(false); setResumed(0); setNag(null); setAsk(null) }}>
+        <p>รูป วิดีโอ เลขไมล์ รายการตรวจ และลายเซ็นที่ทำค้างไว้จะหาย เงินที่รับแล้วและสัญญาที่เซ็นแล้วยังอยู่</p>
       </ConfirmDialog>
       <ConfirmDialog open={guard.leaveTo !== null} title={mode === 'out' ? 'ยังส่งรถไม่เสร็จ' : 'ยังรับรถคืนไม่เสร็จ'} confirmLabel="ออกไปก่อน" onConfirm={guard.leave} onCancel={guard.stay}>
-        <p>ที่ทำไว้เก็บอยู่ในเครื่องนี้ กลับมากด &quot;ทำต่อ&quot; ได้{queue.shots.length > 0 ? ` แต่รูปที่ยังส่งไม่เสร็จ ${queue.shots.length} รูปจะหาย ต้องถ่ายใหม่` : ''}</p>
+        <p>ที่ทำไว้เก็บอยู่ในเครื่องนี้ กลับมากด &quot;ทำต่อ&quot; ได้{queue.shots.length > 0 ? ` แต่รูปที่ยังส่งไม่เสร็จ ${queue.shots.length} รูปจะหาย ต้องถ่ายใหม่` : ''}{unsent > 0 ? ` วิดีโอที่ยังส่งไม่เสร็จ ${unsent} คลิปจะหาย` : ''}</p>
       </ConfirmDialog>
     </div>
   )
