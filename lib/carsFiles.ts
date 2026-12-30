@@ -12,17 +12,25 @@ const SIZE: Readonly<Record<CarFileFolder, { edge: number; quality: number }>> =
   exp: { edge: 1280, quality: 0.65 }, cars: { edge: 1600, quality: 0.8 }, logo: { edge: 800, quality: 0.9 },
 }
 
+/** สัญญาณอ่อนแล้วคำขอค้าง: รอไม่เกินเท่านี้ แล้วให้กดส่งใหม่ (path สุ่มทุกครั้ง ส่งซ้ำไม่ทับกัน) */
+export const UPLOAD_LIMIT_MS = 60_000
 /** ย่อแล้วอัปโหลด → path ที่เก็บลงฐานข้อมูล ; ไม่สำเร็จ = throw Error ข้อความไทยพร้อมแสดง */
 export async function uploadCarFile(folder: CarFileFolder, ownerId: string, file: Blob): Promise<string> {
   const img = await compressImage(file, SIZE[folder])
   const path = `${folder}/${ownerId.toLowerCase()}/${newUuid()}.${img.ext}`
   const bucket = folder === 'cars' || folder === 'logo' ? CAR_PUBLIC_BUCKET : CAR_FILES_BUCKET
-  let error: unknown
+  let error: unknown, slow = false, timer: ReturnType<typeof setTimeout> | undefined
+  const late = new Promise<'late'>(done => { timer = setTimeout(() => done('late'), UPLOAD_LIMIT_MS) })
   try {
-    error = (await createClient().storage.from(bucket).upload(path, img.blob, { contentType: img.contentType, cacheControl: '31536000', upsert: false })).error
+    const res = await Promise.race([createClient().storage.from(bucket).upload(path, img.blob, { contentType: img.contentType, cacheControl: '31536000', upsert: false }), late])
+    if (res === 'late') slow = true
+    else error = res.error
   } catch (e) {
     error = e
+  } finally {
+    clearTimeout(timer)
   }
+  if (slow) throw new Error('สัญญาณอ่อน รูปยังส่งไม่ถึงร้าน กดส่งอีกครั้ง')
   if (error) throw new Error(storageThaiError(error))
   return path
 }

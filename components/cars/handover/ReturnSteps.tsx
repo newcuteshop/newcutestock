@@ -10,7 +10,7 @@ import { LinesEditor, newLine } from '@/components/cars/kit/ui'
 import { CAR_PAY_METHOD_LABEL, energyNeed, sumLines, type CarPayMethod, type Rental } from '@/lib/cars'
 import { baht } from '@/lib/format'
 import { isValidPromptPayId, promptPayPayload } from '@/lib/promptpay'
-import { BigTick, MarkList, Note, newMark, type StepProps } from './parts'
+import { BigTick, MarkList, Note, newMark, useBusyAny, type StepProps } from './parts'
 import SlipNotice from './SlipNotice'
 import { cashDeposit, cashKey, energyWord, meterOf, returnMoney, shopLines, type Cash } from './model'
 
@@ -63,6 +63,7 @@ const Sum = ({ label, value, strong }: { label: string; value: string; strong?: 
 
 export function ChargeStep({ x, patch, boot, onRental, onBusy }: StepProps) {
   const { d, r, car, s } = x
+  const mark = useBusyAny(onBusy)
   const m = returnMoney(d, r, car, s)
   const fixed = x.driver ? shopLines(d) : [], own = d.lines.filter(l => !fixed.includes(l)) // คนส่งรถแก้บรรทัดที่ร้านใส่ไม่ได้
   const [more, setMore] = useState(own.length > 0)
@@ -134,14 +135,14 @@ export function ChargeStep({ x, patch, boot, onRental, onBusy }: StepProps) {
       {m.more > 0 && (
         <section className="card space-y-3 border-amber-300 p-4">
           <p className="flex items-baseline justify-between gap-3"><span className="font-semibold">เก็บเพิ่มจากลูกค้า</span><span className="money text-2xl font-bold">{baht(m.more)}</span></p>
-          <CashBox r={r} onBusy={onBusy} value={d.more} onChange={p => patch(v => ({ more: { ...v.more, ...p } }))} laterLabel={d.split === 'use' ? 'ยังไม่ได้เก็บ ให้ค้างไว้ก่อน' : undefined} qr={isValidPromptPayId(s.promptpay) ? promptPayPayload(s.promptpay, m.more) : undefined} />
+          <CashBox r={r} onBusy={b => mark('more', b)} value={d.more} onChange={p => patch(v => ({ more: { ...v.more, ...p } }))} laterLabel={d.split === 'use' ? 'ยังไม่ได้เก็บ ให้ค้างไว้ก่อน' : undefined} qr={isValidPromptPayId(s.promptpay) ? promptPayPayload(s.promptpay, m.more) : undefined} />
         </section>
       )}
       {givesBack && (
         <section className="card space-y-3 border-brand-300 p-4">
           <p className="flex items-baseline justify-between gap-3"><span className="font-semibold">คืนให้ลูกค้า</span><span className="money text-2xl font-bold">{baht(m.back + m.refund)}</span></p>
           {m.refund > 0 && <p className="text-sm text-gray-600">ประกัน {baht(m.back)} และค่าเช่าที่เกิน {baht(m.refund)}</p>}
-          <CashBox r={r} onBusy={onBusy} value={d.back} onChange={p => patch(v => ({ back: { ...v.back, ...p } }))} laterLabel="ยังไม่ได้คืนวันนี้" />
+          <CashBox r={r} onBusy={b => mark('back', b)} value={d.back} onChange={p => patch(v => ({ back: { ...v.back, ...p } }))} laterLabel="ยังไม่ได้คืนวันนี้" />
           {m.back > 0 && (cashDeposit(r)
             ? <Note tone={d.back.later ? 'err' : 'info'}>ประกันที่รับเป็นเงินสดหรือโอน กฎหมายให้คืนภายในวันที่รับรถคืน{d.back.later ? ' โทรให้ร้านโอนคืนวันนี้' : ''}</Note>
             : <Note>ประกันที่รับผ่านบัตรเครดิต คืนได้ภายใน {s.deposit_return_days} วัน</Note>)}

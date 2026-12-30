@@ -45,6 +45,7 @@ export function lineText(kind: LineKind, r: Rental, car: Car | undefined, s: Car
     blocks = [
       [`${shop} แจ้งยอดค้างชำระ`, `ใบเช่า ${r.code} รถ ${name}`],
       costs,
+      r.status !== 'done' && held > 0 ? [`เงินประกันที่ยังไม่ได้วาง ${baht(held)} (คืนให้เมื่อคืนรถเรียบร้อย)`, `รวมที่ต้องโอน ${baht(Math.max(0, r.due) + held)}`] : [],
       payTo(s),
       [ask],
     ]

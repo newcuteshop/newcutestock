@@ -1,6 +1,6 @@
 'use client'
 // ชิ้นส่วนของงานส่ง-รับรถ: ปุ่มติ๊กใหญ่ ช่องถ่ายรูปตามมุม และรายการร่องรอย/ความเสียหาย
-import { useId, type ReactNode } from 'react'
+import { useCallback, useId, useRef, type ReactNode } from 'react'
 import clsx from 'clsx'
 import { AlertTriangle, Camera, Check, Info, Loader2, MapPin, Plus, RotateCcw, Trash2, X, XCircle } from 'lucide-react'
 import { ICON, ICON_LG, ICON_SM } from '@/components/theme/icons'
@@ -11,8 +11,19 @@ import { placeLink, type Ctx, type Draft, type Mark } from './model'
 import type { PhotoQueue, Shot } from './usePhotoQueue'
 
 export type Patch = (p: Partial<Draft> | ((d: Draft) => Partial<Draft>)) => void
-/** onBusy = มีรูปบัตร/สลิปกำลังอัปโหลด (ยังเปลี่ยนขั้นไม่ได้) */
-export interface StepProps { x: Ctx; patch: Patch; queue: PhotoQueue; boot: CarBoot; onRental(r: Rental): void; onBusy(b: boolean): void }
+/** onBusy = มีรูปบัตร/สลิปกำลังอัปโหลด (ยังเปลี่ยนขั้นไม่ได้) ; onHold = มีงานที่เปลี่ยนขั้นแล้วจะหาย ('' = ไม่มี) */
+export interface StepProps { x: Ctx; patch: Patch; queue: PhotoQueue; boot: CarBoot; onRental(r: Rental): void; onBusy(b: boolean): void; onHold(why: string): void }
+
+/** หลายช่องอัปโหลดในขั้นเดียว: ว่างเมื่อทุกช่องเสร็จ ไม่ใช่ช่องแรกที่เสร็จ */
+export function useBusyAny(onBusy: (b: boolean) => void): (key: string, busy: boolean) => void {
+  const on = useRef(new Set<string>()), tell = useRef(onBusy)
+  tell.current = onBusy
+  return useCallback((key, busy) => {
+    if (busy) on.current.add(key)
+    else on.current.delete(key)
+    tell.current(on.current.size > 0)
+  }, [])
+}
 
 export const toggle = (list: readonly string[], v: string): string[] => (list.includes(v) ? list.filter(k => k !== v) : [...list, v])
 

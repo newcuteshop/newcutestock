@@ -101,6 +101,9 @@ export default async function (t) {
     const s = { ...DEFAULT_CAR_SETTINGS, shop_name: 'ร้านสมมุติ', banks: [{ bank: 'ธนาคารสมมุติ', no: '000-0-00000-0', name: 'ร้านสมมุติ' }] }
     const text = lineText('confirm', rental({ status: 'hold', hold_until: at(5), paid: 0, due: 7500 }), car, s)
     for (const x of ['ทะเบียน 1กข 1234', 'รับรถ: ส. 26 ธ.ค. 69 14:00 น.', 'ที่: สนามบิน', 'รวม ฿7,500', 'เงินประกัน ฿5,000', 'โอนมัดจำ ฿1,000', '000-0-00000-0']) t.ok(text.includes(x), `ต้องมี ${x}\n${text}`)
+    const owe = o => lineText('due', rental({ status: 'booked', paid: 1000, due: 6500, deposit: 5000, held: 0, ...o }), car, s)
+    t.ok(owe().includes('เงินประกันที่ยังไม่ได้วาง ฿5,000') && owe().includes('รวมที่ต้องโอน ฿11,500'), owe())
+    t.ok(owe({ held: 2000 }).includes('รวมที่ต้องโอน ฿9,500') && !owe({ held: 5000 }).includes('รวมที่ต้องโอน') && !owe({ status: 'done' }).includes('เงินประกันที่ยัง'))
     t.ok(!/undefined|null|NaN/.test(text + lineText('back', rental({ status: 'out' }), undefined, DEFAULT_CAR_SETTINGS)))
     t.eq([lineKinds(rental({ status: 'done', due: 0 })), lineKinds(rental({ status: 'out' }))], [[], ['back', 'due', 'confirm']])
   })

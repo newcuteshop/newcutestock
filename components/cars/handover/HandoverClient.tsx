@@ -74,6 +74,7 @@ function Wizard({ mode, rental: r, car, boot, staff, onRental, onFinish }: {
   const [nag, setNag] = useState<StepKey | null>(null)
   const [ask, setAsk] = useState<'skip' | 'reset' | null>(null)
   const [uploading, setUploading] = useState(false)
+  const [hold, setHold] = useState('') // ลายเซ็นสัญญาที่ยังไม่ได้บันทึก: เปลี่ยนขั้นแล้วหาย
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const lock = useRef(false)
@@ -110,7 +111,7 @@ function Wizard({ mode, rental: r, car, boot, staff, onRental, onFinish }: {
   const agreed = useAgreedEnergy(mode, r, car)
   const x: Ctx = useMemo(() => ({ mode, d, r, car, s: boot.settings, now: clock, driver: !staff, agreedMin: agreed.min }), [mode, d, r, car, boot.settings, clock, staff, agreed.min])
   const left = useMemo(() => problems(x), [x])
-  const step = d.step, at = steps.indexOf(step), here = left.filter(p => p.step === step)
+  const step = d.step, at = steps.indexOf(step), here: Problem[] = hold ? [{ step, text: hold }] : left.filter(p => p.step === step)
 
   const go = useCallback((to: StepKey, why: StepKey | null = null) => {
     setUploading(false)
@@ -118,6 +119,7 @@ function Wizard({ mode, rental: r, car, boot, staff, onRental, onFinish }: {
     jump.current = true
     patch({ step: to })
   }, [patch])
+  const leave = (to: StepKey) => { if (hold && to !== step) setNag(step); else go(to) }
   // เลื่อนหลังหน้าขั้นใหม่ขึ้นแล้ว (ความสูงด้านบนเปลี่ยน)
   useEffect(() => {
     if (!jump.current) return
@@ -163,10 +165,10 @@ function Wizard({ mode, rental: r, car, boot, staff, onRental, onFinish }: {
     if (e) setError(e)
   }
 
-  const guard = useUnsavedGuard(dirty)
+  const guard = useUnsavedGuard(dirty || !!hold)
   const last = step === 'finish'
   const View = last ? null : mode === 'done' && step === 'money' ? ChargeStep : VIEWS[step]
-  const props: StepProps = { x, patch, queue, boot, onRental, onBusy: setUploading }
+  const props: StepProps = { x, patch, queue, boot, onRental, onBusy: setUploading, onHold: setHold }
   const failed = queue.shots.length - queue.waiting
 
   return (
@@ -181,7 +183,7 @@ function Wizard({ mode, rental: r, car, boot, staff, onRental, onFinish }: {
           {steps.map((k, i) => {
             const bad = k === 'finish' ? left.length > 0 : left.some(p => p.step === k)
             return (
-              <button key={k} type="button" disabled={busy || uploading} onClick={() => go(k)} aria-current={k === step ? 'step' : undefined} aria-label={`ขั้นที่ ${i + 1} ${stepTitle(mode, k, car.fuel)}${bad ? '' : ' เรียบร้อย'}`} className="flex min-h-[44px] min-w-0 flex-1 items-center justify-center">
+              <button key={k} type="button" disabled={busy || uploading} onClick={() => leave(k)} aria-current={k === step ? 'step' : undefined} aria-label={`ขั้นที่ ${i + 1} ${stepTitle(mode, k, car.fuel)}${bad ? '' : ' เรียบร้อย'}`} className="flex min-h-[44px] min-w-0 flex-1 items-center justify-center">
                 <span className={clsx('grid h-8 w-8 place-items-center rounded-full border text-sm font-bold tabular-nums', k === step ? 'border-brand-700 bg-brand-700 text-white' : !bad ? 'border-green-600 bg-green-50 text-green-800' : 'border-gray-300 bg-white text-gray-600')}>{!bad && k !== step ? <Check size={16} strokeWidth={2.6} aria-hidden="true" /> : i + 1}</span>
               </button>
             )
@@ -201,10 +203,10 @@ function Wizard({ mode, rental: r, car, boot, staff, onRental, onFinish }: {
         <div className="mx-auto max-w-2xl space-y-2 px-3 pt-3 pb-[calc(0.75rem_+_env(safe-area-inset-bottom))]">
           {error && <Note tone="err">{error}</Note>}
           {queue.waiting > 0 && !error && <p className="flex items-center gap-2 text-sm text-gray-700" role="status"><Loader2 {...ICON_SM} className="animate-spin" />กำลังส่งรูปอีก {queue.waiting} รูป ทำขั้นต่อไปได้เลย</p>}
-          {failed > 0 && step !== 'photos' && <button type="button" className="alert-warn w-full text-left" onClick={() => go(queue.shots.find(s => s.error)?.to.startsWith('mark:') && mode === 'done' ? 'damage' : 'photos')}>มีรูปส่งไม่สำเร็จ {failed} รูป แตะเพื่อกลับไปส่งใหม่</button>}
-          {nag === step && here.length > 0 && <Todo list={here} onLater={last ? undefined : () => go(steps[at + 1])} />}
+          {failed > 0 && step !== 'photos' && <button type="button" className="alert-warn w-full text-left" onClick={() => leave(queue.shots.find(s => s.error)?.to.startsWith('mark:') && mode === 'done' ? 'damage' : 'photos')}>มีรูปส่งไม่สำเร็จ {failed} รูป แตะเพื่อกลับไปส่งใหม่</button>}
+          {nag === step && here.length > 0 && <Todo list={here} onLater={last || hold ? undefined : () => go(steps[at + 1])} />}
           <div className="flex gap-2">
-            {at > 0 && <button type="button" className="btn-secondary min-h-[56px] shrink-0 px-4" disabled={busy || uploading} onClick={() => go(steps[at - 1])}><ArrowLeft {...ICON} />กลับ</button>}
+            {at > 0 && <button type="button" className="btn-secondary min-h-[56px] shrink-0 px-4" disabled={busy || uploading} onClick={() => leave(steps[at - 1])}><ArrowLeft {...ICON} />กลับ</button>}
             {last ? (
               <button type="button" className="btn-primary min-h-[56px] min-w-0 flex-1 text-base" disabled={busy || queue.waiting > 0} onClick={() => void confirm()}>
                 {busy ? <Loader2 {...ICON} className="animate-spin" /> : <Check {...ICON} />}{busy ? 'กำลังบันทึก...' : left.length > 0 ? 'ไปทำขั้นที่ขาด' : mode === 'out' ? 'ยืนยันส่งรถ' : 'ยืนยันรับรถคืน'}

@@ -72,10 +72,10 @@ export function MeterStep({ x, patch }: StepProps) {
       {mode === 'done' && (
         <section className="space-y-2">
           <div className="grid grid-cols-[minmax(0,3fr)_minmax(0,2fr)] gap-3">
-            <DateField id="ho-day" label="วันที่คืนรถ" value={d.day} onChange={day => patch({ day })} />
-            <TimeField id="ho-time" label="เวลา" value={d.time} onChange={time => patch({ time })} />
+            <DateField id="ho-day" label="วันที่คืนรถ" value={d.day} onChange={day => patch({ day, timed: true })} />
+            <TimeField id="ho-time" label="เวลา" value={d.time} onChange={time => patch({ time, timed: true })} />
           </div>
-          <button type="button" className="btn-soft w-full" onClick={() => { const n = toBkkParts(Date.now()); patch({ day: n.day, time: n.time }) }}><Clock {...ICON_SM} />ใช้เวลาตอนนี้</button>
+          <button type="button" className="btn-soft w-full" onClick={() => { const n = toBkkParts(Date.now()); patch({ day: n.day, time: n.time, timed: false }) }}><Clock {...ICON_SM} />ใช้เวลาตอนนี้</button>
           <p className="text-sm text-gray-700">กำหนดคืน {carWhen(r.end_at)}</p>
           {at && (late > agreedRule(r, s).grace_hours * 3600_000 ? <Note tone="err">คืนช้า {carSpan(late)}</Note>
             : late > 60_000 ? <Note>ช้า {carSpan(late)} ยังอยู่ในเวลาผ่อนผัน ไม่คิดเงิน</Note>

@@ -71,8 +71,22 @@ export default async function (t) {
     t.eq(M.loadDraft(store, 'out', r), null)
     t.eq([M.loadDraft(null, 'out', r), M.pendingDrafts(null, [r], now).size], [null, 0])
   })
+  t.test('เปิดหน้ารับคืนดูไว้ก่อน: เวลาคืนใช้ตอนเปิดทำจริง ; กรอกเลขหรือตั้งเวลาเองแล้ว = คงเดิม', () => {
+    const m = new Map(), store = { get length() { return m.size }, key: i => [...m.keys()][i] ?? null, getItem: k => m.get(k) ?? null, setItem: (k, v) => m.set(k, v), removeItem: k => m.delete(k) }
+    const r = rental('out'), old = { ...M.newDraft('done', r, Date.now()), day: '2026-12-24', time: '08:00' }
+    const load = o => { M.saveDraft(store, 'r1', 'done', { ...old, ...o }); const x = M.loadDraft(store, 'done', r); return [x.day, x.time] }
+    const kept = ['2026-12-24', '08:00'], live = L.toBkkParts(new Date().toISOString()).day
+    t.eq([load({})[0], load({ step: 'photos' })[0]], [live, live], 'ยังไม่ได้กรอก')
+    t.eq([load({ odo: '1200' }), load({ energy: '80' }), load({ timed: true })], [kept, kept, kept])
+  })
+  t.test('เซ็นรับรถ: รอรูปร่องรอยที่ไม่ได้พิมพ์บอกให้ถึงร้านก่อน', () => {
+    const shot = (o = {}) => ({ key: 'q', to: 'mark:m', error: '', ...o }), mark = (o = {}) => ({ key: 'm', note: '', photos: [], amount: '', ...o })
+    const wait = (marks, shots, d = {}) => html(End.SignStep, { x: ctx('out', rental('booked'), { ...full, marks, ...d }), patch() {}, queue: { shots } }).includes('รอรูปร่องรอยส่งถึงร้านก่อน')
+    t.eq(wait([mark()], [shot()]), true)
+    t.eq([wait([mark({ note: 'รอยประตู' })], [shot()]), wait([mark({ photos: ['rent/9.jpg'] })], [shot()]), wait([mark()], [shot({ error: 'ส่งไม่สำเร็จ' })]), wait([mark()], [shot({ to: 'spot:ด้านหน้า' })]), wait([mark()], [shot()], { sign: 'x' })], [false, false, false, false, false])
+  })
   t.test('แบตรถไฟฟ้า: คืน 60% ขึ้นไปไม่เตือน ไม่คิดเงิน ; ต่ำกว่านั้นนับจาก 60 ; จำเกณฑ์ไว้ตั้งแต่ส่งรถ', () => {
-    const r = rental('out'), base = { patch() {}, onBusy() {}, onRental() {}, boot: boot() }, free = boot({ settings: { energy_fee: 0 } }).settings
+    const r = rental('out'), base = { patch() {}, onBusy() {}, onRental() {}, onHold() {}, queue: { shots: [] }, boot: boot() }, free = boot({ settings: { energy_fee: 0 } }).settings
     const meter = energy => html(Steps.MeterStep, { ...base, x: ctx('done', r, { odo: '1100', energy }) }), money = (energy, s) => html(Back.ChargeStep, { ...base, x: ctx('done', r, { odo: '1100', energy }, s) })
     t.ok(meter('60').includes('ตอนส่งรถ 90% คืนได้ตั้งแต่ 60%') && meter('60').includes('ไม่คิดเงิน') && !meter('60').includes('ขาด'), meter('60'))
     t.ok(meter('50').includes('ต่ำกว่า 60% ที่ตกลงไว้ ขาด 10%'), meter('50'))
@@ -156,7 +170,7 @@ export default async function (t) {
     t.ok(page(rental('cancelled', { cancel_reason: 'ลูกค้าเลื่อน' }), boot(), true).includes('ลูกค้าเลื่อน'))
     t.ok(page(rental('booked', { car_id: 'หาย' })).includes('ไม่พบรถ'))
     const queue = { shots: [], waiting: 0, add() {}, retry() {}, drop() {} }
-    const view = (C, x, o = {}) => html(C, { x, queue, boot: boot(), patch() {}, onRental() {}, onBusy() {}, ...o })
+    const view = (C, x, o = {}) => html(C, { x, queue, boot: boot(), patch() {}, onRental() {}, onBusy() {}, onHold() {}, ...o })
     const a = ctx('out', rental('hold', { due: 5000, held: 0, contract_ok: false })), b = ctx('done', rental('out', { out_info: null, payments: [{ kind: 'deposit_in', method: 'cash', void_at: null }] }))
     for (const C of [Send.IdStep, Send.PayStep, Send.ContractStep, Steps.PhotosStep, Steps.MeterStep, Steps.ChecksStep, End.SignStep]) view(C, a)
     for (const C of [Steps.PhotosStep, Steps.MeterStep, Steps.ChecksStep, Back.DamageStep, Back.ChargeStep, End.SignStep]) view(C, b)

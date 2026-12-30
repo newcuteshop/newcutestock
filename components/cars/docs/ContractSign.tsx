@@ -1,7 +1,7 @@
 'use client'
 // ลูกค้าอ่านสัญญาบนมือถือแล้วเซ็น (หน้าใบเช่าและหน้าส่งรถ)
 // กติกา: ลายเซ็นผูกกับข้อความที่อ่าน (key) — ข้อความเปลี่ยน = ต้องอ่านและเซ็นใหม่ ; บันทึกไม่สำเร็จ = ลายเซ็นยังอยู่ กดซ้ำได้ (id เดิม)
-import { useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import clsx from 'clsx'
 import { BookOpen, Check, ChevronUp, Loader2, PenLine } from 'lucide-react'
 import { DialogMessage } from '@/components/cars/kit/CarDialog'
@@ -21,7 +21,7 @@ import { makeDocSnap } from './contractData'
 type Who = 'customer' | 'witness1' | 'witness2'
 const EMPTY: Readonly<Record<Who, string>> = { customer: '', witness1: '', witness2: '' }
 
-export default function ContractSign({ rental: r, car, settings: s, manager, driver, onSigned, onReload, onCustomer }: {
+export default function ContractSign({ rental: r, car, settings: s, manager, driver, onSigned, onReload, onCustomer, onInk }: {
   rental: Rental
   car: Car
   settings: CarSettings
@@ -29,6 +29,7 @@ export default function ContractSign({ rental: r, car, settings: s, manager, dri
   driver?: boolean
   onCustomer(): void                   // ไปแก้ข้อมูลลูกค้า
   onSigned(r: Rental): void            // เซ็นและบันทึกแล้ว (contract_ok = true)
+  onInk?(unsaved: boolean): void       // มีลายเซ็นที่ยังไม่ได้กดบันทึก
   onReload(r: Rental): void            // ข้อมูลใบเช่าเปลี่ยนระหว่างอ่าน: โหลดใหม่แล้ว ต้องอ่านอีกครั้ง
 }) {
   const [id] = useState(newUuid)
@@ -50,6 +51,9 @@ export default function ContractSign({ rental: r, car, settings: s, manager, dri
   const read = readKey === key
   const sign = ink.key === key ? ink.by : EMPTY
   const signedAny = shop.drawn || Object.values(sign).some(Boolean)
+  const inkCb = useRef(onInk)
+  inkCb.current = onInk
+  useEffect(() => { inkCb.current?.(signedAny); return () => inkCb.current?.(false) }, [signedAny])
   const gate = useContractGate(contractGaps(r, car, s), manager)
   const people = Array.from(new Set([r.send_by, s.signer, ...s.staff].map(x => x.trim()).filter(Boolean)))
   const twoWitnesses = (['witness1', 'witness2'] as const).every(w => inked(sign[w]) && names[w].trim())

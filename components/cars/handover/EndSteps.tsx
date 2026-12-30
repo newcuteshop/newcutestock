@@ -34,8 +34,10 @@ function MoneyLines({ x }: { x: Ctx }) {
   )
 }
 
-export function SignStep({ x, patch }: StepProps) {
+export function SignStep({ x, patch, queue }: StepProps) {
   const { mode, d, r, car, s } = x
+  // ร่องรอยที่ไม่ได้พิมพ์บอก นับเมื่อรูปถึงร้าน : เซ็นก่อนรูปถึง ลายเซ็นจะใช้ไม่ได้
+  const wait = !d.sign && queue.shots.some(q => !q.error && d.marks.some(m => q.to === `mark:${m.key}` && !m.note.trim() && m.photos.length === 0))
   const info = infoOf(x), bad = (info.checks ?? []).filter(c => !c.ok)
   const tell = {
     use: car.fuel === 'ev' ? { title: 'วิธีใช้รถและวิธีชาร์จ', sub: 'สตาร์ต เปลี่ยนเกียร์ เปิดช่องชาร์จ ใช้สายและตู้ชาร์จ' } : { title: 'วิธีใช้รถและชนิดน้ำมัน', sub: `สตาร์ต เปลี่ยนเกียร์ เปิดฝาถัง ${car.fuel === 'hybrid' ? 'เติมน้ำมันตามที่เขียนไว้ที่ฝาถัง' : `เติม${CAR_FUEL_LABEL[car.fuel]}`}` },
@@ -60,7 +62,7 @@ export function SignStep({ x, patch }: StepProps) {
         </div>
         {d.sign && !info.sign && <Note tone="warn">ข้อมูลเปลี่ยนหลังจากเซ็น ให้ลูกค้าดูอีกครั้งแล้วเซ็นใหม่</Note>}
         <p className="break-words font-medium text-gray-900">{r.customer.contact_name || r.name} {mode === 'out' ? 'ได้รับรถและอุปกรณ์ตามข้อมูลด้านบน' : 'รับทราบตามข้อมูลด้านบน'}</p>
-        <SignaturePad label="ลายเซ็นลูกค้า" value={info.sign ?? ''} onChange={sign => patch(v => ({ sign, signFor: sign ? signKey({ ...x, d: v }) : '' }))} />
+        {wait ? <Note tone="warn">รอรูปร่องรอยส่งถึงร้านก่อน แล้วช่องเซ็นจะขึ้นตรงนี้</Note> : <SignaturePad label="ลายเซ็นลูกค้า" value={info.sign ?? ''} onChange={sign => patch(v => ({ sign, signFor: sign ? signKey({ ...x, d: v }) : '' }))} />}
         <p className="text-sm text-gray-600">หันจอให้ลูกค้าเซ็นด้วยนิ้ว ถ้าลูกค้าไม่อยู่หรือไม่ยอมเซ็น ให้โทรหาผู้จัดการ</p>
       </section>
     </div>

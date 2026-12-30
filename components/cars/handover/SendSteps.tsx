@@ -16,7 +16,7 @@ import { DateField } from '@/components/wedding/booking-form/fields'
 import { carWhen, type CarCustomer, type CarPayKind, type Rental } from '@/lib/cars'
 import { carRpc } from '@/lib/carsRpc'
 import { baht, formatThaiDate } from '@/lib/format'
-import { BigTick, Note, toggle, type StepProps } from './parts'
+import { BigTick, Note, toggle, useBusyAny, type StepProps } from './parts'
 import { ID_TICKS, depositShort, licenseAlert, oweKey } from './model'
 
 const Row = ({ label, value }: { label: string; value: string }) => (
@@ -27,13 +27,17 @@ export function IdStep({ x, patch, boot, onRental, onBusy }: StepProps) {
   const { d, r } = x, c = r.customer
   const [edit, setEdit] = useState(false)
   const [fail, setFail] = useState<{ p: Record<string, string | null>; error: string } | null>(null)
-  const [saving, setSaving] = useState(false)
+  const [saving, setSaving] = useState(0) // จำนวนที่กำลังบันทึก (ถ่ายสองใบติดกันได้)
+  const mark = useBusyAny(onBusy)
   const alert = licenseAlert(r, boot.today)
   async function savePhoto(p: Record<string, string | null>) {
-    setSaving(true)
+    const key = `save-${Object.keys(p).join()}`
+    mark(key, true)
+    setSaving(n => n + 1)
     setFail(null)
     const res = await carRpc<Rental>('car_customer_docs', { p_id: r.id, p })
-    setSaving(false)
+    setSaving(n => n - 1)
+    mark(key, false)
     if (res.ok) onRental(res.data)
     else setFail({ p, error: res.error }) // รูปขึ้นไปแล้ว เก็บ path ไว้กดบันทึกซ้ำ ไม่ต้องถ่ายใหม่
   }
@@ -64,7 +68,7 @@ export function IdStep({ x, patch, boot, onRental, onBusy }: StepProps) {
           {([['id_photo', 'รูปบัตรประชาชน/พาสปอร์ต'], ['license_photo', 'รูปใบขับขี่']] as const).map(([k, label]) => (
             <div key={k}>
               <span className="field-label">{label}</span>
-              <PhotoPicker folder="cust" ownerId={r.customer_id} max={1} alt={label} addLabel="ถ่ายรูป" value={c[k] ? [c[k]] : []} disabled={saving} onBusy={onBusy} onChange={v => void savePhoto({ [k]: v[0] ?? null })} />
+              <PhotoPicker folder="cust" ownerId={r.customer_id} max={1} alt={label} addLabel="ถ่ายรูป" value={c[k] ? [c[k]] : []} disabled={saving > 0} onBusy={b => mark(k, b)} onChange={v => void savePhoto({ [k]: v[0] ?? null })} />
             </div>
           ))}
         </div>
@@ -167,7 +171,7 @@ export function PayStep({ x, patch, boot, onRental }: StepProps) {
   )
 }
 
-export function ContractStep({ x, boot, onRental }: StepProps) {
+export function ContractStep({ x, boot, onRental, onHold }: StepProps) {
   const { r, car, s } = x
   const [open, setOpen] = useState(false)
   const [edit, setEdit] = useState(false)
@@ -176,7 +180,8 @@ export function ContractStep({ x, boot, onRental }: StepProps) {
     return (
       <div className="space-y-4">
         {again && r.contract_ok && <button type="button" className="btn-secondary" onClick={() => setAgain(false)}><RotateCcw {...ICON_SM} />ใช้สัญญาฉบับเดิม</button>}
-        <ContractSign rental={r} car={car} settings={s} manager={boot.manager} onSigned={v => { setAgain(false); onRental(v) }} onReload={onRental} driver={x.driver} onCustomer={() => setEdit(true)} />
+        <ContractSign rental={r} car={car} settings={s} manager={boot.manager} onSigned={v => { setAgain(false); onRental(v) }} onReload={onRental} driver={x.driver} onCustomer={() => setEdit(true)}
+          onInk={on => onHold(on ? 'เซ็นแล้วแต่ยังไม่ได้บันทึก เลื่อนลงไปกด "บันทึกสัญญาที่เซ็นแล้ว" ก่อน ไม่งั้นลายเซ็นจะหาย' : '')} />
         {edit && <DocsDialog rental={r} onClose={() => setEdit(false)} onSaved={v => { setEdit(false); onRental(v) }} />}
       </div>
     )

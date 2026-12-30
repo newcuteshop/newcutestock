@@ -43,6 +43,7 @@ export interface Draft {
   payIds: Readonly<Record<'use' | 'rent' | 'out' | 'refund', string>>
   day: string // ว่าง = เวลาที่กดยืนยัน (เฉพาะตอนส่งรถ)
   time: string
+  timed?: boolean // พนักงานตั้งเวลาคืนเอง
   odo: string
   odoOk: string // เลขไมล์ผิดปกติที่พนักงานยืนยันแล้ว
   energy: string
@@ -118,7 +119,9 @@ export function loadDraft(store: Store | null, mode: Mode, r: Rental): Draft | n
   if (!store) return null
   const d = read(store, keyOf(r.id, mode))
   if (!d || d.stamp !== stampOf(r, mode)) { dropDrafts(store, r.id); return null }
-  const out = { ...newDraft(mode, r, Date.now()), ...d }
+  const now = newDraft(mode, r, Date.now()), out = { ...now, ...d }
+  // เปิดดูไว้เฉยๆ ยังไม่ได้กรอกอะไร = เวลาคืนใช้ตอนนี้ ไม่ใช่วันที่เปิดดู
+  if (mode === 'done' && !d.timed && !d.odo && !d.energy) { out.day = now.day; out.time = now.time }
   // รหัสบรรทัดของ LinesEditor เริ่มนับใหม่ทุกครั้งที่เปิดหน้า → ตั้งใหม่กันซ้ำ
   return { ...out, step: STEPS[mode].includes(out.step) ? out.step : STEPS[mode][0], lines: out.lines.map((l, i) => ({ ...l, key: `r${i}` })) }
 }
