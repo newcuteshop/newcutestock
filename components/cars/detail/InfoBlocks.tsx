@@ -53,7 +53,7 @@ export function CustomerBlock({ r, onEdit, className }: { r: Rental; onEdit(): v
       <div className="flex flex-wrap gap-2">
         {c.id_photo && <PhotoButton path={c.id_photo} label="รูปบัตร" />}
         {c.license_photo && <PhotoButton path={c.license_photo} label="รูปใบขับขี่" />}
-        {!c.id_photo && !c.license_photo && <p className="text-sm text-gray-600">ยังไม่มีรูปบัตรและใบขับขี่ กด "แก้ข้อมูล" เพื่อเพิ่ม</p>}
+        {!c.id_photo && !c.license_photo && <p className="text-sm text-gray-600">ยังไม่มีรูปบัตรและใบขับขี่ ลูกค้าส่งเองในลิงก์ได้ หรือกด "แก้ข้อมูล" เพื่อเพิ่ม</p>}
       </div>
       {r.drivers.length > 0 && (
         <div>
@@ -132,8 +132,8 @@ export function TimeBlock({ r, car, now, settings, onExtend, onAssign, onNote, c
   )
 }
 
-export function DocsBlock({ r, car, settings, manager, onCustomer, onSign, onResign, onDoc, className }: {
-  r: Rental; car: Car | undefined; settings: CarSettings; manager: boolean; onCustomer(): void; onSign(): void; onResign(): void; onDoc(kind: CarDocKind): void; className?: string
+export function DocsBlock({ r, car, settings, manager, onCustomer, onAsk, onSign, onResign, onDoc, className }: {
+  r: Rental; car: Car | undefined; settings: CarSettings; manager: boolean; onCustomer(): void; onAsk?(): void; onSign(): void; onResign(): void; onDoc(kind: CarDocKind): void; className?: string
 }) {
   const open = r.status === 'hold' || r.status === 'booked' || r.status === 'out'
   const signed = r.contracts.length > 0
@@ -154,7 +154,7 @@ export function DocsBlock({ r, car, settings, manager, onCustomer, onSign, onRes
       {gaps.length > 0 && car && (
         <div className="space-y-1">
           <p className="text-sm font-medium text-gray-900">ข้อมูลที่สัญญายังขาด</p>
-          <GapFix gaps={gaps} carId={car.id} rentalId={r.id} manager={manager} onCustomer={onCustomer} />
+          <GapFix gaps={gaps} carId={car.id} rentalId={r.id} manager={manager} onCustomer={onCustomer} onAsk={onAsk} />
         </div>
       )}
       {/* จองแล้วแต่ยังไม่เซ็น = ปุ่มเซ็นอยู่ที่กล่อง "ขั้นต่อไป" แล้ว */}

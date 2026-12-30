@@ -6,8 +6,8 @@ import { SHARE_KEEP_DAYS, type CarLink } from '@/lib/carsLink'
 
 export type LineKind = 'confirm' | 'back' | 'due' | 'link' | 'where'
 export const LINE_KIND_LABEL: Readonly<Record<LineKind, string>> = { confirm: 'ยืนยันการจอง', back: 'เตือนวันคืนรถ', due: 'แจ้งยอดค้าง', link: 'ลิงก์ลูกค้า', where: 'ขอตำแหน่ง' }
-/** ลิงก์ลูกค้าที่ใส่ในข้อความ ; sign = ในลิงก์มีสัญญารอเซ็น */
-export interface LineLink { url: string; sign: boolean }
+/** ลิงก์ลูกค้าที่ใส่ในข้อความ ; sign = ในลิงก์มีสัญญารอเซ็น ; fill = ให้ลูกค้ากรอกข้อมูลผู้เช่าก่อน */
+export interface LineLink { url: string; sign: boolean; fill?: boolean }
 /** ข้อความที่ใช้ได้กับใบนี้ (ตัวแรก = ที่น่าจะใช้ตอนนี้) ; แบบที่มีลิงก์ใช้ได้เมื่อลูกค้าเปิดลิงก์ได้ */
 export function lineKinds(r: Rental, link?: Pick<CarLink, 'open' | 'over' | 'can_share'> | null): LineKind[] {
   const all: LineKind[] = r.status === 'out' ? ['back', 'due', 'confirm'] : r.status === 'done' ? ['due'] : r.status === 'cancelled' ? [] : ['confirm', 'due']
@@ -49,13 +49,13 @@ export function lineText(kind: LineKind, r: Rental, car: Car | undefined, s: Car
       [ask],
     ]
   } else if (kind === 'link') {
-    const sign = !!link?.sign, pay = rentalFlag(r, now) === 'hold_expired' || !isValidPromptPayId(s.promptpay) ? null : payAsk(r, s.booking_money, now)
+    const sign = !!link?.sign, fill = !sign && !!link?.fill, pay = rentalFlag(r, now) === 'hold_expired' || !isValidPromptPayId(s.promptpay) ? null : payAsk(r, s.booking_money, now)
     blocks = [
-      [sign ? `${shop} ส่งสัญญาเช่ารถให้อ่านและเซ็นชื่อ` : `${shop} ส่งรายละเอียดการเช่ารถ`, `ใบเช่า ${r.code}`],
+      [sign ? `${shop} ส่งสัญญาเช่ารถให้อ่านและเซ็นชื่อ` : fill ? `${shop} ขอข้อมูลผู้เช่าเพื่อทำสัญญาเช่ารถ` : `${shop} ส่งรายละเอียดการเช่ารถ`, `ใบเช่า ${r.code}`],
       [`รถ: ${name}`, `รับรถ: ${carWhen(r.start_at)} น.`, `คืนรถ: ${carWhen(r.end_at)} น.`],
-      [sign ? 'เปิดลิงก์เพื่ออ่านสัญญาและเซ็นชื่อ' : r.contract_ok ? 'เปิดลิงก์เพื่อดูรายละเอียดการเช่าและสัญญาที่เซ็นแล้ว' : 'เปิดลิงก์เพื่อดูรายละเอียดการเช่า', link?.url ?? ''],
+      [sign ? 'เปิดลิงก์เพื่ออ่านสัญญาและเซ็นชื่อ' : fill ? 'เปิดลิงก์เพื่อกรอกข้อมูลและส่งรูปบัตร เตรียมบัตรประชาชนและใบขับขี่ไว้ใกล้ตัว' : r.contract_ok ? 'เปิดลิงก์เพื่อดูรายละเอียดการเช่าและสัญญาที่เซ็นแล้ว' : 'เปิดลิงก์เพื่อดูรายละเอียดการเช่า', link?.url ?? ''],
       [!!pay?.now && `${pay.kind === 'book' ? 'โอนเงินจอง' : 'โอนเงินที่เหลือ'} ${baht(pay.amount)} ได้จาก QR ในลิงก์ ${r.slips ? 'โอนแล้วแนบสลิปในลิงก์เดียวกันได้เลย' : 'โอนแล้วส่งสลิปในแชตนี้'}`],
-      [(sign || r.contract_ok) && 'ตอนเปิดสัญญา ใช้เบอร์โทร 4 ตัวท้ายที่ให้ไว้กับร้าน', sign && 'ลิงก์นี้เปิดดูรายละเอียดระหว่างเช่าได้ด้วย เก็บไว้ในแชตนี้ได้เลย'],
+      [fill && 'ตอนกรอกข้อมูล ใช้เบอร์โทร 4 ตัวท้ายที่ให้ไว้กับร้าน', fill && 'กรอกแล้วร้านจะส่งสัญญาให้อ่านและเซ็นในลิงก์เดียวกัน', (sign || r.contract_ok) && 'ตอนเปิดสัญญา ใช้เบอร์โทร 4 ตัวท้ายที่ให้ไว้กับร้าน', sign && 'ลิงก์นี้เปิดดูรายละเอียดระหว่างเช่าได้ด้วย เก็บไว้ในแชตนี้ได้เลย'],
       [ask],
     ]
   } else if (kind === 'where') {

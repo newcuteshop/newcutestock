@@ -68,7 +68,7 @@ export default function CustomerPicker({ value, onChange, canManage, disabled, e
             <div className="alert-err" role="alert"><Ban {...ICON_SM} /><p className="min-w-0 break-words"><b>ลูกค้าติดบัญชีดำ</b>{value.black_reason ? ` เหตุผล: ${value.black_reason}` : ''} ถามผู้จัดการก่อนรับจอง</p></div>
           )}
           {lic && <div className="alert-warn"><AlertTriangle {...ICON_SM} /><p className="min-w-0 break-words">{lic.text}{lic.late ? ' ต้องใช้คนขับคนอื่น หรือรอต่ออายุก่อนรับรถ' : ''}</p></div>}
-          {missing.length > 0 && <p className="text-xs text-gray-600">ยังขาด {missing.join(', ')} เติมก่อนเซ็นสัญญา</p>}
+          {missing.length > 0 && <p className="text-xs text-gray-600">ยังขาด {missing.join(', ')} ลูกค้ากรอกเองในลิงก์ได้หลังบันทึกใบเช่า</p>}
         </div>
       ) : (
         <div className="space-y-2">

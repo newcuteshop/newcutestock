@@ -17,7 +17,7 @@ import { carRpc } from '@/lib/carsRpc'
 import { baht, formatThaiDate } from '@/lib/format'
 import { hasTail, linkError } from './linkModel'
 
-export default function MakeLinkDialog({ rental: r, car, settings: s, link, manager, onClose, onMade, onReload, onCustomer }: {
+export default function MakeLinkDialog({ rental: r, car, settings: s, link, manager, onClose, onMade, onReload, onCustomer, onAsk }: {
   rental: Rental; car: Car; settings: CarSettings
   link: CarLink | null                 // มีลิงก์อยู่แล้ว = ส่งสัญญาฉบับใหม่เข้าลิงก์เดิม
   manager: boolean                     // จำลายเซ็นร้านไว้ใช้ทุกเอกสารได้
@@ -25,6 +25,7 @@ export default function MakeLinkDialog({ rental: r, car, settings: s, link, mana
   onMade(raw: unknown, text: string): void
   onReload(r: Rental): void            // ใบเช่าหรือข้อมูลลูกค้าเปลี่ยนระหว่างทำ: ส่งชุดล่าสุดให้หน้าแม่
   onCustomer(): void                   // ไปแก้ข้อมูลลูกค้า
+  onAsk?(): void                       // ส่งลิงก์ให้ลูกค้ากรอกข้อมูลเองก่อน
 }) {
   const [typedPlace, setPlace] = useState<string | null>(null), place = typedPlace ?? r.pickup_place // ไม่ได้พิมพ์เอง = ตามใบเช่าล่าสุด
   const [asOf] = useState(() => formatThaiDate(new Date())) // วันที่ของยอดเงินในสัญญา = วันที่เปิดหน้านี้ ข้ามเที่ยงคืนลายเซ็นไม่หาย
@@ -70,7 +71,7 @@ export default function MakeLinkDialog({ rental: r, car, settings: s, link, mana
     ...(signed ? [] : [[`ค่าเช่ารวม ${r.days} วัน`, baht(r.total)], ['เงินประกัน', baht(r.deposit)]] as [string, string][]),
   ]
   return (
-    <CarDialog title={reuse && !signed ? 'ส่งสัญญาฉบับใหม่ให้ลูกค้า' : 'สร้างลิงก์ให้ลูกค้า'} subtitle={`${r.code} · ${r.name}`} icon={<Link2 {...ICON_SM} />} busy={busy} onClose={onClose}
+    <CarDialog title={!reuse || signed ? 'สร้างลิงก์ให้ลูกค้า' : link?.state === 'none' ? 'ส่งสัญญาให้ลูกค้าเซ็น' : 'ส่งสัญญาฉบับใหม่ให้ลูกค้า'} subtitle={`${r.code} · ${r.name}`} icon={<Link2 {...ICON_SM} />} busy={busy} onClose={onClose}
       footer={
         <>
           {msg && <DialogMessage tone={msg.tone} text={msg.text} />}
@@ -89,7 +90,7 @@ export default function MakeLinkDialog({ rental: r, car, settings: s, link, mana
       </dl>
       {!signed && (
         <>
-          <ContractGate gate={gate} carId={car.id} rentalId={r.id} disabled={busy} onCustomer={phoneOk ? onCustomer : undefined} onFresh={onReload} />
+          <ContractGate gate={gate} carId={car.id} rentalId={r.id} disabled={busy} onCustomer={phoneOk ? onCustomer : undefined} onAsk={phoneOk ? onAsk : undefined} onFresh={onReload} />
           <Field label="ทำสัญญาที่" hint={shop.drawn ? 'เซ็นแล้วแก้ไม่ได้ ถ้าต้องแก้ให้กดเซ็นใหม่ก่อน' : 'พิมพ์ลงในสัญญา'}>{p => <input {...p} className="input" value={place} maxLength={160} disabled={busy || shop.drawn} onChange={e => setPlace(e.target.value)} />}</Field>
           <button type="button" className="btn-secondary w-full" aria-expanded={reading} onClick={() => setReading(v => !v)}><ChevronDown {...ICON_SM} className={reading ? 'rotate-180' : undefined} />{reading ? 'ปิดข้อความสัญญา' : 'อ่านสัญญาทั้งฉบับ'}</button>
           {reading && <ContractText snap={snap} />}

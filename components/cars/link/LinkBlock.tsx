@@ -2,7 +2,8 @@
 // บล็อก "ลิงก์ลูกค้า" ในหน้าใบเช่า: สถานะสัญญา ส่งลิงก์ทาง LINE และตำแหน่งที่ลูกค้าแชร์
 // ใบที่จบแล้วและไม่เคยมีลิงก์ = ไม่แสดง ; ฐานข้อมูลยังไม่มีเรื่องนี้ = บอกในบล็อกนี้ที่เดียว ส่วนอื่นของหน้าใช้ได้ตามเดิม
 import { useEffect, useRef, useState, type RefObject } from 'react'
-import { Check, Copy, ExternalLink, Link2, Link2Off, MessageCircle, RefreshCw, RotateCcw, Send } from 'lucide-react'
+import Link from 'next/link'
+import { Check, ClipboardCheck, Copy, ExternalLink, Link2, Link2Off, MessageCircle, RefreshCw, RotateCcw, Send } from 'lucide-react'
 import { ICON_SM } from '@/components/theme/icons'
 import { copyText } from '@/components/rental/booking/rpc'
 import { lineText, type LineKind } from '@/components/cars/detail/lineText'
@@ -11,7 +12,7 @@ import { DialogMessage } from '@/components/cars/kit/CarDialog'
 import { carWhen, rentalFlag, type Car, type CarSettings, type Rental } from '@/lib/cars'
 import { LINK_MISSING_MSG, PIN_TRIES, SHARE_KEEP_DAYS, agoText, lineShareUrl, myCarPath, type CarLink } from '@/lib/carsLink'
 import type { LinkAsk } from './LinkAskDialog'
-import { contractView, isLive, isWaiting, linkUrl, paidAfterSend } from './linkModel'
+import { contractView, isAsking, isLive, isWaiting, lacksInfo, lineLink, linkUrl, paidAfterSend } from './linkModel'
 import type { CarLinkBox } from './useCarLink'
 import WhereBlock from './WhereBlock'
 
@@ -19,13 +20,15 @@ interface Props {
   box: CarLinkBox; r: Rental; car: Car | undefined; settings: CarSettings; now: number
   anchor?: RefObject<HTMLDivElement>     // ให้ปุ่มในการ์ด "ขั้นต่อไป" เลื่อนมาหา
   onMake(): void
+  onFill(): void                         // ส่งลิงก์ให้ลูกค้ากรอกข้อมูลเอง
+  onCheck(): void                        // ตรวจข้อมูลที่ลูกค้ากรอก
   onLine(kind: LineKind): void
   onAsk(what: LinkAsk): void
 }
 
 export default function LinkBlock(p: Props) {
-  const { box, r, car, anchor, onMake } = p
-  const { link, status } = box, live = isLive(r)
+  const { box, r, car, anchor, onMake, onFill } = p
+  const { link, status } = box, live = isLive(r), fill = r.info !== undefined && lacksInfo(r, p.now) // info ไม่มี = ยังไม่รัน fix-49
   if (!live && (status !== 'ready' || !link)) return null
   return (
     <div ref={anchor} className="order-1 scroll-mt-4">
@@ -36,7 +39,8 @@ export default function LinkBlock(p: Props) {
         {status === 'ready' && !link && (
           <>
             <p className="text-sm leading-relaxed text-gray-700">{r.contract_ok ? 'ลูกค้าเปิดลิงก์บนมือถือเพื่อดูรายละเอียดการเช่าและสัญญา และแชร์ตำแหน่งให้ร้านได้' : 'ลูกค้าเปิดลิงก์บนมือถือเพื่ออ่านและเซ็นสัญญาเอง ดูรายละเอียดระหว่างเช่า และแชร์ตำแหน่งให้ร้านได้'}</p>
-            <button type="button" className="btn-soft w-full sm:w-auto" disabled={!car} onClick={onMake}><Link2 {...ICON_SM} />สร้างลิงก์ให้ลูกค้า</button>
+            {fill && <button type="button" className="btn-soft w-full" onClick={onFill}><Link2 {...ICON_SM} />สร้างลิงก์ให้ลูกค้ากรอกข้อมูล</button>}
+            <button type="button" className={fill ? 'btn-ghost w-full' : 'btn-soft w-full sm:w-auto'} disabled={!car} onClick={onMake}><Link2 {...ICON_SM} />{fill ? 'สร้างลิงก์พร้อมสัญญา' : 'สร้างลิงก์ให้ลูกค้า'}</button>
           </>
         )}
         {status === 'ready' && link && <Ready {...p} link={link} />}
@@ -45,13 +49,14 @@ export default function LinkBlock(p: Props) {
   )
 }
 
-function Ready({ box, r, car, settings, now, link, onMake, onLine, onAsk }: Props & { link: CarLink }) {
+function Ready({ box, r, car, settings, now, link, onMake, onCheck, onLine, onAsk }: Props & { link: CarLink }) {
   const [copied, setCopied] = useState<'text' | 'url' | null>(null)
   const timer = useRef<number>()
   useEffect(() => () => window.clearTimeout(timer.current), [])
   const view = contractView(link, r, box.signed, rentalFlag(r, now) === 'hold_expired'), wait = isWaiting(link, r), paid = wait && paidAfterSend(link, r)
   const usable = link.open && r.status !== 'cancelled' && !link.over
-  const url = linkUrl(link), message = lineText('link', r, car, settings, { url, sign: wait })
+  const url = linkUrl(link), message = lineText('link', r, car, settings, lineLink(link, r, now))
+  const got = link.info && !r.contract_ok, asking = isAsking(link, r, now), twin = isLive(r) && !r.contract_ok ? link.twin : null
   const canAsk = link.open && link.can_share
   async function copy(what: 'text' | 'url') {
     const ok = await copyText(what === 'text' ? message : url)
@@ -64,8 +69,15 @@ function Ready({ box, r, car, settings, now, link, onMake, onLine, onAsk }: Prop
 
   return (
     <>
-      <DialogMessage tone={view.tone} text={view.text} />
-      {usable && view.send && <button type="button" className="btn-soft w-full" disabled={!car} onClick={onMake}><Send {...ICON_SM} />{view.send}</button>}
+      <DialogMessage tone={got ? 'warn' : view.tone} text={got ? (link.state === 'stale' ? 'ลูกค้าแก้ข้อมูลหลังส่งสัญญา ตรวจข้อมูล แล้วส่งสัญญาฉบับใหม่' : 'ลูกค้ากรอกข้อมูลแล้ว ตรวจข้อมูล แล้วส่งสัญญาให้เซ็น') : asking ? 'รอลูกค้ากรอกข้อมูลผู้เช่าในลิงก์' : view.text} />
+      {twin && (
+        <div className="space-y-2">
+          <DialogMessage tone={twin.black ? 'err' : 'warn'} text={`เลขบัตรตรงกับลูกค้าอีกคนในระบบ: ${[twin.name, twin.phone].filter(Boolean).join(' โทร ')}${twin.black ? `\nคนนี้ติดบัญชีดำ${twin.reason ? `: ${twin.reason}` : ''}` : ''}`} />
+          <Link href={`/cars/customers/${twin.id}`} prefetch={false} className="btn-secondary"><ExternalLink {...ICON_SM} />เปิดดูลูกค้าคนนั้น</Link>
+        </div>
+      )}
+      {got && <button type="button" className="btn-soft w-full" onClick={onCheck}><ClipboardCheck {...ICON_SM} />ตรวจข้อมูลที่ลูกค้ากรอก</button>}
+      {usable && view.send && !got && <button type="button" className={asking ? 'btn-ghost w-full' : 'btn-soft w-full'} disabled={!car} onClick={onMake}><Send {...ICON_SM} />{view.send}</button>}
       {paid && (
         <div className="space-y-2">
           <DialogMessage tone="warn" text="รายการเงินเปลี่ยนหลังส่งสัญญา ยอดในสัญญายังเป็นยอดก่อนหน้านั้น ส่งสัญญาอีกครั้งเพื่อให้ยอดตรงกัน" />
@@ -82,7 +94,7 @@ function Ready({ box, r, car, settings, now, link, onMake, onLine, onAsk }: Prop
       {usable && (
         <div className="space-y-2">
           <div className="grid grid-cols-2 gap-2">
-            <a href={lineShareUrl(message)} target="_blank" rel="noopener noreferrer" className={wait ? 'btn-soft px-2' : 'btn-secondary px-2'}><MessageCircle {...ICON_SM} />ส่งทาง LINE</a>
+            <a href={lineShareUrl(message)} target="_blank" rel="noopener noreferrer" className={wait || asking ? 'btn-soft px-2' : 'btn-secondary px-2'}><MessageCircle {...ICON_SM} />ส่งทาง LINE</a>
             {copyButton('text', 'คัดลอกข้อความ')}
             {copyButton('url', 'คัดลอกลิงก์')}
             <a href={`${myCarPath(link.token)}?preview=1`} target="_blank" rel="noopener noreferrer" className="btn-secondary px-2"><ExternalLink {...ICON_SM} />ดูหน้าลูกค้า</a>

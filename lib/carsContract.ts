@@ -225,7 +225,8 @@ export function carGaps(car: Car, back = ''): ContractGap[] {
   }
   return out
 }
-function customerGaps({ customer: c, drivers }: Rental, back: string): ContractGap[] {
+/** back = วันคืนรถ ('' = ไม่ตรวจวันหมดอายุ) */
+export function customerGaps({ customer: c, drivers }: Pick<Rental, 'customer' | 'drivers'>, back = ''): ContractGap[] {
   const { out, must, need } = gapList('customer'), company = c.kind === 'company'
   must(c.id_no, company ? 'เลขผู้เสียภาษี' : 'เลขบัตรประชาชน/หนังสือเดินทาง'); must(!badIdNo(c.id_no, company), company ? 'เลขผู้เสียภาษีไม่ถูกต้อง' : 'เลขบัตรประชาชนไม่ถูกต้อง')
   must(c.address, 'ที่อยู่ลูกค้า'); must(c.phone, 'เบอร์โทรลูกค้า')

@@ -4,10 +4,10 @@
 // ไม่ใช้ <form>: ป็อปอัปนี้เปิดซ้อนในฟอร์มจองได้
 import { Fragment, useEffect, useId, useRef, useState, type InputHTMLAttributes, type ReactNode } from 'react'
 import Link from 'next/link'
-import { AlertTriangle, Ban, Info, Loader2, Save, UserPlus, UserRound } from 'lucide-react'
+import { AlertTriangle, Ban, ChevronDown, Info, Loader2, Save, UserPlus, UserRound } from 'lucide-react'
 import type { CarCustomer } from '@/lib/cars'
 import { carRpc } from '@/lib/carsRpc'
-import { removeCarFiles } from '@/lib/carsFiles'
+import { openCarFile, removeCarFiles } from '@/lib/carsFiles'
 import { bangkokTodayKey } from '@/lib/format'
 import { newUuid } from '@/lib/products'
 import { ICON_SM } from '@/components/theme/icons'
@@ -35,10 +35,11 @@ async function findSame(keys: string[], selfId: string): Promise<CarCustomer[]> 
 
 const READING_MSG = 'ยังอ่านรูปบัตรไม่เสร็จ รอสักครู่ หรือกดบันทึกอีกครั้งเพื่อบันทึกเลย'
 
-export default function CustomerDialog({ initial, preset, canManage, onClose, onSaved }: {
+export default function CustomerDialog({ initial, preset, canManage, saveLabel, onClose, onSaved }: {
   initial: CarCustomer | null          // null = ลูกค้าใหม่
   preset?: Partial<CarCustomer>        // ค่าที่กรอกให้ก่อน (เช่น ชื่อที่พิมพ์ค้นหา)
   canManage: boolean                   // ผู้จัดการ: ตั้ง/ปลดบัญชีดำได้
+  saveLabel?: string                   // ตรวจข้อมูลที่ลูกค้ากรอก: คำบนปุ่ม ; ไม่ได้แก้อะไร = ไปต่อเลย ไม่บันทึกซ้ำ
   onClose(): void
   onSaved(c: CarCustomer): void        // บันทึกแล้ว หรือเลือกใช้ลูกค้าเดิมที่ซ้ำกัน
 }) {
@@ -67,6 +68,8 @@ export default function CustomerDialog({ initial, preset, canManage, onClose, on
   const body = useRef<HTMLDivElement>(null)
 
   const isNew = !initial
+  // ลูกค้าใหม่: ร้านใส่แค่ชื่อกับเบอร์ ที่เหลือลูกค้ากรอกเองในลิงก์ (กดเปิดเพื่อกรอกแทนได้)
+  const [more, setMore] = useState(!isNew || !!(start.id_no || start.address || start.license_no))
   const company = f.kind === 'company'
   const uploading = loadingId || loadingLic
   const dirty = uploading || JSON.stringify(f) !== JSON.stringify(start)
@@ -121,6 +124,7 @@ export default function CustomerDialog({ initial, preset, canManage, onClose, on
       return
     }
     const p = customerPatch(f, base, { isNew, canManage, sent: sent.current })
+    if (saveLabel && initial && Object.keys(p).length === 0) { busyRef.current = false; setBusy(false); onSaved(initial); return }
     for (const k of Object.keys(p) as CustomerKey[]) sent.current.add(k)
     const res = await carRpc<CarCustomer>('car_save_customer', { p_id: id, p })
     busyRef.current = false
@@ -173,7 +177,7 @@ export default function CustomerDialog({ initial, preset, canManage, onClose, on
         </div>
       </div>
       {photo('id_photo', company ? 'รูปบัตรของผู้ลงนาม' : 'รูปบัตรประชาชน', setLoadingId, !company)}
-      {!company && (cardFile || f.id_photo) && <CardScan file={cardFile} path={f.id_photo} now={f} disabled={busy} onReading={on => { setReading(on); if (on) waited.current = false; else setMsg(m => (m?.text === READING_MSG ? null : m)) }} onFill={p => { fromCard.current = { ...fromCard.current, ...p }; set(p); if (p.id_no) setScanned(n => n + 1) }} />}
+      {!company && (cardFile || f.id_photo) && <CardScan file={cardFile} stored={f.id_photo ? signal => openCarFile(f.id_photo as string, signal) : null} now={f} disabled={busy} onReading={on => { setReading(on); if (on) waited.current = false; else setMsg(m => (m?.text === READING_MSG ? null : m)) }} onFill={p => { fromCard.current = { ...fromCard.current, ...p }; set(p); if (p.id_no) setScanned(n => n + 1) }} />}
     </Fragment>
   )
 
@@ -181,8 +185,8 @@ export default function CustomerDialog({ initial, preset, canManage, onClose, on
     <>
       <CarDialog
         wide
-        title={isNew ? 'เพิ่มลูกค้า' : 'แก้ข้อมูลลูกค้า'}
-        subtitle={isNew ? 'จองทางโทรศัพท์ใส่แค่ชื่อกับเบอร์ก่อนได้ ที่เหลือเติมก่อนเซ็นสัญญา' : initial.name}
+        title={isNew ? 'เพิ่มลูกค้า' : saveLabel ? 'ตรวจข้อมูลที่ลูกค้ากรอก' : 'แก้ข้อมูลลูกค้า'}
+        subtitle={isNew ? 'ใส่แค่ชื่อกับเบอร์ก็พอ ที่เหลือลูกค้ากรอกเองในลิงก์' : initial.name}
         icon={isNew ? <UserPlus {...ICON_SM} /> : <UserRound {...ICON_SM} />}
         busy={busy}
         onClose={close}
@@ -193,13 +197,14 @@ export default function CustomerDialog({ initial, preset, canManage, onClose, on
               <button type="button" onClick={close} disabled={busy} className="btn-secondary w-full sm:w-auto px-5">ยกเลิก</button>
               <button type="button" onClick={() => void save()} disabled={busy || uploading} className="btn-primary w-full sm:w-auto px-6">
                 {busy ? <Loader2 {...ICON_SM} className="animate-spin" /> : <Save {...ICON_SM} />}
-                {busy ? 'กำลังบันทึก...' : uploading ? 'รอรูปอัปโหลดก่อน' : isNew ? 'บันทึกลูกค้าใหม่' : 'บันทึกการแก้ไข'}
+                {busy ? 'กำลังบันทึก...' : uploading ? 'รอรูปอัปโหลดก่อน' : isNew ? 'บันทึกลูกค้าใหม่' : saveLabel ?? 'บันทึกการแก้ไข'}
               </button>
             </div>
           </>
         }
       >
         <div ref={body} className="space-y-6">
+          {saveLabel && <DialogMessage tone="info" text="เทียบชื่อ เลขบัตร ที่อยู่ และใบขับขี่กับรูปที่ลูกค้าส่งมา ถ้าผิดแก้ตรงนี้ได้เลย" />}
           <section className="space-y-4">
             <div className="grid grid-cols-2 gap-2" role="group" aria-label="ประเภทลูกค้า">
               <button type="button" className="choice" aria-pressed={!company} disabled={busy} onClick={() => set({ kind: 'person' })}>บุคคลทั่วไป</button>
@@ -209,9 +214,9 @@ export default function CustomerDialog({ initial, preset, canManage, onClose, on
               {text('name', company ? 'ชื่อบริษัท' : 'ชื่อ-นามสกุล', { required: true, className: 'sm:col-span-2', hint: company ? 'ตามหนังสือรับรองบริษัท' : 'ตามบัตร ชื่อนี้จะอยู่ในสัญญา', input: { maxLength: 200 } })}
               {company && text('contact_name', 'ผู้ติดต่อ / ผู้ลงนามสัญญา', { className: 'sm:col-span-2', hint: 'คนเซ็นต้องเป็นกรรมการผู้มีอำนาจตามหนังสือรับรอง ถ้าเป็นคนอื่นให้ขอหนังสือมอบอำนาจ', input: { maxLength: 200 } })}
               {text('phone', 'เบอร์โทร', { input: { ...phone('phone'), placeholder: 'เช่น 081-234-5678' } })}
-              {text('phone2', 'เบอร์สำรอง', { input: phone('phone2') })}
+              {more && text('phone2', 'เบอร์สำรอง', { input: phone('phone2') })}
               {text('line', 'LINE ID', { input: { autoCapitalize: 'none', spellCheck: false } })}
-              {text('email', 'อีเมล', { hint: 'แบบสัญญาเช่ารถมีช่องนี้ และใช้ส่งสำเนาสัญญา', input: { type: 'email', inputMode: 'email', autoCapitalize: 'none', spellCheck: false } })}
+              {more && text('email', 'อีเมล', { hint: 'แบบสัญญาเช่ารถมีช่องนี้ และใช้ส่งสำเนาสัญญา', input: { type: 'email', inputMode: 'email', autoCapitalize: 'none', spellCheck: false } })}
             </div>
             {dups.rows.length > 0 && (
               <div id={`${uid}-dup`} className="alert-warn" role="status">
@@ -232,7 +237,13 @@ export default function CustomerDialog({ initial, preset, canManage, onClose, on
             )}
           </section>
 
-          <section className="space-y-4">
+          {!more && (
+            <div className="space-y-2">
+              <p className="text-sm text-gray-700">เลขบัตร ที่อยู่ ใบขับขี่ และรูปบัตร ลูกค้ากรอกเองในลิงก์ที่ร้านส่งให้หลังบันทึกใบเช่า</p>
+              <button type="button" className="btn-ghost px-3" disabled={busy} onClick={() => setMore(true)}><ChevronDown {...ICON_SM} />กรอกแทนลูกค้า</button>
+            </div>
+          )}
+          {more && <><section className="space-y-4">
             <h4 className="section-title">{company ? 'ข้อมูลออกเอกสาร' : 'บัตรประชาชน'}</h4>
             {!company && cardPart}
             {text('id_no', company ? 'เลขผู้เสียภาษี' : 'เลขบัตรประชาชน / พาสปอร์ต', {
@@ -288,7 +299,7 @@ export default function CustomerDialog({ initial, preset, canManage, onClose, on
             </section>
           ) : f.black && (
             <div className="alert-err"><Ban {...ICON_SM} /><p className="min-w-0 break-words">ลูกค้าคนนี้ติดบัญชีดำ{f.black_reason ? `: ${f.black_reason}` : ''} (ผู้จัดการเท่านั้นที่แก้ได้)</p></div>
-          )}
+          )}</>}
         </div>
       </CarDialog>
       {(ask || guard.leaveTo !== null) && (

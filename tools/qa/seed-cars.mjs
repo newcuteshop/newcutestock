@@ -47,6 +47,7 @@ export async function seedCars(mock, U, today, { solidPng, addDays }) {
     ['corp', { kind: 'company', name: 'บริษัท ตัวอย่างการค้า จำกัด', contact_name: 'คุณนก', phone: '0891110003', id_no: '0000000000001', address: '88 ถนนตัวอย่าง กรุงเทพฯ 10000', license_no: '60000003', license_exp: addDays(today, 400) }],
     ['black', { name: 'เคยมีปัญหา ทดลอง', phone: '0891110004' }],
     ['anan', { name: 'อนันต์ สายลมหนาวยาวนานนามสกุลยาวมาก', phone: '0891110005', license_no: '60000005', license_exp: addDays(today, 60) }],
+    ['piti', { name: 'ปิติ ลูกค้าใหม่', phone: '0891110006' }], // ร้านใส่แค่ชื่อกับเบอร์ ที่เหลือลูกค้ากรอกเองในลิงก์
   ]) {
     cus[key] = id();
     await U.cstaff.rpc('car_save_customer', { p_id: cus[key], p: c });
@@ -106,6 +107,7 @@ export async function seedCars(mock, U, today, { solidPng, addDays }) {
   await book('hold', 'B', 'mali', 60, 108, 2, 1200, { status: 'hold', hold_until: at(3), deposit: 3000 });
   // C: ส่งวันนี้ ยังไม่เซ็น ยังไม่วางประกัน ค้างค่าเช่า
   await book('today', 'C', 'somchai', 3, 75, 3, 1400, { pay: [pay('rent', 1000)], deposit: 3000, extras: [{ name: 'ส่ง-รับรถนอกสถานที่', amount: 500 }], drivers: [{ name: 'มาลี ใจดี', phone: '0891110009', license_no: '60000009' }], pickup_place: 'โรงแรมตัวอย่าง ห้อง 101', send_by: 'พนักงานส่งรถ' });
+  await book('ask', 'C', 'piti', 120, 168, 2, 1400, { pay: [pay('rent', 1000)], deposit: 3000 });
   await book('cancel', 'C', 'anan', 200, 250, 2, 1400);
   await go('cancel', 'cancelled', null, { reason: 'ลูกค้าเปลี่ยนแผน' });
   await U.cstaff.rpc('car_save_block', { p_id: id(), p_car: cars.D, p_from: at(-24), p_to: at(96), p_reason: 'เข้าศูนย์' });
@@ -119,6 +121,7 @@ export async function seedCars(mock, U, today, { solidPng, addDays }) {
     const l = await U.cstaff.rpc('car_link_make', { p_id: B[key], p_seen: b.updated_at, p_snap: b.contract_ok ? null : snapOf(b), p_shop: b.contract_ok ? null : { name: 'พนักงานส่งรถ', sign: INK, cus_at: b.customer.updated_at } });
     links[key] = { path: `/my-car/${l.token}`, token: l.token, pin: b.customer.phone.slice(-4) };
   }
+  links.ask = await U.cstaff.rpc('car_link_ask', { p_id: B.ask }).then((l) => ({ path: `/my-car/${l.token}`, token: l.token, pin: '0006' }));
   // ลูกค้ากดแชร์เองเมื่อ 20 นาทีก่อน แล้วขับจากสนามบินลงมาทางตัวเมือง (จุดเรียงเก่า → ใหม่ ตามลำดับที่เก็บจริง)
   await mock.callRpc({ role: 'service_role', uid: null }, 'mycar_point', { p_token: links.back.token, p_lat: 8.1111, p_lng: 98.3065, p_acc: 18, p_start: true });
   await mock.asOwnerQuery(`update public.car_points set at = now() - interval '20 minutes' where booking_id = $1`, [B.back]);

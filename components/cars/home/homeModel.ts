@@ -9,7 +9,7 @@ export function parseHome(raw: unknown): CarHome {
   return { ...o, now: o.now ?? '', today: o.today ?? '', rows: Array.isArray(o.rows) ? o.rows : [], blocks: Array.isArray(o.blocks) ? o.blocks : [], income_today: num(o.income_today) }
 }
 
-const RANK = ['overdue', 'slip', 'late_pickup', 'hold', 'contract', 'due', 'refund', 'deposit'] as const
+const RANK = ['overdue', 'slip', 'info', 'late_pickup', 'hold', 'contract', 'due', 'refund', 'deposit'] as const
 export interface Todo { kind: (typeof RANK)[number]; title: string; what: string; action: string; handover?: boolean; at: string }
 /** 1 ใบเช่า = 1 แถว (เรื่องด่วนสุดเป็นหัว เรื่องอื่นของใบเดียวกันต่อท้าย) */
 export interface TodoRow extends Todo { row: RentalRow; more: string[] }
@@ -22,13 +22,14 @@ function todosOf(r: RentalRow, rows: readonly RentalRow[], now: number): Todo[] 
     out.push({ kind: 'overdue', title: `เลยกำหนดคืน ${carSpan(now - Date.parse(r.end_at))}`, what: next ? `คันนี้มีคิวต่อ ${carWhen(next.start_at, true)} (${next.name}) รีบโทรตามรถคืน` : 'โทรตามลูกค้า แล้วรับรถคืน', action: 'รับรถคืน', handover: true, at: r.end_at })
   }
   if (r.slip) out.push({ kind: 'slip', title: 'ลูกค้าส่งสลิปแล้ว รอตรวจ', what: r.status === 'cancelled' ? 'ใบนี้ยกเลิกแล้ว ถ้าเงินเข้าจริงต้องคืนลูกค้า' : 'ดูว่าเงินเข้าแล้วกดรับในใบเช่า', action: 'ตรวจสลิป', at: r.start_at })
+  if (r.info) out.push({ kind: 'info', title: 'ลูกค้ากรอกข้อมูลแล้ว', what: r.status === 'hold' ? 'เทียบข้อมูลกับรูปบัตรว่าตรงกัน' : 'ตรวจข้อมูล แล้วส่งสัญญาให้ลูกค้าเซ็น', action: 'ตรวจข้อมูล', at: r.start_at })
   if (r.status === 'booked' && flag === 'late_pickup') out.push({ kind: 'late_pickup', title: `เลยเวลารับรถ ${carSpan(now - start)}`, what: 'โทรถามลูกค้า แล้วส่งรถ หรือยกเลิกใบนี้', action: 'ส่งรถ', handover: true, at: r.start_at })
   if (r.status === 'hold') {
     const left = r.hold_until ? Date.parse(r.hold_until) - now : Infinity
     if (flag === 'late_pickup') out.push({ kind: 'late_pickup', title: 'ถึงเวลารับรถแล้ว ยังไม่ได้รับมัดจำ', what: 'รับมัดจำก่อนส่งรถ หรือยกเลิกใบนี้', action: 'รับมัดจำ', at: r.start_at })
     else if (left < 24 * HOUR) out.push({ kind: 'hold', title: left < 0 ? 'ล็อกคิวหมดเวลาแล้ว' : `ล็อกคิวเหลืออีก ${carSpan(left)}`, what: left < 0 ? 'รับมัดจำต่อ หรือยกเลิกใบนี้' : 'ตามเงินมัดจำจากลูกค้า', action: 'รับมัดจำ', at: r.hold_until ?? r.start_at })
   }
-  if (!r.contract_ok && (soon || r.status === 'out' || (r.status === 'booked' && flag === 'late_pickup'))) {
+  if (!r.contract_ok && !r.info && (soon || r.status === 'out' || (r.status === 'booked' && flag === 'late_pickup'))) {
     out.push({ kind: 'contract', title: 'ยังไม่เซ็นสัญญา', what: soon ? `เริ่มเช่าใน ${carSpan(start - now)} ให้ลูกค้าอ่านและเซ็นก่อนรับรถ` : 'ให้ลูกค้าเซ็นสัญญาฉบับล่าสุด', action: 'ไปเซ็นสัญญา', at: r.start_at })
   }
   const back = r.status === 'done' ? `คืนรถแล้ว ${carSpan(now - Date.parse(r.in_at ?? r.end_at))}` : ''

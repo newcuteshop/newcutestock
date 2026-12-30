@@ -3,7 +3,6 @@
 // ช่องที่ว่าง = เติมให้ ; ช่องที่มีค่าอยู่แล้วและไม่ตรงกับบัตร = ไม่ทับ ให้คนเลือกเอง ; ไม่บันทึกให้เอง
 import { useEffect, useRef, useState } from 'react'
 import { AlertTriangle, CheckCircle2, Loader2, ScanLine } from 'lucide-react'
-import { carFileUrls } from '@/lib/carsFiles'
 import { readCardPhoto } from '@/lib/idCardBrowser'
 import { ICON_SM } from '@/components/theme/icons'
 import { cardFill, type CardFill, type CustomerForm } from './customerModel'
@@ -12,9 +11,9 @@ type Now = Pick<CustomerForm, 'id_no' | 'address'>
 type State = { at: 'idle' } | { at: 'busy' } | { at: 'fail'; text: string } | { at: 'done'; fill: CardFill }
 const LABEL = { id_no: 'เลขบัตร', address: 'ที่อยู่' } as const
 
-export default function CardScan({ file, path, now, disabled, onFill, onReading }: {
+export default function CardScan({ file, stored, now, disabled, onFill, onReading }: {
   file: File | null       // เพิ่งเลือก: อ่านจากไฟล์เดิมที่ยังไม่ย่อ
-  path: string | null     // รูปที่เก็บไว้แล้ว
+  stored?: ((signal: AbortSignal) => Promise<Blob>) | null // เปิดรูปที่เก็บไว้แล้ว (หลังร้านเท่านั้น หน้าลูกค้าเปิดรูปที่เก็บไว้ไม่ได้)
   now: Now
   disabled: boolean
   onFill(p: Partial<Now>): void
@@ -34,11 +33,7 @@ export default function CardScan({ file, path, now, disabled, onFill, onReading 
     setS({ at: 'busy' })
     try {
       let photo: Blob | null = file
-      if (!photo && path) {
-        const url = (await carFileUrls([path]))[path], res = url ? await fetch(url, { signal: me.signal }).catch(() => null) : null
-        if (!res?.ok) throw new Error('เปิดรูปบัตรไม่ได้ เช็กอินเทอร์เน็ตแล้วกดอีกครั้ง')
-        photo = await res.blob()
-      }
+      if (!photo && stored) photo = await stored(me.signal)
       if (!photo) return
       const got = await readCardPhoto(photo, me.signal)
       if (me.signal.aborted) return
@@ -52,7 +47,7 @@ export default function CardScan({ file, path, now, disabled, onFill, onReading 
   const start = useRef(read)
   start.current = read
   // เลือกรูปใหม่ = อ่านทันที ; เปิดฟอร์มที่มีรูปแล้วแต่ยังไม่มีทั้งเลขและที่อยู่ = อ่านให้เลย
-  const auto = useRef(!file && !!path && !now.id_no.trim() && !now.address.trim())
+  const auto = useRef(!file && !!stored && !now.id_no.trim() && !now.address.trim())
   useEffect(() => {
     if (file || auto.current) { auto.current = false; void start.current() }
     return () => run.current?.abort()
@@ -73,7 +68,7 @@ export default function CardScan({ file, path, now, disabled, onFill, onReading 
         <div className="min-w-0 space-y-1">
           {miss.length === 2 ? <p>อ่านจากรูปนี้ไม่ออก ถ่ายใหม่ให้บัตรเต็มกรอบ ไม่เอียง ไม่มีแสงสะท้อน หรือพิมพ์เอง</p> : (
             <>
-              {filled.length > 0 && <p><b>เติม{filled.map(k => LABEL[k]).join('และ')}จากรูปแล้ว</b> เทียบกับบัตรก่อนบันทึก</p>}
+              {filled.length > 0 && <p><b>เติม{filled.map(k => LABEL[k]).join('และ')}จากรูปแล้ว</b> เทียบกับบัตรอีกครั้ง</p>}
               {same.length > 0 && <p>{same.map(k => LABEL[k]).join('และ')}ในรูปตรงกับที่กรอกไว้</p>}
               {doubt.map(k => <p key={k}>{k === 'id_no' ? 'เลขบัตรอ่านไม่ชัด ดูทีละหลักอีกครั้ง' : 'ที่อยู่มีจุดที่ไม่แน่ใจ ดูบ้านเลขที่ หมู่ ซอย ถนน และตำบลอีกครั้ง'}</p>)}
               {miss.map(k => <p key={k}>{LABEL[k]}ในรูปอ่านไม่ออก {now[k].trim() ? 'เทียบกับบัตรเอง' : 'พิมพ์เอง'}</p>)}

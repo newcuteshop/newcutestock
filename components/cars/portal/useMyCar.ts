@@ -1,13 +1,13 @@
 'use client'
-// ข้อมูลของหน้าลูกค้า: รีเฟรชเอง ตรวจเบอร์ และเซ็นสัญญา
+// ข้อมูลของหน้าลูกค้า: รีเฟรชเอง ตรวจเบอร์ กรอกข้อมูลผู้เช่า และเซ็นสัญญา
 // คำตอบที่มาถึงหลังจากมีคำขอใหม่กว่า หรือหลังปิดหน้า ถูกทิ้ง ; รีเฟรชไม่สำเร็จ = แสดงข้อมูลเดิมต่อ
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { parseMyCar, type MyCarView, type PinState } from '@/lib/carsLink'
-import { patchMemory, postMyCar, postSlip, readMemory, type SlipInput } from './api'
+import { parseMyCar, type InfoPatch, type MyCarView, type PinState } from '@/lib/carsLink'
+import { patchMemory, postCard, postMyCar, postSlip, readMemory, type Answer, type CardInput, type SlipInput } from './api'
 
 const AWAY_MS = 30_000        // ออกจากหน้านานเท่านี้แล้วกลับมา = โหลดใหม่
 const EVERY_MS = 5 * 60_000   // เปิดค้างไว้: โหลดใหม่ทุก 5 นาที
-const SLIP_MS = 60_000       // รอร้านตรวจสลิป: โหลดใหม่ทุก 1 นาที
+const SLIP_MS = 60_000       // รอร้านตรวจสลิปหรือส่งสัญญา: โหลดใหม่ทุก 1 นาที
 const TICK_MS = 30_000
 
 export type PinResult = { pin: PinState } | { error: string }
@@ -25,8 +25,8 @@ export function useMyCar(token: string, initial: MyCarView, preview: boolean) {
   const seq = useRef(0)
   const acting = useRef(0)   // ลูกค้ากดอยู่ (ตรวจเบอร์/เซ็น) — ไม่ให้รีเฟรชเบื้องหลังมาทับ
   const loading = useRef(0)
-  const checking = useRef(false) // มีสลิปรอร้านตรวจ
-  checking.current = view.state === 'ok' && !!view.rent.slips?.some(x => x.state === 'wait')
+  const checking = useRef(false) // ส่งสลิปหรือข้อมูลไปแล้ว รอร้านทำต่อ
+  checking.current = view.state === 'ok' && (!!view.rent.slips?.some(x => x.state === 'wait') || (!!view.rent.info?.at && view.rent.contract.state !== 'wait'))
   const last = useRef(0)
   const skew = useRef(0)
 
@@ -113,22 +113,26 @@ export function useMyCar(token: string, initial: MyCarView, preview: boolean) {
     return { kind: res.stale ? 'stale' : 'error', message: res.message }
   }, [token, take, reload])
 
-  /** ส่งสลิป → '' = ถึงร้านแล้ว ; อื่นๆ = เหตุผลที่ส่งไม่ได้ */
-  const slip = useCallback(async (p: SlipInput): Promise<string> => {
+  /** ส่งของให้ร้าน → '' = ถึงร้านแล้ว ; อื่นๆ = เหตุผลที่ส่งไม่ได้ ; needPin = ต้องยืนยันเบอร์แล้วเท่านั้นจึงนับว่าถึง */
+  const give = useCallback(async (call: (used: string) => Promise<Answer>, needPin: boolean): Promise<string> => {
     const my = ++seq.current, used = pin.current
     acting.current++
-    const res = await postSlip(token, used, p)
+    const res = await call(used)
     acting.current--
     if (!alive.current) return ''
     if (!res.ok) return res.message
+    const got = needPin ? parseMyCar(res.data) : null
     if (my === seq.current) take(res.data, used)
     else await reload()
-    return ''
-  }, [token, take, reload])
+    return got && !(got.state === 'ok' && got.rent.pin === 'ok') ? 'ใส่เบอร์โทร 4 ตัวท้ายอีกครั้ง แล้วกดส่งใหม่' : ''
+  }, [take, reload])
+  const slip = useCallback((p: SlipInput) => give(used => postSlip(token, used, p), false), [token, give])
+  const card = useCallback((p: CardInput) => give(used => postCard(token, used, p), true), [token, give])
+  const info = useCallback((p: InfoPatch) => give(used => postMyCar({ op: 'info', token, pin: used, p }), true), [token, give])
 
   /** ลิงก์รูปรับ-คืนรถ (อายุ 1 ชม.) */
   const photos = useCallback(() => postMyCar({ op: 'photos', token, pin: pin.current }), [token])
 
-  return { view, failed, now, reload, checkPin, sign, slip, photos }
+  return { view, failed, now, reload, checkPin, sign, slip, card, info, photos }
 }
 export type MyCarApi = ReturnType<typeof useMyCar>

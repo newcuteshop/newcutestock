@@ -492,7 +492,7 @@ export function register(test) {
     eq(await ctx.service.rpc('rental_rate_hit', { p_bucket: `mycar-photos:m:${'a'.repeat(32)}`, p_limit: 60, p_window_seconds: 600 }), true);
   });
 
-  test('ข้อมูลตัวอย่างของเว็บซ้อม (tools/qa/seed-cars.mjs): ลิงก์ 3 แบบเปิดได้จริง และหน้าลูกค้าอ่านสัญญาได้ทั้งฉบับ', async (ctx) => {
+  test('ข้อมูลตัวอย่างของเว็บซ้อม (tools/qa/seed-cars.mjs): ลิงก์ 4 แบบเปิดได้จริง และหน้าลูกค้าอ่านสัญญาได้ทั้งฉบับ', async (ctx) => {
     const { addDays, solidPng } = await import('../../qa/seed.mjs');
     const U = { cmgr: await ctx.makeUser({ name: 'ผู้จัดการซ้อม', perms: { car_manage: true } }), cstaff: await ctx.makeUser({ name: 'พนักงานซ้อม', perms: { car: true } }) };
     const mock = { asOwnerQuery: (q, p) => ctx.pg.query(q, p), putFile() {}, callRpc: (_, fn, a) => ctx.service.rpc(fn, a) };
@@ -502,6 +502,7 @@ export function register(test) {
     for (const [k, l] of Object.entries(links)) {
       const v = see[k] = parseMyCar(await open(ctx, l.token, l.pin)).rent, raw = parseCarLink(await U.cstaff.rpc('car_link', { p_id: rentals[k] }));
       eq([l.path, v.pin, raw.state], [`/my-car/${l.token}`, 'ok', v.contract.state]);
+      if (k === 'ask') { eq([v.contract.state, v.info.miss.length, v.info.lic, raw.asks, raw.info], ['none', 6, true, true, false]); continue; } // รอลูกค้ากรอกข้อมูล ยังไม่มีสัญญา
       const words = JSON.stringify([snapParts(v.snap), snapMoney(v.snap), v.snap.clauses]);
       ok(v.snap.clauses.length >= 12 && words.length > 6000 && words.includes(v.name) && !/undefined|NaN|\{\{/.test(words), `${k}: ข้อความสัญญาครบ`);
       eq(raw.points.length, k === 'back' ? 6 : 0);

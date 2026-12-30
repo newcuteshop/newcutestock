@@ -25,6 +25,10 @@ export function bookingDue(r: Pick<MyCar, 'status' | 'due' | 'paid' | 'terms'>):
 /** เงินประกันที่ยังต้องวาง */
 export const depositLeft = (r: Pick<MyCar, 'status' | 'deposit' | 'held'>) => (r.status === 'done' ? 0 : Math.max(0, r.deposit - r.held))
 
+/** ข้อมูลผู้เช่าอยู่ขั้นไหน: fill ยังไม่ครบ ให้กรอก ; sent ลูกค้าส่งแล้ว ; check ร้านมีครบแล้ว ให้ตรวจ ; none กรอกจากหน้านี้ไม่ได้ */
+export type InfoStage = 'fill' | 'sent' | 'check' | 'none'
+export const infoStage = (r: Pick<MyCar, 'info'>): InfoStage => (!r.info ? 'none' : r.info.miss.length > 0 ? 'fill' : r.info.at ? 'sent' : 'check')
+
 /** การ์ดโอนเงิน ; open = แสดง QR เลย (ยังไม่ถึงช่วงวันรับรถ = ให้กดเปิดเอง) ; label = คำบนรูป QR */
 export interface PayView { kind: 'book' | 'rest'; title: string; label: string; amount: number; lines: string[]; open: boolean }
 export function payView(r: MyCar, now: number): PayView | null {

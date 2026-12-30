@@ -3,22 +3,27 @@ import { baht, bangkokDateKey } from '@/lib/format'
 import { num } from '@/lib/money'
 import { carSpan, carWhen, occupiedRange, rentalFlag, settleDeposit, waitingSlips, type CarPayKind, type CarPayment, type HandoverPhoto, type Rental, type RentalRow } from '@/lib/cars'
 import { carRpc, type CarResult } from '@/lib/carsRpc'
+import type { CarLink } from '@/lib/carsLink'
+import { hasTail, isAsking, isLive, isWaiting, lacksInfo } from '@/components/cars/link/linkModel'
 
 export interface NextStep {
   tone: 'info' | 'warn' | 'err' | 'ok'
   title: string
   text: string
   label?: string // ข้อความบนปุ่ม ; ไม่มี = ไม่มีอะไรต้องทำ
-  act?: 'pay' | 'sign' | 'handover' | 'slip'
+  act?: 'pay' | 'sign' | 'handover' | 'slip' | 'ask' | 'check' // ask = ส่งลิงก์ให้ลูกค้ากรอกข้อมูล ; check = ตรวจข้อมูลที่ลูกค้ากรอก
   kind?: CarPayKind
 }
 
-/** งานถัดไปอย่างเดียวของใบนี้ */
-export function nextStep(r: Rental, now: number): NextStep {
+/** งานถัดไปอย่างเดียวของใบนี้ ; link = ลิงก์ลูกค้าที่ใช้ได้ (null = ยังไม่มี, undefined = ยังไม่รู้หรือใช้ไม่ได้) */
+export function nextStep(r: Rental, now: number, link?: CarLink | null): NextStep {
   const flag = rentalFlag(r, now), slip = waitingSlips(r)[0]
   if (slip && flag !== 'overdue') return { // รถเลยกำหนดคืนด่วนกว่า (สลิปยังอยู่ในรายการเงิน)
     tone: 'warn', title: 'ตรวจสลิปจากลูกค้า', label: 'ตรวจสลิป', act: 'slip',
     text: `ส่งมาเมื่อ ${carWhen(slip.at, true)}${slip.amount > 0 ? ` ยอดที่ขอให้โอน ${baht(slip.amount)}` : ''} ดูว่าเงินเข้าแล้วค่อยกดรับ`,
+  }
+  if ((r.info || link?.info) && isLive(r) && !r.contract_ok && flag !== 'overdue') {
+    return { tone: 'warn', title: 'ลูกค้ากรอกข้อมูลแล้ว', text: r.status === 'hold' ? 'เทียบกับรูปบัตรว่าตรงกัน แล้วค่อยรับมัดจำ' : 'เทียบกับรูปบัตร แล้วส่งสัญญาให้ลูกค้าเซ็น', label: 'ตรวจข้อมูล', act: 'check' }
   }
   if (r.status === 'hold') {
     return {
@@ -28,6 +33,11 @@ export function nextStep(r: Rental, now: number): NextStep {
   }
   if (r.status === 'booked') {
     if (!r.contract_ok) {
+      if (lacksInfo(r, now) && link !== undefined && !(link && (!link.asks || link.over || isWaiting(link, r)))) {
+        return isAsking(link, r, now)
+          ? { tone: 'info', title: 'รอลูกค้ากรอกข้อมูล', text: link?.seen_at ? 'ลูกค้าเปิดลิงก์แล้ว กรอกเสร็จจะขึ้นให้ตรวจตรงนี้' : 'ลูกค้ายังไม่ได้เปิดลิงก์ กรอกเสร็จจะขึ้นให้ตรวจตรงนี้', label: 'ส่งลิงก์อีกครั้ง', act: 'ask' }
+          : { tone: 'info', title: 'ให้ลูกค้ากรอกข้อมูลผู้เช่า', text: hasTail(r.customer) ? 'ลูกค้ากรอกเลขบัตร ที่อยู่ และใบขับขี่เองในลิงก์ แล้วร้านค่อยส่งสัญญา' : 'ใส่เบอร์โทรลูกค้าก่อน ลูกค้าต้องใช้ 4 ตัวท้ายเปิดหน้ากรอกข้อมูล', label: hasTail(r.customer) ? 'ส่งลิงก์ให้ลูกค้ากรอก' : 'ใส่เบอร์โทร', act: 'ask' }
+      }
       return { tone: 'info', title: r.contracts.length > 0 ? 'ให้ลูกค้าเซ็นสัญญาใหม่' : 'ให้ลูกค้าเซ็นสัญญา', label: 'เซ็นสัญญา', act: 'sign',
         text: r.contracts.length > 0 ? 'ข้อมูลเปลี่ยนหลังเซ็น ฉบับเดิมใช้ไม่ได้แล้ว' : 'เซ็นตอนนี้ หรือเซ็นตอนส่งรถก็ได้' }
     }

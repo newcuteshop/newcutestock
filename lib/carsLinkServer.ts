@@ -7,18 +7,21 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { clientIp, isRateLimited, type RateRule } from '@/app/api/book/_lib/rateLimit'
 import { adminOrNull } from '@/components/seating/guest/pubCore'
 import { CAR_FILES_BUCKET } from '@/lib/cars'
-import { isCarToken, parseMyCar, type MyCarView } from '@/lib/carsLink'
+import { INFO_KEYS, isCarToken, parseMyCar, type InfoPatch, type MyCarView } from '@/lib/carsLink'
+import { badIdNo } from '@/lib/carsContract'
+import { normalizeIdCard } from '@/components/rental/customers/customerModel'
 import { isMigrationMissing } from '@/lib/migration'
 
 export const MY_CAR_MSG = {
   bad: 'ข้อมูลที่ส่งมาไม่ถูกต้อง กรุณาโหลดหน้าใหม่แล้วลองอีกครั้ง',
   missing: 'หน้านี้ยังไม่พร้อมใช้งาน กรุณาติดต่อร้านโดยตรง',
   busy: 'ส่งบ่อยเกินไป กรุณารอสักครู่แล้วลองใหม่',
-  image: 'ไฟล์นี้ไม่ใช่รูปภาพที่ระบบอ่านได้ เลือกรูปสลิปใหม่',
+  image: 'ไฟล์นี้ไม่ใช่รูปภาพที่ระบบอ่านได้ เลือกรูปใหม่',
+  idNo: 'เลขบัตรไม่ถูกต้อง ดูที่บัตรอีกครั้ง',
   unsure: 'เชื่อมต่อไม่สำเร็จ กรุณาลองใหม่อีกครั้ง',
 } as const
 
-type Fn = 'mycar_open' | 'mycar_sign' | 'mycar_point' | 'mycar_stop' | 'mycar_sweep' | 'mycar_slip'
+type Fn = 'mycar_open' | 'mycar_sign' | 'mycar_point' | 'mycar_stop' | 'mycar_sweep' | 'mycar_slip' | 'mycar_info' | 'mycar_photo'
 type Call = { ok: true; data: unknown } | { ok: false; kind: 'missing' | 'stale' | 'thai' | 'unsure'; message: string }
 
 export async function callMyCar(admin: SupabaseClient | null, fn: Fn, args: Record<string, unknown> = {}): Promise<Call> {
@@ -56,6 +59,8 @@ const RULES: Readonly<Record<string, readonly RateRule[]>> = {
   point: [{ tag: 'm', limit: 400, windowSeconds: 600 }],
   photos: [{ tag: 'm', limit: 60, windowSeconds: 600 }],
   slip: [{ tag: 'm', limit: 20, windowSeconds: 600 }],
+  info: [{ tag: 'm', limit: 30, windowSeconds: 600 }],
+  card: [{ tag: 'm', limit: 30, windowSeconds: 600 }],
 }
 
 function reply(status: number, body: { ok: true; data: unknown } | { ok: false; message: string; stale?: boolean }): Response {
@@ -77,9 +82,25 @@ function strip(data: unknown): unknown {
   return photos ? { ...rest, photos: { out: n(photos.out), in: n(photos.in) } } : rest
 }
 
+const INFO_MAX: Readonly<Record<(typeof INFO_KEYS)[number], number>> = { name: 200, id_no: 30, contact_name: 200, address: 500, email: 100, license_no: 30, license_kind: 40, license_day: 10, license_exp: 10, sos_name: 100, sos_phone: 30 }
+/** เฉพาะช่องที่รู้จักและยาวไม่เกิน ; ผิดรูป = null */
+function infoPatch(v: unknown): InfoPatch | null {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return null
+  const out: InfoPatch = {}
+  for (const k of INFO_KEYS) {
+    const x = (v as Record<string, unknown>)[k], day = k === 'license_day' || k === 'license_exp'
+    if (x === undefined) continue
+    if (day && (x === null || x === '')) { out[k] = null; continue }
+    const s = text(x, INFO_MAX[k])
+    if (s === null || (day && !/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(s))) return null
+    out[k] = k === 'id_no' || k === 'license_no' ? normalizeIdCard(s) : s.trim() // เลขบัตรเก็บแบบเดียวกับที่ร้านเก็บ
+  }
+  return out
+}
+
 export async function handleMyCar(req: Request, admin: SupabaseClient | null = adminOrNull()): Promise<Response> {
   const type = (req.headers.get('content-type') ?? '').toLowerCase()
-  if (type.startsWith('multipart/form-data')) return handleSlip(req, admin)
+  if (type.startsWith('multipart/form-data')) return handleFile(req, admin)
   if (!type.startsWith('application/json')) return bad()
   if (Number(req.headers.get('content-length')) > MAX_BODY) return bad()
   let b: Record<string, unknown>
@@ -105,6 +126,12 @@ export async function handleMyCar(req: Request, admin: SupabaseClient | null = a
     if (!pin || !isUuid(b.id) || !name || !sign || !key) return bad()
     fn = 'mycar_sign'
     args = { p_token, p_pin: pin, p_contract: b.id, p_key: key, p_name: name, p_sign: sign, p_online: { ip: clientIp(req), ua: (req.headers.get('user-agent') ?? '').slice(0, 300) } }
+  } else if (op === 'info') {
+    const p = infoPatch(b.p)
+    if (!pin || !p) return bad()
+    if (p.id_no && badIdNo(p.id_no, false)) return reply(409, { ok: false, message: MY_CAR_MSG.idNo })
+    fn = 'mycar_info'
+    args = { p_token, p_pin: pin, p }
   } else if (op === 'point') {
     if (!within(b.lat, 90) || !within(b.lng, 180)) return bad()
     fn = 'mycar_point'
@@ -123,7 +150,7 @@ export async function handleMyCar(req: Request, admin: SupabaseClient | null = a
   return reply(200, { ok: true, data: strip(res.data) })
 }
 
-const MAX_SLIP = 4_000_000 // Vercel รับคำขอได้ไม่เกิน 4.5 MB ; หน้าลูกค้าย่อรูปก่อนส่งแล้ว
+const MAX_FILE = 4_000_000 // Vercel รับคำขอได้ไม่เกิน 4.5 MB ; หน้าลูกค้าย่อรูปก่อนส่งแล้ว
 /** ดูชนิดรูปจากเนื้อไฟล์ ไม่เชื่อชื่อหรือชนิดที่ส่งมา */
 function imageKind(b: Buffer): { ext: 'jpg' | 'png' | 'webp'; type: string } | null {
   if (b.length < 100) return null
@@ -132,32 +159,36 @@ function imageKind(b: Buffer): { ext: 'jpg' | 'png' | 'webp'; type: string } | n
   return b.toString('latin1', 0, 4) === 'RIFF' && b.toString('latin1', 8, 12) === 'WEBP' ? { ext: 'webp', type: 'image/webp' } : null
 }
 
-/** ลูกค้าแนบสลิป: ตรวจกับฐานข้อมูล → เก็บรูปในถังส่วนตัว → บันทึก ; รหัสเดิมส่งซ้ำได้ (เน็ตหลุด) รูปที่เก็บแล้วไม่ถูกเขียนทับ */
-async function handleSlip(req: Request, admin: SupabaseClient | null): Promise<Response> {
-  if (Number(req.headers.get('content-length')) > MAX_SLIP + 10_000) return bad()
+/** ลูกค้าส่งรูป (สลิป หรือรูปบัตร): ตรวจกับฐานข้อมูล → เก็บรูปในถังส่วนตัว → บันทึก ; รหัสเดิมส่งซ้ำได้ (เน็ตหลุด) รูปที่เก็บแล้วไม่ถูกเขียนทับ */
+async function handleFile(req: Request, admin: SupabaseClient | null): Promise<Response> {
+  if (Number(req.headers.get('content-length')) > MAX_FILE + 10_000) return bad()
   let f: FormData
   try { f = await req.formData() } catch { return bad() }
-  const token = f.get('token'), id = f.get('id'), kind = f.get('kind'), pin = f.get('pin') ?? '', money = f.get('amount'), file = f.get('file')
-  if (!isCarToken(token) || !isUuid(id) || (kind !== 'book' && kind !== 'rest') || typeof pin !== 'string' || !/^([0-9]{4})?$/.test(pin)) return bad()
-  if (typeof money !== 'string' || !/^[0-9]{1,7}(\.[0-9]{1,2})?$/.test(money) || !file || typeof file === 'string' || file.size > MAX_SLIP) return bad()
+  const token = f.get('token'), id = f.get('id'), pin = f.get('pin') ?? '', file = f.get('file'), card = f.get('card'), kind = f.get('kind'), money = f.get('amount')
+  if (!isCarToken(token) || !isUuid(id) || typeof pin !== 'string' || !/^([0-9]{4})?$/.test(pin) || !file || typeof file === 'string' || file.size > MAX_FILE) return bad()
+  if (card !== null ? card !== 'id' && card !== 'license' : (kind !== 'book' && kind !== 'rest') || typeof money !== 'string' || !/^[0-9]{1,7}(\.[0-9]{1,2})?$/.test(money)) return bad()
   const body = Buffer.from(await file.arrayBuffer()), img = imageKind(body)
   if (!img) return reply(400, { ok: false, message: MY_CAR_MSG.image })
-  if (admin && await isRateLimited(admin, 'mycar-slip', req, RULES.slip)) return reply(429, { ok: false, message: MY_CAR_MSG.busy })
-  const args = { p_token: token, p_pin: pin || null, p_id: id.toLowerCase(), p_sha: createHash('sha256').update(body).digest('hex'), p_ext: img.ext, p_kind: kind, p_amount: Number(money) }
+  const op = card !== null ? 'card' : 'slip'
+  if (admin && await isRateLimited(admin, `mycar-${op}`, req, RULES[op])) return reply(429, { ok: false, message: MY_CAR_MSG.busy })
+  const base = { p_token: token, p_pin: pin || null, p_id: id.toLowerCase(), p_ext: img.ext }
+  const to = card !== null
+    ? { fn: 'mycar_photo' as const, folder: 'cust/', args: { ...base, p_what: card } }
+    : { fn: 'mycar_slip' as const, folder: 'pay/', args: { ...base, p_sha: createHash('sha256').update(body).digest('hex'), p_kind: kind, p_amount: Number(money) } }
   const step = async (p_save: boolean) => {
-    const res = await callMyCar(admin, 'mycar_slip', { ...args, p_save })
+    const res = await callMyCar(admin, to.fn, { ...to.args, p_save })
     if (!res.ok) return { fail: reply(res.kind === 'thai' ? 409 : 503, { ok: false, message: res.message }) }
     const d = (res.data ?? {}) as { view?: unknown; path?: unknown }
     return d.view ? { fail: reply(200, { ok: true, data: strip(d.view) }) } : { path: d.path }
   }
   const check = await step(false)
   if (check.fail) return check.fail
-  if (typeof check.path !== 'string' || !check.path.startsWith('pay/')) return reply(503, { ok: false, message: MY_CAR_MSG.unsure })
+  if (typeof check.path !== 'string' || !check.path.startsWith(to.folder)) return reply(503, { ok: false, message: MY_CAR_MSG.unsure })
   try {
     const { error } = await (admin as SupabaseClient).storage.from(CAR_FILES_BUCKET).upload(check.path, body, { contentType: img.type, cacheControl: '31536000', upsert: false })
     const e = error as { statusCode?: unknown; message?: unknown } | null
     if (e && String(e.statusCode) !== '409' && !/already exists|duplicate/i.test(String(e.message))) {
-      console.error('[my-car] slip upload failed', String(e.statusCode ?? ''))
+      console.error(`[my-car] ${op} upload failed`, String(e.statusCode ?? ''))
       return reply(503, { ok: false, message: MY_CAR_MSG.unsure })
     }
   } catch {

@@ -1,5 +1,5 @@
 // หน้าลูกค้า /my-car: คุยกับ POST /api/my-car และจำค่าในเครื่องนี้ (เบอร์ 4 ตัวที่ถูก / เคยกดแชร์ตำแหน่ง)
-import type { MyCarOp } from '@/lib/carsLink'
+import { INFO_KEYS, type InfoKey, type InfoPatch, type MyCarMe, type MyCarOp } from '@/lib/carsLink'
 
 export const OFFLINE_MSG = 'เชื่อมต่อไม่ได้ ตรวจอินเทอร์เน็ตแล้วลองอีกครั้ง'
 const TIMEOUT_MS = 20_000
@@ -20,6 +20,15 @@ export function postSlip(token: string, pin: string, p: SlipInput): Promise<Answ
   return post({ body: f }, SLIP_TIMEOUT_MS)
 }
 
+/** รูปบัตร (id) หรือใบขับขี่ (license) ที่ย่อแล้ว ; id เดิมส่งซ้ำได้ */
+export interface CardInput { id: string; blob: Blob; card: 'id' | 'license' }
+export function postCard(token: string, pin: string, p: CardInput): Promise<Answer> {
+  const f = new FormData()
+  for (const [k, v] of Object.entries({ token, pin, id: p.id, card: p.card })) f.append(k, v)
+  f.append('file', p.blob, 'card')
+  return post({ body: f }, SLIP_TIMEOUT_MS)
+}
+
 async function post(init: RequestInit, ms: number): Promise<Answer> {
   const ctrl = new AbortController()
   const timer = setTimeout(() => ctrl.abort(), ms)
@@ -32,6 +41,25 @@ async function post(init: RequestInit, ms: number): Promise<Answer> {
     return { ok: false, message: OFFLINE_MSG, stale: false }
   } finally {
     clearTimeout(timer)
+  }
+}
+
+// ร่างข้อมูลผู้เช่าที่ยังไม่ได้ส่ง: เฉพาะช่องที่ลูกค้าแก้ จำแค่ในแท็บนี้ ส่งแล้วลบ ; was = ค่าของร้านตอนที่พิมพ์ ร้านแก้ช่องไหนไปแล้ว ร่างของช่องนั้นใช้ไม่ได้
+const draftKey = (token: string) => `my-car-info:${token}`
+export function readInfoDraft(token: string, me: MyCarMe): InfoPatch {
+  try {
+    const o = JSON.parse(window.sessionStorage.getItem(draftKey(token)) ?? '{}') as { p?: Record<string, unknown>; was?: Record<string, unknown> } | null
+    return Object.fromEntries(INFO_KEYS.flatMap(k => { const v = o?.p?.[k]; return (typeof v === 'string' || (v === null && k.startsWith('license_'))) && o?.was?.[k] === me[k] ? [[k, v]] : [] }))
+  } catch {
+    return {}
+  }
+}
+export function writeInfoDraft(token: string, p: InfoPatch, me?: MyCarMe): void {
+  try {
+    if (!me || Object.keys(p).length === 0) window.sessionStorage.removeItem(draftKey(token))
+    else window.sessionStorage.setItem(draftKey(token), JSON.stringify({ p, was: Object.fromEntries(Object.keys(p).map(k => [k, me[k as InfoKey]])) }))
+  } catch {
+    // โหมดส่วนตัว / พื้นที่เต็ม
   }
 }
 

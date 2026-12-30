@@ -71,6 +71,7 @@ export const MIGRATIONS = [
   'supabase-fix-46-cars-settings-save.sql',
   'supabase-fix-47-cars-slips.sql',
   'supabase-fix-48-cars-contract-fresh.sql',
+  'supabase-fix-49-cars-self-info.sql',
   'supabase-fix-27-grants.sql',
   'supabase-fix-38-newcute-read.sql',
 ];

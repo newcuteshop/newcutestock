@@ -24,7 +24,7 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
   const r = await loadMyCar(cleanToken(params.token))
   const shop = shopOf(r), name = shopName(shop), car = r.ok && r.view.state === 'ok' ? r.view.rent.car : null
   const title = `รถเช่า${car ? ` ${carName(car)}` : ''} · ${name}`
-  const description = 'ดูรายละเอียดการเช่า อ่านและเซ็นสัญญา'
+  const description = 'กรอกข้อมูลผู้เช่า ดูรายละเอียดการเช่า อ่านและเซ็นสัญญา'
   const logo = carPublicUrl(shop?.logo_path), image = carPublicUrl(car?.photos[0]), sample = image ? null : modelPhoto(car)
   // รูปต้องเป็นที่อยู่เต็ม ; ใช้ชื่อเว็บที่เปิดอยู่ (ชื่อรายดีพลอยของ Vercel แอปแชตเปิดไม่ได้)
   const host = headers().get('host') || CAR_HOST, own = `${/^(localhost|127\.)/.test(host) ? 'http' : 'https'}://${host}${sample?.share ?? '/cars/share.png'}`

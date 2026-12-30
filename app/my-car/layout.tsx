@@ -9,9 +9,9 @@ import ShopThemeSync from '@/components/theme/ShopThemeSync'
 // - ที่อยู่หน้านี้มีโทเคน: ไม่ให้ search engine เก็บ และไม่ส่งเป็น referrer ให้เว็บอื่น
 export const metadata: Metadata = {
   title: { absolute: `รถเช่า · ${DEFAULT_CAR_SHOP_NAME}`, template: '%s' },
-  description: 'ดูรายละเอียดการเช่า อ่านและเซ็นสัญญา',
+  description: 'กรอกข้อมูลผู้เช่า ดูรายละเอียดการเช่า อ่านและเซ็นสัญญา',
   applicationName: DEFAULT_CAR_SHOP_NAME, appleWebApp: { capable: true, title: DEFAULT_CAR_SHOP_NAME, statusBarStyle: 'default' },
-  openGraph: { type: 'website', locale: 'th_TH', title: `รถเช่า · ${DEFAULT_CAR_SHOP_NAME}`, description: 'ดูรายละเอียดการเช่า อ่านและเซ็นสัญญา', siteName: DEFAULT_CAR_SHOP_NAME, images: [{ url: `${MAIN_ORIGIN}/cars/share.png`, width: 1200, height: 630 }] },
+  openGraph: { type: 'website', locale: 'th_TH', title: `รถเช่า · ${DEFAULT_CAR_SHOP_NAME}`, description: 'กรอกข้อมูลผู้เช่า ดูรายละเอียดการเช่า อ่านและเซ็นสัญญา', siteName: DEFAULT_CAR_SHOP_NAME, images: [{ url: `${MAIN_ORIGIN}/cars/share.png`, width: 1200, height: 630 }] },
   icons: { icon: [{ url: '/cars/icon-192.png', type: 'image/png' }], shortcut: ['/cars/icon-192.png'], apple: [{ url: '/cars/apple-180.png', sizes: '180x180', type: 'image/png' }] },
   robots: { index: false, follow: false, nocache: true },
   referrer: 'no-referrer',

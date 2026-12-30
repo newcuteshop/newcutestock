@@ -21,10 +21,11 @@ export function useContractGate(gaps: readonly ContractGap[], manager: boolean) 
   }
 }
 
-export default function ContractGate({ gate: g, carId, rentalId, disabled, driver, onCustomer, onFresh }: {
+export default function ContractGate({ gate: g, carId, rentalId, disabled, driver, onCustomer, onAsk, onFresh }: {
   gate: ReturnType<typeof useContractGate>; carId: string; rentalId: string; disabled?: boolean
   driver?: boolean       // คนส่งรถแก้ใบเช่าไม่ได้
   onCustomer?(): void
+  onAsk?(): void         // ส่งลิงก์ให้ลูกค้ากรอกเอง
   onFresh(r: Rental): void // ร้านเติมจากอีกเครื่องแล้ว: กดอ่านใหม่ตรงนี้ได้ ไม่ต้องออกจากหน้า
 }) {
   const [check, setCheck] = useState<{ busy?: boolean; text: string }>({ text: '' })
@@ -39,7 +40,7 @@ export default function ContractGate({ gate: g, carId, rentalId, disabled, drive
     if (res.ok) onFresh(res.data)
   }
   if (g.gaps.length === 0) return null
-  const rest = g.gaps.filter(x => !x.must), fix = { carId, rentalId, manager: g.manager, driver, disabled, onCustomer }
+  const rest = g.gaps.filter(x => !x.must), fix = { carId, rentalId, manager: g.manager, driver, disabled, onCustomer, onAsk }
   return (
     <div className="space-y-4">
       {g.must.length > 0 && (

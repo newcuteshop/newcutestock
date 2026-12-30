@@ -140,6 +140,7 @@ export interface RentalRow {
   due: number     // ค้างชำระ (ติดลบ = ต้องคืนลูกค้า)
   contract_ok: boolean
   hold_until: string | null
+  info?: boolean  // ลูกค้ากรอกข้อมูลผ่านลิงก์แล้ว ร้านยังไม่ตรวจ (มีเมื่อรัน fix-49 แล้ว)
   slip?: number   // สลิปจากลูกค้าที่ร้านยังไม่ตรวจ (มีเมื่อรัน fix-47 แล้ว)
   pickup_place: string
   return_place: string

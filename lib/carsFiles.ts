@@ -44,6 +44,13 @@ export async function carFileUrls(paths: readonly string[]): Promise<Record<stri
   return out
 }
 
+/** เปิดรูปส่วนตัวที่เก็บไว้ 1 รูปเป็นไฟล์ (ใช้อ่านเลขบัตรซ้ำ) */
+export async function openCarFile(path: string, signal: AbortSignal): Promise<Blob> {
+  const url = (await carFileUrls([path]))[path], res = url ? await fetch(url, { signal }).catch(() => null) : null
+  if (!res?.ok) throw new Error('เปิดรูปบัตรไม่ได้ เช็กอินเทอร์เน็ตแล้วกดอีกครั้ง')
+  return res.blob()
+}
+
 /** ลบไฟล์ (ผู้จัดการเท่านั้น) → true = ลบครบ */
 export async function removeCarFiles(bucket: 'car-files' | 'car-public', paths: readonly string[]): Promise<boolean> {
   if (paths.length === 0) return true

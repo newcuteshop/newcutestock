@@ -130,8 +130,13 @@ export default async function (t) {
     const { FineDialog } = await load('TicketTab')
     const noop = () => {}
     const form = (initial, canManage, preset) => html(Dialog, { initial, preset, canManage, onClose: noop, onSaved: noop })
-    t.ok(form(null, true, { name: 'สมหญิง ลองดู' }).includes('value="สมหญิง ลองดู"') && form(null, true).includes('ขึ้นบัญชีดำ') && !form(null, false).includes('ขึ้นบัญชีดำ'))
-    t.ok(form(null, false).includes('ศาสนาและหมู่เลือด') && !form(null, false).includes('<form'))
+    const filled = { id_no: '1' }
+    t.ok(form(null, true, { name: 'สมหญิง ลองดู' }).includes('value="สมหญิง ลองดู"') && form(null, true, filled).includes('ขึ้นบัญชีดำ') && !form(null, false, filled).includes('ขึ้นบัญชีดำ'))
+    t.ok(form(null, false, filled).includes('ศาสนาและหมู่เลือด') && !form(null, false).includes('<form'))
+    const short = form(null, true) // ลูกค้าใหม่: ชื่อกับเบอร์พอ ที่เหลือลูกค้ากรอกเองในลิงก์
+    t.eq([short.includes('กรอกแทนลูกค้า'), short.includes('เลขที่ใบขับขี่'), short.includes('ขึ้นบัญชีดำ'), form(cus(), true).includes('กรอกแทนลูกค้า')], [true, false, false, false])
+    const check = html(Dialog, { initial: cus(), canManage: false, saveLabel: 'ข้อมูลถูกต้อง ไปส่งสัญญา', onClose: noop, onSaved: noop })
+    t.ok(check.includes('ตรวจข้อมูลที่ลูกค้ากรอก') && check.includes('ข้อมูลถูกต้อง ไปส่งสัญญา') && check.includes('เลขที่ใบขับขี่'))
     t.ok(form(cus({ kind: 'company' }), false).includes('ผู้ลงนามสัญญา') && !form(cus({ kind: 'company' }), false).includes('เลขที่ใบขับขี่'))
     const pick = value => html(Picker, { value, onChange: noop, canManage: false, error: 'เลือกลูกค้าก่อน' })
     t.ok(pick(null).includes('เลือกลูกค้าก่อน') && pick(null).includes('เพิ่มลูกค้าใหม่'))

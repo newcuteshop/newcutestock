@@ -6,10 +6,10 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import clsx from 'clsx'
-import { ArrowLeft, Ban, CalendarClock, CarFront, CheckCircle2, FileSignature, KeyRound, Link2, Loader2, MessageCircle, Pencil, ReceiptText, RefreshCw, Undo2, Wallet } from 'lucide-react'
+import { ArrowLeft, Ban, CalendarClock, CarFront, CheckCircle2, ClipboardCheck, ClipboardPen, FileSignature, KeyRound, Link2, Loader2, MessageCircle, Pencil, ReceiptText, RefreshCw, Undo2, Wallet } from 'lucide-react'
 import { ICON, ICON_SM } from '@/components/theme/icons'
 import { baht } from '@/lib/format'
-import { CAR_PAY_KIND_LABEL, carTitle, carWhen, freshBoot, rentalFlag, toBkkParts, vatOn, waitingSlips, type CarBoot, type CarPayKind, type CarPayment, type CarSlip, type Rental } from '@/lib/cars'
+import { CARS_MISSING_MSG, CAR_PAY_KIND_LABEL, carTitle, carWhen, freshBoot, rentalFlag, toBkkParts, vatOn, waitingSlips, type CarBoot, type CarPayKind, type CarPayment, type CarSlip, type Rental } from '@/lib/cars'
 import { carRpc, type CarResult } from '@/lib/carsRpc'
 import ConfirmDialog from '@/components/integrations/ConfirmDialog'
 import ReasonDialog from '@/components/rental/booking/ReasonDialog'
@@ -25,7 +25,8 @@ import { ContactButtons, RentalAlerts, StatusBadge } from '@/components/cars/kit
 import LinkAskDialog, { type LinkAsk } from '@/components/cars/link/LinkAskDialog'
 import LinkBlock from '@/components/cars/link/LinkBlock'
 import MakeLinkDialog from '@/components/cars/link/MakeLinkDialog'
-import { isWaiting } from '@/components/cars/link/linkModel'
+import { parseCarLink } from '@/lib/carsLink'
+import { ASK_MISSING_MSG, hasTail, isAsking, isWaiting, lacksInfo } from '@/components/cars/link/linkModel'
 import { useCarLink } from '@/components/cars/link/useCarLink'
 import { AssignDialog, ChargesDialog, NoteDialog } from './EditDialogs'
 import ExtendDialog from './ExtendDialog'
@@ -36,10 +37,12 @@ import { lineKinds, type LineKind } from './lineText'
 import { editRental, nextStep, type NextStep } from './logic'
 import { MoneyBlock, PaymentsBlock } from './MoneyBlocks'
 
+/** เปิดข้อมูลลูกค้ามาจากไหน บันทึกแล้วไปทำต่อ: ส่งสัญญา / เซ็นที่ร้าน / ส่งลิงก์ให้กรอก / ตรวจข้อมูลที่ลูกค้ากรอก */
+type Back = 'link' | 'sign' | 'ask' | 'check'
 type Open =
   | { k: 'extend' | 'assign' | 'note' | 'charges' | 'cancel' | 'undo' | 'confirm' | 'sign' | 'link' | 'resign' }
   | { k: 'line'; first?: LineKind }
-  | { k: 'customer'; back?: 'link' | 'sign' } // back = เปิดมาจากหน้าส่งหรือเซ็นสัญญา บันทึกแล้วกลับไปทำต่อ
+  | { k: 'customer'; back?: Back; at?: string | null } // at = เวลาที่ลูกค้าส่งข้อมูลชุดที่กำลังตรวจ
   | { k: 'ask'; what: LinkAsk }
   | { k: 'pay'; kind?: CarPayKind }
   | { k: 'void'; pay: CarPayment }
@@ -109,10 +112,62 @@ export default function RentalDetailClient({ boot, initial, canManage, me }: { b
     })
   }
   /** แก้ข้อมูลลูกค้าแล้ว: อ่านใบเช่าใหม่ทั้งใบ (รหัสข้อมูลที่ใช้ส่งสัญญาเปลี่ยนตาม) */
-  function customerSaved(c: Rental['customer'], back?: 'link' | 'sign') {
+  function customerSaved(c: Rental['customer'], back?: Back, at?: string | null) {
     done({ ...r, customer: c, name: c.name, phone: c.phone, line: c.line, black: c.black }, 'บันทึกข้อมูลลูกค้าแล้ว')
-    if (back) openContract(back)
+    if (back === 'ask') void askInfo(c)
+    else if (back === 'check') void checked(at ?? null)
+    else if (back) openContract(back)
     else void reload()
+  }
+
+  /** ส่งลิงก์ให้ลูกค้ากรอกข้อมูลเอง: มีลิงก์อยู่แล้วใช้อันเดิม ไม่มีก็สร้าง (ร้านยังไม่ต้องเซ็นอะไร) แล้วเปิดข้อความพร้อมส่ง LINE */
+  async function askInfo(c = r.customer) {
+    if (lock.current) return
+    if (!hasTail(c)) {
+      setOpen({ k: 'customer', back: 'ask' })
+      setToast({ ok: false, text: 'ใส่เบอร์โทรลูกค้าก่อน ลูกค้าใช้ 4 ตัวท้ายเปิดหน้ากรอกข้อมูล' })
+      return
+    }
+    close()
+    if (box.status !== 'ready' || !box.link?.open || box.link.over) {
+      lock.current = true
+      setBusy('act')
+      const res = await carRpc('car_link_ask', { p_id: r.id })
+      lock.current = false
+      setBusy(null)
+      if (!res.ok) { setToast({ ok: false, text: res.error === CARS_MISSING_MSG ? ASK_MISSING_MSG : res.error }); return }
+      box.put(res.data)
+      if (openKind.current !== undefined) return // เปิดหน้าอื่นไปแล้วระหว่างรอ
+    }
+    setOpen({ k: 'line', first: 'link' })
+  }
+  /** ตรวจข้อมูลที่ลูกค้ากรอก: อ่านชุดล่าสุดก่อนเปิดเสมอ (อ่านเวลาส่งก่อนข้อมูล จะไม่มีทางตรวจผ่านชุดที่ยังไม่ได้เห็น) */
+  async function openCheck() {
+    if (lock.current) return
+    lock.current = true
+    setBusy('act')
+    const sent = await carRpc('car_link', { p_id: r.id }), at = sent.ok ? parseCarLink(sent.data)?.info_at : null
+    const mine = ++seq.current, res = sent.ok ? await carRpc<Rental>('car_booking', { p_id: r.id }) : sent
+    lock.current = false
+    setBusy(null)
+    if (!res.ok) { setToast({ ok: false, text: res.error }); return }
+    if (openKind.current !== undefined) return // เปิดหน้าอื่นไปแล้วระหว่างรอ
+    if (mine === seq.current) setR(res.data as Rental)
+    setOpen({ k: 'customer', back: 'check', at })
+  }
+  /** ข้อมูลถูกต้องแล้ว → ไปส่งสัญญาต่อ (ยังไม่ยืนยันการจอง = รับมัดจำก่อน) */
+  async function checked(at: string | null) {
+    if (lock.current) return
+    lock.current = true
+    setBusy('act')
+    const res = await carRpc('car_info_ok', { p_id: r.id, p_at: at })
+    lock.current = false
+    setBusy(null)
+    if (!res.ok) { setToast({ ok: false, text: res.error }); void reload(); return }
+    box.put(res.data)
+    if (parseCarLink(res.data)?.info) { setToast({ ok: false, text: 'ลูกค้าเพิ่งส่งข้อมูลใหม่ ตรวจอีกครั้ง' }); void openCheck(); return }
+    setR(v => ({ ...v, info: false }))
+    if (r.status === 'hold' || openKind.current !== undefined) { setToast({ ok: true, text: 'ตรวจข้อมูลลูกค้าแล้ว' }); void reload() } else openContract('link')
   }
 
   // กลับมาจากหน้าส่ง-รับรถ (หน้าจากแคชของเบราว์เซอร์) หรือสลับแอปกลับมา = อ่านใหม่
@@ -136,6 +191,13 @@ export default function RentalDetailClient({ boot, initial, canManage, me }: { b
     void reload('ลูกค้าเซ็นสัญญาแล้ว') // อาจเซ็นที่ร้านจากอีกเครื่อง
     router.refresh()
   }, [freshSign, reload, router])
+  // ลูกค้าเพิ่งส่งข้อมูลจากลิงก์: โหลดใบเช่าใหม่ให้เห็นข้อมูลที่กรอกมา
+  const freshInfo = !!box.link?.info && !r.info && !r.contract_ok && open === null
+  useEffect(() => {
+    if (!freshInfo) return
+    void reload('ลูกค้าส่งข้อมูลผู้เช่าแล้ว')
+    router.refresh()
+  }, [freshInfo, reload, router])
   const showLink = () => window.setTimeout(() => linkAt.current?.scrollIntoView({ block: 'start', behavior: 'smooth' }), 50)
   /** ลิงก์เปลี่ยนแล้ว (สร้าง ปิด ลบตำแหน่ง) → แสดงผลทันที แล้วอ่านใบเช่าใหม่เงียบๆ ให้ประวัติตรง */
   function linkDone(raw: unknown, text: string) {
@@ -165,7 +227,9 @@ export default function RentalDetailClient({ boot, initial, canManage, me }: { b
   const keepHold = () => act(() => editRental(r, { hold_until: new Date(Date.parse(r.hold_until as string) + holdHours * 3600_000).toISOString() }), `ล็อกคิวต่ออีก ${holdHours} ชม. แล้ว`)
   const afterStale = () => { close(); void reload('โหลดข้อมูลล่าสุดแล้ว เปิดแก้ใหม่ได้เลย') }
 
-  const step = nextStep(r, now)
+  // ลิงก์ที่ใช้คิดขั้นต่อไป: ยังโหลดอยู่ = ถือว่ายังไม่มี ; ใช้ไม่ได้ หรือยังไม่รัน fix-49 (ไม่มี info) = ไม่เสนอให้ลูกค้ากรอกเอง
+  const guest = r.info === undefined ? undefined : box.status === 'ready' ? box.link : box.status === 'load' ? null : undefined, canAsk = guest !== undefined && !(guest && (!guest.asks || guest.over)) && lacksInfo(r, now)
+  const step = nextStep(r, now, guest)
   const late = rentalFlag(r, now) === 'overdue'
   const undo = canManage ? UNDO[r.status] : undefined
   const live = r.status === 'hold' || r.status === 'booked' || r.status === 'out'
@@ -204,20 +268,24 @@ export default function RentalDetailClient({ boot, initial, canManage, me }: { b
 
       <div className="flex flex-col gap-4 lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,22rem)] lg:items-start lg:gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(0,26rem)]">
         <div className="contents min-w-0 lg:block lg:space-y-5">
-          <NextCard step={step} href={`/cars/handover/${r.id}`} onAct={() => step.act === 'sign' ? openContract('sign') : setOpen(step.act === 'slip' ? { k: 'slip', slip: waitingSlips(r)[0] } : { k: 'pay', kind: step.kind })}>
-            {step.act === 'slip' && (r.status === 'booked' || r.status === 'out') && <Link href={`/cars/handover/${r.id}`} className="btn-secondary"><KeyRound {...ICON_SM} />{r.status === 'out' ? 'รับรถคืน' : 'ไปส่งรถ'}</Link>}
+          <NextCard step={step} href={`/cars/handover/${r.id}`} busy={busy === 'act'} onAct={() => step.act === 'sign' ? openContract('sign') : step.act === 'ask' ? void askInfo() : step.act === 'check' ? void openCheck() : setOpen(step.act === 'slip' ? { k: 'slip', slip: waitingSlips(r)[0] } : { k: 'pay', kind: step.kind })}>
+            {(step.act === 'slip' || step.act === 'check') && (r.status === 'booked' || r.status === 'out') && <Link href={`/cars/handover/${r.id}`} className="btn-secondary"><KeyRound {...ICON_SM} />{r.status === 'out' ? 'รับรถคืน' : 'ไปส่งรถ'}</Link>}
             {r.status === 'hold' && <button type="button" className="btn-secondary" disabled={busy !== null} onClick={() => setOpen({ k: 'confirm' })}><CheckCircle2 {...ICON_SM} />ยืนยันโดยไม่รับมัดจำ</button>}
             {holdLeft && <button type="button" className="btn-secondary" disabled={busy !== null} onClick={() => void keepHold()}>{busy === 'act' && <Loader2 {...ICON_SM} className="animate-spin" />}ล็อกคิวต่ออีก {holdHours} ชม.</button>}
-            {step.act === 'sign' && <Link href={`/cars/handover/${r.id}`} className="btn-secondary"><KeyRound {...ICON_SM} />ไปส่งรถเลย (เซ็นตอนส่ง)</Link>}
+            {step.act === 'check' && r.status === 'hold' && <button type="button" className="btn-secondary" disabled={busy !== null} onClick={() => setOpen({ k: 'pay' })}><Wallet {...ICON_SM} />รับมัดจำ</button>}
+            {step.act === 'pay' && r.status === 'hold' && canAsk && <button type="button" className="btn-secondary" disabled={busy !== null} onClick={() => void askInfo()}><Link2 {...ICON_SM} />{isAsking(box.link, r, now) ? 'ส่งลิงก์กรอกข้อมูลอีกครั้ง' : 'ส่งลิงก์ให้ลูกค้ากรอกข้อมูล'}</button>}
+            {step.act === 'ask' && <button type="button" className="btn-secondary" onClick={() => setOpen({ k: 'customer' })}><ClipboardPen {...ICON_SM} />กรอกแทนลูกค้า</button>}
+            {step.act === 'ask' && car && canManage && <button type="button" className="btn-secondary" onClick={() => openContract('sign')}><FileSignature {...ICON_SM} />เซ็นที่ร้าน</button>}
+            {(step.act === 'sign' || step.act === 'ask') && <Link href={`/cars/handover/${r.id}`} className="btn-secondary"><KeyRound {...ICON_SM} />ไปส่งรถเลย (เซ็นตอนส่ง)</Link>}
             {step.act === 'sign' && car && box.status !== 'missing' && !box.link?.over && (
               <button type="button" className="btn-secondary" disabled={box.status === 'load'} onClick={() => { if (waiting || box.status === 'error') showLink(); else openContract('link') }}><Link2 {...ICON_SM} />{waiting ? 'ดูลิงก์ที่รอลูกค้าเซ็น' : 'ส่งลิงก์ให้ลูกค้าเซ็น'}</button>
             )}
             {late && <ContactButtons phone={r.phone} line={r.line} />}
             {late && <button type="button" className="btn-secondary" onClick={() => setOpen({ k: 'extend' })}><CalendarClock {...ICON_SM} />ลูกค้าขอใช้ต่อ</button>}
           </NextCard>
-          <LinkBlock box={box} r={r} car={car} settings={settings} now={now} anchor={linkAt} onMake={() => openContract('link')} onLine={first => setOpen({ k: 'line', first })} onAsk={what => setOpen({ k: 'ask', what })} />
+          <LinkBlock box={box} r={r} car={car} settings={settings} now={now} anchor={linkAt} onMake={() => openContract('link')} onFill={() => void askInfo()} onCheck={() => void openCheck()} onLine={first => setOpen({ k: 'line', first })} onAsk={what => setOpen({ k: 'ask', what })} />
           <TimeBlock className="order-2" r={r} car={car} now={now} settings={settings} onExtend={() => setOpen({ k: 'extend' })} onAssign={() => setOpen({ k: 'assign' })} onNote={() => setOpen({ k: 'note' })} />
-          <DocsBlock className="order-6" r={r} car={car} settings={settings} manager={canManage} onCustomer={() => setOpen({ k: 'customer' })} onSign={() => openContract('sign')} onResign={() => setOpen({ k: 'resign' })} onDoc={doc => setOpen({ k: 'doc', doc })} />
+          <DocsBlock className="order-6" r={r} car={car} settings={settings} manager={canManage} onCustomer={() => setOpen({ k: 'customer' })} onAsk={canAsk ? () => void askInfo() : undefined} onSign={() => openContract('sign')} onResign={() => setOpen({ k: 'resign' })} onDoc={doc => setOpen({ k: 'doc', doc })} />
           <HandoverBlock className="order-7" r={r} settings={settings} />
           <HistoryBlock className="order-8" r={r} cars={cars} />
         </div>
@@ -241,10 +309,10 @@ export default function RentalDetailClient({ boot, initial, canManage, me }: { b
       {open?.k === 'assign' && <AssignDialog rental={r} staff={settings.staff} onClose={close} onReload={afterStale} onSaved={x => done(x, 'บันทึกพนักงานแล้ว')} />}
       {open?.k === 'note' && <NoteDialog rental={r} onClose={close} onReload={afterStale} onSaved={x => done(x, 'บันทึกโน้ตแล้ว')} />}
       {open?.k === 'charges' && <ChargesDialog rental={r} settings={settings} onClose={close} onReload={afterStale} onSaved={x => done(x, `บันทึกค่าใช้จ่ายแล้ว${x.due > 0 ? ` ค้างชำระ ${baht(x.due)}` : ''}`)} />}
-      {open?.k === 'line' && <LineDialog rental={r} car={car} settings={settings} link={sendable} first={open.first} onClose={close} />}
-      {open?.k === 'link' && car && <MakeLinkDialog rental={r} car={car} settings={settings} link={box.link} manager={canManage} onClose={close} onMade={(raw, text) => { linkDone(raw, text); showLink(); router.refresh() }} onReload={x => { seq.current++; setR(x) }} onCustomer={() => setOpen({ k: 'customer', back: 'link' })} />}
+      {open?.k === 'line' && <LineDialog rental={r} car={car} settings={settings} link={sendable} first={open.first} onClose={() => { close(); if (open.first) void reload() }} />}
+      {open?.k === 'link' && car && <MakeLinkDialog rental={r} car={car} settings={settings} link={box.link} manager={canManage} onClose={close} onMade={(raw, text) => { linkDone(raw, text); showLink(); router.refresh() }} onReload={x => { seq.current++; setR(x) }} onCustomer={() => setOpen({ k: 'customer', back: 'link' })} onAsk={canAsk ? () => void askInfo() : undefined} />}
       {open?.k === 'ask' && <LinkAskDialog what={open.what} rentalId={r.id} onClose={close} onDone={linkDone} onFail={() => void box.load()} />}
-      {open?.k === 'customer' && <CustomerDialog initial={r.customer} canManage={canManage} onClose={close} onSaved={c => customerSaved(c, open.back)} />}
+      {open?.k === 'customer' && <CustomerDialog initial={r.customer} canManage={canManage} saveLabel={open.back !== 'check' ? undefined : r.status === 'hold' ? 'ข้อมูลถูกต้อง' : 'ข้อมูลถูกต้อง ไปส่งสัญญา'} onClose={close} onSaved={c => customerSaved(c, open.back, open.at)} />}
       {open?.k === 'doc' && car && <CarDocDialog kind={open.doc} rental={r} car={car} settings={settings} payment={open.pay} onClose={close} />}
       {open?.k === 'cancel' && (
         <ReasonDialog
@@ -323,8 +391,8 @@ const TONE = {
   info: ['border-brand-300 bg-brand-50', 'icon-bubble-strong'], ok: ['border-green-200 bg-green-50', 'icon-bubble-ok'],
   warn: ['border-amber-300 bg-amber-50', 'icon-bubble-warn'], err: ['border-red-300 bg-red-50', 'icon-bubble-err'],
 } as const
-function NextCard({ step, href, onAct, children }: { step: NextStep; href: string; onAct(): void; children?: ReactNode }) {
-  const Icon = step.act === 'slip' ? ReceiptText : step.act === 'pay' ? Wallet : step.act === 'sign' ? FileSignature : step.act === 'handover' ? CarFront : CheckCircle2
+function NextCard({ step, href, busy, onAct, children }: { step: NextStep; href: string; busy: boolean; onAct(): void; children?: ReactNode }) {
+  const Icon = step.act === 'slip' ? ReceiptText : step.act === 'pay' ? Wallet : step.act === 'sign' ? FileSignature : step.act === 'ask' ? Link2 : step.act === 'check' ? ClipboardCheck : step.act === 'handover' ? CarFront : CheckCircle2
   const main = 'btn-primary w-full min-h-[48px] sm:w-auto sm:min-w-[10rem] sm:shrink-0'
   return (
     <section className={clsx('order-1 space-y-3 rounded-xl border p-4 sm:p-5', TONE[step.tone][0])} aria-label="ขั้นต่อไป">
@@ -337,7 +405,7 @@ function NextCard({ step, href, onAct, children }: { step: NextStep; href: strin
             <p className="break-words text-sm text-gray-700">{step.text}</p>
           </div>
         </div>
-        {step.act === 'handover' ? <Link href={href} className={main}>{step.label}</Link> : step.label && <button type="button" className={main} onClick={onAct}>{step.label}</button>}
+        {step.act === 'handover' ? <Link href={href} className={main}>{step.label}</Link> : step.label && <button type="button" className={main} disabled={busy} onClick={onAct}>{step.label}</button>}
       </div>
       <div className="flex flex-wrap gap-2 empty:hidden">{children}</div>
     </section>

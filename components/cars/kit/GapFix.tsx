@@ -1,17 +1,18 @@
 // ข้อมูลที่สัญญายังขาด + ปุ่มไปเติมตรงที่ (ใช้ในหน้าใบเช่าและกล่องส่งลิงก์ให้ลูกค้า)
 import Link from 'next/link'
-import { CarFront, Contact, Pencil, Store } from 'lucide-react'
+import { CarFront, Contact, Link2, Pencil, Store } from 'lucide-react'
 import { ICON_SM } from '@/components/theme/icons'
 import type { ContractGap as Gap } from '@/lib/carsContract'
 
 const NAME = { customer: 'ลูกค้า', car: 'รถ', shop: 'ร้าน', rent: 'ใบเช่า' } as const
 
-export default function GapFix({ gaps, carId, rentalId, manager, driver, disabled, onCustomer }: {
+export default function GapFix({ gaps, carId, rentalId, manager, driver, disabled, onCustomer, onAsk }: {
   gaps: readonly Gap[]; carId: string; rentalId: string
   manager: boolean          // ข้อมูลรถและร้านแก้ได้เฉพาะผู้จัดการ
   driver?: boolean          // คนส่งรถแก้ใบเช่าไม่ได้
   disabled?: boolean
   onCustomer?(): void       // ไม่ส่งมา = ไม่มีปุ่มข้อมูลลูกค้า
+  onAsk?(): void            // ส่งลิงก์ให้ลูกค้ากรอกเอง
 }) {
   const of = (w: Gap['where']) => gaps.filter(g => g.where === w), has = (w: Gap['where']) => of(w).length > 0
   if (gaps.length === 0) return null
@@ -22,6 +23,7 @@ export default function GapFix({ gaps, carId, rentalId, manager, driver, disable
       </div>
       <div className="flex flex-wrap gap-2">
         {has('shop') && manager && <Link href="/cars/settings#shop" prefetch={false} className="btn-secondary"><Store {...ICON_SM} />เติมข้อมูลร้าน</Link>}
+        {has('customer') && onAsk && <button type="button" className="btn-secondary" disabled={disabled} onClick={onAsk}><Link2 {...ICON_SM} />ให้ลูกค้ากรอกเองในลิงก์</button>}
         {has('customer') && onCustomer && <button type="button" className="btn-secondary" disabled={disabled} onClick={onCustomer}><Contact {...ICON_SM} />เติมข้อมูลลูกค้า</button>}
         {has('car') && manager && <Link href={`/cars/fleet/${carId}/edit`} prefetch={false} className="btn-secondary"><CarFront {...ICON_SM} />เติมข้อมูลรถ</Link>}
         {has('rent') && !driver && <Link href={`/cars/rentals/${rentalId}/edit`} prefetch={false} className="btn-secondary"><Pencil {...ICON_SM} />แก้ใบเช่า</Link>}

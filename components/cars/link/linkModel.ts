@@ -1,5 +1,6 @@
 // ลิงก์ลูกค้าในหน้าใบเช่า: ข้อความสถานะ (ไม่แตะฐานข้อมูลและหน้าจอ)
 import { CARS_MISSING_MSG, carWhen, type CarCustomer, type Rental } from '@/lib/cars'
+import { customerGaps, mustGaps } from '@/lib/carsContract'
 import { LINK_MISSING_MSG, agoText, customerLink, isSharing, type CarLink, type CarPoint, type CarWhere } from '@/lib/carsLink'
 
 /** ชื่อผู้บันทึกของสัญญาที่ลูกค้าเซ็นเอง (ฐานข้อมูลใส่ให้ใน mycar_sign) */
@@ -13,6 +14,16 @@ export const hasTail = (c: Pick<CarCustomer, 'phone' | 'phone2'>) => [c.phone, c
 export const linkUrl = (link: Pick<CarLink, 'token'>) => customerLink(typeof window === 'undefined' ? '' : window.location.origin, link.token)
 /** รอลูกค้าเซ็นอยู่จริง: ลูกค้าเปิดลิงก์ได้และใบเช่ายังไม่จบ */
 export const isWaiting = (link: CarLink | null, r: Pick<Rental, 'status'>) => !!link && link.open && link.ready && !link.over && link.state === 'wait' && isLive(r)
+/** ล็อกคิวหมดเวลา: ลูกค้ากรอกข้อมูลไม่ได้จนกว่าร้านจะล็อกคิวต่อหรือยืนยัน */
+const holdOver = (r: Pick<Rental, 'status' | 'hold_until'>, now: number) => r.status === 'hold' && !!r.hold_until && Date.parse(r.hold_until) <= now
+/** ลูกค้ายังให้ข้อมูลที่สัญญาต้องใช้ไม่ครบ (เบอร์โทรร้านใส่เอง ไม่นับ) */
+export const lacksInfo = (r: Pick<Rental, 'status' | 'contract_ok' | 'customer' | 'drivers' | 'hold_until'>, now: number) =>
+  isLive(r) && !holdOver(r, now) && !r.contract_ok && mustGaps(customerGaps({ customer: { ...r.customer, phone: '-' }, drivers: r.drivers })).length > 0
+/** รอลูกค้ากรอกข้อมูลเองในลิงก์ */
+export const isAsking = (link: CarLink | null, r: Parameters<typeof lacksInfo>[0], now: number) => !!link && link.asks && link.open && !link.over && link.state !== 'wait' && !link.info && lacksInfo(r, now)
+/** ลิงก์ที่ใส่ในข้อความ LINE : ในลิงก์มีอะไรให้ลูกค้าทำ */
+export const lineLink = (link: CarLink, r: Rental, now: number) => ({ url: linkUrl(link), sign: isWaiting(link, r), fill: isAsking(link, r, now) })
+export const ASK_MISSING_MSG = 'ให้ลูกค้ากรอกข้อมูลเองยังใช้ไม่ได้ ต้องรันไฟล์ supabase-fix-49 ก่อน'
 /** มีรายการเงินที่ลงหรือยกเลิกหลังส่งสัญญา: ยอดในสัญญาที่รอเซ็นเป็นยอดก่อนหน้านั้น */
 export const paidAfterSend = (link: Pick<CarLink, 'made_at'>, r: Pick<Rental, 'payments'>): boolean => {
   const sent = Date.parse(link.made_at)

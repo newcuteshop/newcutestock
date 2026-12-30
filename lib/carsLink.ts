@@ -1,7 +1,7 @@
 // ===== ร้านเช่ารถ: ลิงก์ลูกค้า /my-car/<โทเคน> (supabase-fix-44, 45) =====
 // ใบเช่าละ 1 ลิงก์: ลูกค้าอ่านและเซ็นสัญญาเอง ดูรายละเอียดระหว่างเช่า และกดแชร์ตำแหน่งให้ร้าน (เฉพาะตอนที่เปิดหน้านี้และกดยอม)
 // ใช้ได้ทั้งเซิร์ฟเวอร์และเบราว์เซอร์ — ไม่มีการเรียกฐานข้อมูลในไฟล์นี้
-import { DEFAULT_CAR_SETTINGS, type Car, type CarBank, type MoneyLine, type RentalStatus } from '@/lib/cars'
+import { DEFAULT_CAR_SETTINGS, type Car, type CarBank, type CarCustomer, type MoneyLine, type RentalStatus } from '@/lib/cars'
 import type { ContractSigns, ContractSnap } from '@/lib/carsContract'
 
 export const LINK_MISSING_MSG = 'ลิงก์ลูกค้ายังใช้ไม่ได้ ต้องรันไฟล์ supabase-fix-44 และ 45 ก่อน'
@@ -86,14 +86,20 @@ export interface CarLink {
   share_at: string | null
   share_off: string | null
   points: CarPoint[]       // ใหม่ → เก่า สูงสุด 50 จุด
+  asks: boolean            // ให้ลูกค้ากรอกข้อมูลเองได้แล้ว (รัน fix-49 แล้ว)
+  info_at: string | null   // ลูกค้าส่งข้อมูลส่วนตัวครั้งล่าสุด
+  info: boolean            // ส่งแล้ว ร้านยังไม่ได้ตรวจหรือส่งสัญญา
+  twin: { id: string; name: string; phone: string; black: boolean; reason: string } | null // ลูกค้าคนอื่นที่ใช้เลขบัตรเดียวกัน
 }
 export function parseCarLink(raw: unknown): CarLink | null {
   const o = obj(raw)
   if (!isCarToken(o.token)) return null
+  const w = obj(o.twin)
   return {
     token: o.token, open: o.open === true, state: linkState(o.state), made_by: str(o.made_by), made_at: str(o.made_at), seen_at: opt(o.seen_at), seen_n: num(o.seen_n),
     locked: o.locked === true, ready: o.ready === true, can_share: o.can_share === true, over: o.over === true, share_at: opt(o.share_at), share_off: opt(o.share_off),
     points: arr(o.points).map(point).filter((p): p is CarPoint => p !== null),
+    asks: 'info' in o, info_at: opt(o.info_at), info: o.info === true, twin: str(w.id) ? { id: str(w.id), name: str(w.name), phone: str(w.phone), black: w.black === true, reason: str(w.reason) } : null,
   }
 }
 export const isSharing = (l: Pick<CarLink, 'open' | 'can_share' | 'share_at' | 'share_off'>) => l.open && l.can_share && l.share_at !== null && l.share_off === null
@@ -113,6 +119,12 @@ export type PinState = '' | 'ok' | 'wrong' | 'locked'
 /** สลิปที่ลูกค้าส่งจากหน้านี้ ; amount = ยอดที่หน้าเว็บขอให้โอนตอนนั้น ; wait ร้านยังไม่ตรวจ, ok ร้านรับเงินแล้ว, no ไม่ผ่าน (reason) */
 export type SlipState = 'wait' | 'ok' | 'no'
 export interface MySlip { at: string; kind: 'book' | 'rest'; amount: number; state: SlipState; reason: string }
+/** ช่องที่ลูกค้ากรอกเองได้ (เบอร์โทรและประเภทลูกค้า ร้านเป็นคนแก้) — ตรงกับ mycar_info */
+export const INFO_KEYS = ['name', 'id_no', 'contact_name', 'address', 'email', 'license_no', 'license_kind', 'license_day', 'license_exp', 'sos_name', 'sos_phone'] as const
+export type InfoKey = (typeof INFO_KEYS)[number]
+export type InfoPatch = Partial<Record<InfoKey, string | null>> // null = ล้างช่องวัน
+/** ข้อมูลของลูกค้าเอง ; รูปบอกแค่ว่าส่งแล้วหรือยัง */
+export interface MyCarMe extends Pick<CarCustomer, 'kind' | InfoKey> { id_photo: boolean; license_photo: boolean }
 export interface MyCarCondition { odo: number | null; energy: number | null; damage: string }
 export interface MyCar {
   now: string
@@ -153,7 +165,10 @@ export interface MyCar {
   prev: { no: number; at: string; snap: ContractSnap | null; signs: ContractSigns | null; sha: string } | null
   share: { can: boolean; on: boolean; at: string | null }
   slips: MySlip[] | null // ใหม่ → เก่า ; null = ยังแนบสลิปในหน้านี้ไม่ได้ (ยังไม่ได้รัน fix-47)
+  /** กรอกข้อมูลเองได้ตอนนี้ ; miss = ช่องที่สัญญายังขาด, lic = ต้องมีใบขับขี่ของผู้เช่า, at = ส่งครั้งล่าสุด ; null = กรอกไม่ได้ (เซ็นแล้ว / คิวหมดเวลา / จบแล้ว / ยังไม่ได้รัน fix-49) */
+  info: { miss: InfoKey[]; lic: boolean; at: string | null } | null
   // มีเฉพาะเมื่อ pin = 'ok'
+  me: MyCarMe | null
   name: string
   snap: ContractSnap | null
   signs: ContractSigns | null
@@ -167,6 +182,16 @@ const shopOf = (v: unknown): MyCarShop => { const o = obj(v); return { shop_name
 const condition = (v: unknown): MyCarCondition | null => (v && typeof v === 'object' ? { odo: optNum(obj(v).odo), energy: optNum(obj(v).energy), damage: str(obj(v).damage) } : null)
 
 const slip = (v: unknown): MySlip => { const o = obj(v); return { at: str(o.at), kind: o.kind === 'book' ? 'book' : 'rest', amount: num(o.amount), state: o.state === 'ok' || o.state === 'no' ? o.state : 'wait', reason: str(o.reason) } }
+const isInfoKey = (k: unknown): k is InfoKey => (INFO_KEYS as readonly unknown[]).includes(k)
+const meOf = (v: unknown): MyCarMe | null => {
+  const o = obj(v)
+  if (typeof o.name !== 'string') return null
+  return {
+    kind: o.kind === 'company' ? 'company' : 'person', name: o.name, id_no: str(o.id_no), contact_name: str(o.contact_name), address: str(o.address), email: str(o.email),
+    license_no: str(o.license_no), license_kind: str(o.license_kind), license_day: opt(o.license_day), license_exp: opt(o.license_exp), sos_name: str(o.sos_name), sos_phone: str(o.sos_phone),
+    id_photo: o.id_photo === true, license_photo: o.license_photo === true,
+  }
+}
 const papers = (o: Obj, pin: PinState) => ({
   snap: pin === 'ok' && Array.isArray(obj(o.snap).clauses) ? o.snap as ContractSnap : null,
   signs: pin === 'ok' && o.signs && typeof o.signs === 'object' ? o.signs as ContractSigns : null, sha: str(o.sha),
@@ -204,16 +229,19 @@ export function parseMyCar(raw: unknown): MyCarView {
       prev: pv.at ? { no: num(pv.no), at: str(pv.at), ...papers(pv, pin) } : null,
       share: { can: s.can === true, on: s.on === true, at: opt(s.at) },
       slips: Array.isArray(o.slips) ? o.slips.map(slip) : null,
+      info: o.info && typeof o.info === 'object' ? { miss: arr(obj(o.info).miss).filter(isInfoKey), lic: obj(o.info).lic === true, at: opt(obj(o.info).at) } : null,
+      me: pin === 'ok' ? meOf(o.me) : null,
       name: str(o.name),
       ...papers(o, pin), photos: { out: count(ph.out), in: count(ph.in) },
     },
   }
 }
 
-/** คำสั่งของ POST /api/my-car ; แนบสลิป = multipart (postSlip ใน components/cars/portal/api.ts) (ตอบ { ok: true, data } | { ok: false, message, stale? }) */
+/** คำสั่งของ POST /api/my-car ; แนบสลิปและรูปบัตร = multipart (postSlip, postCard ใน components/cars/portal/api.ts) (ตอบ { ok: true, data } | { ok: false, message, stale? }) */
 export type MyCarOp =
   | { op: 'open'; token: string; pin?: string; seen?: boolean }                                        // data = MyCarView ดิบ → parseMyCar
   | { op: 'sign'; token: string; pin: string; id: string; key: string; name: string; sign: string }     // data = MyCarView ดิบ ; stale = ร้านแก้สัญญาแล้ว ให้เปิดใหม่
+  | { op: 'info'; token: string; pin: string; p: InfoPatch }                                            // data = MyCarView ดิบ ; p = เฉพาะช่องที่แก้
   | { op: 'point'; token: string; lat: number; lng: number; acc: number; start?: boolean }              // data = { on, at? } ; on = false → หยุดส่ง
   | { op: 'stop'; token: string }                                                                       // data = { on: false }
   | { op: 'photos'; token: string; pin: string }                                                        // data = { out: { spot, url }[], in: { spot, url }[] }

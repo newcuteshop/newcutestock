@@ -1,12 +1,12 @@
 'use client'
 // อ่านลิงก์ลูกค้าของใบเช่า 1 ใบ (car_link) และคอยดูเองว่าลูกค้าเซ็นหรือขยับตำแหน่งแล้วหรือยัง
-// - รอลูกค้าเซ็น = ถามทุก 20 วินาที · อยู่ในช่วงที่แชร์ตำแหน่งได้ = ทุก 60 วินาที (ลูกค้าเพิ่งกดแชร์ก็เห็นเอง) · นอกนั้นไม่ถาม ; จอถูกซ่อน = หยุดถาม
+// - รอลูกค้าเซ็นหรือกรอกข้อมูล = ถามทุก 20 วินาที · อยู่ในช่วงที่แชร์ตำแหน่งได้ = ทุก 60 วินาที (ลูกค้าเพิ่งกดแชร์ก็เห็นเอง) · นอกนั้นไม่ถาม ; จอถูกซ่อน = หยุดถาม
 // - ใบเช่าหรือข้อมูลลูกค้าเปลี่ยน (updated_at) = อ่านใหม่ เพราะสัญญาที่ส่งไปอาจใช้ไม่ได้แล้ว และแก้เบอร์โทร = ลูกค้าที่ใส่เบอร์ผิดจนถูกพักลองใหม่ได้
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Rental } from '@/lib/cars'
 import { LINK_MISSING_MSG, parseCarLink, type CarLink } from '@/lib/carsLink'
 import { carRpc } from '@/lib/carsRpc'
-import { isWaiting, linkError } from './linkModel'
+import { isAsking, isWaiting, linkError } from './linkModel'
 
 const WAIT_MS = 20_000
 const SHARE_MS = 60_000
@@ -56,7 +56,7 @@ export function useCarLink(r: Rental): CarLinkBox {
 
   const link = got?.link ?? null
   const open = !!link?.open && !link.over
-  const every = isWaiting(link, r) ? WAIT_MS : open && link?.ready && link.can_share ? SHARE_MS : 0
+  const every = isWaiting(link, r) || isAsking(link, r, Date.now()) ? WAIT_MS : open && link?.ready && link.can_share ? SHARE_MS : 0
   useEffect(() => {
     if (!open) return
     const seen = () => document.visibilityState === 'visible' && !asking.current

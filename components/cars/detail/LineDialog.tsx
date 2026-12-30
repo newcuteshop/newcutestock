@@ -7,7 +7,7 @@ import type { Car, CarSettings, Rental } from '@/lib/cars'
 import { lineShareUrl, type CarLink } from '@/lib/carsLink'
 import { copyText } from '@/components/rental/booking/rpc'
 import CarDialog from '@/components/cars/kit/CarDialog'
-import { isWaiting, linkUrl } from '@/components/cars/link/linkModel'
+import { lineLink } from '@/components/cars/link/linkModel'
 import { LINE_KIND_LABEL, lineKinds, lineText, type LineKind } from './lineText'
 
 export default function LineDialog({ rental, car, settings, link, first, onClose }: {
@@ -18,7 +18,7 @@ export default function LineDialog({ rental, car, settings, link, first, onClose
 }) {
   const id = useId()
   const kinds = lineKinds(rental, link)
-  const write = (k: LineKind) => lineText(k, rental, car, settings, link?.open ? { url: linkUrl(link), sign: isWaiting(link, rental) } : undefined)
+  const write = (k: LineKind) => lineText(k, rental, car, settings, link?.open ? lineLink(link, rental, Date.now()) : undefined)
   const [kind, setKind] = useState(first && kinds.includes(first) ? first : kinds[0])
   const [text, setText] = useState(() => write(kind))
   const [copied, setCopied] = useState<boolean | null>(null)
