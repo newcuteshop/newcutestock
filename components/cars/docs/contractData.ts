@@ -1,5 +1,5 @@
 // ข้อมูลหน้าสัญญา: ชุดเดียวใช้ทั้งกระดาษ (ContractDoc) และจอมือถือที่ลูกค้าอ่านก่อนเซ็น (ContractSign) → สองที่ตรงกันเสมอ
-import { CAR_PAY_METHOD_LABEL, energyRule, type Car, type CarPayKind, type CarSettings, type Rental } from '@/lib/cars'
+import { CAR_PAY_METHOD_LABEL, agreedRule, energyRule, type Car, type CarPayKind, type CarSettings, type Rental } from '@/lib/cars'
 import { buildContractSnap, type ContractSnap, type SnapRow } from '@/lib/carsContract'
 import { baht } from '@/lib/format'
 import { formatPromptPayId, isValidPromptPayId } from '@/lib/promptpay'
@@ -10,7 +10,9 @@ const TERMS = ['grace_hours', 'late_day_after', 'clean_fee', 'smoke_fee', 'energ
 export interface DocSnap extends ContractSnap { place?: string; pay?: SnapRow[]; terms?: Pick<CarSettings, typeof TERMS[number]> & { pay_to?: { id: string; name: string } } } // pay_to = ชื่อบัญชีพร้อมเพย์ให้หน้าลูกค้า (ใช้เมื่อเลขยังตรงกับที่ร้านตั้งอยู่)
 
 /** asOf = วันที่ร้านส่งสัญญาเข้าลิงก์: ลูกค้าอาจเซ็นทีหลังและโอนเงินเพิ่มระหว่างนั้น ยอดในสัญญาจึงบอกว่าเป็นยอดของวันไหน */
-export function makeDocSnap(r: Rental, car: Car, s: CarSettings, place = '', asOf = ''): DocSnap {
+export function makeDocSnap(r: Rental, car: Car, now: CarSettings, place = '', asOf = ''): DocSnap {
+  // ส่งรถไปแล้ว: ฉบับใหม่ใช้กติกาชุดที่ใช้คิดเงินตอนคืนรถ ไม่ใช่ตั้งค่าที่ร้านแก้ทีหลัง
+  const min = r.out_info?.energy_min ?? now.energy_min, s = r.out_info ? { ...agreedRule(r, now), energy_min: Math.min(min, r.out_info.energy ?? min) } : now
   const on = asOf && ` (ณ ${asOf})`
   const how = (kind: CarPayKind) => Array.from(new Set(r.payments.filter(p => p.kind === kind && !p.void_at).map(p => CAR_PAY_METHOD_LABEL[p.method]))).join(', ')
   const got = (n: number, kind: CarPayKind) => `${baht(n)}${how(kind) && ` (${how(kind)})`}`

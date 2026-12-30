@@ -29,7 +29,7 @@ export default async function (t) {
       const from = ctx.parentURL ?? ''
       if (from.includes('?office')) {
         if (s === 'react') return js(`export * from '${harness}';export const useId=()=>'x'`)
-        if (s === '@/components/cars/kit/ShopSign') { const x = next(s, ctx); return { ...x, url: `${x.url}?office` } }
+        if (s === '@/components/cars/kit/ShopSign' || s === '@/components/cars/kit/ContractGate') { const x = next(s, ctx); return { ...x, url: `${x.url}?office` } }
         if (s === '@/lib/carsRpc') return js('export const carRpc=(f,a)=>globalThis.__office(f,a)')
       }
       if (/\/(components|lib)\//.test(from)) {
@@ -49,6 +49,7 @@ export default async function (t) {
   const { default: LinkBlock } = await t.load(K + 'LinkBlock.tsx'), { default: LineDialog } = await t.load(D + 'LineDialog.tsx'), { DocsBlock } = await t.load(D + 'InfoBlocks.tsx')
   const { ContractStep } = await t.load('components/cars/handover/SendSteps.tsx')
   const no = () => {}
+  const FULL = { ...S, lessor_name: 'บริษัท สมมุติ จำกัด', signer: 'เจ้าของ สมมุติ', lessor_id_no: '1100000000008', lessor_address: 'ที่อยู่สมมุติ', phone: '020000000' } // สัญญาครบ ส่งได้
   const block = (l, r = rental()) => text(LinkBlock, { box: { link: l, status: 'ready', error: '', signed: false, load: async () => true, put: no }, r, car, settings: S, now: NOW, onMake: no, onLine: no, onAsk: no })
   const has = (s, yes, not = []) => { for (const x of yes) t.ok(s.includes(x), `ต้องมี "${x}"\n${s}`); for (const x of not) t.ok(!s.includes(x), `ต้องไม่มี "${x}"\n${s}`) }
   /** หา element ในผลของคอมโพเนนต์ที่ยังไม่ได้แสดง (ลูกที่เป็นฟังก์ชันข้าม) */
@@ -88,7 +89,7 @@ export default async function (t) {
   })
 
   t.test('ลูกค้าใส่เบอร์ผิดจนถูกพัก: บอกวิธีแก้ครบทั้งสองทาง', () => {
-    has(block(link({ locked: true })), ['ผิดครบ 8 ครั้ง', 'ถ้าเบอร์ผิด แก้ให้ถูก ลูกค้าลองใหม่ได้ทันที', 'กด "เปลี่ยนลิงก์" แล้วส่งลิงก์ใหม่ให้ลูกค้า หรือรอ 1 ชั่วโมง'])
+    has(block(link({ locked: true })), ['ผิดครบ 8 ครั้ง', 'ถ้าเบอร์ผิด แก้ให้ถูก แล้วส่งสัญญาอีกครั้ง', 'กด "เปลี่ยนลิงก์" แล้วส่งลิงก์ใหม่ให้ลูกค้า หรือรอ 1 ชั่วโมง'])
     has(block(link({ locked: true, open: false })), ['ปิดลิงก์อยู่'], ['ผิดครบ'])
   })
 
@@ -130,7 +131,7 @@ export default async function (t) {
       globalThis.Date = class extends old { constructor(...a) { super(...(a.length ? a : [day])) } }
       try {
         let r = rental(), made = null
-        const props = () => ({ rental: r, car, settings: S, link: null, manager: false, onClose: no, onMade: raw => { made = raw }, onReload: x => { r = x }, onCustomer: no })
+        const props = () => ({ rental: r, car, settings: FULL, link: null, manager: false, onClose: no, onMade: raw => { made = raw }, onReload: x => { r = x }, onCustomer: no })
         const m = mountHook(Make, props())
         const pad = () => find(m.result, e => e.props.v?.setInk).props.v, go = () => find(m.result.props.footer, e => e.type === 'button').props.onClick()
         pad().setInk(INK); m.flush()
@@ -157,13 +158,13 @@ export default async function (t) {
 
   t.test('ลายเซ็นร้าน: บันทึกไว้แล้วไม่ต้องเซ็นอีก ; จำไว้ได้เฉพาะผู้จัดการ ; ลายเซ็นไม่ไปอยู่ใต้ชื่อคนอื่น', async () => {
     const { default: Make } = await hooked(K + 'MakeLinkDialog.tsx')
-    const OWN = 'M5 5L55 95L95 15L150 70', B = { ...S, sign_name: 'เจ้าของ สมมุติ', sign_ink: OWN }
+    const S = { ...FULL, signer: '', lessor_name: 'ร้าน สมมุติ' }, OWN = 'M5 5L55 95L95 15L150 70', B = { ...S, sign_name: 'เจ้าของ สมมุติ', sign_ink: OWN }
     const run = async (settings, manager, act, fail = '') => {
       const calls = []
       globalThis.__office = async (f, a) => { calls.push([f, a.p ?? { name: a.p_shop.name, sign: a.p_shop.sign }]); return f === fail ? { ok: false, error: 'เน็ตหลุด' } : { ok: true, data: 'raw' } }
       const m = mountHook(Make, { rental: rental(), car, settings, link: null, manager, onClose: no, onMade: no, onReload: no, onCustomer: no })
       const v = () => find(m.result, e => e.props.v?.setInk).props.v, go = async () => { find(m.result.props.footer, e => e.type === 'button').props.onClick(); await settle(m) }
-      await act({ v, go, set: (k, x) => { v()[k](x); m.flush() } })
+      await act({ v, go, set: (k, x) => { v()[k](x); m.flush() }, pass: () => { find(m.result, e => e.props.gate).props.gate.setPass(true); m.flush() } })
       const msg = find(m.result.props.footer, e => e.props.tone)?.props.text ?? ''
       m.unmount(); delete globalThis.__office
       return { calls, msg }
@@ -172,7 +173,7 @@ export default async function (t) {
     t.eq((await run(B, false, x => x.go())).calls, [['car_link_make', own]], 'มีที่บันทึกไว้ = กดปุ่มเดียว')
     const boss = { name: 'เจ้าของ สมมุติ', sign: INK }, P = { ...S, lessor_name: 'เจ้าของ สมมุติ' }
     t.eq((await run(P, true, async x => { x.set('setInk', INK); await x.go() })).calls, [['car_save_settings', mem(boss)], ['car_link_make', boss]], 'ครั้งแรกของผู้จัดการ = จำไว้ให้ ในชื่อผู้ให้เช่า ไม่ใช่ชื่อพนักงานส่งรถ')
-    for (const s of [S, { ...S, lessor_name: 'บริษัท สมมุติ จำกัด' }]) { const x = await run(s, true, async x => { x.set('setInk', INK); await x.go() }); t.eq(x.calls, []); t.ok(x.msg.includes('ใส่ชื่อผู้เซ็น'), 'ไม่รู้ชื่อเจ้าของ = ให้พิมพ์เอง') }
+    for (const s of [{ ...S, lessor_name: 'บริษัท สมมุติ จำกัด' }]) { const x = await run(s, true, async x => { x.pass(); x.set('setInk', INK); await x.go() }); t.eq(x.calls, []); t.ok(x.msg.includes('ใส่ชื่อผู้เซ็น'), 'ไม่รู้ชื่อเจ้าของ = ให้พิมพ์เอง') }
     t.eq((await run(P, true, async x => { x.set('setInk', INK); x.set('setKeep', false); await x.go() })).calls, [['car_link_make', boss]])
     t.eq((await run(S, false, async x => { x.set('setInk', INK); await x.go() })).calls, [['car_link_make', cur]], 'พนักงานเปลี่ยนลายเซ็นร้านไม่ได้')
     const other = await run(B, true, async x => { x.set('setOther', true); t.eq([x.v().ink, x.v().name], ['', 'พนักงาน ก'], 'คนอื่นเซ็น = ช่องว่าง'); await x.go(); x.set('setInk', INK); await x.go() })
@@ -182,6 +183,65 @@ export default async function (t) {
     t.eq(bad.calls.length, 1); t.ok(bad.msg.includes('จำลายเซ็นไม่สำเร็จ'), bad.msg)
     const again = await run(P, true, async x => { x.set('setInk', INK); await x.go(); await x.go() }, 'car_link_make')
     t.eq(again.calls.map(c => c[0]), ['car_save_settings', 'car_link_make', 'car_link_make'], 'กดซ้ำไม่จำซ้ำ')
+  })
+
+  t.test('ข้อมูลสำคัญในสัญญาขาด: ส่งไม่ได้และยังไม่ให้ร้านเซ็น ; ผู้จัดการติ๊กยอมได้ พนักงานไม่ได้ ; รายการเปลี่ยนต้องติ๊กใหม่ ; ส่งรหัสข้อมูลไปให้ฐานข้อมูลตรวจ', async () => {
+    const { default: Make } = await hooked(K + 'MakeLinkDialog.tsx')
+    const open = (settings, manager, over = {}) => {
+      const calls = []
+      globalThis.__office = async (f, a) => { calls.push([f, a]); return { ok: true, data: 'raw' } }
+      let p = { rental: rental({ seen: 'aa.bb', ...over }), car, settings, link: null, manager, onClose: no, onMade: no, onReload: no, onCustomer: no }
+      const m = mountHook(Make, p)
+      return { calls, m, gate: () => find(m.result, e => e.props.gate).props.gate, sign: () => find(m.result, e => e.props.v?.setInk), msg: () => find(m.result.props.footer, e => e.props.tone)?.props.text ?? '',
+        go: async () => { find(m.result.props.footer, e => e.type === 'button').props.onClick(); await settle(m) }, put: x => { p = { ...p, ...x }; m.update(p) } }
+    }
+    const own = { sign_name: 'เจ้าของ สมมุติ', sign_ink: 'M5 5L55 95L95 15L150 70' }, bad = { ...FULL, ...own, lessor_address: ' ' }
+    for (const manager of [false, true]) {
+      const x = open(bad, manager)
+      t.eq(x.sign(), null, 'ยังไม่ครบ = ยังไม่มีช่องลายเซ็นร้าน'); await x.go()
+      t.eq([x.calls.length, x.msg()], [0, 'เติมข้อมูลในสัญญาให้ครบก่อน: ที่อยู่ผู้ให้เช่า'])
+      x.gate().setPass(true); x.m.flush(); await x.go()
+      t.eq(x.calls.map(c => c[0]), manager ? ['car_link_make'] : [], manager ? 'ผู้จัดการยอม' : 'พนักงานยอมเองไม่ได้')
+      if (manager) { x.put({ settings: { ...bad, lessor_id_no: '1100000000001' } }); t.eq(x.gate().wrong, 'เติมข้อมูลในสัญญาให้ครบก่อน: เลขประจำตัวผู้ให้เช่าไม่ถูกต้อง · ที่อยู่ผู้ให้เช่า') }
+      x.m.unmount()
+    }
+    const x = open({ ...FULL, ...own }, false)
+    t.eq([x.gate().wrong, x.gate().gaps.some(g => g.text === 'เลขตัวถัง')], ['', true], 'ช่องที่ไม่บังคับยังเตือน'); await x.go()
+    t.eq([x.calls[0][1].p_snap.seen, x.calls[0][1].p_snap.code], ['aa.bb', 'CR6912-001']); x.m.unmount()
+    const y = open(bad, false, { contract_ok: true }); await y.go() // เซ็นแล้ว: สร้างลิงก์ไว้ดูอย่างเดียว ไม่ต้องครบ
+    t.eq([y.calls[0][0], y.calls[0][1].p_snap], ['car_link_make', null]); y.m.unmount(); delete globalThis.__office
+  })
+
+  t.test('แก้ชื่อหรือสถานที่จากอีกเครื่อง: ช่องที่ไม่ได้พิมพ์เองเปลี่ยนตาม ช่องที่พิมพ์เองอยู่ ; กดตรวจอีกครั้ง = อ่านใบเช่าใหม่', async () => {
+    const { default: Make } = await hooked(K + 'MakeLinkDialog.tsx'), { default: Sign } = await hooked('components/cars/docs/ContractSign.tsx'), { default: Gate } = await hooked('components/cars/kit/ContractGate.tsx')
+    const next = rental({ pickup_place: 'สนามบินใหม่', customer: { ...customer, name: 'ชื่อที่แก้แล้ว' } }), base = { rental: rental(), car, settings: FULL, link: null, manager: false, onClose: no, onMade: no, onReload: no, onCustomer: no, onSigned: no }
+    for (const [C, name] of [[Make, 'ส่งลิงก์'], [Sign, 'เซ็นที่ร้าน']]) {
+      const place = m => { const f = find(m.result, e => e.props.label === 'ทำสัญญาที่'); return f.props.children({}).props }
+      const m = mountHook(C, base); m.update({ ...base, rental: next }); t.eq(place(m).value, 'สนามบินใหม่', name)
+      place(m).onChange({ target: { value: 'พิมพ์เอง' } }); m.flush(); m.update({ ...base, rental: rental() }); t.eq(place(m).value, 'พิมพ์เอง', name); m.unmount()
+    }
+    const got = [], calls = []
+    globalThis.__office = async (f, a) => { calls.push([f, a]); return { ok: true, data: next } }
+    const must = [{ where: 'customer', text: 'เบอร์โทรลูกค้า', must: true }], g = { gaps: must, must, manager: false, pass: false, setPass: no, wrong: 'ขาด' }
+    const m = mountHook(Gate, { gate: g, carId: 'c', rentalId: 'r9', onFresh: x => got.push(x) }), b = () => find(m.result, e => e.type === 'button')
+    b().props.onClick(); b().props.onClick(); await settle(m)
+    t.eq([calls, got.length, got[0] === next], [[['car_booking', { p_id: 'r9' }]], 1, true], 'กดซ้ำระหว่างอ่าน = อ่านครั้งเดียว'); m.unmount(); delete globalThis.__office
+  })
+
+  t.test('เซ็นที่ร้าน: ข้อมูลไม่ครบ = ไม่มีปุ่มอ่านและช่องเซ็น ; ครบ = ขึ้นปุ่มอ่าน ; คนส่งรถไม่มีปุ่มแก้ใบเช่า', async () => {
+    const { default: Sign } = await t.load('components/cars/docs/ContractSign.tsx')
+    const show = (settings, over = {}, r = rental()) => text(Sign, { rental: r, car, settings, manager: false, onSigned: no, onReload: no, onCustomer: no, ...over })
+    has(show({ ...FULL, phone: '' }), ['ต้องเติมหรือแก้ 1 อย่าง', 'เบอร์โทรร้าน', 'ให้ผู้จัดการเติม'], ['ให้ลูกค้าอ่านสัญญาทั้งฉบับ', 'ใช้สัญญานี้ทั้งที่ยังไม่ครบ', 'เติมข้อมูลร้าน'])
+    has(show({ ...FULL, phone: '' }, { manager: true }), ['เติมข้อมูลร้าน', 'ใช้สัญญานี้ทั้งที่ยังไม่ครบ'], ['ให้ลูกค้าอ่านสัญญาทั้งฉบับ'])
+    has(show(FULL), ['ให้ลูกค้าอ่านสัญญาทั้งฉบับ', 'ควรเติมอีก'], ['ต้องเติมหรือแก้'])
+    const noPlace = rental({ return_place: '' })
+    has(show(FULL, {}, noPlace), ['สถานที่คืนรถ', 'แก้ใบเช่า']); has(show(FULL, { driver: true }, noPlace), ['สถานที่คืนรถ', 'ใบเช่า ให้ร้านแก้'], ['แก้ใบเช่า'])
+  })
+
+  t.test('เซ็นแล้วข้อมูลผิด: ปุ่มเปิดให้เซ็นใหม่ทุกใบที่ยังไม่จบ (หลังรัน fix-48) ; แก้ข้อมูลหลังเซ็น = บอก', () => {
+    const docs = over => text(DocsBlock, { r: rental({ contract_ok: true, seen: 'a.b', contracts: [{ id: 'k', no: 1, by_name: 'พนักงาน ก', created_at: at(-1) }], ...over }), car, settings: S, onSign: no, onResign: no, onDoc: no })
+    has(docs(), ['ข้อมูลในสัญญาผิด ให้เซ็นใหม่'], ['หลังเซ็น', M.SIGN_AGAIN.label]); has(docs({ status: 'out', sign_old: true }), ['หลังเซ็น สัญญาที่เซ็นไว้ยังเป็นข้อมูลเดิม', 'ให้เซ็นใหม่'])
+    has(docs({ status: 'done', sign_old: true }), [], ['ให้เซ็นใหม่', 'ยังเป็นข้อมูลเดิม']); has(docs({ contract_ok: false }), [], ['ข้อมูลในสัญญาผิด'])
   })
 
   t.test('ส่งรถไฟฟ้า: อ่านเกณฑ์แบตจากสัญญาที่เซ็นแล้ว ; อ่านไม่ได้ต้องบอก ไม่ใช้ค่าอื่นแทนเงียบๆ', async () => {

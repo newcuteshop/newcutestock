@@ -8,6 +8,7 @@ import { DialogMessage } from '@/components/cars/kit/CarDialog'
 import SignaturePad from '@/components/cars/kit/Signature'
 import { DateField, SwitchRow } from '@/components/wedding/booking-form/fields'
 import { DEFAULT_CAR_SHOP_NAME, dayPriceFor, isCompanyName, vatParts } from '@/lib/cars'
+import { badIdNo } from '@/lib/carsContract'
 import { uploadCarFile } from '@/lib/carsFiles'
 import { carPublicUrl } from '@/lib/carsServer'
 import { baht } from '@/lib/format'
@@ -67,7 +68,7 @@ export default function ShopTab() {
     !form.lessor_name.trim() && 'ชื่อผู้ให้เช่า', !form.lessor_id_no.trim() && 'เลขประจำตัว', !form.lessor_address.trim() && 'ที่อยู่', !form.phone.trim() && 'เบอร์โทรร้าน',
     isCompany && !form.signer.trim() && 'ผู้มีอำนาจลงนาม',
   ].filter(Boolean)
-  const digits = form.lessor_id_no.replace(/[^0-9๐-๙]/g, '').length
+  const badId = !!form.lessor_id_no.trim() && badIdNo(form.lessor_id_no, true)
 
   return (
     <div className="space-y-4 sm:space-y-6">
@@ -85,9 +86,9 @@ export default function ShopTab() {
       <SectionCard icon={ScrollText} title="ผู้ให้เช่าในสัญญา" note="ต้องตรงกับบัตรประชาชน หรือหนังสือรับรองบริษัท">
         {missing.length > 0 && <DialogMessage tone="warn" text={`สัญญายังขาด: ${missing.join(' · ')}`} />}
         <div className="grid gap-4 sm:grid-cols-2">
-          <TextField k="lessor_name" label="ชื่อผู้ให้เช่า" placeholder="ชื่อ-สกุล หรือชื่อบริษัท" hint="เว้นว่าง = ใช้ชื่อร้านแทน" />
+          <TextField k="lessor_name" label="ชื่อผู้ให้เช่า" placeholder="ชื่อ-สกุล หรือชื่อบริษัท" hint="ต้องใส่ก่อนส่งสัญญาให้ลูกค้า" />
           <TextField k="lessor_id_no" label="เลขบัตรประชาชน / เลขผู้เสียภาษี" inputMode="numeric" placeholder="เลข 13 หลัก"
-            hint={digits > 0 && digits !== 13 ? <span className="font-medium text-amber-800">ปกติมี 13 หลัก ตอนนี้ใส่ไว้ {digits} หลัก</span> : undefined} />
+            hint={badId ? <span className="font-medium text-amber-800">เลขไม่ถูกต้อง ต้องมี 13 หลักและตรงกับบัตร ตรวจทีละตัวอีกครั้ง</span> : undefined} />
           <TextField k="lessor_address" label="ที่อยู่" rows={3} className="sm:col-span-2" placeholder="บ้านเลขที่ ถนน ตำบล อำเภอ จังหวัด รหัสไปรษณีย์" />
           <TextField k="signer" label="ผู้มีอำนาจลงนาม" placeholder="ชื่อ-สกุล" hint="ใส่เมื่อผู้ให้เช่าเป็นบริษัท" />
         </div>

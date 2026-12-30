@@ -233,6 +233,10 @@ export interface Rental extends RentalRow {
   payments: CarPayment[]
   slips?: CarSlip[]  // ใหม่ → เก่า ; undefined = ยังไม่ได้รัน fix-47
   contracts: CarContractMeta[]
+  // 3 ช่องนี้มากับใบเช่าทุกครั้งที่อ่าน ; undefined = ยังไม่ได้รัน fix-48
+  who?: { car: Partial<Car>; shop: unknown } // ข้อมูลรถและร้านล่าสุด (หน้าที่เปิดค้างไว้ไม่พิมพ์ข้อมูลเก่าลงสัญญา)
+  seen?: string                              // รหัสของข้อมูลชุดนี้ ส่งกลับไปกับสัญญา ไม่ตรงกับฐานข้อมูล = ต้องอ่านใหม่
+  sign_old?: boolean                         // แก้ข้อมูลรถ ร้าน หรือลูกค้าหลังเซ็นฉบับที่ใช้อยู่
   logs: CarLog[]
   next: RentalRow | null // ใบเช่าถัดไปของรถคันนี้
 }
@@ -369,6 +373,14 @@ export function parseCarBoot(raw: unknown): CarBoot {
     cars: Array.isArray(o.cars) ? (o.cars as Car[]).map(c => ({ ...c, rates: Array.isArray(c.rates) ? c.rates : [], photos: Array.isArray(c.photos) ? c.photos : [] })) : [],
   }
 }
+
+/** ข้อมูลรถและร้านชุดที่อ่านมาพร้อมใบเช่า (ใหม่กว่าของที่โหลดตอนเปิดหน้า) ; ลายเซ็นร้านไม่ได้มากับใบเช่า ใช้ของเดิม */
+export function freshWho<C extends Car | undefined>(car: C, s: CarSettings, r: Pick<Rental, 'who'>): { car: C; settings: CarSettings } {
+  if (!r.who) return { car, settings: s }
+  return { car: car && { ...car, ...r.who.car }, settings: { ...parseCarSettings(r.who.shop), sign_name: s.sign_name, sign_ink: s.sign_ink } }
+}
+export const freshBoot = (boot: CarBoot, r: Pick<Rental, 'car_id' | 'who'>): CarBoot =>
+  (r.who ? { ...boot, settings: freshWho(undefined, boot.settings, r).settings, cars: boot.cars.map(c => (c.id === r.car_id ? freshWho(c, boot.settings, r).car : c)) } : boot)
 
 /** หน้าแรก (car_home) — คีย์ที่มี ? ได้เฉพาะผู้จัดการ */
 export interface CarHome {

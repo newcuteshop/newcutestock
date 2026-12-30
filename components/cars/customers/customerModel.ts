@@ -70,7 +70,7 @@ export function idWarning(f: Pick<CustomerForm, 'kind' | 'id_no'>): string {
   const id = normalizeIdCard(f.id_no)
   if (!/^\d+$/.test(id)) return ''
   const what = f.kind === 'company' ? 'เลขผู้เสียภาษี' : 'เลขบัตรประชาชน'
-  const tail = f.kind === 'company' ? '' : ' ถ้าเป็นพาสปอร์ตบันทึกได้เลย'
+  const tail = f.kind === 'company' || id.length > 9 ? '' : ' ถ้าเป็นพาสปอร์ตบันทึกได้เลย'
   if (id.length !== 13) return `${what}ต้องมี 13 หลัก ตอนนี้ ${id.length} หลัก${tail}`
   return thaiIdChecksumOk(id) ? '' : `เลขนี้ไม่ตรงกับ${what}จริง ดูที่บัตรอีกครั้ง`
 }

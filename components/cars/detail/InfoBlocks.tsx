@@ -132,8 +132,8 @@ export function TimeBlock({ r, car, now, settings, onExtend, onAssign, onNote, c
   )
 }
 
-export function DocsBlock({ r, car, settings, manager, onCustomer, onSign, onDoc, className }: {
-  r: Rental; car: Car | undefined; settings: CarSettings; manager: boolean; onCustomer(): void; onSign(): void; onDoc(kind: CarDocKind): void; className?: string
+export function DocsBlock({ r, car, settings, manager, onCustomer, onSign, onResign, onDoc, className }: {
+  r: Rental; car: Car | undefined; settings: CarSettings; manager: boolean; onCustomer(): void; onSign(): void; onResign(): void; onDoc(kind: CarDocKind): void; className?: string
 }) {
   const open = r.status === 'hold' || r.status === 'booked' || r.status === 'out'
   const signed = r.contracts.length > 0
@@ -148,8 +148,9 @@ export function DocsBlock({ r, car, settings, manager, onCustomer, onSign, onDoc
   return (
     <Block title="สัญญาและเอกสาร" icon={FileText} className={className}>
       {r.contract_ok ? <DialogMessage tone="ok" text={`ลูกค้าเซ็นสัญญาแล้ว (ฉบับที่ ${r.contracts[0]?.no ?? 1})`} />
-        : open ? <DialogMessage tone="warn" text={signed ? 'วัน ราคา หรือรถเปลี่ยนไปหลังเซ็น ต้องให้ลูกค้าอ่านและเซ็นใหม่' : 'ลูกค้ายังไม่ได้เซ็นสัญญา'} />
+        : open ? <DialogMessage tone="warn" text={signed ? 'ฉบับที่เซ็นไว้ใช้ไม่ได้แล้ว ต้องให้ลูกค้าอ่านและเซ็นฉบับใหม่' : 'ลูกค้ายังไม่ได้เซ็นสัญญา'} />
           : r.status === 'done' && <DialogMessage tone="info" text={signed ? 'มีการแก้ข้อมูลหลังเซ็นฉบับล่าสุด' : 'ใบนี้ไม่มีสัญญาที่เซ็นในระบบ'} />}
+      {open && r.sign_old && <DialogMessage tone="warn" text="มีการแก้ข้อมูลรถ ร้าน หรือลูกค้าหลังเซ็น สัญญาที่เซ็นไว้ยังเป็นข้อมูลเดิม ถ้าต้องการให้ตรงกัน กดให้เซ็นใหม่ด้านล่าง" />}
       {gaps.length > 0 && car && (
         <div className="space-y-1">
           <p className="text-sm font-medium text-gray-900">ข้อมูลที่สัญญายังขาด</p>
@@ -158,7 +159,14 @@ export function DocsBlock({ r, car, settings, manager, onCustomer, onSign, onDoc
       )}
       {/* จองแล้วแต่ยังไม่เซ็น = ปุ่มเซ็นอยู่ที่กล่อง "ขั้นต่อไป" แล้ว */}
       {open && r.status !== 'booked' && !r.contract_ok && car && <button type="button" className="btn-soft w-full" onClick={onSign}><FileSignature {...ICON_SM} />{signed ? 'ให้ลูกค้าเซ็นใหม่' : 'ให้ลูกค้าเซ็นสัญญา'}</button>}
-      {open && car && signedByLink(r) && (
+      {/* seen = รัน fix-48 แล้ว : เปิดให้เซ็นใหม่ได้ทั้งทางลิงก์และที่ร้าน */}
+      {open && car && r.contract_ok && r.seen && (
+        <div className="space-y-1">
+          <button type="button" className="btn-secondary w-full" onClick={onResign}><FileSignature {...ICON_SM} />ข้อมูลในสัญญาผิด ให้เซ็นใหม่</button>
+          <p className="text-xs text-gray-600">แก้ข้อมูลที่ผิดให้ถูกก่อน แล้วค่อยกดปุ่มนี้</p>
+        </div>
+      )}
+      {open && car && !r.seen && signedByLink(r) && (
         <div className="space-y-1">
           <button type="button" className="btn-secondary w-full" onClick={onSign}><FileSignature {...ICON_SM} />{SIGN_AGAIN.label}</button>
           <p className="text-xs text-gray-600">{SIGN_AGAIN.why}</p>

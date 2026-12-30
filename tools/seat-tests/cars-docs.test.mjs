@@ -123,6 +123,8 @@ t.test('สัญญา: กติกาแบตตามชนิดรถ แ
   const energy = (car, s = S) => { const x = makeDocSnap(R, car, s); return { body: x.clauses.find(c => c.title === 'น้ำมันและแบตเตอรี่').body, rule: x.terms.energy_rule } }
   const ev = energy(CAR), gas = energy({ ...CAR, fuel: 'petrol' })
   t.ok(ev.body.includes('คืนได้เมื่อแบตเหลือ 60% ขึ้นไป') && ev.rule.includes('60%') && !ev.body.includes('คืนรถในระดับเดียวกัน'), ev.body)
+  const out = (o) => makeDocSnap({ ...R, out_info: { energy: 80, energy_min: 60, rule: { grace_hours: 1, late_day_after: 5, energy_fee: 5 }, ...o } }, CAR, { ...S, energy_min: 40, grace_hours: 3, energy_fee: 20 })
+  t.eq([out({}).terms.energy_min, out({}).terms.grace_hours, out({}).terms.energy_fee, JSON.stringify(out({}).clauses).includes('60%'), JSON.stringify(out({}).clauses).includes('40%'), out({ energy: 50 }).terms.energy_min], [60, 1, 5, true, false, 50], 'เซ็นใหม่ตอนรถออกแล้ว = กติกาชุดที่ใช้คิดเงินจริง ไม่ใช่ตั้งค่าใหม่')
   t.eq([makeDocSnap(R, CAR, S).terms.energy_min, makeDocSnap(R, { ...CAR, fuel: 'petrol' }, S).terms.energy_min], [60, 0], 'เก็บเกณฑ์ไว้ในสัญญา')
   t.ok(gas.body.includes('รับเต็ม คืนเต็ม') && gas.rule === 'รับเต็ม คืนเต็ม', gas.body)
   // ร้านที่เคยกดบันทึกข้อสัญญาไว้มีประโยคเดิมติดอยู่

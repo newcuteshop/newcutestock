@@ -194,7 +194,7 @@ export function register(test) {
     const state = async () => { const a = (await link(s, r)).state, v = await open(ctx, l.token, '5678'); eq([v.contract.state, 'key' in v.contract && v.contract.key !== null, v.snap !== null], [a, a === 'wait', a === 'wait'], 'หลังร้านกับหน้าลูกค้าต้องตรงกัน'); return a; };
     eq(await state(), 'wait');
     for (const p of [{ day_price: 1000.5 }, { days: 4 }, { discount: 1 }, { extras: [] }, { extras: [{ name: 'ส่งรถ', amount: 501 }] }, { deposit: 3001 }, { km_per_day: null }, { over_km_fee: 6 }, { late_fee_hour: 0 }, { deductible: 4999 },
-      { drivers: [] }, { drivers: [{ name: 'มานี', phone: '', license_no: '1' }] }, { start_at: at(29) }, { end_at: at(31 + 3 * DAY) }, { car_id: two.car }, { customer_id: two.cus }]) {
+      { drivers: [] }, { drivers: [{ name: 'มานี', phone: '', license_no: '1' }] }, { pickup_place: 'สนามบิน' }, { return_place: 'สนามบิน' }, { dest: 'พังงา' }, { start_at: at(29) }, { end_at: at(31 + 3 * DAY) }, { car_id: two.car }, { customer_id: two.cus }]) {
       const why = JSON.stringify(p), k = Object.keys(p)[0];
       await save(s, r, p);
       eq(await state(), 'stale', why);
@@ -202,7 +202,7 @@ export function register(test) {
       await save(s, r, { [k]: b0[k] });
       eq([await state(), (await open(ctx, l.token)).contract.key === key], ['wait', true], `แก้กลับ ${why}`);
     }
-    for (const p of [{ note: 'คุยแล้ว' }, { pickup_place: 'สนามบิน' }, { return_place: 'สนามบิน' }, { dest: 'พังงา' }, { send_by: 'น้าชัย' }, { take_by: 'น้าชัย' }, { source: 'LINE' }, { hold_until: at(10) }]) {
+    for (const p of [{ note: 'คุยแล้ว' }, { send_by: 'น้าชัย' }, { take_by: 'น้าชัย' }, { source: 'LINE' }, { hold_until: at(10) }]) {
       await save(s, r, p); eq(await state(), 'wait', JSON.stringify(p));
     }
     await s.staff.rpc('car_pay', { p_id: r.id, p: pay('rent', 100) }); eq(await state(), 'wait', 'รับเงินเพิ่ม');
@@ -214,9 +214,9 @@ export function register(test) {
     eq((await sign(ctx, l.token, { p_key: key })).contract.state, 'signed');
   });
 
-  test('แก้ข้อมูลลูกค้าที่พิมพ์ในสัญญาหลังส่ง = ต้องส่งใหม่ ; เบอร์หรือโน้ตไม่เกี่ยว ; เซ็นแล้วไม่กระทบ', async (ctx, s) => {
+  test('แก้ข้อมูลลูกค้าที่พิมพ์ในสัญญาหลังส่ง = ต้องส่งใหม่ ; ไลน์หรือโน้ตไม่เกี่ยว ; เซ็นแล้วไม่กระทบ', async (ctx, s) => {
     const r = await book(s, 30, 54), l = await make(s, r), cus = (p) => s.staff.rpc('car_save_customer', { p_id: r.cus, p });
-    for (const [k, p] of [['id_no', '1100000000088'], ['address', '88 ที่อยู่ใหม่'], ['name', 'สมหญิง เปลี่ยนนามสกุล'], ['license_no', '61']]) {
+    for (const [k, p] of [['id_no', '1100000000088'], ['address', '88 ที่อยู่ใหม่'], ['name', 'สมหญิง เปลี่ยนนามสกุล'], ['license_no', '61'], ['phone2', '0899999999'], ['license_exp', '2031-01-01']]) {
       const was = (await load(s, r)).customer[k];
       await cus({ [k]: p }); eq((await link(s, r)).state, 'stale', k);
       await expectErr(async () => sign(ctx, l.token, { p_key: 'x' }), 'ร้านแก้ไขสัญญา', { code: 'CR409' });
@@ -340,7 +340,7 @@ export function register(test) {
   test('สร้างลิงก์: ต้องมีลายเซ็นร้าน ข้อมูลล่าสุด ใบยังไม่จบ ; เซ็นที่ร้านแล้วสร้างได้เลย', async (ctx, s) => {
     const r = await book(s, 30, 54), shop = { name: 'พนักงาน', sign: SHOP_INK };
     for (const over of [{ p_shop: null }, { p_shop: {} }, { p_shop: { ...shop, name: ' ' } }, { p_shop: { ...shop, name: null } }, { p_shop: { ...shop, sign: 'M1 1' } }, { p_shop: { ...shop, sign: null } }, { p_shop: { ...shop, sign: 'M'.repeat(100001) } }, { p_snap: null }, { p_snap: [1] }]) await expectErr(() => make(s, r, over), 'เซ็นชื่อฝั่งร้านก่อนสร้างลิงก์', { code: 'P0001' });
-    for (const p_seen of [r.created_at, at(-1), null]) await expectErr(() => make(s, r, { p_seen }), 'โหลดหน้าใหม่', { code: 'CR409' });
+    for (const p_seen of [new Date(Date.parse(r.updated_at) - 5).toISOString(), at(-1), null]) await expectErr(() => make(s, r, { p_seen }), 'โหลดหน้าใหม่', { code: 'CR409' });
     await expectErr(() => s.staff.rpc('car_link_make', { p_id: uuid(), p_snap: {}, p_shop: shop, p_seen: at(0) }), 'จบแล้ว');
     eq([await link(s, r), await count(ctx, 'links', r)], [null, 0]);
     // เซ็นที่ร้านแล้ว: ไม่ต้องมีลายเซ็นร้านอีก และลูกค้าเห็นฉบับที่เซ็น (ไม่มีช่องหลักฐานออนไลน์)
@@ -515,7 +515,7 @@ export function register(test) {
     const r = await book(s, 5, 30), l = await make(s, r); await point(ctx, l.token, true);
     const sum = () => ctx.pg.one(`select (select md5(string_agg(x::text, '|' order by booking_id)) from public.car_links x) l, (select md5(string_agg(x::text, '|' order by id)) from public.car_points x) p, (select count(*) from public.car_contracts) c, (select count(*) from public.car_logs) g`);
     const before = await sum(), key = (await open(ctx, l.token)).contract.key;
-    for (const f of [...FILES, FILES[0]]) for (const x of (await loadSqlFile(ctx, f)).at(-1).rows) eq(x['ผล'], 'ถูกต้อง', f);
+    for (const f of [...FILES, FILES[0], 'supabase-fix-48-cars-contract-fresh.sql']) for (const x of (await loadSqlFile(ctx, f)).at(-1).rows) eq(x['ผล'], 'ถูกต้อง', f);
     eq(await sum(), before);
     eq((await sign(ctx, l.token, { p_key: key })).contract.state, 'signed');
   });

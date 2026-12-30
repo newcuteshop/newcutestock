@@ -57,6 +57,17 @@ export default async function (t) {
     t.eq(list[5].more, ['ยังไม่คืนเงินประกัน ฿5,000'])
     t.eq(H.todoList([row('คืนเงิน', 'done', T(24), T(25), { due: -300 })], now)[0].title, 'ต้องคืนเงินลูกค้า ฿300')
   })
+  t.test('ข้อมูลที่สัญญายังขาด: ช่องที่ขาดแล้วส่งไม่ได้แยกจากช่องที่ควรเติม ; รถเลิกใช้ไม่นับ ; ครบ = ไม่มีการ์ด', async () => {
+    const { default: Info, contractInfo } = await t.load('components/cars/home/ContractInfo.tsx'), { DEFAULT_CAR_SETTINGS: S } = await t.load('lib/cars.ts')
+    const full = { brand: 'B', model: 'M', plate: 'ก1', status: 'ready', color: 'ขาว', vin: 'V', engine_no: 'E', engine_size: '1', ins_company: 'I', ins_policy: 'P', tax_due: '2020-01-01', prb_due: '2030-01-01', ins_due: '2030-01-01' }
+    const shop = { ...S, lessor_name: 'ก', lessor_id_no: '1100000000008', lessor_address: 'ก', phone: '1' }, html = (rows, must) => require('react-dom/server').renderToStaticMarkup(h(Info, { rows, must }))
+    const rows = contractInfo({ settings: { ...shop, lessor_address: '' }, cars: [{ ...full, id: 'a', vin: '' }, { ...full, id: 'b' }, { ...full, id: 'c', vin: '', status: 'off' }] })
+    t.eq(rows.map(x => [x.key, x.href, x.must, x.more]), [['shop', '/cars/settings#shop', 'ที่อยู่ผู้ให้เช่า', ''], ['a', '/cars/fleet/a/edit', '', 'เลขตัวถัง']], 'เอกสารหมดอายุมีการ์ดของตัวเองอยู่แล้ว')
+    const top = html(rows, true), low = html(rows)
+    t.eq([top.includes('ที่อยู่ผู้ให้เช่า'), top.includes('เลขตัวถัง'), low.includes('เลขตัวถัง'), low.includes('ที่อยู่ผู้ให้เช่า')], [true, false, true, false])
+    t.eq([html(contractInfo({ settings: shop, cars: [{ ...full, id: 'b' }] }), true), html(contractInfo({ settings: shop, cars: [{ ...full, id: 'b' }] }))], ['', ''])
+  })
+
   t.test('รถว่างตอนนี้: คันที่ยังไม่คืน/จองทับเวลานี้/งด/ซ่อม ไม่นับ', () => {
     const cars = ['1', '2', '3', '4', '5'].map(id => car(id, id === '5' ? { status: 'repair' } : {}))
     const rows = [row('a', 'out', T(24), T(25)), row('b', 'booked', T(26, '11:00'), T(27), { car_id: '2' }), row('c', 'hold', T(26, '11:00'), T(27), { car_id: '4', hold_until: T(26, '11:30') }), row('d', 'booked', T(29), T(30), { car_id: '4' })]

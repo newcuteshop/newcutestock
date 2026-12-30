@@ -29,7 +29,7 @@ export function nextStep(r: Rental, now: number): NextStep {
   if (r.status === 'booked') {
     if (!r.contract_ok) {
       return { tone: 'info', title: r.contracts.length > 0 ? 'ให้ลูกค้าเซ็นสัญญาใหม่' : 'ให้ลูกค้าเซ็นสัญญา', label: 'เซ็นสัญญา', act: 'sign',
-        text: r.contracts.length > 0 ? 'มีการแก้วัน ราคา หรือรถหลังเซ็น ฉบับเดิมใช้ไม่ได้แล้ว' : 'เซ็นตอนนี้ หรือเซ็นตอนส่งรถก็ได้' }
+        text: r.contracts.length > 0 ? 'ข้อมูลเปลี่ยนหลังเซ็น ฉบับเดิมใช้ไม่ได้แล้ว' : 'เซ็นตอนนี้ หรือเซ็นตอนส่งรถก็ได้' }
     }
     const owe = [r.due > 0 ? `ค่าเช่า ${baht(r.due)}` : '', r.deposit > r.held ? `ประกัน ${baht(r.deposit - r.held)}` : ''].filter(Boolean).join(' และ')
     return { tone: flag === 'late_pickup' ? 'warn' : 'info', title: 'ส่งรถให้ลูกค้า', label: 'เริ่มส่งรถ', act: 'handover',

@@ -21,7 +21,7 @@ export async function seedCars(mock, U, today, { solidPng, addDays }) {
     return name;
   };
   await M.rpc('car_save_settings', { p: {
-    shop_name: 'ทะเลใส รถเช่า', lessor_name: 'นางสาวตัวอย่าง ใจดี', lessor_id_no: '1100000000001', lessor_address: '99/9 ถนนตัวอย่าง ตำบลในเมือง อำเภอเมือง จังหวัดภูเก็ต 83000',
+    shop_name: 'ทะเลใส รถเช่า', lessor_name: 'นางสาวตัวอย่าง ใจดี', lessor_id_no: '1100000000008', lessor_address: '99/9 ถนนตัวอย่าง ตำบลในเมือง อำเภอเมือง จังหวัดภูเก็ต 83000',
     phone: '0812345678', email: 'hello@cars.example', line_id: '@talaysai', banks: [{ bank: 'กสิกร', no: '000-0-00000-0', name: 'นางสาวตัวอย่าง ใจดี' }], promptpay: '0812345678',
     staff: ['พนักงานส่งรถ', 'น้าชัย'], places: ['ที่ร้าน', 'สนามบิน', 'โรงแรมของลูกค้า'],
   } });
@@ -42,8 +42,8 @@ export async function seedCars(mock, U, today, { solidPng, addDays }) {
 
   const cus = {};
   for (const [key, c] of [
-    ['somchai', { name: 'สมชาย ใจดี', phone: '0891110001', line: 'somchai.t', email: 'somchai@mail.example', id_no: '1100000000002', address: '1 หมู่ 1 ตำบลทดสอบ อำเภอเมือง จังหวัดกระบี่', license_no: '60000001', license_kind: 'ส่วนบุคคล', license_day: addDays(today, -900), license_exp: addDays(today, 900) }],
-    ['mali', { name: 'มะลิ พรหมมา', phone: '0891110002', line: 'mali.p', id_no: '1100000000003', license_no: '60000002', license_exp: addDays(today, -5) }],
+    ['somchai', { name: 'สมชาย ใจดี', phone: '0891110001', line: 'somchai.t', email: 'somchai@mail.example', id_no: '1100000000016', address: '1 หมู่ 1 ตำบลทดสอบ อำเภอเมือง จังหวัดกระบี่', license_no: '60000001', license_kind: 'ส่วนบุคคล', license_day: addDays(today, -900), license_exp: addDays(today, 900) }],
+    ['mali', { name: 'มะลิ พรหมมา', phone: '0891110002', line: 'mali.p', id_no: '1100000000024', license_no: '60000002', license_exp: addDays(today, -5) }],
     ['corp', { kind: 'company', name: 'บริษัท ตัวอย่างการค้า จำกัด', contact_name: 'คุณนก', phone: '0891110003', id_no: '0000000000001', address: '88 ถนนตัวอย่าง กรุงเทพฯ 10000', license_no: '60000003', license_exp: addDays(today, 400) }],
     ['black', { name: 'เคยมีปัญหา ทดลอง', phone: '0891110004' }],
     ['anan', { name: 'อนันต์ สายลมหนาวยาวนานนามสกุลยาวมาก', phone: '0891110005', license_no: '60000005', license_exp: addDays(today, 60) }],
@@ -74,7 +74,7 @@ export async function seedCars(mock, U, today, { solidPng, addDays }) {
   const { makeDocSnap } = await import('../../components/cars/docs/contractData.ts');
   const { parseCarBoot } = await import('../../lib/cars.ts');
   const boot = parseCarBoot(await M.rpc('car_boot'));
-  const snapOf = (b) => makeDocSnap(b, boot.cars.find((c) => c.id === b.car_id), boot.settings, b.pickup_place);
+  const snapOf = (b) => ({ ...makeDocSnap(b, boot.cars.find((c) => c.id === b.car_id), boot.settings, b.pickup_place), seen: b.seen });
   const sign = async (key) => {
     const b = await M.rpc('car_booking', { p_id: B[key] });
     return M.rpc('car_sign', { p_id: B[key], p_contract: id(), p_seen: b.updated_at, p_snap: snapOf(b),

@@ -3,7 +3,8 @@
 // เป็นธุรกิจที่ควบคุมสัญญา พ.ศ. 2568 (มีผล 30 ธ.ค. 2568) — เจ้าของร้านควรให้ทนายหรือ สคบ. (1166) ตรวจก่อนใช้จริง
 // ผู้จัดการแก้ได้ทุกข้อในหน้าตั้งค่า ; สัญญาที่เซ็นแล้วเก็บข้อความทั้งฉบับไว้ ไม่เปลี่ยนตามการตั้งค่าใหม่
 import type { Car, CarClause, CarSettings, Rental } from '@/lib/cars'
-import { CAR_FUEL_LABEL, CAR_GEAR_LABEL, carShopName, carWhen, energyRule, toBkkParts, vatOn, vatParts } from '@/lib/cars'
+import { normalizeIdCard, thaiIdChecksumOk } from '@/components/rental/customers/customerModel'
+import { CAR_FUEL_LABEL, CAR_GEAR_LABEL, carShopName, carWhen, energyRule, isCompanyName, toBkkParts, vatOn, vatParts } from '@/lib/cars'
 import { formatThaiDate } from '@/lib/format'
 
 /** ช่องที่ระบบเติมให้ในข้อสัญญา (แสดงเป็นปุ่มแทรกในหน้าตั้งค่า) */
@@ -189,24 +190,57 @@ export function buildContractSnap(r: Rental, car: Car, s: CarSettings): Contract
   }
 }
 
-/** ข้อมูลที่แบบสัญญาของ สคบ. ต้องมีแต่ยังว่าง หรือไม่ถูกต้อง (เตือนก่อนเซ็น ไม่ห้ามเซ็น) */
-export function contractGaps(r: Rental, car: Car, s: CarSettings): { where: 'shop' | 'customer' | 'car' | 'rent'; text: string }[] {
-  const out: { where: 'shop' | 'customer' | 'car' | 'rent'; text: string }[] = []
-  const need = (ok: unknown, where: 'shop' | 'customer' | 'car' | 'rent', text: string) => { if (!ok) out.push({ where, text }) }
-  const c = r.customer, back = toBkkParts(r.end_at).day
-  need(s.lessor_name, 'shop', 'ชื่อผู้ให้เช่า'); need(s.lessor_id_no, 'shop', 'เลขประจำตัวผู้ให้เช่า'); need(s.lessor_address, 'shop', 'ที่อยู่ผู้ให้เช่า'); need(s.phone, 'shop', 'เบอร์โทรร้าน')
-  need(c.id_no, 'customer', 'เลขบัตรประชาชน/หนังสือเดินทาง'); need(c.address, 'customer', 'ที่อยู่ลูกค้า'); need(c.phone, 'customer', 'เบอร์โทรลูกค้า')
-  if (c.kind === 'person' || c.license_no) {
-    need(c.license_no, 'customer', 'เลขใบขับขี่'); need(c.license_kind, 'customer', 'ชนิดใบขับขี่'); need(c.license_day, 'customer', 'วันออกใบขับขี่'); need(c.license_exp || c.license_kind === 'ตลอดชีพ', 'customer', 'วันหมดอายุใบขับขี่')
-    if (c.license_exp && c.license_exp < back) out.push({ where: 'customer', text: 'ใบขับขี่หมดอายุก่อนวันคืนรถ' })
-  } else need(r.drivers.length > 0, 'rent', 'ชื่อผู้ขับ (ลูกค้าเป็นบริษัท)')
-  need(r.drivers.every(d => d.license_no), 'rent', 'เลขใบขับขี่ของผู้ขับเพิ่ม')
-  need(car.plate, 'car', 'ทะเบียนรถ'); need(car.color, 'car', 'สีรถ'); need(car.vin, 'car', 'เลขตัวถัง'); need(car.engine_no, 'car', 'เลขเครื่องยนต์/มอเตอร์'); need(car.engine_size, 'car', 'ขนาดเครื่องยนต์/มอเตอร์')
-  need(car.ins_company && car.ins_policy, 'car', 'บริษัทประกันและเลขกรมธรรม์')
-  for (const [d, name] of [[car.tax_due, 'ภาษีรถ'], [car.prb_due, 'พ.ร.บ.'], [car.ins_due, 'ประกันภัย']] as const) {
-    if (!d) out.push({ where: 'car', text: `วันหมดอายุ${name}` })
-    else if (d < back) out.push({ where: 'car', text: `${name}หมดอายุก่อนวันคืนรถ` })
+/** ข้อมูลที่แบบสัญญาของ สคบ. ต้องมีแต่ยังว่าง หรือไม่ถูกต้อง
+ *  must = ระบุตัวคู่สัญญา รถ หรือสถานที่ไม่ได้ : ส่งและเซ็นไม่ได้จนกว่าจะเติม ; ที่เหลือเตือนอย่างเดียว */
+export interface ContractGap { where: 'shop' | 'customer' | 'car' | 'rent'; text: string; must?: true }
+export const mustGaps = (gaps: readonly ContractGap[]): ContractGap[] => gaps.filter(g => g.must)
+
+/** เลข 13 หลักที่หลักสุดท้ายไม่ตรง = พิมพ์ผิดแน่ ; only13 = ต้องเป็นเลข 13 หลักเท่านั้น ; ลูกค้าใช้พาสปอร์ตที่เป็นตัวเลขล้วนได้ แต่ยาวไม่เกิน 9 ตัว */
+export function badIdNo(v: string, only13: boolean): boolean {
+  const id = normalizeIdCard(v)
+  return /^\d+$/.test(id) && (id.length === 13 ? !thaiIdChecksumOk(id) : only13 || id.length > 9)
+}
+function gapList(where: ContractGap['where']) {
+  const out: ContractGap[] = []
+  return {
+    out,
+    must: (ok: unknown, text: string) => { if (!(typeof ok === 'string' ? ok.trim() : ok)) out.push({ where, text, must: true }) },
+    need: (ok: unknown, text: string) => { if (!(typeof ok === 'string' ? ok.trim() : ok)) out.push({ where, text }) },
   }
-  need(r.pickup_place, 'rent', 'สถานที่รับรถ'); need(r.return_place, 'rent', 'สถานที่คืนรถ')
+}
+export function shopGaps(s: CarSettings): ContractGap[] {
+  const { out, must } = gapList('shop')
+  must(s.lessor_name, 'ชื่อผู้ให้เช่า'); must(s.lessor_id_no, 'เลขประจำตัวผู้ให้เช่า'); must(!badIdNo(s.lessor_id_no, true), 'เลขประจำตัวผู้ให้เช่าไม่ถูกต้อง'); must(s.lessor_address, 'ที่อยู่ผู้ให้เช่า'); must(s.phone, 'เบอร์โทรร้าน')
+  must(!isCompanyName(s.lessor_name) || s.signer.trim(), 'ผู้มีอำนาจลงนาม')
   return out
+}
+/** back = วันคืนรถ ('' = ดูเฉพาะช่องที่ว่าง) */
+export function carGaps(car: Car, back = ''): ContractGap[] {
+  const { out, must, need } = gapList('car')
+  must(car.plate, 'ทะเบียนรถ'); need(car.color, 'สีรถ'); need(car.vin, 'เลขตัวถัง'); need(car.engine_no, 'เลขเครื่องยนต์/มอเตอร์'); need(car.engine_size, 'ขนาดเครื่องยนต์/มอเตอร์')
+  need(car.ins_company && car.ins_policy, 'บริษัทประกันและเลขกรมธรรม์')
+  for (const [d, name] of [[car.tax_due, 'ภาษีรถ'], [car.prb_due, 'พ.ร.บ.'], [car.ins_due, 'ประกันภัย']] as const) {
+    need(d, `วันหมดอายุ${name}`)
+    if (d) need(d >= back, `${name}หมดอายุก่อนวันคืนรถ`)
+  }
+  return out
+}
+function customerGaps({ customer: c, drivers }: Rental, back: string): ContractGap[] {
+  const { out, must, need } = gapList('customer'), company = c.kind === 'company'
+  must(c.id_no, company ? 'เลขผู้เสียภาษี' : 'เลขบัตรประชาชน/หนังสือเดินทาง'); must(!badIdNo(c.id_no, company), company ? 'เลขผู้เสียภาษีไม่ถูกต้อง' : 'เลขบัตรประชาชนไม่ถูกต้อง')
+  must(c.address, 'ที่อยู่ลูกค้า'); must(c.phone, 'เบอร์โทรลูกค้า')
+  if (company) must(c.contact_name, 'ชื่อผู้ลงนามของบริษัท')
+  if (c.license_no || !(company || drivers.some(d => d.license_no.trim()))) { // ผู้เช่าไม่ขับเอง มีคนขับที่ใส่เลขใบขับขี่แล้ว = ไม่ต้องมี
+    must(c.license_no, 'เลขใบขับขี่'); need(c.license_kind, 'ชนิดใบขับขี่'); need(c.license_day, 'วันออกใบขับขี่'); need(c.license_exp || c.license_kind === 'ตลอดชีพ', 'วันหมดอายุใบขับขี่')
+    if (c.license_exp) need(c.license_exp >= back, 'ใบขับขี่หมดอายุก่อนวันคืนรถ')
+  }
+  return out
+}
+export function contractGaps(r: Rental, car: Car, s: CarSettings): ContractGap[] {
+  const back = toBkkParts(r.end_at).day, { out, must, need } = gapList('rent')
+  need(r.customer.kind === 'person' || r.customer.license_no || r.drivers.length > 0, 'ชื่อผู้ขับ (ลูกค้าเป็นบริษัท)')
+  need(r.drivers.every(d => d.license_no), 'เลขใบขับขี่ของผู้ขับเพิ่ม')
+  // รถออกไปแล้วแก้จุดรับรถไม่ได้ จึงไม่ห้าม
+  ;(r.status === 'out' ? need : must)(r.pickup_place, 'สถานที่รับรถ'); must(r.return_place, 'สถานที่คืนรถ')
+  return [...shopGaps(s), ...customerGaps(r, back), ...carGaps(car, back), ...out]
 }

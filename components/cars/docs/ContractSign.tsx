@@ -5,11 +5,12 @@ import { useMemo, useRef, useState } from 'react'
 import clsx from 'clsx'
 import { BookOpen, Check, ChevronUp, Loader2, PenLine } from 'lucide-react'
 import { DialogMessage } from '@/components/cars/kit/CarDialog'
+import ContractGate, { useContractGate } from '@/components/cars/kit/ContractGate'
 import ShopSign, { useShopSign } from '@/components/cars/kit/ShopSign'
 import SignaturePad from '@/components/cars/kit/Signature'
 import { Field } from '@/components/cars/kit/ui'
 import { ICON_SM } from '@/components/theme/icons'
-import { carTitle, carWhen, inked, type Car, type CarSettings, type Rental } from '@/lib/cars'
+import { carTitle, carWhen, freshWho, inked, type Car, type CarSettings, type Rental } from '@/lib/cars'
 import { contractGaps, type ContractSigns } from '@/lib/carsContract'
 import { carRpc } from '@/lib/carsRpc'
 import { baht } from '@/lib/format'
@@ -19,24 +20,26 @@ import { makeDocSnap } from './contractData'
 
 type Who = 'customer' | 'witness1' | 'witness2'
 const EMPTY: Readonly<Record<Who, string>> = { customer: '', witness1: '', witness2: '' }
-const FIX_AT = { shop: 'แก้ที่เมนูตั้งค่าร้าน', customer: 'แก้ที่ข้อมูลลูกค้า', car: 'แก้ที่เมนูรถ', rent: 'แก้ที่ใบเช่า' } as const
 
-export default function ContractSign({ rental: r, car, settings: s, manager, onSigned, onReload }: {
+export default function ContractSign({ rental: r, car, settings: s, manager, driver, onSigned, onReload, onCustomer }: {
   rental: Rental
   car: Car
   settings: CarSettings
   manager: boolean                     // จำลายเซ็นร้านไว้ใช้ทุกเอกสารได้
+  driver?: boolean
+  onCustomer(): void                   // ไปแก้ข้อมูลลูกค้า
   onSigned(r: Rental): void            // เซ็นและบันทึกแล้ว (contract_ok = true)
   onReload(r: Rental): void            // ข้อมูลใบเช่าเปลี่ยนระหว่างอ่าน: โหลดใหม่แล้ว ต้องอ่านอีกครั้ง
 }) {
   const [id] = useState(newUuid)
-  const [place, setPlace] = useState(r.pickup_place)
+  const [typedPlace, setPlace] = useState<string | null>(null), place = typedPlace ?? r.pickup_place // ไม่ได้พิมพ์เอง = ตามใบเช่าล่าสุด
   const snap = useMemo(() => makeDocSnap(r, car, s, place), [r, car, s, place])
   const key = useMemo(() => JSON.stringify(snap), [snap])
   const [reading, setReading] = useState(false)
   const [readKey, setReadKey] = useState('')
   const [ink, setInk] = useState<{ key: string; by: Record<Who, string> }>({ key: '', by: EMPTY })
-  const [names, setNames] = useState<Record<Who, string>>({ customer: (r.customer.kind === 'company' && r.customer.contact_name) || r.customer.name, witness1: '', witness2: '' })
+  const [typed, setNames] = useState<Partial<Record<Who, string>>>({})
+  const names: Record<Who, string> = { customer: (r.customer.kind === 'company' && r.customer.contact_name) || r.customer.name, witness1: '', witness2: '', ...typed }
   const shop = useShopSign(r, s, key, manager)
   const [busy, setBusy] = useState(false)
   const lock = useRef(false)
@@ -47,7 +50,7 @@ export default function ContractSign({ rental: r, car, settings: s, manager, onS
   const read = readKey === key
   const sign = ink.key === key ? ink.by : EMPTY
   const signedAny = shop.drawn || Object.values(sign).some(Boolean)
-  const gaps = contractGaps(r, car, s)
+  const gate = useContractGate(contractGaps(r, car, s), manager)
   const people = Array.from(new Set([r.send_by, s.signer, ...s.staff].map(x => x.trim()).filter(Boolean)))
   const twoWitnesses = (['witness1', 'witness2'] as const).every(w => inked(sign[w]) && names[w].trim())
 
@@ -60,6 +63,7 @@ export default function ContractSign({ rental: r, car, settings: s, manager, onS
   }
 
   function problem(): string {
+    if (gate.wrong) return gate.wrong
     if (!names.customer.trim()) return 'ใส่ชื่อลูกค้าที่เซ็น'
     if (!inked(sign.customer)) return 'ให้ลูกค้าเซ็นชื่อในช่องลายเซ็นผู้เช่า'
     if (!shop.name) return 'ใส่ชื่อผู้เซ็นฝั่งร้าน'
@@ -81,7 +85,7 @@ export default function ContractSign({ rental: r, car, settings: s, manager, onS
     const signs: ContractSigns = { ...sign, shop: shop.ink, names: { customer: names.customer.trim(), shop: shop.name, witness1: names.witness1.trim(), witness2: names.witness2.trim() } }
     const kept = await shop.remember()
     if (kept) { lock.current = false; setBusy(false); setMsg({ tone: 'err', text: `${kept}\nลายเซ็นยังอยู่ กดบันทึกอีกครั้งได้` }); return }
-    const res = await carRpc<Rental>('car_sign', { p_id: r.id, p_contract: id, p_snap: snap, p_signs: signs, p_seen: r.updated_at })
+    const res = await carRpc<Rental>('car_sign', { p_id: r.id, p_contract: id, p_snap: { ...snap, seen: r.seen }, p_signs: signs, p_seen: r.updated_at })
     const fresh = !res.ok && res.stale ? await carRpc<Rental>('car_booking', { p_id: r.id }) : null
     lock.current = false
     setBusy(false)
@@ -89,7 +93,7 @@ export default function ContractSign({ rental: r, car, settings: s, manager, onS
     if (!fresh?.ok) { setMsg({ tone: 'err', text: fresh ? fresh.error : `${res.error}\nลายเซ็นยังอยู่ กดบันทึกอีกครั้งได้` }); return }
     // เน็ตหลุดหลังบันทึกแล้ว หรือมีคนเซ็นจากอีกเครื่อง
     if (fresh.data.contract_ok && !r.contract_ok) { onSigned(fresh.data); return }
-    const same = JSON.stringify(makeDocSnap(fresh.data, car, s, place)) === key
+    const last = freshWho(car, s, fresh.data), same = JSON.stringify(makeDocSnap(fresh.data, last.car, last.settings, typedPlace ?? fresh.data.pickup_place)) === key
     setMsg({ tone: 'warn', text: same ? 'ใบเช่าเพิ่งถูกแก้จากอีกเครื่อง แต่ข้อความในสัญญาเหมือนเดิม ลายเซ็นยังอยู่ กดบันทึกอีกครั้งได้' : 'ใบเช่าเพิ่งถูกแก้จากอีกเครื่อง ข้อความในสัญญาเปลี่ยน ให้ลูกค้าอ่านและเซ็นใหม่' })
     onReload(fresh.data)
   }
@@ -111,15 +115,7 @@ export default function ContractSign({ rental: r, car, settings: s, manager, onS
 
   return (
     <div className="space-y-4">
-      {gaps.length > 0 && (
-        <div className="alert-warn" role="status">
-          <PenLine {...ICON_SM} />
-          <div className="min-w-0">
-            <p className="font-semibold">ข้อมูลในสัญญายังไม่ครบ {gaps.length} อย่าง เซ็นได้ แต่ควรเติมก่อน</p>
-            {(['customer', 'rent', 'car', 'shop'] as const).map(w => { const g = gaps.filter(x => x.where === w); return g.length > 0 && <p key={w} className="mt-1">{g.map(x => x.text).join(', ')} <span className="whitespace-nowrap">({FIX_AT[w]})</span></p> })}
-          </div>
-        </div>
-      )}
+      {(gate.wrong || !(reading || read)) && <ContractGate gate={gate} carId={car.id} rentalId={r.id} driver={driver} disabled={busy} onCustomer={onCustomer} onFresh={v => (v.contract_ok && !r.contract_ok ? onSigned(v) : onReload(v))} />}
 
       <section className="card p-4 sm:p-5 space-y-3">
         <h2 className="text-lg font-semibold text-gray-900">{snap.title} {r.code}</h2>
@@ -129,6 +125,7 @@ export default function ContractSign({ rental: r, car, settings: s, manager, onS
         <Field label="ทำสัญญาที่" hint={signedAny ? 'เซ็นแล้วแก้ไม่ได้ ถ้าต้องแก้ให้กดเซ็นใหม่ทุกช่องก่อน' : 'พิมพ์ลงในสัญญา'}>{p => <input {...p} className="input" value={place} maxLength={160} disabled={busy || signedAny} onChange={e => setPlace(e.target.value)} />}</Field>
       </section>
 
+      {gate.wrong ? <p className="text-sm text-gray-600">เติมครบแล้ว ปุ่มให้ลูกค้าอ่านและเซ็นสัญญาจะขึ้นตรงนี้</p> : <>
       <div ref={textAt} className="scroll-mt-4">
         {read && !reading ? (
           <div className="alert-ok"><Check {...ICON_SM} /><div className="min-w-0 flex-1"><p>อ่านสัญญาทั้งฉบับแล้ว</p><button type="button" className="link min-h-[44px]" onClick={() => setReading(true)}>เปิดอ่านอีกครั้ง</button></div></div>
@@ -159,6 +156,7 @@ export default function ContractSign({ rental: r, car, settings: s, manager, onS
         {msg && <DialogMessage tone={msg.tone} text={msg.text} />}
         {read && <button type="button" className={clsx('btn-primary min-h-[52px] w-full', busy && 'opacity-70')} disabled={busy} onClick={() => void save()}>{busy ? <Loader2 {...ICON_SM} className="animate-spin" /> : <PenLine {...ICON_SM} />}{busy ? 'กำลังบันทึก' : 'บันทึกสัญญาที่เซ็นแล้ว'}</button>}
       </div>
+      </>}
     </div>
   )
 }

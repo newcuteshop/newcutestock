@@ -76,7 +76,7 @@ function Ready({ box, r, car, settings, now, link, onMake, onLine, onAsk }: Prop
         <p className="break-words">{link.seen_at ? `ลูกค้าเปิดลิงก์ล่าสุด ${carWhen(link.seen_at, true)} (${agoText(link.seen_at, now)})` : 'ลูกค้ายังไม่ได้เปิดลิงก์'}</p>
         <p className="break-words text-xs text-gray-600">{wait ? 'ส่งสัญญา' : 'ลิงก์สร้าง'} {carWhen(link.made_at, true)}{link.made_by && ` โดย ${link.made_by}`}</p>
       </div>
-      {usable && link.locked && <DialogMessage tone="warn" text={`ลูกค้าใส่เบอร์โทร 4 ตัวท้ายผิดครบ ${PIN_TRIES} ครั้ง ตอนนี้ลองต่อไม่ได้ ตรวจเบอร์โทรในข้อมูลลูกค้า\nถ้าเบอร์ผิด แก้ให้ถูก ลูกค้าลองใหม่ได้ทันที\nถ้าเบอร์ถูกแล้ว กด "เปลี่ยนลิงก์" แล้วส่งลิงก์ใหม่ให้ลูกค้า หรือรอ 1 ชั่วโมง`} />}
+      {usable && link.locked && <DialogMessage tone="warn" text={`ลูกค้าใส่เบอร์โทร 4 ตัวท้ายผิดครบ ${PIN_TRIES} ครั้ง ตอนนี้ลองต่อไม่ได้ ตรวจเบอร์โทรในข้อมูลลูกค้า\nถ้าเบอร์ผิด แก้ให้ถูก ${wait ? 'แล้วส่งสัญญาอีกครั้ง' : 'ลูกค้าลองใหม่ได้ทันที'}\nถ้าเบอร์ถูกแล้ว กด "เปลี่ยนลิงก์" แล้วส่งลิงก์ใหม่ให้ลูกค้า หรือรอ 1 ชั่วโมง`} />}
       {(!link.open || link.over) && <DialogMessage tone="info" text={link.over ? `จบการเช่าหรือเลยกำหนดคืนเกิน ${SHARE_KEEP_DAYS} วันแล้ว ลิงก์ปิดเอง ลูกค้าเปิดไม่ได้` : 'ปิดลิงก์อยู่ ลูกค้าเปิดไม่ได้'} />}
 
       {usable && (

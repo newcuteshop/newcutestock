@@ -10,7 +10,7 @@ import ConfirmDialog from '@/components/integrations/ConfirmDialog'
 import ReasonDialog from '@/components/rental/booking/ReasonDialog'
 import { useUnsavedGuard } from '@/components/cars/kit/useUnsavedGuard'
 import CarDocDialog, { type CarDocKind } from '@/components/cars/docs/CarDocDialog'
-import { carTitle, carWhen, toBkkParts, type Car, type CarBoot, type Rental } from '@/lib/cars'
+import { carTitle, carWhen, freshBoot, toBkkParts, type Car, type CarBoot, type Rental } from '@/lib/cars'
 import { carRpc } from '@/lib/carsRpc'
 import { ChecksStep, MeterStep, PhotosStep } from './CarSteps'
 import { FinishStep, FinishedView, SignStep } from './EndSteps'
@@ -22,12 +22,13 @@ import { useAgreedEnergy } from './useAgreedEnergy'
 import { usePhotoQueue } from './usePhotoQueue'
 
 /** sent = เปิดจากรายการ "ส่งรถเสร็จแล้ววันนี้" → โชว์ผลและเอกสารของการส่ง ไม่ใช่หน้ารับคืน */
-export default function HandoverClient({ initial, boot, staff, sent = false }: { initial: Rental; boot: CarBoot; staff: boolean; sent?: boolean }) {
+export default function HandoverClient({ initial, boot: opened, staff, sent = false }: { initial: Rental; boot: CarBoot; staff: boolean; sent?: boolean }) {
   const router = useRouter()
   const [rental, setRental] = useState(initial)
   const [just, setJust] = useState<Mode | null>(sent && initial.status === 'out' ? 'out' : null)
   const [note, setNote] = useState('')
   const mode = just ? null : modeOf(rental.status)
+  const boot = useMemo(() => freshBoot(opened, rental), [opened, rental]) // ข้อมูลรถและร้านชุดที่มากับใบเช่า ใหม่กว่าตอนเปิดหน้า
   const car = boot.cars.find(c => c.id === rental.car_id)
 
   const onRental = useCallback((r: Rental) => {
@@ -126,7 +127,7 @@ function Wizard({ mode, rental: r, car, boot, staff, onRental, onFinish }: {
   }, [step])
   // ก่อนคิดเงินและก่อนตรวจทาน อ่านใบเช่าล่าสุด : ร้านอาจเพิ่งแก้ยอดหรือรับเงิน ลูกค้าอาจเพิ่งส่งสลิป
   useEffect(() => {
-    if (step !== 'finish' && step !== 'money') return
+    if (step !== 'finish' && step !== 'money' && step !== 'contract') return
     let alive = true
     void carRpc<Rental>('car_booking', { p_id: id }).then(res => { if (alive && res.ok) onRental(res.data) })
     return () => { alive = false }

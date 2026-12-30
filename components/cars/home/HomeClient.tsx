@@ -21,6 +21,7 @@ import CarWhereCard from '@/components/cars/link/CarWhereCard'
 import { eventsOf, newRentalHref, timeOf, type CarEvent } from '@/components/cars/calendar/calendarModel'
 import { telHref } from '@/components/rental/calendar/rpc'
 import { useNow } from '@/components/rental/calendar/useNow'
+import ContractInfo, { contractInfo } from './ContractInfo'
 import IncomeChart from './IncomeChart'
 import StartGuide from './StartGuide'
 import { freeNow, todoList, type TodoRow } from './homeModel'
@@ -52,6 +53,7 @@ export default function HomeClient({ boot, home }: { boot: CarBoot; home: CarHom
   const renting = new Set(rows.filter(r => r.status === 'out').map(r => r.car_id))
   const todos = todoList(rows, now), free = freeNow(boot.cars, rows, blocks, now), papers = carAlerts(boot.cars, today)
   const profit = round2((home.income_month ?? 0) - (home.expense_month ?? 0))
+  const info = boot.manager ? contractInfo(boot) : []
   const month = home.income_month !== undefined   // คีย์นี้มาเฉพาะผู้จัดการ
 
   const head = (
@@ -71,6 +73,7 @@ export default function HomeClient({ boot, home }: { boot: CarBoot; home: CarHom
   return (
     <div className="space-y-4 sm:space-y-6">
       {head}
+      <ContractInfo rows={info} must />
       <div className={clsx('grid grid-cols-2 gap-3 sm:gap-4', month ? 'lg:grid-cols-3 2xl:grid-cols-6' : 'lg:grid-cols-4 xl:gap-6')}>
         <StatCard hot icon={ArrowUpRight} label="รถออกวันนี้" value={`${out.length} คัน`} sub={done(out, 'ส่ง')} />
         <StatCard icon={ArrowDownLeft} label="รับคืนวันนี้" value={`${back.length} คัน`} sub={done(back, 'รับ')} />
@@ -125,6 +128,7 @@ export default function HomeClient({ boot, home }: { boot: CarBoot; home: CarHom
             )}
           </Section>
 
+          <ContractInfo rows={info} />
           {papers.length > 0 && (
             <Section id="car-papers" icon={FileWarning} title="เอกสารรถใกล้ถึงกำหนด" count={papers.length}>
               <ul className="divide-y divide-gray-200">

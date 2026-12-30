@@ -79,9 +79,9 @@ export function IdStep({ x, patch, boot, onRental, onBusy }: StepProps) {
   )
 }
 
-const DOC_KEYS = ['id_no', 'license_no', 'license_kind', 'license_exp', 'address'] as const
+const DOC_KEYS = ['phone', 'contact_name', 'id_no', 'license_no', 'license_kind', 'license_day', 'license_exp', 'address'] as const
 type Docs = Record<(typeof DOC_KEYS)[number], string>
-const docsOf = (c: CarCustomer): Docs => ({ id_no: c.id_no, license_no: c.license_no, license_kind: c.license_kind, license_exp: c.license_exp ?? '', address: c.address })
+const docsOf = (c: CarCustomer): Docs => ({ phone: c.phone, contact_name: c.contact_name, license_day: c.license_day ?? '', id_no: c.id_no, license_no: c.license_no, license_kind: c.license_kind, license_exp: c.license_exp ?? '', address: c.address })
 
 function DocsDialog({ rental, onClose, onSaved }: { rental: Rental; onClose(): void; onSaved(r: Rental): void }) {
   const c = rental.customer, first = docsOf(c)
@@ -91,11 +91,11 @@ function DocsDialog({ rental, onClose, onSaved }: { rental: Rental; onClose(): v
   const lock = useRef(false)
   const set = (p: Partial<Docs>) => { setF(v => ({ ...v, ...p })); setMsg('') }
   const life = f.license_kind === LIFETIME_LICENSE
-  const year = Number(f.license_exp.slice(0, 4))
-  const yearErr = f.license_exp && (year < 1950 || year > 2200) ? 'ช่องนี้ใช้ปี ค.ศ. เช่น 2026 (พ.ศ. 2569)' : ''
+  const badYear = (v: string) => (v && (Number(v.slice(0, 4)) < 1950 || Number(v.slice(0, 4)) > 2200) ? 'ช่องนี้ใช้ปี ค.ศ. เช่น 2026 (พ.ศ. 2569)' : '')
+  const dayErr = badYear(f.license_day), expErr = badYear(f.license_exp), yearErr = dayErr || expErr
   async function save() {
     if (lock.current || yearErr) return
-    const p = Object.fromEntries(DOC_KEYS.filter(k => f[k].trim() !== first[k]).map(k => [k, k === 'license_exp' ? f[k] || null : f[k].trim()]))
+    const p = Object.fromEntries(DOC_KEYS.filter(k => f[k].trim() !== first[k]).map(k => [k, k === 'license_exp' || k === 'license_day' ? f[k] || null : f[k].trim()]))
     if (life && c.license_exp) p.license_exp = null
     if (Object.keys(p).length === 0) { onClose(); return }
     lock.current = true
@@ -103,16 +103,20 @@ function DocsDialog({ rental, onClose, onSaved }: { rental: Rental; onClose(): v
     const res = await carRpc<Rental>('car_customer_docs', { p_id: rental.id, p })
     lock.current = false
     setBusy(false)
-    if (res.ok) onSaved(res.data)
-    else setMsg(res.error)
+    if (!res.ok) { setMsg(res.error); return }
+    const kept = res.data.customer
+    if (('phone' in p && kept.phone !== p.phone) || ('contact_name' in p && kept.contact_name !== p.contact_name)) { setMsg('บันทึกแล้ว ยกเว้นเบอร์โทรและชื่อผู้ลงนาม สองช่องนี้ให้ร้านแก้ที่ข้อมูลลูกค้า'); return } // ฐานข้อมูลยังไม่ได้รัน fix-48
+    onSaved(res.data)
   }
   return (
-    <CarDialog title="ข้อมูลจากบัตร" subtitle={c.name} icon={<Contact {...ICON_SM} />} busy={busy} onClose={onClose} footer={
+    <CarDialog title="ข้อมูลลูกค้า" subtitle={c.name} icon={<Contact {...ICON_SM} />} busy={busy} onClose={onClose} footer={
       <>
         <DialogMessage tone="err" text={msg} />
         <button type="button" className="btn-primary w-full min-h-[52px]" disabled={busy || !!yearErr} onClick={() => void save()}>{busy ? <Loader2 {...ICON_SM} className="animate-spin" /> : <Save {...ICON_SM} />}บันทึก</button>
       </>
     }>
+      <Field label="เบอร์โทร">{p => <input {...p} type="tel" inputMode="tel" className="input" autoComplete="off" maxLength={40} value={f.phone} disabled={busy} onChange={e => set({ phone: e.target.value })} />}</Field>
+      {c.kind === 'company' && <Field label="ผู้ลงนามสัญญา">{p => <input {...p} className="input" autoComplete="off" maxLength={120} value={f.contact_name} disabled={busy} onChange={e => set({ contact_name: e.target.value })} />}</Field>}
       <Field label={c.kind === 'company' ? 'เลขผู้เสียภาษี' : 'เลขบัตรประชาชน/พาสปอร์ต'} hint={idWarning({ kind: c.kind, id_no: f.id_no }) || undefined}>
         {p => <input {...p} className="input font-mono tabular-nums" autoCapitalize="characters" autoComplete="off" spellCheck={false} maxLength={30} value={f.id_no} disabled={busy} onChange={e => set({ id_no: e.target.value })} />}
       </Field>
@@ -123,7 +127,8 @@ function DocsDialog({ rental, onClose, onSaved }: { rental: Rental; onClose(): v
           {LICENSE_KINDS.map(k => <button key={k} type="button" className="chip-toggle" aria-pressed={f.license_kind === k} disabled={busy} onClick={() => set({ license_kind: k })}>{k}</button>)}
         </div>
       </div>
-      {!life && <DateField id="ho-license-exp" label="ใบขับขี่หมดอายุ" value={f.license_exp} disabled={busy} error={yearErr || null} onChange={v => set({ license_exp: v })} />}
+      <DateField id="ho-license-day" label="วันออกใบขับขี่" value={f.license_day} disabled={busy} error={dayErr || null} onChange={v => set({ license_day: v })} />
+      {!life && <DateField id="ho-license-exp" label="ใบขับขี่หมดอายุ" value={f.license_exp} disabled={busy} error={expErr || null} onChange={v => set({ license_exp: v })} />}
       <Field label="ที่อยู่ตามบัตร">{p => <textarea {...p} rows={3} className="input" maxLength={500} value={f.address} disabled={busy} onChange={e => set({ address: e.target.value })} />}</Field>
     </CarDialog>
   )
@@ -165,12 +170,14 @@ export function PayStep({ x, patch, boot, onRental }: StepProps) {
 export function ContractStep({ x, boot, onRental }: StepProps) {
   const { r, car, s } = x
   const [open, setOpen] = useState(false)
+  const [edit, setEdit] = useState(false)
   const [again, setAgain] = useState(false) // เซ็นผ่านลิงก์แล้ว แต่ชื่อหรือเลขบัตรไม่ตรงกับบัตรตัวจริง
   if (!r.contract_ok || again) {
     return (
       <div className="space-y-4">
         {again && r.contract_ok && <button type="button" className="btn-secondary" onClick={() => setAgain(false)}><RotateCcw {...ICON_SM} />ใช้สัญญาฉบับเดิม</button>}
-        <ContractSign rental={r} car={car} settings={s} manager={boot.manager} onSigned={v => { setAgain(false); onRental(v) }} onReload={onRental} />
+        <ContractSign rental={r} car={car} settings={s} manager={boot.manager} onSigned={v => { setAgain(false); onRental(v) }} onReload={onRental} driver={x.driver} onCustomer={() => setEdit(true)} />
+        {edit && <DocsDialog rental={r} onClose={() => setEdit(false)} onSaved={v => { setEdit(false); onRental(v) }} />}
       </div>
     )
   }

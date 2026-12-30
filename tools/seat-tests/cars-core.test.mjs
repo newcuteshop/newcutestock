@@ -95,6 +95,18 @@ const rental = { ...r, ...terms, code: 'CR6912-001', days: 3, start_at: s, disco
 const snap = K.buildContractSnap(rental, carX, { ...settings, vat: true })
 eq([snap.money.rows.map(x => x.amount), snap.money.vat, snap.shop.name, snap.car.rows.find(x => x.label === 'ประกันภัย').value.startsWith('A · ชั้น 1 · กรมธรรม์ P')], [[7500, -100], { base: 6915.89, vat: 484.11 }, 'ร้านทดสอบ', true], 'ฉบับที่เซ็น')
 eq(K.contractGaps(rental, carX, settings).map(g => g.text), ['ชื่อผู้ให้เช่า', 'เลขประจำตัวผู้ให้เช่า', 'ที่อยู่ผู้ให้เช่า', 'ที่อยู่ลูกค้า', 'ชนิดใบขับขี่', 'วันออกใบขับขี่', 'ใบขับขี่หมดอายุก่อนวันคืนรถ', 'สีรถ', 'เลขเครื่องยนต์/มอเตอร์', 'ขนาดเครื่องยนต์/มอเตอร์', 'ภาษีรถหมดอายุก่อนวันคืนรถ', 'วันหมดอายุพ.ร.บ.', 'สถานที่คืนรถ'], 'เตือนช่องที่ว่าง')
+const whole = { ...settings, lessor_name: 'เจ้าของ สมมุติ', lessor_id_no: '1-1000-00000-00-8', lessor_address: 'ก', phone: '1' }, must = (r, c = carX, s = whole) => K.mustGaps(K.contractGaps(r, c, s)).map(g => g.text)
+const fine = { ...rental, return_place: 'ร้าน', customer: { ...rental.customer, id_no: '1100000000016', address: 'ก' } }, cust = (o) => ({ ...fine, customer: { ...fine.customer, ...o } })
+eq(must(rental), ['ที่อยู่ลูกค้า', 'สถานที่คืนรถ'], 'บังคับเฉพาะที่ระบุตัวคนและสถานที่')
+eq([must(fine), must(cust({ id_no: '1100000000017' })), must(cust({ id_no: 'AB 123456' })), must(cust({ id_no: '123456789' })), must(cust({ id_no: ' ', license_no: '' }))], [[], ['เลขบัตรประชาชนไม่ถูกต้อง'], [], [], ['เลขบัตรประชาชน/หนังสือเดินทาง', 'เลขใบขับขี่']], 'เลขบัตรพิมพ์ผิดส่งไม่ได้ พาสปอร์ตผ่าน')
+eq([must(cust({ id_no: '110000000001' })), must(cust({ id_no: '11000000000161' }))], [['เลขบัตรประชาชนไม่ถูกต้อง'], ['เลขบัตรประชาชนไม่ถูกต้อง']], 'ขาดหรือเกิน 1 หลัก = พิมพ์ผิด')
+eq([[{ name: 'ข', phone: '', license_no: '6' }], [{ name: 'ข', phone: '', license_no: ' ' }]].map(drivers => must({ ...cust({ license_no: '' }), drivers })), [[], ['เลขใบขับขี่']], 'ผู้เช่าไม่ขับเอง มีคนขับที่มีใบขับขี่ = ส่งได้')
+eq([must(cust({ kind: 'company', license_no: '', contact_name: '' })), must(cust({ kind: 'company', license_no: '', contact_name: 'ก', id_no: '12345' }))], [['ชื่อผู้ลงนามของบริษัท'], ['เลขผู้เสียภาษีไม่ถูกต้อง']], 'ลูกค้าบริษัท')
+eq([must(fine, { ...carX, plate: ' ' }), must(fine, carX, { ...whole, lessor_id_no: '110000000000' }), must(fine, carX, { ...whole, lessor_name: 'บริษัท ก จำกัด' })], [['ทะเบียนรถ'], ['เลขประจำตัวผู้ให้เช่าไม่ถูกต้อง'], ['ผู้มีอำนาจลงนาม']], 'รถและร้าน')
+eq([must({ ...fine, pickup_place: '' }), must({ ...fine, pickup_place: '', status: 'out' })], [['สถานที่รับรถ'], []], 'รถออกแล้วแก้จุดรับรถไม่ได้ จึงไม่ห้าม')
+const who = { car: { plate: '9กก 9' }, shop: { lessor_name: 'ใหม่', clauses: [] } }, base = { settings: { ...whole, sign_name: 'ก', sign_ink: 'M1 1' }, cars: [{ ...carX, id: 'a', photos: ['p'] }, { ...carX, id: 'b' }] }
+const live = C.freshBoot(base, { car_id: 'a', who })
+eq([live.cars.map(c => c.plate), live.cars[0].photos, live.settings.lessor_name, live.settings.sign_ink, C.freshBoot(base, { car_id: 'a' }) === base], [['9กก 9', '1กก 1'], ['p'], 'ใหม่', 'M1 1', true], 'ข้อมูลรถและร้านที่มากับใบเช่าแทนของที่โหลดตอนเปิดหน้า')
 
 group = 'คิวชน'
 const now = Date.parse(T('2026-12-28', '12:00'))
