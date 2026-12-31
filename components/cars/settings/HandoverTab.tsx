@@ -16,11 +16,11 @@ export default function HandoverTab({ canUsers }: { canUsers: boolean }) {
   const photos = live.min_photos, spots = photoSpotsOf(live).length, checks = checklistFor(live, 'ev').length
   const how: Readonly<Record<HandoverStep, [out: string, back: string]>> = {
     id: ['ดูบัตรประชาชนและใบขับขี่ตัวจริง หน้าต้องตรงกับคนรับรถ ใบขับขี่ยังไม่หมดอายุ', ''],
-    contract: ['ให้ลูกค้าอ่านและเซ็นบนมือถือก่อนมอบกุญแจ', ''],
+    contract: ['ให้ลูกค้าสแกน QR อ่านและเซ็นบนมือถือตัวเอง หรือเซ็นบนเครื่องพนักงาน ก่อนมอบกุญแจ', ''],
     meter: ['จดตามหน้าปัดต่อหน้าลูกค้า', 'จดตามหน้าปัด ระบบคิดส่วนที่เกินหรือขาดให้'],
     photos: [`ถ่ายอย่างน้อย ${photos} รูป ให้เห็นรอยเดิมชัด`, `ถ่ายมุมเดิมอย่างน้อย ${photos} รูป เพื่อเทียบกับตอนส่ง`],
     checks: [`ตรวจทีละข้อ ${checks} ข้อ`, `ตรวจซ้ำ ${checks} ข้อ มีรอยใหม่หรือของขาดต้องบอกลูกค้าตอนนั้นเลย`],
-    sign: ['ลูกค้าเซ็นว่ารับรถแล้ว', 'ลูกค้าเซ็นว่าคืนรถแล้ว'],
+    sign: ['ลูกค้าเซ็นว่ารับรถแล้ว ในลิงก์ของตัวเองหรือบนเครื่องพนักงาน', 'ลูกค้าเซ็นว่าคืนรถแล้ว ในลิงก์หรือบนเครื่องพนักงาน'],
   }
   // รายการมาจากเงื่อนไขจริงที่ใช้กันปิดงาน ไม่ได้พิมพ์ซ้ำ
   const film = { out: 'เดินช้าๆ 1 รอบ ให้เห็นรอยเดิม ก่อนมอบกุญแจ', done: 'เดินรอบรถแบบเดิมต่อหน้าลูกค้า เทียบกับตอนส่ง' }
@@ -30,6 +30,7 @@ export default function HandoverTab({ canUsers }: { canUsers: boolean }) {
       <ol className="mt-2 list-decimal space-y-1.5 pl-5 text-sm text-gray-700">
         {handoverMissing(to, {}, false, photos).map(k => <li key={k}><b className="font-semibold text-gray-900">{HANDOVER_STEP_LABEL[k]}</b> {how[k][to === 'out' ? 0 : 1]}</li>)}
         <li><b className="font-semibold text-gray-900">วิดีโอรอบคัน</b> {film[to]}</li>
+        {to === 'out' && <li>ให้ลูกค้ากดแชร์ตำแหน่งในลิงก์ ถ้าไม่สะดวกให้เลือกเหตุผลแล้วไปต่อได้</li>}
         <li>{last}</li>
       </ol>
     </div>

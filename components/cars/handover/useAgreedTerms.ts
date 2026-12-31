@@ -11,12 +11,13 @@ export interface AgreedTerms { min?: number; fee?: number }
 export function useAgreedTerms(mode: Mode, r: Pick<Rental, 'contract_ok' | 'contracts'>) {
   const id = mode === 'out' && r.contract_ok ? r.contracts[0]?.id ?? '' : ''
   const [got, setGot] = useState<{ id: string } & AgreedTerms>({ id: '' })
+  const [failed, setFailed] = useState('')
   /** ok = false คืออ่านสัญญาไม่ได้ */
   const read = useCallback(async (): Promise<({ ok: true } & AgreedTerms) | { ok: false; error: string }> => {
     if (!id) return { ok: true }
     if (got.id === id) return { ok: true, min: got.min, fee: got.fee }
     const res = await carRpc<{ snap?: DocSnap } | null>('car_contract', { p_contract: id })
-    if (!res.ok) return { ok: false, error: res.error }
+    if (!res.ok) { setFailed(id); return { ok: false, error: res.error } }
     const t = res.data?.snap?.terms
     const now: AgreedTerms = { ...(typeof t?.energy_min === 'number' ? { min: t.energy_min } : {}), ...(typeof t?.scratch_fee === 'number' && t.scratch_fee > 0 ? { fee: t.scratch_fee } : {}) }
     setGot({ id, ...now }) // จอต้องตรงกับที่ใช้บันทึกเสมอ
@@ -26,5 +27,5 @@ export function useAgreedTerms(mode: Mode, r: Pick<Rental, 'contract_ok' | 'cont
     void read()
   }, [read])
   const mine = got.id === id
-  return { min: mine ? got.min : undefined, fee: mine ? got.fee : undefined, read }
+  return { min: mine ? got.min : undefined, fee: mine ? got.fee : undefined, ready: !id || mine || failed === id, read } // ready = false : กำลังอ่านสัญญา ข้อความที่ลูกค้าจะเซ็นยังไม่นิ่ง
 }

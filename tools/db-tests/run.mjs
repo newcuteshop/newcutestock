@@ -74,6 +74,7 @@ export const MIGRATIONS = [
   'supabase-fix-49-cars-self-info.sql',
   'supabase-fix-50-cars-video.sql',
   'supabase-fix-51-cars-place-pin.sql',
+  'supabase-fix-52-cars-live.sql',
   'supabase-fix-27-grants.sql',
   'supabase-fix-38-newcute-read.sql',
 ];

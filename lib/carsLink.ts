@@ -245,4 +245,7 @@ export type MyCarOp =
   | { op: 'info'; token: string; pin: string; p: InfoPatch }                                            // data = MyCarView ดิบ ; p = เฉพาะช่องที่แก้
   | { op: 'point'; token: string; lat: number; lng: number; acc: number; start?: boolean }              // data = { on, at? } ; on = false → หยุดส่ง
   | { op: 'stop'; token: string }                                                                       // data = { on: false }
+  | { op: 'live'; token: string; pin?: string; seen?: boolean }                                        // data ดิบ → parseMyLive (lib/carsLive.ts)
+  | { op: 'receive'; token: string; pin: string; key: string; name: string; sign: string }              // เซ็นรับรถ / รับทราบตอนคืนรถ ; data เหมือน live ; stale = พนักงานเพิ่งแก้ข้อมูล
+  | { op: 'shots'; token: string; pin: string }                                                         // รูปที่พนักงานถ่ายไว้ระหว่างส่ง-รับ ; data = { list: { spot, url }[] }
   | { op: 'photos'; token: string; pin: string }                                                        // data = { out: { spot, url }[], in: { spot, url }[] }

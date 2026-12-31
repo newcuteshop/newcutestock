@@ -1,21 +1,23 @@
 'use client'
 // ขั้นของงานส่งรถ: ตรวจบัตรตัวจริง · รับเงิน · เซ็นสัญญา
 import { useRef, useState } from 'react'
-import { CheckCircle2, Contact, FileSignature, FileText, Loader2, Pencil, RotateCcw, Save, Wallet } from 'lucide-react'
+import { CheckCircle2, Contact, FileSignature, FileText, Link2, Loader2, Pencil, RotateCcw, Save, Wallet } from 'lucide-react'
 import { ICON_SM } from '@/components/theme/icons'
 import CarDialog, { DialogMessage } from '@/components/cars/kit/CarDialog'
 import PayDialog from '@/components/cars/kit/PayDialog'
 import SlipNotice from './SlipNotice'
 import PhotoPicker from '@/components/cars/kit/Photos'
 import { Field } from '@/components/cars/kit/ui'
+import MakeLinkDialog from '@/components/cars/link/MakeLinkDialog'
 import { SIGNED_BY_LINK, SIGN_AGAIN, signedByLink } from '@/components/cars/link/linkModel'
 import CarDocDialog from '@/components/cars/docs/CarDocDialog'
 import ContractSign from '@/components/cars/docs/ContractSign'
 import { LICENSE_KINDS, LIFETIME_LICENSE, idWarning } from '@/components/cars/customers/customerModel'
 import { DateField } from '@/components/wedding/booking-form/fields'
-import { carWhen, type CarCustomer, type CarPayKind, type Rental } from '@/lib/cars'
+import { carShopName, carWhen, type CarCustomer, type CarPayKind, type Rental } from '@/lib/cars'
 import { carRpc } from '@/lib/carsRpc'
 import { baht, formatThaiDate } from '@/lib/format'
+import { LinkBox } from './LinkSteps'
 import { BigTick, Note, toggle, useBusyAny, type StepProps } from './parts'
 import { ID_TICKS, depositShort, licenseAlert, oweKey } from './model'
 
@@ -88,7 +90,8 @@ type Docs = Record<(typeof DOC_KEYS)[number], string>
 const docsOf = (c: CarCustomer): Docs => ({ phone: c.phone, contact_name: c.contact_name, license_day: c.license_day ?? '', id_no: c.id_no, license_no: c.license_no, license_kind: c.license_kind, license_exp: c.license_exp ?? '', address: c.address })
 
 function DocsDialog({ rental, onClose, onSaved }: { rental: Rental; onClose(): void; onSaved(r: Rental): void }) {
-  const c = rental.customer, first = docsOf(c)
+  const c = rental.customer
+  const [first] = useState(() => docsOf(c)) // ใบเช่าถูกอ่านใหม่ระหว่างเปิดหน้านี้ได้ : เทียบกับตอนเปิด ช่องที่ไม่ได้แก้จะไม่ทับค่าที่ร้านเพิ่งบันทึก
   const [f, setF] = useState(first)
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState('')
@@ -100,7 +103,7 @@ function DocsDialog({ rental, onClose, onSaved }: { rental: Rental; onClose(): v
   async function save() {
     if (lock.current || yearErr) return
     const p = Object.fromEntries(DOC_KEYS.filter(k => f[k].trim() !== first[k]).map(k => [k, k === 'license_exp' || k === 'license_day' ? f[k] || null : f[k].trim()]))
-    if (life && c.license_exp) p.license_exp = null
+    if (life && first.license_exp) p.license_exp = null
     if (Object.keys(p).length === 0) { onClose(); return }
     lock.current = true
     setBusy(true)
@@ -171,7 +174,8 @@ export function PayStep({ x, patch, boot, onRental }: StepProps) {
   )
 }
 
-export function ContractStep({ x, boot, onRental, onHold }: StepProps) {
+export function ContractStep({ x, boot, live, onRental, onHold }: StepProps) {
+  const [send, setSend] = useState(false)
   const { r, car, s } = x
   const [open, setOpen] = useState(false)
   const [edit, setEdit] = useState(false)
@@ -180,6 +184,16 @@ export function ContractStep({ x, boot, onRental, onHold }: StepProps) {
     return (
       <div className="space-y-4">
         {again && r.contract_ok && <button type="button" className="btn-secondary" onClick={() => setAgain(false)}><RotateCcw {...ICON_SM} />ใช้สัญญาฉบับเดิม</button>}
+        {!again && live.status !== 'missing' && (live.state?.contract === 'wait' && live.state.link === 'open' ? (
+          <section className="card space-y-3 p-4 sm:p-5">
+            <h3 className="section-title">ลูกค้าเซ็นบนมือถือตัวเองได้เลย</h3>
+            <LinkBox live={live} r={r} shop={carShopName(s.shop_name)} say="ให้ลูกค้าสแกนเพื่ออ่านและเซ็นสัญญา" />
+            {live.status !== 'error' && <p role="status" className="flex items-center justify-center gap-2 text-gray-700"><Loader2 {...ICON_SM} className="animate-spin" />รอลูกค้าเซ็นสัญญา เซ็นแล้วหน้านี้ไปต่อเอง</p>}
+          </section>
+        ) : !x.driver && live.state && live.state.link !== 'off' ? (
+          <button type="button" className="btn-soft w-full min-h-[52px]" onClick={() => setSend(true)}><Link2 {...ICON_SM} />{live.state.contract === 'stale' ? 'ส่งสัญญาฉบับใหม่ให้ลูกค้าเซ็นในลิงก์' : 'ส่งสัญญาให้ลูกค้าเซ็นในลิงก์'}</button>
+        ) : null)}
+        {send && <MakeLinkDialog rental={r} car={car} settings={s} link={live.state?.link === 'open' ? { open: true, state: live.state.contract } : null} manager={boot.manager} onClose={() => setSend(false)} onMade={() => { setSend(false); live.poke() }} onReload={onRental} onCustomer={() => { setSend(false); setEdit(true) }} />}
         <ContractSign rental={r} car={car} settings={s} manager={boot.manager} onSigned={v => { setAgain(false); onRental(v) }} onReload={onRental} driver={x.driver} onCustomer={() => setEdit(true)}
           onInk={on => onHold(on ? 'เซ็นแล้วแต่ยังไม่ได้บันทึก เลื่อนลงไปกด "บันทึกสัญญาที่เซ็นแล้ว" ก่อน ไม่งั้นลายเซ็นจะหาย' : '')} />
         {edit && <DocsDialog rental={r} onClose={() => setEdit(false)} onSaved={v => { setEdit(false); onRental(v) }} />}

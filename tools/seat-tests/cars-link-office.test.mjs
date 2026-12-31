@@ -117,7 +117,7 @@ export default async function (t) {
 
   t.test('เซ็นใหม่ที่ร้าน: เฉพาะฉบับที่ใช้อยู่ซึ่งเซ็นผ่านลิงก์ และใบยังไม่จบ (หน้าใบเช่าและหน้าส่งรถ)', () => {
     const by = (by_name, over = {}) => rental({ contract_ok: true, contracts: [{ id: 'k', no: 1, by_name, created_at: at(-1) }], ...over })
-    const docs = r => text(DocsBlock, { r, car, settings: S, onSign: no, onDoc: no }), step = r => text(ContractStep, { x: { r, car, s: S }, onRental: no })
+    const docs = r => text(DocsBlock, { r, car, settings: S, onSign: no, onDoc: no }), step = r => text(ContractStep, { x: { r, car, s: S }, live: { state: null, status: 'missing' }, onRental: no })
     for (const f of [docs, step]) { has(f(by(M.SIGNED_BY_LINK)), ['ให้ลูกค้าเซ็นใหม่ที่ร้าน', 'ใช้เมื่อชื่อหรือเลขบัตรในสัญญาไม่ถูก']); has(f(by('พนักงาน ก')), [], ['เซ็นใหม่ที่ร้าน']) }
     has(docs(by(M.SIGNED_BY_LINK, { status: 'done' })), [], ['เซ็นใหม่ที่ร้าน'])
     has(docs(by(M.SIGNED_BY_LINK, { contract_ok: false })), [], ['เซ็นใหม่ที่ร้าน'])

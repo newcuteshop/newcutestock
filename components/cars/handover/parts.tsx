@@ -11,11 +11,12 @@ import { PlaceButtons } from '@/components/cars/place/PlaceText'
 import type { CarBoot, Rental } from '@/lib/cars'
 import { baht } from '@/lib/format'
 import { scratchOf, type Ctx, type Draft, type Mark } from './model'
+import type { LiveLink } from './useLiveLink'
 import type { PhotoQueue, Shot } from './usePhotoQueue'
 
 export type Patch = (p: Partial<Draft> | ((d: Draft) => Partial<Draft>)) => void
 /** onBusy = มีรูปบัตร/สลิปกำลังอัปโหลด (ยังเปลี่ยนขั้นไม่ได้) ; onHold = มีงานที่เปลี่ยนขั้นแล้วจะหาย ('' = ไม่มี) */
-export interface StepProps { x: Ctx; patch: Patch; queue: PhotoQueue; videos: VideoQueue; boot: CarBoot; onRental(r: Rental): void; onBusy(b: boolean): void; onHold(why: string): void }
+export interface StepProps { x: Ctx; patch: Patch; queue: PhotoQueue; videos: VideoQueue; boot: CarBoot; live: LiveLink; onRental(r: Rental): void; onBusy(b: boolean): void; onHold(why: string): void }
 
 /** หลายช่องอัปโหลดในขั้นเดียว: ว่างเมื่อทุกช่องเสร็จ ไม่ใช่ช่องแรกที่เสร็จ */
 export function useBusyAny(onBusy: (b: boolean) => void): (key: string, busy: boolean) => void {

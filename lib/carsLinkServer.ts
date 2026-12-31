@@ -21,7 +21,7 @@ export const MY_CAR_MSG = {
   unsure: 'เชื่อมต่อไม่สำเร็จ กรุณาลองใหม่อีกครั้ง',
 } as const
 
-type Fn = 'mycar_open' | 'mycar_sign' | 'mycar_point' | 'mycar_stop' | 'mycar_sweep' | 'mycar_slip' | 'mycar_info' | 'mycar_photo'
+type Fn = 'mycar_open' | 'mycar_sign' | 'mycar_point' | 'mycar_stop' | 'mycar_sweep' | 'mycar_slip' | 'mycar_info' | 'mycar_photo' | 'mycar_live' | 'mycar_receive'
 type Call = { ok: true; data: unknown } | { ok: false; kind: 'missing' | 'stale' | 'thai' | 'unsure'; message: string }
 
 export async function callMyCar(admin: SupabaseClient | null, fn: Fn, args: Record<string, unknown> = {}): Promise<Call> {
@@ -56,6 +56,9 @@ const MAX_BODY = 120_000 // ลายเซ็นเส้น SVG ไม่เ�
 const RULES: Readonly<Record<string, readonly RateRule[]>> = {
   open: [{ tag: 'm', limit: 150, windowSeconds: 600 }],
   sign: [{ tag: 'm', limit: 30, windowSeconds: 600 }],
+  live: [{ tag: 'm', limit: 900, windowSeconds: 600 }], // ทุก 4 วินาทีระหว่างส่ง-รับรถ = 150 ครั้งต่อเครื่อง ; ในร้านใช้ Wi-Fi เดียวกันได้หลายเครื่อง
+  receive: [{ tag: 'm', limit: 30, windowSeconds: 600 }],
+  shots: [{ tag: 'm', limit: 60, windowSeconds: 600 }],
   point: [{ tag: 'm', limit: 400, windowSeconds: 600 }],
   photos: [{ tag: 'm', limit: 60, windowSeconds: 600 }],
   slip: [{ tag: 'm', limit: 20, windowSeconds: 600 }],
@@ -77,8 +80,10 @@ const within = (v: unknown, max: number): v is number => typeof v === 'number' &
 /** ที่อยู่ไฟล์รูปไม่ส่งให้เบราว์เซอร์ ส่งแค่จำนวน (ลิงก์รูปขอด้วย op 'photos') */
 function strip(data: unknown): unknown {
   if (!data || typeof data !== 'object') return data
-  const { photos, ...rest } = data as { photos?: { out?: unknown; in?: unknown } }
   const n = (v: unknown) => (Array.isArray(v) ? v.length : 0)
+  const { live } = data as { live?: { view?: { photos?: unknown } } | null }
+  if (live?.view) return { ...data, live: { ...live, view: { ...live.view, photos: n(live.view.photos) } } }
+  const { photos, ...rest } = data as { photos?: { out?: unknown; in?: unknown } }
   return photos ? { ...rest, photos: { out: n(photos.out), in: n(photos.in) } } : rest
 }
 
@@ -126,6 +131,15 @@ export async function handleMyCar(req: Request, admin: SupabaseClient | null = a
     if (!pin || !isUuid(b.id) || !name || !sign || !key) return bad()
     fn = 'mycar_sign'
     args = { p_token, p_pin: pin, p_contract: b.id, p_key: key, p_name: name, p_sign: sign, p_online: { ip: clientIp(req), ua: (req.headers.get('user-agent') ?? '').slice(0, 300) } }
+  } else if (op === 'live' || op === 'shots') {
+    if (op === 'shots' && !pin) return bad()
+    fn = 'mycar_live'
+    args = { p_token, p_pin: pin, p_seen: op === 'live' && b.seen === true }
+  } else if (op === 'receive') {
+    const name = text(b.name, 200), sign = text(b.sign, 100_000), key = text(b.key, 64)
+    if (!pin || !name || !sign || !key) return bad()
+    fn = 'mycar_receive'
+    args = { p_token, p_pin: pin, p_key: key, p_name: name, p_sign: sign, p_online: { ip: clientIp(req), ua: (req.headers.get('user-agent') ?? '').slice(0, 300) } }
   } else if (op === 'info') {
     const p = infoPatch(b.p)
     if (!pin || !p) return bad()
@@ -147,6 +161,10 @@ export async function handleMyCar(req: Request, admin: SupabaseClient | null = a
   const res = await callMyCar(admin, fn, args)
   if (!res.ok) return reply(res.kind === 'stale' || res.kind === 'thai' ? 409 : 503, { ok: false, message: res.message, ...(res.kind === 'stale' ? { stale: true } : {}) })
   if (op === 'photos') return photoLinks(admin as SupabaseClient, res.data)
+  if (op === 'shots') {
+    const d = res.data as { pin?: unknown; live?: { view?: { photos?: unknown } } | null } | null
+    return photoLinks(admin as SupabaseClient, { pin: d?.pin, photos: { out: d?.live?.view?.photos } }, true)
+  }
   return reply(200, { ok: true, data: strip(res.data) })
 }
 
@@ -198,19 +216,19 @@ async function handleFile(req: Request, admin: SupabaseClient | null): Promise<R
 }
 
 /** ลิงก์รูปรับ-คืนรถ (ถังส่วนตัว) อายุ 1 ชม. เฉพาะรูปของใบนี้และเมื่อเบอร์ถูก */
-async function photoLinks(admin: SupabaseClient, data: unknown): Promise<Response> {
+async function photoLinks(admin: SupabaseClient, data: unknown, one = false): Promise<Response> {
   const d = data as { pin?: unknown; photos?: { out?: unknown; in?: unknown } } | null
   if (d?.pin !== 'ok') return bad()
   const list = (v: unknown) => (Array.isArray(v) ? v : []).flatMap((x: { spot?: unknown; path?: unknown }) => (typeof x?.path === 'string' && x.path.startsWith('rent/') ? [{ spot: typeof x.spot === 'string' ? x.spot : '', path: x.path }] : [])).slice(0, 80)
   const sets = { out: list(d.photos?.out), in: list(d.photos?.in) }
   const paths = Array.from(new Set([...sets.out, ...sets.in].map(x => x.path)))
-  if (paths.length === 0) return reply(200, { ok: true, data: { out: [], in: [] } })
+  if (paths.length === 0) return reply(200, { ok: true, data: one ? { list: [] } : { out: [], in: [] } })
   try {
     const { data: urls, error } = await admin.storage.from(CAR_FILES_BUCKET).createSignedUrls(paths, 3600)
     if (error || !urls) return reply(503, { ok: false, message: MY_CAR_MSG.unsure })
     const by = new Map(urls.map(u => [u.path, u.signedUrl]))
     const out = (rows: { spot: string; path: string }[]) => rows.flatMap(x => { const url = by.get(x.path); return url ? [{ spot: x.spot, url }] : [] })
-    return reply(200, { ok: true, data: { out: out(sets.out), in: out(sets.in) } })
+    return reply(200, { ok: true, data: one ? { list: out(sets.out) } : { out: out(sets.out), in: out(sets.in) } })
   } catch {
     return reply(503, { ok: false, message: MY_CAR_MSG.unsure })
   }

@@ -11,9 +11,9 @@ import { energyWord } from './portalModel'
 import { useBackClose } from './useBack'
 import type { MyCarApi } from './useMyCar'
 
-interface Photo { spot: string; url: string }
+export interface Photo { spot: string; url: string }
 interface Sets { out: Photo[]; in: Photo[] }
-const listOf = (v: unknown): Photo[] => (Array.isArray(v) ? v : []).flatMap((x: { spot?: unknown; url?: unknown } | null) => (typeof x?.url === 'string' && x.url ? [{ spot: typeof x.spot === 'string' ? x.spot : '', url: x.url }] : []))
+export const listOf = (v: unknown): Photo[] => (Array.isArray(v) ? v : []).flatMap((x: { spot?: unknown; url?: unknown } | null) => (typeof x?.url === 'string' && x.url ? [{ spot: typeof x.spot === 'string' ? x.spot : '', url: x.url }] : []))
 
 export default function PhotosCard({ rent: r, api }: { rent: MyCar; api: Pick<MyCarApi, 'checkPin' | 'photos'> }) {
   const [open, setOpen] = useState(false)
@@ -83,7 +83,7 @@ export default function PhotosCard({ rent: r, api }: { rent: MyCar; api: Pick<My
   )
 }
 
-function Tile({ photo, alt, onOpen, onBroken }: { photo: Photo; alt: string; onOpen(v: { alt: string; url: string }): void; onBroken(): void }) {
+export function Tile({ photo, alt, onOpen, onBroken }: { photo: Photo; alt: string; onOpen(v: { alt: string; url: string }): void; onBroken(): void }) {
   const [bad, setBad] = useState(false)
   return (
     <button type="button" className="block w-full text-left" disabled={bad} onClick={() => onOpen({ alt, url: photo.url })} aria-label={bad ? `${alt} เปิดไม่ได้` : `ดู${alt}`}>
@@ -98,7 +98,7 @@ function Tile({ photo, alt, onOpen, onBroken }: { photo: Photo; alt: string; onO
   )
 }
 
-function BigPhoto({ url, alt, onClose }: { url: string; alt: string; onClose(): void }) {
+export function BigPhoto({ url, alt, onClose }: { url: string; alt: string; onClose(): void }) {
   useEffect(() => {
     const back = document.activeElement, html = document.documentElement, was = html.style.overflow
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }

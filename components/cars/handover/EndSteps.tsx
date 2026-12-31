@@ -3,32 +3,25 @@
 import { useState } from 'react'
 import Link from 'next/link'
 import clsx from 'clsx'
-import { AlertTriangle, ArrowLeft, Check, CheckCircle2, ChevronRight, CircleSlash, Clock, FileCheck2, FileText, KeyRound, Receipt, Wallet } from 'lucide-react'
+import { AlertTriangle, ArrowLeft, Check, CheckCircle2, ChevronRight, CircleSlash, Clock, FileCheck2, FileText, KeyRound, Loader2, PenLine, Receipt, Wallet } from 'lucide-react'
 import { ICON_SM } from '@/components/theme/icons'
 import PayDialog from '@/components/cars/kit/PayDialog'
-import SignaturePad from '@/components/cars/kit/Signature'
+import SignaturePad, { SignatureView } from '@/components/cars/kit/Signature'
 import CarDocDialog, { type CarDocKind } from '@/components/cars/docs/CarDocDialog'
 import { ClipCard, ClipsButton, VideoAdder } from '@/components/cars/kit/Videos'
 import type { VideoQueue } from '@/components/cars/kit/useVideoQueue'
 import { DateField, TimeField } from '@/components/wedding/booking-form/fields'
-import { CAR_FUEL_LABEL, CAR_PAY_KIND_LABEL, CAR_PAY_METHOD_LABEL, carTitle, carWhen, scratchRule, toBkkParts, type Car, type CarBoot, type CarPayment, type Rental } from '@/lib/cars'
-import { placeName } from '@/lib/carsPlace'
+import { CAR_PAY_KIND_LABEL, carShopName, carTitle, carWhen, scratchRule, toBkkParts, type Car, type CarBoot, type CarPayment, type Rental } from '@/lib/cars'
 import { carRpc } from '@/lib/carsRpc'
 import { baht } from '@/lib/format'
+import { LinkBox } from './LinkSteps'
 import SlipNotice from './SlipNotice'
 import { BigTick, Note, toggle, type StepProps } from './parts'
-import { STEPS, energyWord, handAt, infoOf, km, returnMoney, scratchOf, signKey, stepTitle, tellEnergy, tellKeys, type Ctx, type Mode, type Problem, type StepKey } from './model'
+import { STEPS, ackText, energyWord, handAt, infoOf, km, moneyRows, scratchOf, shotWait, signKey, stepTitle, tellKeys, tellText, type Ctx, type Mode, type Problem, type StepKey } from './model'
 
 /** รายการเงินที่จะเกิดเมื่อยืนยันรับรถคืน */
 function MoneyLines({ x }: { x: Ctx }) {
-  const m = returnMoney(x.d, x.r, x.car, x.s), { d } = x
-  const rows: [string, string][] = [
-    ...m.charges.map((c): [string, string] => [c.name, baht(c.amount)]),
-    ...(m.days < x.r.days ? [[`คิดค่าเช่า ${m.days} จาก ${x.r.days} วัน`, '']] as [string, string][] : []),
-    ...(m.use > 0 ? [['หักจากเงินประกัน', baht(m.use)]] as [string, string][] : []),
-    ...(m.more > 0 ? [[d.more.later && d.split === 'use' ? 'ค้างไว้ ยังไม่ได้เก็บ' : `เก็บเพิ่ม (${CAR_PAY_METHOD_LABEL[d.more.method]})`, baht(m.more)]] as [string, string][] : []),
-    ...(m.back + m.refund > 0 ? [[d.back.later ? 'ต้องคืนลูกค้า ยังไม่ได้คืน' : `คืนลูกค้า (${CAR_PAY_METHOD_LABEL[d.back.method]})`, baht(m.back + m.refund)]] as [string, string][] : []),
-  ]
+  const rows = moneyRows(x)
   return (
     <dl className="panel px-4 py-2 text-gray-800">
       {rows.length === 0 && <p className="py-1.5">ไม่มีเงินต้องเก็บหรือคืน</p>}
@@ -37,18 +30,13 @@ function MoneyLines({ x }: { x: Ctx }) {
   )
 }
 
-export function SignStep({ x, patch, queue }: StepProps) {
+export function SignStep({ x, patch, queue, boot, live }: StepProps) {
   const { mode, d, r, car, s } = x
-  // ร่องรอยที่ไม่ได้พิมพ์บอก นับเมื่อรูปถึงร้าน : เซ็นก่อนรูปถึง ลายเซ็นจะใช้ไม่ได้
-  const wait = !d.sign && queue.shots.some(q => !q.error && d.marks.some(m => q.to === `mark:${m.key}` && !m.note.trim() && m.photos.length === 0))
+  const wait = shotWait(d, queue.shots)
+  const [pad, setPad] = useState(false) // เลือกเซ็นบนเครื่องนี้
+  const here = pad || (!!d.sign && !d.signBy) || live.status === 'missing' || live.state?.link === 'off'
   const info = infoOf(x), bad = (info.checks ?? []).filter(c => !c.ok), fee = mode === 'out' ? scratchOf(x) : 0
-  const tell: Record<string, { title: string; sub: string }> = {
-    scratch: { title: `ค่าซ่อมรอยใหม่ รอยละ ${baht(fee)}`, sub: 'คิดเฉพาะรอยที่ไม่มีตอนส่งรถ ค่าซ่อมจริงถูกกว่านี้คิดตามจริง' },
-    use: car.fuel === 'ev' ? { title: 'วิธีใช้รถและวิธีชาร์จ', sub: 'สตาร์ต เปลี่ยนเกียร์ เปิดช่องชาร์จ ใช้สายและตู้ชาร์จ' } : { title: 'วิธีใช้รถและชนิดน้ำมัน', sub: `สตาร์ต เปลี่ยนเกียร์ เปิดฝาถัง ${car.fuel === 'hybrid' ? 'เติมน้ำมันตามที่เขียนไว้ที่ฝาถัง' : `เติม${CAR_FUEL_LABEL[car.fuel]}`}` },
-    back: { title: 'กำหนดคืนรถ', sub: [`${carWhen(r.end_at)} ${placeName(r.return_place) || 'ที่ร้าน'}`, r.late_fee_hour > 0 && `คืนช้าคิดชั่วโมงละ ${baht(r.late_fee_hour)}`, tellEnergy(x) && `${energyWord(car.fuel)}: ${tellEnergy(x)}`].filter(Boolean).join(' · ') },
-    smoke: { title: 'ห้ามสูบบุหรี่ในรถ', sub: s.smoke_fee > 0 ? `ถ้ามีกลิ่นบุหรี่ คิดค่ากำจัดกลิ่นไม่เกิน ${baht(s.smoke_fee)}` : 'รวมถึงบุหรี่ไฟฟ้า' },
-    help: { title: 'เบอร์ฉุกเฉิน', sub: [s.phone ? `ร้าน ${s.phone}` : 'ร้านยังไม่ได้ตั้งเบอร์ บอกเบอร์คุณให้ลูกค้าแทน', car.ins_company && `ประกัน ${car.ins_company}`, 'มีเหตุให้โทรก่อนย้ายรถ'].filter(Boolean).join(' · ') },
-  }
+  const tell: Record<string, { title: string; sub: string }> = tellText(x)
   return (
     <div className="space-y-5">
       {mode === 'out' ? (
@@ -69,9 +57,27 @@ export function SignStep({ x, patch, queue }: StepProps) {
           {fee > 0 && <p className="break-words border-t border-gray-200 pt-2"><b className="text-gray-900">ข้อตกลงค่าซ่อมรอยใหม่:</b> {scratchRule(fee)}</p>}
         </div>
         {d.sign && !info.sign && <Note tone="warn">ข้อมูลเปลี่ยนหลังจากเซ็น ให้ลูกค้าดูอีกครั้งแล้วเซ็นใหม่</Note>}
-        <p className="break-words font-medium text-gray-900">{r.customer.contact_name || r.name} {mode === 'out' ? `ได้รับรถและอุปกรณ์ตามข้อมูลด้านบน${fee > 0 ? ' และตกลงเรื่องค่าซ่อมรอยใหม่' : ''}` : 'รับทราบตามข้อมูลด้านบน'}</p>
-        {wait ? <Note tone="warn">รอรูปร่องรอยส่งถึงร้านก่อน แล้วช่องเซ็นจะขึ้นตรงนี้</Note> : <SignaturePad label="ลายเซ็นลูกค้า" value={info.sign ?? ''} onChange={sign => patch(v => ({ sign, signFor: sign ? signKey({ ...x, d: v }) : '' }))} />}
-        <p className="text-sm text-gray-600">หันจอให้ลูกค้าเซ็นด้วยนิ้ว ถ้าลูกค้าไม่อยู่หรือไม่ยอมเซ็น ให้โทรหาผู้จัดการ</p>
+        <p className="break-words font-medium text-gray-900">{r.customer.contact_name || r.name} {ackText(x)}</p>
+        {info.sign && d.signBy ? (
+          <>
+            <Note tone="ok"><b>ลูกค้าเซ็นในลิงก์แล้ว</b><br />{d.signBy.name} · {carWhen(d.signBy.at, true)}</Note>
+            <SignatureView path={info.sign} className="h-28 w-full rounded-xl border border-gray-200 bg-white" />
+            <button type="button" className="btn-ghost w-full" onClick={() => patch(v => ({ sign: '', signFor: '', signBy: null, signNo: v.signNo + 1 }))}>ให้ลูกค้าเซ็นใหม่</button>
+          </>
+        ) : wait ? <Note tone="warn">รอรูปร่องรอยส่งถึงร้านก่อน แล้วช่องเซ็นจะขึ้นตรงนี้</Note> : !here ? (
+          <>
+            <h3 className="section-title">ให้ลูกค้าเซ็นบนมือถือตัวเอง</h3>
+            <LinkBox live={live} r={r} shop={carShopName(boot.settings.shop_name)} hash="#live" say="ให้ลูกค้าสแกนเพื่ออ่านและเซ็น" />
+            {live.state?.link === 'open' && live.status !== 'error' && !live.other && <p role="status" className="flex items-center justify-center gap-2 text-gray-700"><Loader2 {...ICON_SM} className="animate-spin" />รอลูกค้าเซ็น ลายเซ็นจะขึ้นที่นี่เอง</p>}
+            <button type="button" className="btn-secondary w-full min-h-[52px]" onClick={() => setPad(true)}><PenLine {...ICON_SM} />เซ็นบนเครื่องนี้แทน</button>
+          </>
+        ) : (
+          <>
+            <SignaturePad label="ลายเซ็นลูกค้า" value={info.sign ?? ''} onChange={sign => patch(v => ({ sign, signBy: null, signFor: sign ? signKey({ ...x, d: v }) : '' }))} />
+            <p className="text-sm text-gray-600">หันจอให้ลูกค้าเซ็นด้วยนิ้ว ถ้าลูกค้าไม่อยู่หรือไม่ยอมเซ็น ให้โทรหาผู้จัดการ</p>
+            {pad && !d.sign && <button type="button" className="btn-ghost w-full" onClick={() => setPad(false)}>กลับไปให้เซ็นในลิงก์</button>}
+          </>
+        )}
       </section>
     </div>
   )

@@ -30,6 +30,12 @@ export function useMyCar(token: string, initial: MyCarView, preview: boolean) {
   const last = useRef(0)
   const skew = useRef(0)
 
+  /** เบอร์ที่จำไว้ใช้ไม่ได้แล้ว (ร้านแก้เบอร์) : ส่งซ้ำ = นับเป็นใส่ผิดจนลิงก์ล็อก ; ลูกค้าเพิ่งพิมพ์เบอร์ใหม่ = ไม่แตะ */
+  const dropPin = useCallback((used: string) => {
+    if (!used || used !== pin.current) return
+    pin.current = ''
+    patchMemory(token, { pin: undefined })
+  }, [token])
   const take = useCallback((raw: unknown, used: string): MyCarView => {
     const next = parseMyCar(raw)
     last.current = Date.now()
@@ -39,25 +45,24 @@ export function useMyCar(token: string, initial: MyCarView, preview: boolean) {
       if (used && next.rent.pin === 'ok') {
         pin.current = used
         patchMemory(token, { pin: used })
-      } else if (used && next.rent.pin === 'wrong' && used === pin.current) { // เบอร์ที่จำไว้ใช้ไม่ได้แล้ว
-        pin.current = ''
-        patchMemory(token, { pin: undefined })
-      }
+      } else if (next.rent.pin === 'wrong' || next.rent.pin === 'locked') dropPin(used)
     }
     setFailed(false)
     setView(next)
     return next
-  }, [token])
+  }, [token, dropPin])
 
-  const reload = useCallback(async (seen = false): Promise<void> => {
-    if (acting.current > 0) return
+  /** false = ลูกค้ากำลังกดอยู่ ยังไม่ได้โหลด */
+  const reload = useCallback(async (seen = false): Promise<boolean> => {
+    if (acting.current > 0) return false
     const my = ++seq.current, used = pin.current
     loading.current++
     const res = await postMyCar({ op: 'open', token, ...(used ? { pin: used } : {}), seen: seen && !preview })
     loading.current--
-    if (!alive.current || my !== seq.current) return
+    if (!alive.current || my !== seq.current) return true
     if (res.ok) take(res.data, used)
     else setFailed(true)
+    return res.ok
   }, [token, preview, take])
 
   useEffect(() => {
@@ -133,6 +138,8 @@ export function useMyCar(token: string, initial: MyCarView, preview: boolean) {
   /** ลิงก์รูปรับ-คืนรถ (อายุ 1 ชม.) */
   const photos = useCallback(() => postMyCar({ op: 'photos', token, pin: pin.current }), [token])
 
-  return { view, failed, now, reload, checkPin, sign, slip, card, info, photos }
+  const pinNow = useCallback(() => pin.current, [])
+
+  return { view, failed, now, reload, pinNow, dropPin, checkPin, sign, slip, card, info, photos }
 }
 export type MyCarApi = ReturnType<typeof useMyCar>

@@ -20,7 +20,7 @@ import { hasTail, linkError } from './linkModel'
 
 export default function MakeLinkDialog({ rental: r, car, settings: s, link, manager, onClose, onMade, onReload, onCustomer, onAsk }: {
   rental: Rental; car: Car; settings: CarSettings
-  link: CarLink | null                 // มีลิงก์อยู่แล้ว = ส่งสัญญาฉบับใหม่เข้าลิงก์เดิม
+  link: Pick<CarLink, 'open' | 'state'> | null                 // มีลิงก์อยู่แล้ว = ส่งสัญญาฉบับใหม่เข้าลิงก์เดิม
   manager: boolean                     // จำลายเซ็นร้านไว้ใช้ทุกเอกสารได้
   onClose(): void
   onMade(raw: unknown, text: string): void

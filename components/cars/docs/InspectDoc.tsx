@@ -101,7 +101,7 @@ export function inspectBlocks({ kind, rental: r, car, settings, photos, logoSrc 
       node: (
         <>
           <p style={{ marginTop: 8 }}>{back ? 'ทั้งสองฝ่ายตรวจรถพร้อมกันตอนรับคืน และรับรองว่าบันทึกนี้ตรงตามจริง' : 'ผู้เช่าตรวจรถพร้อมร้านและรับรถไปในสภาพตามบันทึกนี้ ร่องรอยที่จดไว้แล้วผู้เช่าไม่ต้องรับผิดชอบ'}</p>
-          <Signers four list={[{ role: back ? 'ผู้เช่า (ผู้คืนรถ)' : 'ผู้เช่า (ผู้รับรถ)', name: now?.sign ? r.customer.name : '', ink: now?.sign }, shop ? { role: now?.by && now.by !== shop.name ? `ผู้ให้เช่า (${did} ${now.by})` : `ผู้ให้เช่า (${did})`, ...shop } : { role: `ร้าน (${did})`, name: now?.by }, { role: 'พยาน' }, { role: 'พยาน' }]} />
+          <Signers four list={[{ role: back ? 'ผู้เช่า (ผู้คืนรถ)' : 'ผู้เช่า (ผู้รับรถ)', name: now?.sign ? now.sign_by?.name || r.customer.name : '', ink: now?.sign }, shop ? { role: now?.by && now.by !== shop.name ? `ผู้ให้เช่า (${did} ${now.by})` : `ผู้ให้เช่า (${did})`, ...shop } : { role: `ร้าน (${did})`, name: now?.by }, { role: 'พยาน' }, { role: 'พยาน' }]} />
         </>
       ),
     },

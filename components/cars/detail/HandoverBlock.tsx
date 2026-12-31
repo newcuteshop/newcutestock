@@ -28,7 +28,8 @@ function Side({ title, info }: { title: string; info: HandoverInfo | null }) {
         ? <ul className="space-y-1">{bad.map(c => <li key={c.name} className="break-words font-medium text-red-800">ไม่ผ่าน: {c.name}{c.note && ` (${c.note})`}</li>)}</ul>
         : <p>{(info.checks?.length ?? 0) > 0 ? `ตรวจ ${info.checks?.length} รายการ ผ่านหมด` : 'ไม่ได้บันทึกรายการตรวจ'}</p>}
       <p className="whitespace-pre-line break-words">ร่องรอย/ความเสียหาย: {info.damage?.trim() || 'ไม่ได้ระบุ'}</p>
-      {info.sign ? <div><p className="text-xs text-gray-600">ลายเซ็นลูกค้า</p><SignatureView path={info.sign} className="h-16 w-full max-w-[14rem] rounded-lg border border-gray-200 bg-white" /></div> : <p>ไม่มีลายเซ็นลูกค้า</p>}
+      {info.sign ? <div><p className="text-xs text-gray-600">{info.sign_by ? `ลูกค้าเซ็นเองในลิงก์: ${info.sign_by.name} ${carWhen(info.sign_by.at, true)}` : 'ลายเซ็นลูกค้า'}</p><SignatureView path={info.sign} className="h-16 w-full max-w-[14rem] rounded-lg border border-gray-200 bg-white" /></div> : <p>ไม่มีลายเซ็นลูกค้า</p>}
+      {info.share && <p className="break-words">แชร์ตำแหน่งตอนรับรถ: {info.share === 'on' ? 'แชร์แล้ว' : `ไม่ได้แชร์ (${info.share})`}</p>}
     </div>
   )
 }

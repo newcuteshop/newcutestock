@@ -5,7 +5,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import Link from 'next/link'
 import clsx from 'clsx'
-import { ArrowLeft, Ban, CalendarClock, CarFront, CheckCircle2, ClipboardCheck, ClipboardPen, FileSignature, KeyRound, Link2, Loader2, MessageCircle, Pencil, ReceiptText, RefreshCw, Undo2, Wallet } from 'lucide-react'
+import { ArrowLeft, Ban, CalendarClock, CarFront, CheckCircle2, ClipboardCheck, ClipboardPen, FileSignature, KeyRound, Link2, Loader2, MessageCircle, Pencil, ReceiptText, RefreshCw, Satellite, Undo2, Wallet } from 'lucide-react'
 import { ICON, ICON_SM } from '@/components/theme/icons'
 import { baht } from '@/lib/format'
 import { CARS_MISSING_MSG, CAR_PAY_KIND_LABEL, carTitle, carWhen, freshBoot, rentalFlag, toBkkParts, vatOn, waitingSlips, type CarBoot, type CarPayKind, type CarPayment, type CarSlip, type Rental } from '@/lib/cars'
@@ -17,6 +17,7 @@ import PageToast, { useToast } from '@/components/wedding/settings/PageToast'
 import CustomerDialog from '@/components/cars/customers/CustomerDialog'
 import CarDocDialog, { type CarDocKind } from '@/components/cars/docs/CarDocDialog'
 import ContractSign from '@/components/cars/docs/ContractSign'
+import CarGps from '@/components/cars/fleet/CarGps'
 import { DialogMessage } from '@/components/cars/kit/CarDialog'
 import PayDialog from '@/components/cars/kit/PayDialog'
 import { useLateRefresh } from '@/components/cars/kit/useBackLayer'
@@ -31,6 +32,7 @@ import { parseCarLink } from '@/lib/carsLink'
 import { ASK_MISSING_MSG, hasTail, isAsking, isWaiting, lacksInfo } from '@/components/cars/link/linkModel'
 import { useCarLink } from '@/components/cars/link/useCarLink'
 import { AssignDialog, ChargesDialog, NoteDialog } from './EditDialogs'
+import { Block } from './parts'
 import ExtendDialog from './ExtendDialog'
 import HandoverBlock from './HandoverBlock'
 import { CustomerBlock, DocsBlock, HistoryBlock, TimeBlock } from './InfoBlocks'
@@ -299,6 +301,7 @@ export default function RentalDetailClient({ boot, initial, canManage, me }: { b
           <LinkBlock box={box} r={r} car={car} settings={settings} now={now} anchor={linkAt} onMake={() => openContract('link')} onFill={() => void askInfo()} onCheck={() => void openCheck()} onLine={first => setOpen({ k: 'line', first })} onAsk={what => setOpen({ k: 'ask', what })} />
           <TimeBlock className="order-2" r={r} car={car} now={now} settings={settings} onExtend={() => setOpen({ k: 'extend' })} onAssign={() => setOpen({ k: 'assign' })} onNote={() => setOpen({ k: 'note' })} />
           <DocsBlock className="order-6" r={r} car={car} settings={settings} manager={canManage} onCustomer={() => setOpen({ k: 'customer' })} onAsk={canAsk ? () => void askInfo() : undefined} onSign={() => openContract('sign')} onResign={() => setOpen({ k: 'resign' })} onDoc={doc => setOpen({ k: 'doc', doc })} />
+          {r.status === 'out' && car && <Block className="order-2" title="GPS ของรถ" icon={Satellite}><CarGps key={car.id} car={car} manager={canManage} /></Block>}
           <HandoverBlock className="order-7" r={r} settings={settings} videos={videos} />
           <HistoryBlock className="order-8" r={r} cars={cars} />
         </div>

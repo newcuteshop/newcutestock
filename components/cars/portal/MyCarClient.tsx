@@ -10,6 +10,7 @@ import type { MyCarShop, MyCarView } from '@/lib/carsLink'
 import ContractCard from './ContractCard'
 import HelpCard from './HelpCard'
 import InfoCard from './InfoCard'
+import LiveCard, { newKeep } from './LiveCard'
 import MoneyCard from './MoneyCard'
 import Notice from './Notice'
 import { Message } from './parts'
@@ -22,6 +23,7 @@ import Shell from './Shell'
 import StatusCard from './StatusCard'
 import TripCard from './TripCard'
 import { useBackClose, useOwnScroll } from './useBack'
+import { useLive } from './useLive'
 import { useMyCar } from './useMyCar'
 import { useShare } from './useShare'
 
@@ -35,8 +37,9 @@ export default function MyCarClient({ token, initial, preview }: { token: string
   const my = useMyCar(token, initial, preview)
   const { view, now, reload } = my
   const rent = view.state === 'ok' ? view.rent : null
-  const refresh = useCallback(() => reload(), [reload])
+  const refresh = useCallback(async () => { await reload() }, [reload])
   const share = useShare(token, rent?.share ?? null, refresh, preview)
+  const track = useLive(token, rent, my, preview), { live } = track
   // ลิงก์ถูกเปลี่ยนระหว่างเปิดหน้าอยู่: ยังมีปุ่มติดต่อร้านเดิม
   const known = useRef<MyCarShop | null>(null)
   if (view.state === 'ok') known.current = view.rent.shop
@@ -64,6 +67,21 @@ export default function MyCarClient({ token, initial, preview }: { token: string
   const canShare = useRef(rent?.share.can === true)
   useEffect(() => { if (canShare.current && window.location.hash === '#share') document.getElementById('share')?.scrollIntoView({ block: 'start' }) }, [])
 
+  // สแกนจากเครื่องพนักงาน (ลิงก์ลงท้าย #live หรือ #share): การ์ดงานขึ้นแล้วหน้าเลื่อน พาไปที่การ์ดนั้นอีกครั้ง ; #share เฉพาะตอนเพิ่งเปิด
+  const jumped = useRef(false), since = useRef(0)
+  useEffect(() => { since.current ||= Date.now() }, [])
+  useEffect(() => {
+    if (!live || jumped.current) return
+    jumped.current = true
+    const { hash } = window.location
+    if (hash === '#live' || (hash === '#share' && Date.now() - since.current < 15_000)) document.getElementById(hash.slice(1))?.scrollIntoView({ block: 'start' })
+  }, [live])
+  const keep = useRef(newKeep())
+  // พนักงานรอให้แชร์ = ย้ายการ์ดแชร์ขึ้นมา แล้วอยู่ตรงนั้นจนจบงาน
+  const up = useRef(false)
+  if (!live) up.current = false
+  else if (live.steps.some(s => s.k === 'where' && s.s === 'now')) up.current = true
+
   const wait = rent !== null && canSign(rent, now)
   useEffect(() => { if (wait) loadContract().catch(() => {}) }, [wait]) // โหลดรอไว้ กดแล้วเปิดทันที
   const ask = rent !== null && infoStage(rent) === 'fill'
@@ -75,6 +93,7 @@ export default function MyCarClient({ token, initial, preview }: { token: string
   const pay = <PayCard key="pay" rent={rent} now={now} api={my} preview={preview} />, payNow = payStage(rent, now).top
   const info = <InfoCard key="info" rent={rent} onOpen={() => show('info')} />, askNow = ask && !wait
   const first = [askNow && info, payNow && pay] // ยังไม่จ่ายเงินจอง = โอนก่อน แล้วค่อยกรอกข้อมูล
+  const place = (rent.share.can || rent.share.on) && <ShareCard share={share} now={now} preview={preview} />, placeNow = up.current
   const using = rent.status === 'booked' || rent.status === 'out'
   return (
     <Shell shop={rent.shop}>
@@ -88,7 +107,9 @@ export default function MyCarClient({ token, initial, preview }: { token: string
             </div>
           )}
           <StatusCard rent={rent} now={now} onHelp={rent.status === 'out' ? () => document.getElementById('my-car-help')?.scrollIntoView({ block: 'start' }) : undefined} />
+          {live && <LiveCard rent={rent} live={live} api={track} pin={my} preview={preview} keep={keep} />}
           {wait && contract}
+          {placeNow && place}
           {rent.status === 'hold' ? first.reverse() : first}
           <TripCard rent={rent} late={rent.status === 'out' && now > Date.parse(rent.end_at)} api={my} />
           {!payNow && pay}
@@ -98,7 +119,7 @@ export default function MyCarClient({ token, initial, preview }: { token: string
           {rent.status !== 'done' && <RulesCard rent={rent} />}
           {using && <HelpCard rent={rent} />}
           {(rent.out || rent.in) && <PhotosCard rent={rent} api={my} />}
-          {(rent.share.can || rent.share.on) && <ShareCard share={share} now={now} preview={preview} />}
+          {!placeNow && place}
           {sampleNote(rent.car) && <p className="break-words px-1 text-xs text-gray-600">{sampleNote(rent.car)}</p>}
         </div>
       )}

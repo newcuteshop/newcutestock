@@ -6,7 +6,7 @@ import dynamic from 'next/dynamic'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import clsx from 'clsx'
-import { Banknote, CalendarDays, CalendarOff, CalendarPlus, FileText, History, Image as ImageIcon, Info, KeyRound, Megaphone, Pencil, Plus, Receipt, TrendingUp, Wallet } from 'lucide-react'
+import { Banknote, CalendarDays, CalendarOff, CalendarPlus, FileText, History, Image as ImageIcon, Info, KeyRound, Megaphone, Pencil, Plus, Receipt, Satellite, TrendingUp, Wallet } from 'lucide-react'
 import { ICON_SM } from '@/components/theme/icons'
 import { baht, formatThaiDate, formatThaiDateTime } from '@/lib/format'
 import {
@@ -26,6 +26,7 @@ import { useNow } from '@/components/rental/calendar/useNow'
 import PageToast, { useToast } from '@/components/wedding/settings/PageToast'
 import TabBar, { tabPanelProps } from '@/components/wedding/settings/TabBar'
 import CarCover from './CarCover'
+import CarGps from './CarGps'
 import RenewDialog from './RenewDialog'
 import { NOW_TONE, PAPER_LABEL, carNow, carPapers, carProfit, logView, splitFeatures, type CarCalendar, type PaperKind } from './fleetModel'
 
@@ -80,6 +81,7 @@ export default function CarDetailClient({ boot, car, history, cal }: { boot: Car
             )}
             {settings.vat && car.rates.length > 0 && <p className="mt-1 text-xs text-gray-500">ราคารวม VAT แล้ว</p>}
           </Box>
+          <Box title="GPS ของรถ" icon={<Satellite {...ICON_SM} />}><CarGps key={car.id} car={car} manager={manager} /></Box>
           <Box title="เอกสารและเช็กระยะ" icon={<FileText {...ICON_SM} />}>
             <ul className="-my-2 divide-y divide-gray-150">
               {carPapers(car, today).map(p => (
