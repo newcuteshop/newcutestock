@@ -4,6 +4,7 @@ import { Suspense, lazy, useEffect, useId, useRef, useState } from 'react'
 import Link from 'next/link'
 import { AlertTriangle, CalendarDays, CarFront, ChevronRight, Clock, FileSignature, FileText, Info, Loader2, Receipt, Search, Users, type LucideIcon } from 'lucide-react'
 import { carTitle, carWhen, fromBkkParts, type CarBoot, type CarCustomer, type CarDriver, type Rental, type RentalRow } from '@/lib/cars'
+import { setPageUrl } from '@/components/cars/kit/useBackLayer'
 import { carRpc } from '@/lib/carsRpc'
 import { addDaysToKey, baht, daysBetweenKeys, formatThaiDate, formatThaiDayLong, isDayKey } from '@/lib/format'
 import { parseMoneyInput } from '@/lib/money'
@@ -53,7 +54,7 @@ export default function TicketTab({ boot, start, onToast }: { boot: CarBoot; sta
     setLoading(true)
     setError('')
     // จำไว้ในลิงก์: เปิดใบเช่าแล้วกดย้อนกลับ ผลค้นหายังอยู่
-    window.history.replaceState(null, '', `/cars/customers?${new URLSearchParams({ tab: 'ticket', ...q })}`)
+    setPageUrl(`/cars/customers?${new URLSearchParams({ tab: 'ticket', ...q })}`)
     const res = await carRpc<WhoRow[]>('car_who', { p_car: q.car, p_at: at })
     if (me !== seq.current) return
     setLoading(false)

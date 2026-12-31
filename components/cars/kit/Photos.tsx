@@ -7,23 +7,38 @@ import { Camera, ImageOff, Loader2, RotateCcw, X } from 'lucide-react'
 import { ICON, ICON_SM } from '@/components/theme/icons'
 import { carPublicUrl } from '@/lib/carsServer'
 import { carFileUrls, uploadCarFile, type CarFileFolder } from '@/lib/carsFiles'
+import { useBackLayer } from './useBackLayer'
+
+const retries = new Set<() => void>()
+/** รูปที่เปิดไม่ได้ ลองใหม่พร้อมกันทุกช่องในหน้า (ส่วนใหญ่เน็ตหลุดทั้งชุด) */
+const retryPhotos = () => retries.forEach(f => f())
 
 /** path → ลิงก์ (รูปส่วนตัวขอลิงก์ชั่วคราวให้) ; undefined = กำลังโหลด, '' = เปิดไม่ได้ */
 export function useCarUrls(paths: readonly string[], isPublic = false): Record<string, string | undefined> {
   const key = paths.join('|')
-  const [urls, setUrls] = useState<Record<string, string>>({})
+  const [urls, setUrls] = useState<Record<string, string | undefined>>({})
+  const now = useRef(urls)
+  now.current = urls
   useEffect(() => {
     if (isPublic || !key) return
     let alive = true
     const list = key.split('|')
     void carFileUrls(list).then(u => { if (alive) setUrls(Object.fromEntries(list.map(p => [p, u[p] ?? '']))) })
-    return () => { alive = false }
+    const again = () => {
+      const bad = list.filter(p => now.current[p] === '')
+      if (bad.length === 0) return
+      setUrls(v => ({ ...v, ...Object.fromEntries(bad.map(p => [p, undefined])) }))
+      void carFileUrls(bad).then(u => { if (alive) setUrls(v => ({ ...v, ...Object.fromEntries(bad.map(p => [p, u[p] ?? ''])) })) })
+    }
+    retries.add(again)
+    return () => { alive = false; retries.delete(again) }
   }, [key, isPublic])
   return isPublic ? Object.fromEntries(paths.map(p => [p, carPublicUrl(p)])) : urls
 }
 
 /** รูปเต็มจอ (แตะพื้นหลัง/Esc = ปิด) */
 export function PhotoViewer({ url, alt, onClose }: { url: string; alt: string; onClose(): void }) {
+  useBackLayer(true, onClose, true)
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); onClose() } }
     window.addEventListener('keydown', onKey, true)
@@ -46,7 +61,7 @@ export function PhotoTile({ url, alt, onRemove, disabled, whole, className }: { 
       {url === undefined ? (
         <span className="flex h-full items-center justify-center text-gray-500"><Loader2 {...ICON} className="animate-spin" /></span>
       ) : url === '' ? (
-        <span className="flex h-full flex-col items-center justify-center gap-1 text-xs text-gray-600"><ImageOff {...ICON} />เปิดรูปไม่ได้</span>
+        <button type="button" className="flex h-full w-full flex-col items-center justify-center gap-1 p-1 text-xs text-gray-700" onClick={retryPhotos} aria-label={`${alt} เปิดรูปไม่ได้ แตะเพื่อโหลดใหม่`}><ImageOff {...ICON} />เปิดรูปไม่ได้<span className="font-semibold text-brand-700">แตะโหลดใหม่</span></button>
       ) : (
         <button type="button" className="block h-full w-full" onClick={() => setOpen(true)} aria-label={`ดู${alt}`}>
           {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -54,7 +69,7 @@ export function PhotoTile({ url, alt, onRemove, disabled, whole, className }: { 
         </button>
       )}
       {onRemove && (
-        <button type="button" disabled={disabled} onClick={onRemove} aria-label={`เอา${alt}ออก`} className="absolute right-1 top-1 flex h-9 w-9 items-center justify-center rounded-full bg-white/95 text-gray-800 shadow-sm"><X {...ICON_SM} /></button>
+        <button type="button" disabled={disabled} onClick={onRemove} aria-label={`เอา${alt}ออก`} className="absolute right-0 top-0 flex h-11 w-11 items-center justify-center text-gray-800"><span className="grid h-8 w-8 place-items-center rounded-full bg-white/95 shadow-sm"><X {...ICON_SM} /></span></button>
       )}
       {open && url && <PhotoViewer url={url} alt={alt} onClose={() => setOpen(false)} />}
     </div>
@@ -99,7 +114,7 @@ export default function PhotoPicker({ folder, ownerId, value, onChange, max = 20
   const busy = jobs.some(j => !j.error)
   const busyCb = useRef(onBusy)
   busyCb.current = onBusy
-  useEffect(() => { busyCb.current?.(busy) }, [busy])
+  useEffect(() => { busyCb.current?.(busy); return () => busyCb.current?.(false) }, [busy]) // ช่องรูปถูกซ่อนกลางการอัปโหลด: ปุ่มบันทึกต้องไม่ค้าง
 
   async function run(job: Job) {
     try {
@@ -132,7 +147,7 @@ export default function PhotoPicker({ folder, ownerId, value, onChange, max = 20
               <>
                 <span className="line-clamp-2 text-red-700">{j.error}</span>
                 <button type="button" className="btn-ghost px-2" onClick={() => { setJobs(js => js.map(x => (x.key === j.key ? { ...x, error: '' } : x))); void run(j) }}><RotateCcw {...ICON_SM} />ลองใหม่</button>
-                <button type="button" aria-label="เอารูปนี้ออก" className="absolute right-1 top-1 flex h-9 w-9 items-center justify-center rounded-full bg-white" onClick={() => { setJobs(js => js.filter(x => x.key !== j.key)); onFile?.(null) }}><X {...ICON_SM} /></button>
+                <button type="button" aria-label="เอารูปนี้ออก" className="absolute right-0 top-0 flex h-11 w-11 items-center justify-center rounded-full bg-white" onClick={() => { setJobs(js => js.filter(x => x.key !== j.key)); onFile?.(null) }}><X {...ICON_SM} /></button>
               </>
             ) : <><Loader2 {...ICON} className="animate-spin" />กำลังอัปโหลด</>}
           </div>

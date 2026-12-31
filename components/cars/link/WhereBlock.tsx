@@ -41,7 +41,7 @@ export default function WhereBlock({ link, now, canAsk, onAsk, onForget, onRefre
         {last && <button type="button" className="btn-secondary px-3" aria-expanded={map} onClick={() => setMap(x => !x)}><MapIcon {...ICON_SM} />{map ? 'ปิดแผนที่' : 'ดูแผนที่'}</button>}
         {last && <a href={mapHref(last)} target="_blank" rel="noopener noreferrer" className="btn-secondary px-3"><ExternalLink {...ICON_SM} />เปิดใน Google Maps</a>}
         {(sharing || canAsk) && <button type="button" className="btn-secondary px-3" disabled={busy} onClick={() => void refresh()}><RefreshCw {...ICON_SM} className={busy ? 'animate-spin' : undefined} />ดูจุดล่าสุด</button>}
-        {canAsk && <button type="button" className="btn-secondary px-3" onClick={onAsk}><MessageCircle {...ICON_SM} />ขอตำแหน่ง</button>}
+        {canAsk && v.kind !== 'on' && <button type="button" className="btn-secondary px-3" onClick={onAsk}><MessageCircle {...ICON_SM} />ขอตำแหน่ง</button>}
       </div>
       {failed && <p role="alert" className="text-sm text-red-700">โหลดจุดล่าสุดไม่ได้ ตรวจอินเทอร์เน็ตแล้วกดอีกครั้ง</p>}
       {map && pin.current && <iframe title="แผนที่ตำแหน่งล่าสุดของลูกค้า" src={mapEmbed(pin.current)} loading="lazy" referrerPolicy="no-referrer" className="block aspect-[4/3] w-full rounded-lg border border-gray-200 sm:aspect-[16/9]" />}

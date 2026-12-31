@@ -31,7 +31,8 @@ export function canClose(r: Owe & Pick<Rental, 'payments'>, slip: Pick<CarSlip, 
 export default function SlipDialog({ rental: r, slip, today: loaded, manager, onClose, onSaved, onReload }: {
   rental: Rental; slip: CarSlip; today: string; manager: boolean; onClose(): void; onSaved(r: Rental, text: string): void; onReload(): void
 }) {
-  const first = useState(() => splitSlip(r, slip.amount))[0], close = canClose(r, slip), takes = first.rent + first.deposit > 0
+  // ไม่มียอดที่ขอให้โอน (สลิปใบที่สอง) = ให้พนักงานใส่ตามสลิป ไม่เดายอดให้
+  const all = useState(() => splitSlip(r, 0))[0], first = slip.amount > 0 ? splitSlip(r, slip.amount) : { rent: 0, deposit: 0 }, close = canClose(r, slip), takes = all.rent + all.deposit > 0
   const [today] = useState(() => { const d = bangkokTodayKey(); return d > loaded ? d : loaded }) // หน้าอาจเปิดค้างข้ามคืน
   const text = (n: number) => (n > 0 ? String(n) : '')
   const [rent, setRent] = useState(text(first.rent))
@@ -107,7 +108,7 @@ export default function SlipDialog({ rental: r, slip, today: loaded, manager, on
             <Field label="ค่าเช่า/มัดจำ" error={badRent}>{p => <input {...p} className="input text-right text-lg font-semibold" inputMode="decimal" value={rent} disabled={busy !== ''} onChange={e => setRent(e.target.value)} />}</Field>
             {r.status !== 'done' && <Field label="เงินประกัน" error={badDeposit}>{p => <input {...p} className="input text-right text-lg font-semibold" inputMode="decimal" value={deposit} disabled={busy !== ''} onChange={e => setDeposit(e.target.value)} />}</Field>}
           </div>
-          <p className="flex items-baseline justify-between gap-3 text-base text-gray-900"><span>รวม ต้องเท่ากับยอดในสลิป</span><b className="money text-xl">{baht(sum)}</b></p>
+          <p className="flex items-baseline justify-between gap-3 text-base text-gray-900"><span>{sum > 0 ? 'รวม ต้องเท่ากับยอดในสลิป' : 'ใส่ยอดตามที่เห็นในสลิป'}</span><b className="money text-xl">{baht(sum)}</b></p>
           {slip.amount > 0 && sum > 0 && Math.abs(sum - slip.amount) > 0.004 && <DialogMessage tone="warn" text={`ไม่เท่ายอดที่ขอให้โอน ${baht(slip.amount)}`} />}
           <Field label="วันที่เงินเข้า" hint={manager ? undefined : 'ย้อนหลังได้ไม่เกิน 3 วัน'}>{p => <input {...p} type="date" className="input" value={day} max={today} disabled={busy !== ''} onChange={e => setDay(e.target.value || today)} />}</Field>
         </>

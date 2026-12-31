@@ -1,6 +1,6 @@
 'use client'
 // ปฏิทินรถ: จอกว้าง = ตารางเดือน ชี้แล้วช่องนูนขยายรายละเอียด · มือถือ/แท็บเล็ต = ปฏิทินเดือนย่อ — ใต้ลงมาเป็นรายคันของวันที่เลือก
-// เดือนและรถที่กรองเขียนลง URL (?month= ?car=) เปิดลิงก์แล้วอยู่ที่เดิม
+// เดือน วัน และรถที่กรองเขียนลง URL (?month= ?day= ?car=) เปิดลิงก์หรือย้อนกลับมาแล้วอยู่ที่เดิม
 import { useCallback, useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
@@ -8,13 +8,14 @@ import clsx from 'clsx'
 import { ChevronDown, ChevronLeft, ChevronRight, Plus, RefreshCw, Search, Wrench, XCircle } from 'lucide-react'
 import { carTitle, type CarBlock, type CarBoot } from '@/lib/cars'
 import { carRpc } from '@/lib/carsRpc'
-import { bangkokTodayKey } from '@/lib/format'
+import { bangkokTodayKey, isDayKey } from '@/lib/format'
 import { ICON_SM } from '@/components/theme/icons'
-import { addMonths, monthFirstDay, monthGridRange, monthLabel, monthOfDay } from '@/components/rental/calendar/dates'
+import { addMonths, isMonthKey, monthFirstDay, monthGridRange, monthLabel, monthOfDay } from '@/components/rental/calendar/dates'
 import { useNow } from '@/components/rental/calendar/useNow'
 import { monthLabelShort } from '@/components/wedding/calendar/calendarModel'
 import MonthPickerDialog from '@/components/wedding/calendar/MonthPickerDialog'
 import PageToast, { useToast } from '@/components/wedding/settings/PageToast'
+import { setPageUrl } from '@/components/cars/kit/useBackLayer'
 import BlockDialog from './BlockDialog'
 import DayPanel from './DayPanel'
 import FreeFinder from './FreeFinder'
@@ -79,12 +80,25 @@ export default function CalendarClient({ boot, initialMonth, initialCar, initial
     setCarId(initialCar)
     if (initialMonth !== monthRef.current) { setMonth(initialMonth); setDay(monthOfDay(boot.today) === initialMonth ? boot.today : monthFirstDay(initialMonth)) }
   }, [initial, initialMonth, initialCar, boot.today])
+  // ย้อนกลับมาจากใบเช่า: Next เปิดหน้านี้ด้วยข้อมูลชุดแรก แต่ลิงก์ยังเป็นเดือน วัน และรถที่ดูค้างไว้ → ทำตามลิงก์ (ต้องอยู่ก่อนตัวที่เขียนลิงก์)
+  const opened = useRef(false)
+  useEffect(() => {
+    if (opened.current) return
+    opened.current = true
+    const q = new URLSearchParams(window.location.search), car = q.get('car') ?? '', d = q.get('day') ?? '', m = q.get('month') ?? monthOfDay(boot.today)
+    if (car === '' || boot.cars.some(c => c.id === car)) setCarId(car)
+    if (!isMonthKey(m)) return
+    if (isDayKey(d) && monthOfDay(d) === m) setDay(d)
+    else if (m !== initialMonth) setDay(monthOfDay(boot.today) === m ? boot.today : monthFirstDay(m))
+    if (m !== initialMonth) { setMonth(m); void load(m) }
+  }, [boot, initialMonth, load])
   useEffect(() => {
     const url = new URL(window.location.href)
     if (month === monthOfDay(today)) url.searchParams.delete('month'); else url.searchParams.set('month', month)
+    if (day === (month === monthOfDay(today) ? today : monthFirstDay(month))) url.searchParams.delete('day'); else url.searchParams.set('day', day)
     if (carId) url.searchParams.set('car', carId); else url.searchParams.delete('car')
-    window.history.replaceState(null, '', url.pathname + url.search)
-  }, [month, carId, today])
+    setPageUrl(url.pathname + url.search)
+  }, [month, day, carId, today])
 
   function goMonth(m: string, d?: string) {
     setOpen(null)
@@ -94,10 +108,10 @@ export default function CalendarClient({ boot, initialMonth, initialCar, initial
     void load(m)
   }
   const goDay = (d: string) => (monthOfDay(d) === month ? setDay(d) : goMonth(monthOfDay(d), d))
-  /** กดช่องในตารางใหญ่: จอที่รายการของวันอยู่ใต้ปฏิทิน เลื่อนลงไปให้เห็น */
+  /** กดช่องวัน: จอที่รายการของวันอยู่ใต้ปฏิทิน เลื่อนลงไปให้เห็น */
   function pick(d: string) {
     goDay(d)
-    if (window.matchMedia('(min-width: 1024px) and (max-width: 1399.98px)').matches) requestAnimationFrame(() => panel.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }))
+    if (window.matchMedia('(max-width: 1399.98px)').matches) requestAnimationFrame(() => panel.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }))
   }
   function saved(b: CarBlock | null) {
     const was = block?.initial
@@ -166,7 +180,7 @@ export default function CalendarClient({ boot, initialMonth, initialCar, initial
           {ready && (
             <div className={clsx('space-y-4 transition-opacity w1400:grid w1400:grid-cols-[minmax(0,1fr)_340px] w1400:items-start w1400:gap-4 w1400:space-y-0', loading && 'opacity-60')} aria-busy={loading}>
               <section className="card" aria-label={`ปฏิทินรถเดือน${monthLabel(month)}`}>
-                <div className="lg:hidden"><MonthGrid month={month} selected={day} onSelect={goDay} {...shared} /></div>
+                <div className="lg:hidden"><MonthGrid month={month} selected={day} onSelect={pick} {...shared} /></div>
                 <div className="hidden lg:block"><MonthBoard month={month} selected={day} onSelect={pick} {...shared} /></div>
               </section>
               <div ref={panel} className="min-w-0 scroll-mb-4 w1400:sticky w1400:top-4 w1400:max-h-[calc(100dvh-2rem)] w1400:overflow-y-auto"><DayPanel day={day} onDay={goDay} onAdd={(id, d) => setBlock({ carId: id, day: d, initial: null })} onBlock={editBlock} {...shared} /></div>

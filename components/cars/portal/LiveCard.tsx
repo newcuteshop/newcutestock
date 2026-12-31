@@ -12,6 +12,7 @@ import type { LiveStep, MyLive } from '@/lib/carsLive'
 import { Fact, Message, Section } from './parts'
 import { BigPhoto, Tile, listOf, type Photo } from './PhotosCard'
 import PinStep from './PinStep'
+import { signerOf } from './portalModel'
 import { useBackClose } from './useBack'
 import type { LiveApi } from './useLive'
 import type { MyCarApi } from './useMyCar'
@@ -65,9 +66,9 @@ export interface LiveKeep { side: string; shown: string; changed: boolean; key: 
 export const newKeep = (side = ''): LiveKeep => ({ side, shown: '', changed: false, key: '', name: '', ink: '', agree: false })
 
 /** ช่องเซ็น : key = ชุดข้อมูลที่เห็นอยู่ พนักงานแก้ข้อมูล = เริ่มเซ็นใหม่ */
-function Sign({ live, name: who, api, preview, keep }: { live: MyLive; name: string; api: Pick<LiveApi, 'receive' | 'offline'>; preview: boolean; keep: MutableRefObject<LiveKeep> }) {
+function Sign({ live, who, api, preview, keep }: { live: MyLive; who: { company: boolean; name: string }; api: Pick<LiveApi, 'receive' | 'offline'>; preview: boolean; keep: MutableRefObject<LiveKeep> }) {
   const mine = keep.current.key === live.key
-  const [name, setName] = useState(mine ? keep.current.name : who)
+  const [name, setName] = useState(mine ? keep.current.name : who.name)
   const [ink, setInk] = useState(mine ? keep.current.ink : '')
   const [agree, setAgree] = useState(mine && keep.current.agree)
   useEffect(() => { Object.assign(keep.current, { key: live.key, name, ink, agree }) }, [keep, live.key, name, ink, agree])
@@ -96,7 +97,7 @@ function Sign({ live, name: who, api, preview, keep }: { live: MyLive; name: str
         <input type="checkbox" className="mt-0.5 h-6 w-6 shrink-0 accent-brand-600" checked={agree} disabled={busy} onChange={e => { setAgree(e.target.checked); setMsg('') }} />
         <span className="min-w-0">{live.doc?.ack}</span>
       </label>
-      <Field label="ชื่อผู้เซ็น">{p => <input {...p} className="input md:text-base" value={name} maxLength={120} autoComplete="off" disabled={busy} onChange={e => { setName(e.target.value); setMsg('') }} />}</Field>
+      <Field label="ชื่อผู้เซ็น" hint={who.company ? 'ใส่ชื่อคนที่เซ็นแทนบริษัท' : undefined}>{p => <input {...p} className="input md:text-base" value={name} maxLength={120} autoComplete="off" disabled={busy} onChange={e => { setName(e.target.value); setMsg('') }} />}</Field>
       <SignaturePad label="ลายเซ็นของคุณ" value={ink} disabled={busy} onChange={v => { setInk(v); setMsg('') }} />
       <p className="text-sm text-gray-600">เมื่อกดส่ง ระบบจะเก็บเวลา หมายเลข IP และชนิดอุปกรณ์ที่ใช้ ไว้เป็นหลักฐานการเซ็น</p>
       {msg && <Message tone="err">{msg}</Message>}
@@ -154,7 +155,7 @@ export default function LiveCard({ rent: r, live, api, pin, preview, keep }: { r
                 )}
                 {!out && doc.money.length === 0 && <p className="text-base text-gray-900">ไม่มีเงินต้องจ่ายเพิ่มหรือคืน</p>}
                 {doc.lines.length > 0 && <ul className="list-disc space-y-1.5 border-t border-gray-200 pl-5 pt-4 text-base text-gray-900">{doc.lines.map(l => <li key={l} className="break-words">{l}</li>)}</ul>}
-                <Sign key={live.key} live={live} name={r.name} api={api} preview={preview} keep={keep} />
+                <Sign key={live.key} live={live} who={r.snap ? signerOf(r.snap, r.name) : { company: false, name: r.name }} api={api} preview={preview} keep={keep} />
               </div>
             )}
         </>

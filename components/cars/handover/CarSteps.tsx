@@ -117,7 +117,8 @@ export function ChecksStep({ x, patch }: StepProps) {
   return (
     <div className="space-y-4">
       <p className="text-gray-700">{mode === 'out' ? 'ตรวจพร้อมลูกค้า ถ้าทุกข้อเรียบร้อยแตะปุ่มเดียว แล้วแก้เฉพาะข้อที่ผิดปกติ' : 'ตรวจว่าของยังครบและใช้ได้เหมือนตอนส่ง แล้วแก้เฉพาะข้อที่ต่างไป'}</p>
-      <button type="button" className="btn-soft w-full min-h-[56px] text-base" onClick={() => patch({ checks: items.map(name => { const o = was(name); return { name, ok: !o, note: o?.note ?? '' } }) })}><CheckCheck {...ICON} />{mode === 'out' ? 'ปกติทั้งหมด' : 'เหมือนตอนส่งทั้งหมด'}</button>
+      {/* เติมเฉพาะข้อที่ยังไม่ได้ตรวจ : ข้อที่จดว่าผิดปกติไว้แล้วต้องไม่หาย */}
+      {left > 0 && <button type="button" className="btn-soft w-full min-h-[56px] text-base" onClick={() => patch(v => ({ checks: items.map(name => { const o = was(name); return v.checks.find(c => c.name === name) ?? { name, ok: !o, note: o?.note ?? '' } }) }))}><CheckCheck {...ICON} />{left < items.length ? (mode === 'out' ? 'ข้อที่เหลือปกติทั้งหมด' : 'ข้อที่เหลือเหมือนตอนส่ง') : mode === 'out' ? 'ปกติทั้งหมด' : 'เหมือนตอนส่งทั้งหมด'}</button>}
       <p className="text-sm text-gray-600" aria-live="polite">{left > 0 ? `เหลืออีก ${left} จาก ${items.length} ข้อ` : `ตรวจครบ ${items.length} ข้อแล้ว`}</p>
       <ul className="divide-y divide-gray-200">
         {items.map(name => {

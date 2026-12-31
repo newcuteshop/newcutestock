@@ -38,6 +38,7 @@ export default function MyCarClient({ token, initial, preview }: { token: string
   const { view, now, reload } = my
   const rent = view.state === 'ok' ? view.rent : null
   const refresh = useCallback(async () => { await reload() }, [reload])
+  const [trying, setTrying] = useState(false)
   const share = useShare(token, rent?.share ?? null, refresh, preview)
   const track = useLive(token, rent, my, preview), { live } = track
   // ลิงก์ถูกเปลี่ยนระหว่างเปิดหน้าอยู่: ยังมีปุ่มติดต่อร้านเดิม
@@ -87,7 +88,7 @@ export default function MyCarClient({ token, initial, preview }: { token: string
   const ask = rent !== null && infoStage(rent) === 'fill'
   useEffect(() => { if (ask) loadInfo().catch(() => {}) }, [ask])
 
-  if (!rent) return <Shell shop={known.current}><Notice kind={view.state === 'ok' ? 'none' : view.state} shop={known.current} code={view.state === 'closed' || view.state === 'cancelled' ? view.code : ''} /></Shell>
+  if (!rent) return <Shell shop={known.current}><Notice kind={view.state === 'ok' ? 'none' : view.state} code={view.state === 'closed' || view.state === 'cancelled' ? view.code : ''} /></Shell>
 
   const contract = <ContractCard rent={rent} now={now} onOpen={show} />
   const pay = <PayCard key="pay" rent={rent} now={now} api={my} preview={preview} />, payNow = payStage(rent, now).top
@@ -103,7 +104,7 @@ export default function MyCarClient({ token, initial, preview }: { token: string
           {my.failed && (
             <div className="flex flex-wrap items-center justify-between gap-x-3 text-sm text-gray-700" role="status">
               <span>อัปเดตไม่ได้ กำลังแสดงข้อมูลเดิม</span>
-              <button type="button" className="btn-ghost px-2" onClick={() => void refresh()}><RefreshCw {...ICON_SM} />ลองอีกครั้ง</button>
+              <button type="button" className="btn-ghost px-2" disabled={trying} onClick={() => { setTrying(true); void refresh().finally(() => setTrying(false)) }}><RefreshCw {...ICON_SM} className={trying ? 'animate-spin' : undefined} />{trying ? 'กำลังลองใหม่' : 'ลองอีกครั้ง'}</button>
             </div>
           )}
           <StatusCard rent={rent} now={now} onHelp={rent.status === 'out' ? () => document.getElementById('my-car-help')?.scrollIntoView({ block: 'start' }) : undefined} />

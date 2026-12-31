@@ -62,7 +62,7 @@ export default function SignaturePad({ label, value, onChange, disabled }: { lab
     <div>
       <div className="mb-1.5 flex items-center justify-between gap-2">
         <span className="text-sm font-medium text-gray-700">{label}</span>
-        <button type="button" className="btn-ghost px-3" disabled={disabled || !value} onClick={() => onChange('')}><Eraser {...ICON_SM} />เซ็นใหม่</button>
+        <button type="button" className={clsx('btn-ghost px-3', !value && 'invisible')} disabled={disabled || !value} onClick={() => onChange('')}><Eraser {...ICON_SM} />เซ็นใหม่</button>
       </div>
       <svg
         ref={box}

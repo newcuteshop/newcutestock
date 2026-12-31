@@ -1,6 +1,6 @@
 import type { Metadata } from 'next'
 import MoneyClient from '@/components/cars/money/MoneyClient'
-import { parseMoney, rangeFromQuery } from '@/components/cars/money/moneySum'
+import { moneyRange, parseMoney } from '@/components/cars/money/moneySum'
 import MigrationNotice from '@/components/pos/MigrationNotice'
 import { isCarManager, requireCar } from '@/lib/auth/permissions'
 import { CARS_MISSING_MSG, parseCarBoot, type CarReport } from '@/lib/cars'
@@ -22,9 +22,7 @@ export default async function CarMoneyPage({ searchParams }: { searchParams?: Re
   const session = await requireCar()
   const manager = isCarManager(session)
   const today = bangkokTodayKey()
-  const now = { from: today, to: today }
-  const asked = rangeFromQuery(searchParams, now)
-  const range = asked.from > today || (!manager && asked.from !== asked.to) ? now : asked
+  const range = moneyRange(searchParams, today, manager)
   const sb = createClient()
   const [boot, money, report] = await Promise.all([
     sb.rpc('car_boot'),

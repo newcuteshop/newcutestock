@@ -184,10 +184,12 @@ export const clock = (sec: number): string => `${Math.floor(sec / 60)}:${String(
 
 // ---------- เลือกจากเครื่อง ----------
 export const PICK_MAX_SEC = 180
+/** ไฟล์ที่เลือกใช้ไม่ได้แน่นอน ลองซ้ำก็ไม่ผ่าน */
+export class BadVideo extends Error {}
 const TYPES = ['video/mp4', 'video/webm', 'video/quicktime']
 /** ย่อคลิปที่เลือกจากเครื่องให้ส่งได้ ; ย่อไม่ได้แต่ไฟล์ไม่ใหญ่ = ส่งไฟล์เดิม ; ไม่สำเร็จ = throw Error ข้อความไทย */
 export async function prepareVideo(file: Blob, onProgress: (ratio: number) => void, signal: AbortSignal): Promise<{ blob: Blob; sec: number }> {
-  if (file.type && !file.type.startsWith('video/')) throw new Error('ไฟล์นี้ไม่ใช่วิดีโอ เลือกใหม่')
+  if (file.type && !file.type.startsWith('video/')) throw new BadVideo('ไฟล์นี้ไม่ใช่วิดีโอ เลือกใหม่')
   let why = ''
   try {
     const { videoToMp4 } = await import('@/lib/videoToMp4')
@@ -197,8 +199,8 @@ export async function prepareVideo(file: Blob, onProgress: (ratio: number) => vo
     if (signal.aborted) throw cut()
     why = (e as { why?: string }).why ?? ''
   }
-  if (why === 'too-long') throw new Error(`คลิปยาวเกิน ${PICK_MAX_SEC / 60} นาที เลือกคลิปที่สั้นกว่านี้`)
+  if (why === 'too-long') throw new BadVideo(`คลิปยาวเกิน ${PICK_MAX_SEC / 60} นาที เลือกคลิปที่สั้นกว่านี้`)
   if (file.size <= VIDEO_MAX_BYTES && TYPES.includes(file.type.split(';')[0])) return { blob: file, sec: 0 }
-  if (why === 'unreadable' || why === 'no-video') throw new Error('เปิดไฟล์นี้ไม่ได้ เลือกไฟล์วิดีโอ mp4 หรือ mov')
+  if (why === 'unreadable' || why === 'no-video') throw new BadVideo('เปิดไฟล์นี้ไม่ได้ เลือกไฟล์วิดีโอ mp4 หรือ mov')
   throw new Error('เครื่องนี้ย่อวิดีโอไม่ได้ และไฟล์ใหญ่เกิน 48 MB ใช้ปุ่มถ่ายวิดีโอในหน้านี้แทน')
 }

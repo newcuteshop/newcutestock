@@ -112,7 +112,7 @@ function InfoForm({ token, rent: r, me, info, api, preview, onBack, onSent }: {
   const code: InputHTMLAttributes<HTMLInputElement> = { className: 'input font-mono tabular-nums', maxLength: 30, autoCapitalize: 'characters', spellCheck: false }
   const photo = (card: 'id' | 'license', label: string) => preview
     ? <p className="text-base text-gray-700">{label}: หน้าตัวอย่างของร้าน ส่งรูปแทนลูกค้าไม่ได้</p>
-    : me[`${card}_photo`] && r.contract.state === 'wait' ? <p className="text-base text-gray-700">{label}: ร้านมีรูปแล้ว ถ้าต้องเปลี่ยนรูป แจ้งร้าน</p>
+    : me[`${card}_photo`] && (r.contract.state === 'wait' || r.status === 'out') ? <p className="text-base text-gray-700">{label}: ร้านมีรูปแล้ว ถ้าต้องเปลี่ยนรูป แจ้งร้าน</p>
     : <CardPhoto card={card} label={label} sent={card === 'id' ? me.id_photo : me.license_photo} disabled={busy} onFile={card === 'id' && !company ? setCardFile : undefined} onSend={api.card} onState={s => { if (s !== 'fail') warned.current = false; setPhotos(v => (v[card] === s ? v : { ...v, [card]: s })) }} />
   const kindErr = show('license_kind')
 

@@ -1,9 +1,11 @@
 'use client'
 // ขั้นของงานส่งรถ: ตรวจบัตรตัวจริง · รับเงิน · เซ็นสัญญา
 import { useRef, useState } from 'react'
+import Link from 'next/link'
 import { CheckCircle2, Contact, FileSignature, FileText, Link2, Loader2, Pencil, RotateCcw, Save, Wallet } from 'lucide-react'
 import { ICON_SM } from '@/components/theme/icons'
 import CarDialog, { DialogMessage } from '@/components/cars/kit/CarDialog'
+import ConfirmDialog from '@/components/cars/kit/ConfirmDialog'
 import PayDialog from '@/components/cars/kit/PayDialog'
 import SlipNotice from './SlipNotice'
 import PhotoPicker from '@/components/cars/kit/Photos'
@@ -12,7 +14,7 @@ import MakeLinkDialog from '@/components/cars/link/MakeLinkDialog'
 import { SIGNED_BY_LINK, SIGN_AGAIN, signedByLink } from '@/components/cars/link/linkModel'
 import CarDocDialog from '@/components/cars/docs/CarDocDialog'
 import ContractSign from '@/components/cars/docs/ContractSign'
-import { LICENSE_KINDS, LIFETIME_LICENSE, idWarning } from '@/components/cars/customers/customerModel'
+import { LICENSE_KINDS, LIFETIME_LICENSE, idWarning, yearBad } from '@/components/cars/customers/customerModel'
 import { DateField } from '@/components/wedding/booking-form/fields'
 import { carShopName, carWhen, type CarCustomer, type CarPayKind, type Rental } from '@/lib/cars'
 import { carRpc } from '@/lib/carsRpc'
@@ -29,6 +31,7 @@ export function IdStep({ x, patch, boot, onRental, onBusy }: StepProps) {
   const { d, r } = x, c = r.customer
   const [edit, setEdit] = useState(false)
   const [fail, setFail] = useState<{ p: Record<string, string | null>; error: string } | null>(null)
+  const [gone, setGone] = useState<'id_photo' | 'license_photo' | null>(null) // รูปที่กำลังถามก่อนเอาออก
   const [saving, setSaving] = useState(0) // จำนวนที่กำลังบันทึก (ถ่ายสองใบติดกันได้)
   const mark = useBusyAny(onBusy)
   const alert = licenseAlert(r, boot.today)
@@ -70,17 +73,20 @@ export function IdStep({ x, patch, boot, onRental, onBusy }: StepProps) {
           {([['id_photo', 'รูปบัตรประชาชน/พาสปอร์ต'], ['license_photo', 'รูปใบขับขี่']] as const).map(([k, label]) => (
             <div key={k}>
               <span className="field-label">{label}</span>
-              <PhotoPicker folder="cust" ownerId={r.customer_id} max={1} alt={label} addLabel="ถ่ายรูป" value={c[k] ? [c[k]] : []} disabled={saving > 0} onBusy={b => mark(k, b)} onChange={v => void savePhoto({ [k]: v[0] ?? null })} />
+              <PhotoPicker folder="cust" ownerId={r.customer_id} max={1} alt={label} addLabel="ถ่ายรูป" value={c[k] ? [c[k]] : []} disabled={saving > 0} onBusy={b => mark(k, b)} onChange={v => (v[0] ? void savePhoto({ [k]: v[0] }) : setGone(k))} />
             </div>
           ))}
         </div>
-        {fail && <Note tone="err">รูปยังไม่ถูกบันทึก: {fail.error}<button type="button" className="btn-secondary mt-2 w-full" onClick={() => void savePhoto(fail.p)}><RotateCcw {...ICON_SM} />บันทึกรูปอีกครั้ง</button></Note>}
+        {fail && <Note tone="err">{Object.values(fail.p)[0] ? 'รูปยังไม่ถูกบันทึก' : 'ยังเอารูปออกไม่ได้'}: {fail.error}<button type="button" className="btn-secondary mt-2 w-full" onClick={() => void savePhoto(fail.p)}><RotateCcw {...ICON_SM} />{Object.values(fail.p)[0] ? 'บันทึกรูปอีกครั้ง' : 'ลองอีกครั้ง'}</button></Note>}
+        <ConfirmDialog open={gone !== null} title={gone === 'license_photo' ? 'เอารูปใบขับขี่ออก' : 'เอารูปบัตรออก'} confirmLabel="เอารูปออก" tone="danger" onCancel={() => setGone(null)} onConfirm={() => { if (gone) void savePhoto({ [gone]: null }); setGone(null) }}>
+          <p>รูปจะหายจากข้อมูลลูกค้าด้วย ต้องถ่ายใหม่ก่อนคืนบัตรให้ลูกค้า</p>
+        </ConfirmDialog>
       </section>
       <section className="space-y-2">
         <h3 className="section-title">ตรวจแล้วติ๊กทุกข้อ</h3>
         {ID_TICKS.map(k => <BigTick key={k} on={d.idTicks.includes(k)} onToggle={() => patch(v => ({ idTicks: toggle(v.idTicks, k) }))} {...tick[k]} />)}
       </section>
-      {edit && <DocsDialog rental={r} onClose={() => setEdit(false)} onSaved={v => { setEdit(false); onRental(v) }} />}
+      {edit && <DocsDialog rental={r} driver={x.driver} onClose={() => setEdit(false)} onSaved={v => { setEdit(false); onRental(v) }} />}
     </div>
   )
 }
@@ -89,7 +95,7 @@ const DOC_KEYS = ['phone', 'contact_name', 'id_no', 'license_no', 'license_kind'
 type Docs = Record<(typeof DOC_KEYS)[number], string>
 const docsOf = (c: CarCustomer): Docs => ({ phone: c.phone, contact_name: c.contact_name, license_day: c.license_day ?? '', id_no: c.id_no, license_no: c.license_no, license_kind: c.license_kind, license_exp: c.license_exp ?? '', address: c.address })
 
-function DocsDialog({ rental, onClose, onSaved }: { rental: Rental; onClose(): void; onSaved(r: Rental): void }) {
+function DocsDialog({ rental, driver, onClose, onSaved }: { rental: Rental; driver?: boolean; onClose(): void; onSaved(r: Rental): void }) {
   const c = rental.customer
   const [first] = useState(() => docsOf(c)) // ใบเช่าถูกอ่านใหม่ระหว่างเปิดหน้านี้ได้ : เทียบกับตอนเปิด ช่องที่ไม่ได้แก้จะไม่ทับค่าที่ร้านเพิ่งบันทึก
   const [f, setF] = useState(first)
@@ -98,8 +104,7 @@ function DocsDialog({ rental, onClose, onSaved }: { rental: Rental; onClose(): v
   const lock = useRef(false)
   const set = (p: Partial<Docs>) => { setF(v => ({ ...v, ...p })); setMsg('') }
   const life = f.license_kind === LIFETIME_LICENSE
-  const badYear = (v: string) => (v && (Number(v.slice(0, 4)) < 1950 || Number(v.slice(0, 4)) > 2200) ? 'ช่องนี้ใช้ปี ค.ศ. เช่น 2026 (พ.ศ. 2569)' : '')
-  const dayErr = badYear(f.license_day), expErr = badYear(f.license_exp), yearErr = dayErr || expErr
+  const dayErr = yearBad(f.license_day), expErr = yearBad(f.license_exp), yearErr = dayErr || expErr
   async function save() {
     if (lock.current || yearErr) return
     const p = Object.fromEntries(DOC_KEYS.filter(k => f[k].trim() !== first[k]).map(k => [k, k === 'license_exp' || k === 'license_day' ? f[k] || null : f[k].trim()]))
@@ -122,6 +127,10 @@ function DocsDialog({ rental, onClose, onSaved }: { rental: Rental; onClose(): v
         <button type="button" className="btn-primary w-full min-h-[52px]" disabled={busy || !!yearErr} onClick={() => void save()}>{busy ? <Loader2 {...ICON_SM} className="animate-spin" /> : <Save {...ICON_SM} />}บันทึก</button>
       </>
     }>
+      <Note>
+        ชื่อในระบบ <b className="break-words">{c.name}</b><br />
+        {driver ? 'ชื่อไม่ตรงกับบัตร โทรให้ร้านแก้ก่อนให้ลูกค้าเซ็น' : <>ชื่อไม่ตรงกับบัตร <Link href={`/cars/customers/${rental.customer_id}`} className="link">แก้ที่ข้อมูลลูกค้า</Link></>}
+      </Note>
       <Field label="เบอร์โทร">{p => <input {...p} type="tel" inputMode="tel" className="input" autoComplete="off" maxLength={40} value={f.phone} disabled={busy} onChange={e => set({ phone: e.target.value })} />}</Field>
       {c.kind === 'company' && <Field label="ผู้ลงนามสัญญา">{p => <input {...p} className="input" autoComplete="off" maxLength={120} value={f.contact_name} disabled={busy} onChange={e => set({ contact_name: e.target.value })} />}</Field>}
       <Field label={c.kind === 'company' ? 'เลขผู้เสียภาษี' : 'เลขบัตรประชาชน/พาสปอร์ต'} hint={idWarning({ kind: c.kind, id_no: f.id_no }) || undefined}>
@@ -188,7 +197,7 @@ export function ContractStep({ x, boot, live, onRental, onHold }: StepProps) {
           <section className="card space-y-3 p-4 sm:p-5">
             <h3 className="section-title">ลูกค้าเซ็นบนมือถือตัวเองได้เลย</h3>
             <LinkBox live={live} r={r} shop={carShopName(s.shop_name)} say="ให้ลูกค้าสแกนเพื่ออ่านและเซ็นสัญญา" />
-            {live.status !== 'error' && <p role="status" className="flex items-center justify-center gap-2 text-gray-700"><Loader2 {...ICON_SM} className="animate-spin" />รอลูกค้าเซ็นสัญญา เซ็นแล้วหน้านี้ไปต่อเอง</p>}
+            {live.status !== 'error' && <p role="status" className="flex items-center justify-center gap-2 text-gray-700"><Loader2 {...ICON_SM} className="animate-spin" />รอลูกค้าเซ็นสัญญา เซ็นแล้วจะขึ้นที่นี่เอง จากนั้นกดต่อไป</p>}
           </section>
         ) : !x.driver && live.state && live.state.link !== 'off' ? (
           <button type="button" className="btn-soft w-full min-h-[52px]" onClick={() => setSend(true)}><Link2 {...ICON_SM} />{live.state.contract === 'stale' ? 'ส่งสัญญาฉบับใหม่ให้ลูกค้าเซ็นในลิงก์' : 'ส่งสัญญาให้ลูกค้าเซ็นในลิงก์'}</button>
@@ -196,7 +205,7 @@ export function ContractStep({ x, boot, live, onRental, onHold }: StepProps) {
         {send && <MakeLinkDialog rental={r} car={car} settings={s} link={live.state?.link === 'open' ? { open: true, state: live.state.contract } : null} manager={boot.manager} onClose={() => setSend(false)} onMade={() => { setSend(false); live.poke() }} onReload={onRental} onCustomer={() => { setSend(false); setEdit(true) }} />}
         <ContractSign rental={r} car={car} settings={s} manager={boot.manager} onSigned={v => { setAgain(false); onRental(v) }} onReload={onRental} driver={x.driver} onCustomer={() => setEdit(true)}
           onInk={on => onHold(on ? 'เซ็นแล้วแต่ยังไม่ได้บันทึก เลื่อนลงไปกด "บันทึกสัญญาที่เซ็นแล้ว" ก่อน ไม่งั้นลายเซ็นจะหาย' : '')} />
-        {edit && <DocsDialog rental={r} onClose={() => setEdit(false)} onSaved={v => { setEdit(false); onRental(v) }} />}
+        {edit && <DocsDialog rental={r} driver={x.driver} onClose={() => setEdit(false)} onSaved={v => { setEdit(false); onRental(v) }} />}
       </div>
     )
   }
@@ -205,7 +214,8 @@ export function ContractStep({ x, boot, live, onRental, onHold }: StepProps) {
     <div className="space-y-3">
       <Note tone="ok"><b>เซ็นสัญญาแล้ว</b>{k && <><br />ฉบับที่ {k.no} เมื่อ {carWhen(k.created_at)} {k.by_name === SIGNED_BY_LINK ? 'ลูกค้าเซ็นเองผ่านลิงก์' : `โดย ${k.by_name}`}</>}</Note>
       <button type="button" className="btn-secondary w-full min-h-[52px]" onClick={() => setOpen(true)}><FileText {...ICON_SM} />เปิดดูสัญญา</button>
-      {signedByLink(r) && <><button type="button" className="btn-secondary w-full min-h-[52px]" onClick={() => setAgain(true)}><FileSignature {...ICON_SM} />{SIGN_AGAIN.label}</button><p className="text-sm text-gray-600">{SIGN_AGAIN.why}</p></>}
+      {signedByLink(r) && <><button type="button" className="btn-secondary w-full min-h-[52px]" onClick={() => setAgain(true)}><FileSignature {...ICON_SM} />{SIGN_AGAIN.label}</button><p className="text-sm text-gray-600">{SIGN_AGAIN.why}</p><button type="button" className="btn-secondary w-full" onClick={() => setEdit(true)}><Pencil {...ICON_SM} />แก้ข้อมูลลูกค้า</button></>}
+      {edit && <DocsDialog rental={r} driver={x.driver} onClose={() => setEdit(false)} onSaved={v => { setEdit(false); onRental(v) }} />}
       {open && <CarDocDialog kind="contract" rental={r} car={car} settings={s} onClose={() => setOpen(false)} />}
     </div>
   )

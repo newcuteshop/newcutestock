@@ -9,11 +9,13 @@ export type LineKind = 'confirm' | 'back' | 'due' | 'link' | 'where'
 export const LINE_KIND_LABEL: Readonly<Record<LineKind, string>> = { confirm: 'ยืนยันการจอง', back: 'เตือนวันคืนรถ', due: 'แจ้งยอดค้าง', link: 'ลิงก์ลูกค้า', where: 'ขอตำแหน่ง' }
 /** ลิงก์ลูกค้าที่ใส่ในข้อความ ; sign = ในลิงก์มีสัญญารอเซ็น ; fill = ให้ลูกค้ากรอกข้อมูลผู้เช่าก่อน */
 export interface LineLink { url: string; sign: boolean; fill?: boolean }
+/** คืนรถแล้ว ยอดค้างหักจากเงินประกันที่ร้านถืออยู่ก่อน เหลือเท่าไรจึงให้ลูกค้าโอน */
+const cover = (r: Pick<Rental, 'status' | 'due' | 'held'>) => (r.status === 'done' ? Math.min(Math.max(0, r.held), Math.max(0, r.due)) : 0)
 /** ข้อความที่ใช้ได้กับใบนี้ (ตัวแรก = ที่น่าจะใช้ตอนนี้) ; แบบที่มีลิงก์ใช้ได้เมื่อลูกค้าเปิดลิงก์ได้ */
 export function lineKinds(r: Rental, link?: Pick<CarLink, 'open' | 'over' | 'can_share'> | null): LineKind[] {
   const all: LineKind[] = r.status === 'out' ? ['back', 'due', 'confirm'] : r.status === 'done' ? ['due'] : r.status === 'cancelled' ? [] : ['confirm', 'due']
   if (link?.open && !link.over && r.status !== 'cancelled') all.push('link', ...(link.can_share ? ['where' as const] : []))
-  return all.filter(k => k !== 'due' || r.due > 0)
+  return all.filter(k => k !== 'due' || r.due - cover(r) > 0)
 }
 
 const line = (l: MoneyLine) => `${l.name} ${baht(l.amount)}`
@@ -33,19 +35,20 @@ export function lineText(kind: LineKind, r: Rental, car: Car | undefined, s: Car
     `ค่าเช่า ${r.days} วัน วันละ ${baht(r.day_price)}`, ...r.extras.map(line), r.discount > 0 && `ส่วนลด ${baht(r.discount)}`, ...r.charges.map(line),
     `รวม ${baht(r.total)}`, r.paid > 0 && `จ่ายแล้ว ${baht(r.paid)}`, r.due > 0 && `เหลือจ่าย ${baht(r.due)}`,
   ]
-  const held = r.deposit - r.held
+  const held = r.deposit - r.held, used = cover(r)
   let blocks: (string | false)[][]
   if (kind === 'back') {
+    const over = rentalFlag(r, now) === 'overdue'
     blocks = [
-      [`${shop} แจ้งเตือนวันคืนรถ`, `ใบเช่า ${r.code}`],
+      [over ? `${shop} แจ้งว่าเลยกำหนดคืนรถแล้ว` : `${shop} แจ้งเตือนวันคืนรถ`, `ใบเช่า ${r.code}`],
       [`รถ: ${name}`, ...back],
-      [energy, 'ถ้าจะใช้รถต่อ แจ้งร้านก่อนถึงเวลาคืน'],
+      [energy, over ? 'เลยกำหนดคืนรถแล้ว กรุณาติดต่อร้านทันที' : 'ถ้าจะใช้รถต่อ แจ้งร้านก่อนถึงเวลาคืน'],
       [ask],
     ]
   } else if (kind === 'due') {
     blocks = [
       [`${shop} แจ้งยอดค้างชำระ`, `ใบเช่า ${r.code} รถ ${name}`],
-      costs,
+      [...costs, used > 0 && `หักจากเงินประกัน ${baht(used)}`, used > 0 && `ที่ต้องโอน ${baht(r.due - used)}`],
       r.status !== 'done' && held > 0 ? [`เงินประกันที่ยังไม่ได้วาง ${baht(held)} (คืนให้เมื่อคืนรถเรียบร้อย)`, `รวมที่ต้องโอน ${baht(Math.max(0, r.due) + held)}`] : [],
       payTo(s),
       [ask],

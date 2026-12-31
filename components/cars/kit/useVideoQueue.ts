@@ -3,13 +3,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { Rental } from '@/lib/cars'
 import { carRpc } from '@/lib/carsRpc'
-import { prepareVideo, sendVideo, videoError, videoJob, type VideoJob } from '@/lib/carsVideo'
+import { BadVideo, prepareVideo, sendVideo, videoError, videoJob, type VideoJob } from '@/lib/carsVideo'
 
 /** out = ตอนส่งรถ · done = ตอนรับคืน */
 export type Side = 'out' | 'done'
 /** จำนวนคลิปต่อครั้ง (ฐานข้อมูลรับได้ 6 เผื่อแนบเพิ่มทีหลัง) */
 export const MAX_CLIPS = 4
-export interface Clip { key: string; side: Side; url: string; sec: number; size: number; path: string; stage: 'shrink' | 'send' | 'sent'; pct: number; error: string }
+export interface Clip { key: string; side: Side; url: string; sec: number; size: number; path: string; stage: 'shrink' | 'send' | 'sent'; pct: number; error: string; dead?: boolean } // dead = ไฟล์ใช้ไม่ได้ ส่งซ้ำก็ไม่ผ่าน
 export interface VideoQueue {
   clips: Clip[]
   /** raw = ไฟล์จากเครื่อง ต้องย่อก่อน */
@@ -60,7 +60,7 @@ export function useVideoQueue(rentalId: string): VideoQueue {
         await sendVideo(job, n => pct(n / job.blob.size), h.stop.signal)
         set(key, { stage: 'sent', pct: 100 })
       } catch (e) {
-        if (held.current.has(key)) set(key, { error: e instanceof Error && e.message ? e.message : 'ส่งวิดีโอไม่สำเร็จ กดส่งต่อ' })
+        if (held.current.has(key)) set(key, { dead: e instanceof BadVideo, error: e instanceof Error && e.message ? e.message : 'ส่งวิดีโอไม่สำเร็จ กดส่งต่อ' })
       }
     })
   }, [rentalId, set])

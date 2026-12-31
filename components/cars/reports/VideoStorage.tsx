@@ -1,9 +1,9 @@
 'use client'
 // พื้นที่ของวิดีโอรอบคัน: ผู้จัดการลบคลิปเก่าเองเมื่อพื้นที่ใกล้เต็ม ระบบไม่ลบให้เอง
-import { useCallback, useEffect, useState } from 'react'
-import { Loader2, Trash2 } from 'lucide-react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { Loader2, RefreshCw, Trash2 } from 'lucide-react'
 import { ICON_SM } from '@/components/theme/icons'
-import ConfirmDialog from '@/components/integrations/ConfirmDialog'
+import ConfirmDialog from '@/components/cars/kit/ConfirmDialog'
 import GrowBar from '@/components/motion/GrowBar'
 import { DialogMessage } from '@/components/cars/kit/CarDialog'
 import { carRpc } from '@/lib/carsRpc'
@@ -15,20 +15,25 @@ const DAYS = [30, 60, 90] as const
 
 export default function VideoStorage() {
   const [days, setDays] = useState<number>(90)
-  const [v, setV] = useState<Old | null>(null)
+  const [v, setV] = useState<(Old & { days: number }) | null>(null) // days = ช่วงของรายการชุดนี้ : ลบตามชุดที่เห็นเท่านั้น
+  const seq = useRef(0)
   const [error, setError] = useState('')
   const [ask, setAsk] = useState(false)
   const [busy, setBusy] = useState(false)
   const [said, setSaid] = useState('')
   const load = useCallback(async (d: number) => {
+    const me = ++seq.current
+    setError('')
     const res = await carRpc<Old>('car_video_old', { p_days: d })
+    if (me !== seq.current) return // เลือกช่วงอื่นไปแล้ว
     setError(res.ok ? '' : videoError(res.error))
-    if (res.ok) setV(res.data)
+    if (res.ok) setV({ ...res.data, days: d })
   }, [])
   useEffect(() => { void load(days) }, [load, days])
+  const fresh = v?.days === days
   const size = v?.old.reduce((n, x) => n + x.size, 0) ?? 0, pct = v ? Math.min(100, (v.used / Math.max(1, v.max)) * 100) : 0
   async function remove() {
-    if (!v) return
+    if (!v || !fresh) return
     setBusy(true)
     const n = await removeCarVideos(v.old.map(x => x.path))
     setSaid(n === v.old.length ? `ลบแล้ว ${n} คลิป` : `ลบได้ ${n} จาก ${v.old.length} คลิป กดลบอีกครั้งเพื่อทำต่อ`)
@@ -38,7 +43,9 @@ export default function VideoStorage() {
   }
   return (
     <div className="space-y-3 pt-3">
-      {error ? <DialogMessage tone="warn" text={error} /> : !v ? <p className="flex items-center gap-2 text-sm text-gray-600" role="status"><Loader2 {...ICON_SM} className="animate-spin" />กำลังนับวิดีโอ</p> : (
+      {error ? (
+        <div className="space-y-2"><DialogMessage tone="warn" text={error} /><button type="button" className="btn-secondary" onClick={() => void load(days)}><RefreshCw {...ICON_SM} />ลองใหม่</button></div>
+      ) : !v ? <p className="flex items-center gap-2 text-sm text-gray-600" role="status"><Loader2 {...ICON_SM} className="animate-spin" />กำลังนับวิดีโอ</p> : (
         <>
           <div className="space-y-1.5">
             <p className="text-sm text-gray-700">วิดีโอรอบคัน {v.all_n.toLocaleString('en-US')} คลิป {fileSize(v.all_size)} · ทั้งระบบทุกร้านใช้ {fileSize(v.used)} จาก {fileSize(v.max)}</p>
@@ -48,7 +55,7 @@ export default function VideoStorage() {
           {v.all_n > 0 && (
             <div className="space-y-2">
               <div className="flex flex-wrap gap-2" role="group" aria-label="ลบคลิปที่เก่ากว่า">{DAYS.map(d => <button key={d} type="button" className="chip-toggle" aria-pressed={days === d} onClick={() => { setSaid(''); setDays(d) }}>เก่ากว่า {d} วัน</button>)}</div>
-              <button type="button" className="btn-secondary w-full" disabled={v.old.length === 0} onClick={() => setAsk(true)}><Trash2 {...ICON_SM} />{v.old.length === 0 ? 'ไม่มีวิดีโอที่ลบได้' : `ลบ ${v.old.length.toLocaleString('en-US')} คลิป (${fileSize(size)})`}</button>
+              <button type="button" className="btn-secondary w-full" disabled={!fresh || v.old.length === 0} onClick={() => setAsk(true)}>{fresh ? <Trash2 {...ICON_SM} /> : <Loader2 {...ICON_SM} className="animate-spin" />}{!fresh ? 'กำลังนับวิดีโอ' : v.old.length === 0 ? 'ไม่มีวิดีโอที่ลบได้' : `ลบ ${v.old.length.toLocaleString('en-US')} คลิป (${fileSize(size)})`}</button>
               <p className="field-hint">นับเฉพาะใบเช่าที่จบแล้วและเงินลงตัวแล้ว รูปถ่ายและเอกสารไม่ถูกลบ</p>
             </div>
           )}
@@ -56,7 +63,7 @@ export default function VideoStorage() {
         </>
       )}
       <ConfirmDialog open={ask} title={`ลบวิดีโอ ${v?.old.length ?? 0} คลิป`} confirmLabel="ลบถาวร" tone="danger" busy={busy} requireAck="เข้าใจว่ากู้คืนไม่ได้" onCancel={() => setAsk(false)} onConfirm={() => void remove()}>
-        <p>วิดีโอที่เก่ากว่า {days} วันจะหายถาวร ใบที่ยังมีเรื่องค่าเสียหายกับลูกค้าให้เก็บลงเครื่องก่อนลบ</p>
+        <p>วิดีโอที่เก่ากว่า {v?.days ?? days} วันจะหายถาวร ใบที่ยังมีเรื่องค่าเสียหายกับลูกค้าให้เก็บลงเครื่องก่อนลบ</p>
       </ConfirmDialog>
     </div>
   )

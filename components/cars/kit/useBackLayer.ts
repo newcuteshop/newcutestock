@@ -9,11 +9,18 @@ const layers: Layer[] = []
 let users = 0, was = false, path = '', href = ''
 const held = () => { try { return (window.history.state as { carHold?: boolean } | null)?.carHold === true } catch { return false } }
 const here = () => { path = window.location.pathname; href = window.location.href }
+/** อยู่บนรายการที่เพิ่มไว้ ; Next เขียนประวัติทับตอน router.refresh() ป้ายจึงหายได้ จำไว้เองด้วย */
+const onHold = () => held() || (was && path === window.location.pathname)
 function hold() {
-  if (!held()) { try { window.history.pushState({ carHold: true }, '', path === window.location.pathname ? href : undefined) } catch { return } }
+  try {
+    if (!onHold()) window.history.pushState({ carHold: true }, '', path === window.location.pathname ? href : undefined)
+    else if (!held()) window.history.replaceState({ carHold: true }, '')
+  } catch { return }
   was = true
 }
+let freeing: (() => void) | null = null
 function onPop() {
+  if (freeing) { was = held(); setTimeout(freeing, 0); freeing = null; return } // รอ Next จัดการการย้อนให้จบก่อน ไม่งั้นคำสั่งไปหน้าใหม่ถูกทิ้ง
   const from = was
   was = held()
   if (was || !from || window.location.pathname !== path) return
@@ -33,6 +40,7 @@ export function useBackLayer(on: boolean, onBack: () => void, camera = false): v
     if (!on) return
     const layer: Layer = { back: () => fn.current() }
     if (camera) layers.push(layer); else layers.unshift(layer)
+    if (path !== window.location.pathname) was = held()
     here()
     hold()
     return () => { layers.splice(layers.indexOf(layer), 1) }
@@ -40,7 +48,19 @@ export function useBackLayer(on: boolean, onBack: () => void, camera = false): v
 }
 /** เปลี่ยนที่อยู่ของหน้านี้โดยไม่โหลดใหม่ */
 export function setPageUrl(url: string): void {
-  try { window.history.replaceState(held() ? { carHold: true } : null, '', url); here() } catch { /* ที่อยู่เดิมใช้ต่อได้ */ }
+  try { const on = onHold(); window.history.replaceState(on ? { carHold: true } : null, '', url); was = on; here() } catch { /* ที่อยู่เดิมใช้ต่อได้ */ }
+}
+/** เปลี่ยนหน้าหรือโหลดข้อมูลใหม่แล้ว: จำให้ตรงกับรายการประวัติที่อยู่ตอนนี้ */
+export function syncPage(): void {
+  if (was && path === window.location.pathname) hold(); else was = held()
+  here()
+}
+/** ไปหน้าอื่นด้วย replace โดยไม่ทิ้งหน้านี้ไว้ในประวัติ (ฟอร์มที่บันทึกแล้ว ปัดกลับมาไม่ควรเจออีก) */
+export function dropPage(go: () => void): void {
+  if (!onHold() || users === 0) { go(); return }
+  freeing = go
+  setTimeout(() => { if (freeing === go) { freeing = null; go() } }, 600) // เบราว์เซอร์ไม่แจ้งว่าย้อนแล้ว
+  window.history.back()
 }
 
 /** โหลดข้อมูลเมนูใหม่เมื่อไม่มีวิดีโอค้าง : โหลดไม่สำเร็จ Next เปิดทั้งหน้าใหม่ คลิปที่กำลังส่งจะหาย */

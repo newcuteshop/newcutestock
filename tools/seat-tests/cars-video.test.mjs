@@ -145,6 +145,23 @@ export default async function (t) {
       m.unmount()
     } finally { globalThis.window = was }
   })
+  t.test('บันทึกแล้วไปหน้าอื่น: ปัดกลับไม่เจอฟอร์มเดิม ; โหลดใหม่ระหว่างกล่องเปิดอยู่ กดกลับยังปิดแค่กล่อง', async () => {
+    const was = globalThis.window, B = await import(pathToFileURL(path.join(t.repo, 'components/cars/kit/useBackLayer.ts')).href + '?video')
+    try {
+      const h = fakeHistory(['/list', '/new']), go = [], m = mountHook(p => B.useBackLayer(p.on, () => go.push('ถาม')), { on: true }), wait = () => new Promise(r => setTimeout(r, 5))
+      t.eq([h.list.length, h.at], [3, 2], 'มีรายการค้ำไว้ 1 รายการ')
+      B.dropPage(() => { go.push('ไป'); window.history.replaceState(null, '', '/saved') })
+      t.eq(go, [], 'รอให้ย้อนจบก่อน'); await wait()
+      t.eq([go.splice(0), h.url(), h.at], [['ไป'], '/saved', 1]); h.back(); t.eq(h.url(), '/list')
+      m.unmount(); t.eq(h.listeners.size, 0)
+      B.dropPage(() => go.push('ตรง')); t.eq(go.splice(0), ['ตรง'], 'ไม่มีรายการค้ำ = ไปเลย')
+
+      const k = fakeHistory(['/list', '/job']), n = mountHook(p => B.useBackLayer(p.on, () => go.push('ปิด')), { on: true })
+      window.history.replaceState(null, '', '/job') // router.refresh() เขียนประวัติทับ
+      B.syncPage(); k.back()
+      t.eq([k.url(), go.splice(0)], ['/job', ['ปิด']]); n.unmount()
+    } finally { globalThis.window = was }
+  })
   t.test('โหลดเมนูใหม่: รอจนไม่มีคลิปค้าง แล้วโหลดครั้งเดียว', async () => {
     const B = await import(pathToFileURL(path.join(t.repo, 'components/cars/kit/useBackLayer.ts')).href + '?video'); let n = 0
     globalThis.__router = { refresh: () => { n++ } }

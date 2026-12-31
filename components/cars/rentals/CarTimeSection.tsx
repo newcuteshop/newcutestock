@@ -1,5 +1,5 @@
 'use client'
-// ส่วนที่ 1 ของฟอร์มจอง: รถ วันเวลา เช็กคิวสด จำนวนวัน และราคาต่อวัน
+// ส่วนที่ 1 ของฟอร์มจอง: วันเวลา รถ (ป้ายว่าง/ไม่ว่างตามวันที่เลือก) เช็กคิวสด จำนวนวัน และราคาต่อวัน
 import { useCallback, useEffect, useState } from 'react'
 import clsx from 'clsx'
 import { CalendarClock, Car as CarIcon, CheckCircle2, Copy, Loader2, RefreshCw } from 'lucide-react'
@@ -57,20 +57,9 @@ export default function CarTimeSection({ f, queue }: { f: FormBits; queue: Queue
 
   return (
     <Section icon={<CalendarClock {...ICON} />} title="รถและวันเวลา">
-      {can('car_id') ? (
-        <div>
-          <span className="field-label">รถ <span className="text-red-700">*</span></span>
-          {cars.length === 0 ? <DialogMessage tone="warn" text="ยังไม่มีรถในระบบ ให้ผู้จัดการเพิ่มรถที่เมนู รถ ก่อน" /> : (
-            <div className="grid gap-2 md:grid-cols-2" role="group" aria-label="เลือกรถ">
-              {cars.map(c => <CarChoice key={c.id} car={c} on={c.id === d.car_id} busy={busy} free={queue.state === 'ready' && span ? !clashOf(c.id) : null} onPick={() => set({ car_id: c.id })} />)}
-            </div>
-          )}
-          {err('car_id') && <p data-bad tabIndex={-1} role="alert" className="mt-1 text-xs font-medium text-red-700">{err('car_id')}</p>}
-        </div>
-      ) : (
+      {!can('car_id') && (
         <p className="panel p-3 text-sm text-gray-800"><b>{carTitle(w.car)}</b><br />รับรถไปแล้ว {carWhen(rental?.out_at ?? w.start)} (นัดไว้ {carWhen(w.start, true)})</p>
       )}
-
       {can('start_at') && (
         <div>
           <div className="grid grid-cols-[minmax(0,3fr)_minmax(0,2fr)] gap-3">
@@ -101,6 +90,17 @@ export default function CarTimeSection({ f, queue }: { f: FormBits; queue: Queue
         )}
       </div>
 
+      {can('car_id') && (
+        <div>
+          <span className="field-label">รถ <span className="text-red-700">*</span></span>
+          {cars.length === 0 ? <DialogMessage tone="warn" text="ยังไม่มีรถในระบบ ให้ผู้จัดการเพิ่มรถที่เมนู รถ ก่อน" /> : (
+            <div className="grid gap-2 md:grid-cols-2" role="group" aria-label="เลือกรถ">
+              {cars.map(c => <CarChoice key={c.id} car={c} on={c.id === d.car_id} busy={busy} free={queue.state === 'ready' && span ? !clashOf(c.id) : null} onPick={() => set({ car_id: c.id })} />)}
+            </div>
+          )}
+          {err('car_id') && <p data-bad tabIndex={-1} role="alert" className="mt-1 text-xs font-medium text-red-700">{err('car_id')}</p>}
+        </div>
+      )}
       <QueueStatus f={f} queue={queue} span={span} clash={w.car ? clashOf(w.car.id) : null} />
 
       <div className="grid grid-cols-2 gap-3">

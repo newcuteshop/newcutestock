@@ -19,6 +19,12 @@ export function rangeFromQuery(q: Record<string, string | string[] | undefined> 
   return reportRangeProblem(from, to) === null ? { from, to } : fallback
 }
 
+/** ช่วงของหน้าการเงิน: พนักงานดูได้ทีละวัน ; วันล่วงหน้า = วันนี้ (ใช้ทั้งเซิร์ฟเวอร์และตอนย้อนกลับมา) */
+export function moneyRange(q: Record<string, string | string[] | undefined> | undefined, today: string, manager: boolean): DayRange {
+  const now = { from: today, to: today }, asked = rangeFromQuery(q, now)
+  return asked.from > today || (!manager && asked.from !== asked.to) ? now : asked
+}
+
 /** ผลของรายการเงิน 1 รายการ: cash = เงินเข้า(+)/ออก(-) จริง · income = รายได้ · held = เงินประกันที่ถือ เพิ่ม/ลด ; ยกเลิกแล้ว = 0 ทั้งหมด */
 export function effectOf(p: CarPayment): { cash: number; income: number; held: number } {
   if (p.void_at) return { cash: 0, income: 0, held: 0 }

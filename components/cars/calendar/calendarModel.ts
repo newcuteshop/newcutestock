@@ -15,6 +15,13 @@ export function dayBounds(day: string): [number, number] {
   const a = Date.parse(`${day}T00:00:00+07:00`)
   return [a, a + 86_400_000]
 }
+/** ครึ่งชั่วโมงถัดไปตามเวลาไทย */
+export const nextHalf = (ms: number): { day: string; time: string } => toBkkParts(Math.ceil(ms / 1_800_000) * 1_800_000)
+/** วันเวลารับที่ใส่ให้ก่อน: 10:00 ของวันนั้น ; วันนี้เลย 10:00 แล้ว = ครึ่งชั่วโมงถัดไป */
+export function firstPickup(day: string, now: number): { day: string; time: string } {
+  const n = nextHalf(now)
+  return n.day > day || (n.day === day && n.time > '10:00') ? n : { day, time: '10:00' }
+}
 export const newRentalHref = (car: string, from: string, to?: string, fromTime?: string, toTime?: string) =>
   `/cars/rentals/new?car=${car}&from=${from}${to ? `&to=${to}` : ''}${fromTime ? `&from_time=${fromTime}` : ''}${toTime ? `&to_time=${toTime}` : ''}`
 
@@ -54,6 +61,12 @@ export function carDay(carId: string, day: string, rows: readonly RentalRow[], b
     t = Math.max(t, i.to)
   }
   return { items: list, gaps, open: gaps.length > 0 && gaps[gaps.length - 1][1] === z }
+}
+/** เวลารับที่ว่างจริงของวันนั้น: 10:00 ถ้าว่าง ไม่งั้นครึ่งชั่วโมงแรกของช่วงว่างสุดท้าย */
+export function gapTime(d: CarDay, day: string): string {
+  const ten = dayBounds(day)[0] + 36_000_000, last = d.gaps[d.gaps.length - 1]
+  if (!last || d.gaps.some(([s, e]) => s <= ten && ten < e)) return '10:00'
+  return nextHalf(last[1] <= ten ? Math.max(last[0], last[1] - 7_200_000) : last[0]).time
 }
 /** ทุกอย่างของวันนั้นรวมทุกคัน (ช่องวันในปฏิทินเดือน) */
 export interface DayEntry extends DayItem { car: Car; first: string; last: string } // วันที่รับรถ / วันที่คืนรถ

@@ -107,7 +107,7 @@ export default function RentalsClient({ cars, serverNow, today, manager, initial
         <form role="search" className="flex items-center gap-2" onSubmit={e => { e.preventDefault(); setQ(input.trim()) }}>
           <div className="input-icon min-w-0 flex-1">
             <Search {...ICON_SM} />
-            <input type="search" className="input pl-11" placeholder="เลขที่ / ชื่อ / เบอร์ / ทะเบียนรถ" aria-label="ค้นหาการเช่า" enterKeyHint="search" autoComplete="off" maxLength={60} value={input} onChange={e => setInput(e.target.value)} />
+            <input type="search" className="input pl-11 [&::-webkit-search-cancel-button]:hidden" placeholder="เลขที่ / ชื่อ / เบอร์ / ทะเบียนรถ" aria-label="ค้นหาการเช่า" enterKeyHint="search" autoComplete="off" maxLength={60} value={input} onChange={e => setInput(e.target.value)} />
           </div>
           {input && <button type="button" onClick={() => { setInput(''); setQ('') }} className="btn-icon shrink-0" aria-label="ล้างคำค้นหา"><X {...ICON_SM} /></button>}
         </form>

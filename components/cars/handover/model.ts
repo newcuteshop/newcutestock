@@ -33,7 +33,7 @@ export const modeOf = (s: RentalStatus): Mode | null => (s === 'hold' || s === '
 
 // ---------- ร่างในเครื่อง ----------
 /** ร่องรอยเดิม (ตอนส่ง) / ความเสียหายใหม่ (ตอนรับ) */
-export interface Mark { key: string; note: string; photos: string[]; amount: string; scratch?: boolean } // scratch = รอยใหม่ คิดตามอัตราที่ตกลงกันไว้
+export interface Mark { key: string; note: string; photos: string[]; amount: string; scratch?: boolean; from?: string } // scratch = รอยใหม่ คิดตามอัตราที่ตกลงกันไว้ ; from = ชื่อข้อในขั้นตรวจรถที่เพิ่มมา
 export interface Cash { method: CarPayMethod; slip: string[]; later: boolean }
 export interface TextLine { key: string; name: string; amount: string }
 export interface Draft {
@@ -168,7 +168,7 @@ export function meterOf(mode: Mode, d: Draft, r: Rental, car: Pick<Car, 'odo'>):
   const used = odo !== null && from !== null ? odo - from : null
   let error = '', warn = ''
   if (d.odo.trim() && odo === null) error = 'ใส่เลขไมล์เป็นตัวเลขเต็ม ไม่มีจุด'
-  else if (used !== null && used < 0) error = `น้อยกว่าตอนส่งรถ (${km(from ?? 0)} กม.) ดูเลขบนหน้าปัดอีกครั้ง`
+  else if (used !== null && used < 0) error = `น้อยกว่าตอนส่งรถ (${km(from ?? 0)} กม.) ดูเลขบนหน้าปัดอีกครั้ง ถ้าตอนส่งจดผิด ให้ผู้จัดการเว้นช่องนี้ว่างแล้วกดข้ามในขั้นตรวจทาน`
   else if (d.energy.trim() && energy === null) error = 'ใส่ตัวเลข 0 ถึง 100'
   if (odo !== null && !error) {
     if (mode === 'out' && odo < car.odo) warn = `ต่ำกว่าเลขที่จดไว้ล่าสุด (${km(car.odo)} กม.)`
@@ -315,6 +315,7 @@ export function problems(x: Ctx): Problem[] {
   const m = meterOf(mode, d, r, car), info = infoOf(x), at = handAt(d, r), atMs = at ? Date.parse(at) : null
   const timeStep: StepKey = mode === 'done' ? 'meter' : 'finish'
 
+  if (mode === 'out' && car.status !== 'ready') add('id', 'รถคันนี้ตั้งสถานะซ่อมหรือเลิกใช้ ยังส่งไม่ได้ ให้ร้านแก้ที่เมนูรถก่อน', true)
   if (mode === 'out' && !info.id_ok) add('id', `ติ๊กยืนยันอีก ${ID_TICKS.filter(k => !d.idTicks.includes(k)).length} ข้อ`)
   if ((mode === 'done' || d.day || d.time) && atMs === null) add(timeStep, 'ใส่วันและเวลาให้ครบ', true)
   else if (atMs !== null && atMs > now + 14 * 60_000) add(timeStep, 'เวลาเป็นเวลาล่วงหน้า', true)

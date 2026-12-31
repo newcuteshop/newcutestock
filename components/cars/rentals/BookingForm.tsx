@@ -4,12 +4,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { FileSignature, History, Loader2, ReceiptText, RefreshCw, Save } from 'lucide-react'
-import ConfirmDialog from '@/components/integrations/ConfirmDialog'
+import ConfirmDialog from '@/components/cars/kit/ConfirmDialog'
 import { DialogMessage } from '@/components/cars/kit/CarDialog'
 import { StatusBadge, newLine } from '@/components/cars/kit/ui'
+import { dropPage } from '@/components/cars/kit/useBackLayer'
 import { useUnsavedGuard } from '@/components/cars/kit/useUnsavedGuard'
 import { useNow } from '@/components/rental/calendar/useNow'
-import { ICON, ICON_SM } from '@/components/theme/icons'
+import { ICON, ICON_SM, ICON_XS } from '@/components/theme/icons'
 import { RENTAL_STATUS_LABEL, carTitle, carWhen, findClash, toBkkParts, vatOn, vatParts, type CarBoot, type CarCustomer, type Rental } from '@/lib/cars'
 import { carRpc } from '@/lib/carsRpc'
 import { baht, formatThaiDateTime } from '@/lib/format'
@@ -64,7 +65,7 @@ export default function BookingForm({ boot, initial, preset }: {
   const clash = queue.state === 'ready' && w.start && w.end ? findClash(d.car_id, Date.parse(w.start), Date.parse(w.end), queue.rows, queue.blocks, now, rental?.id) : null
 
   const changed = rental ? Object.keys(patch).length > 0 : d !== first.current
-  const guard = useUnsavedGuard(changed && !done)
+  const guard = useUnsavedGuard(changed && !done, rental ? `/cars/rentals/${rental.id}` : '') // ใบใหม่มีของที่กรอกค้างเก็บไว้ให้แล้ว
   const set = useCallback((p: Partial<BookingDraft> | ((x: BookingDraft) => Partial<BookingDraft>)) => { setD(v => ({ ...v, ...(typeof p === 'function' ? p(v) : p) })); setFail(null) }, [])
   const can = useMemo(() => { const keys = editableKeys(rental?.status ?? null); return (k: Parameters<FormBits['can']>[0]) => keys.includes(k) }, [rental])
   const f: FormBits = { d, w, boot, rental, now, busy: busy || done, set, err: k => (tried ? w.errors[k] : undefined), can }
@@ -114,7 +115,8 @@ export default function BookingForm({ boot, initial, preset }: {
     if (odd) { setDiffers(res.data); return }
     openRental()
   }
-  function openRental() { router.push(`/cars/rentals/${id}`); router.refresh() }
+  /** แทนที่หน้าฟอร์มในประวัติ: ปัดกลับจากใบเช่าแล้วไม่เจอฟอร์มที่บันทึกไปแล้ว */
+  function openRental() { dropPage(() => { router.replace(`/cars/rentals/${id}`); router.refresh() }) }
 
   async function reload() {
     setBusy(true)
@@ -174,6 +176,7 @@ export default function BookingForm({ boot, initial, preset }: {
           </div>
         )}
         {!fail && problems.length > 0 && <p role="status" className="mb-2 text-xs font-medium text-red-700">ยังกรอกไม่ครบ: {problems.join(' · ')}</p>}
+        {!fail && problems.length === 0 && breaksContract(rental, patch) && <p className="mb-2 flex items-start gap-1.5 text-xs font-medium text-amber-900 lg:hidden"><FileSignature {...ICON_XS} className="mt-px shrink-0" />บันทึกแล้วต้องให้ลูกค้าเซ็นสัญญาใหม่</p>}
         <div className="flex items-center gap-2 sm:gap-3">
           <div className="min-w-0 flex-1" aria-live="polite">
             <p className="truncate text-xs text-gray-600">{w.days ? `${w.days} วัน · ประกัน ${baht(num(w.values.deposit))}` : 'ยอดรวม'}</p>

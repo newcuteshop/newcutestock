@@ -6,7 +6,7 @@ import clsx from 'clsx'
 import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, Ban, ChevronLeft, ChevronRight, Coins, Loader2, Plus, ReceiptText, RefreshCw, Wallet } from 'lucide-react'
 import { DialogMessage } from '@/components/cars/kit/CarDialog'
 import StatCard from '@/components/cars/kit/StatCard'
-import ReasonDialog from '@/components/rental/booking/ReasonDialog'
+import ReasonDialog from '@/components/cars/kit/ReasonDialog'
 import { ICON, ICON_SM } from '@/components/theme/icons'
 import { DateField } from '@/components/wedding/booking-form/fields'
 import PageToast, { useToast } from '@/components/wedding/settings/PageToast'
@@ -18,10 +18,10 @@ import { round2 } from '@/lib/money'
 import ExpenseDialog from './ExpenseDialog'
 import MoneyExports from './MoneyExports'
 import { ExpenseList, PaymentList } from './MoneyLists'
-import MoneySummary from './MoneySummary'
+import MoneySummary, { NO_COUNT, type Count } from './MoneySummary'
 import RangeBar, { rangeText } from './RangeBar'
-import { moneySum, parseMoney, type MoneyData } from './moneySum'
-import { useRangeData, useToday, type RangeFirst } from './useRangeData'
+import { moneyRange, moneySum, parseMoney, type MoneyData } from './moneySum'
+import { setQuery, useRangeData, useToday, type RangeFirst } from './useRangeData'
 
 type Tab = 'sum' | 'pay' | 'exp'
 const TABS = [{ key: 'sum', label: 'สรุปยอด', icon: Wallet }, { key: 'pay', label: 'รับ-คืนเงิน', icon: ArrowLeftRight }, { key: 'exp', label: 'ค่าใช้จ่าย', icon: ReceiptText }] as const
@@ -39,8 +39,11 @@ export default function MoneyClient({ boot, me, first, heldNow }: {
 }) {
   const router = useRouter()
   const today = useToday(boot.today)
-  const { want, view, loading, error, load } = useRangeData(getMoney, first)
-  const [tab, setTab] = useState<Tab>('sum')
+  const { want, view, loading, error, load } = useRangeData(getMoney, first, q => moneyRange(q, boot.today, boot.manager))
+  const [tab, showTab] = useState<Tab>('sum')
+  const setTab = (t: Tab) => { showTab(t); setQuery({ tab: t === 'sum' ? '' : t }) }
+  useEffect(() => { const t = new URLSearchParams(window.location.search).get('tab'); if (t === 'pay' || t === 'exp') showTab(t) }, []) // ย้อนกลับมา = แท็บเดิม
+  const [counts, setCounts] = useState<Record<string, Count>>({}) // เงินสดที่นับไว้ของแต่ละวัน สลับแท็บไปเช็กรายการแล้วไม่หาย
   const [edit, setEdit] = useState<CarExpense | 'new' | null>(null)
   const [voiding, setVoiding] = useState<{ pay: CarPayment } | { exp: CarExpense } | null>(null)
   const [toast, setToast] = useToast()
@@ -90,7 +93,7 @@ export default function MoneyClient({ boot, me, first, heldNow }: {
 
           <TabBar tabs={TABS} value={tab} onChange={setTab} idPrefix="car-money" label="ส่วนของหน้าการเงิน" />
           <div {...tabPanelProps('car-money', tab)}>
-            {tab === 'sum' && <MoneySummary data={view.data} sums={s} day={view.from === view.to ? view.from : null} manager={manager} heldNow={heldNow} onDay={go} />}
+            {tab === 'sum' && <MoneySummary data={view.data} sums={s} day={view.from === view.to ? view.from : null} manager={manager} heldNow={heldNow} onDay={go} count={counts[view.from] ?? NO_COUNT} onCount={c => setCounts(o => ({ ...o, [view.from]: c }))} />}
             {tab === 'pay' && (
               <Card title="รายการรับ-คืนเงิน" count={view.data.payments.length} aside={manager && <MoneyExports from={view.from} to={view.to} cars={cars} income={s.income} disabled={loading} onResult={setToast} onStale={() => go(view.from, view.to)} />}>
                 <PaymentList key={`${view.from}${view.to}`} rows={view.data.payments} cars={cars} single={view.from === view.to} canVoid={mine} onVoid={pay => setVoiding({ pay })} />
@@ -107,14 +110,14 @@ export default function MoneyClient({ boot, me, first, heldNow }: {
       )}
 
       {edit && (
-        <ExpenseDialog cars={cars} today={today} initial={edit === 'new' ? undefined : edit} onClose={() => setEdit(null)} onSaved={e => {
+        <ExpenseDialog cars={cars} today={today} day={edit === 'new' && single ? want.from : undefined} initial={edit === 'new' ? undefined : edit} onClose={() => setEdit(null)} onSaved={e => {
           setEdit(null)
           setTab('exp')
           changed(`บันทึกค่าใช้จ่าย ${baht(e.amount)} แล้ว${e.day < want.from || e.day > want.to ? ` ดูได้ที่วันที่ ${formatThaiDate(e.day)}` : ''}`)
         }} />
       )}
       {voiding && voidRow && (
-        <ReasonDialog title="ยกเลิกรายการนี้" icon={<Ban {...ICON_SM} />} label="ยกเลิกเพราะอะไร" quickReasons={['ลงซ้ำ', 'ใส่ยอดผิด', 'เลือกผิดรายการ']} confirmLabel="ยกเลิกรายการ" onClose={() => setVoiding(null)}
+        <ReasonDialog title="ยกเลิกรายการนี้" icon={<Ban {...ICON_SM} />} label="ยกเลิกเพราะอะไร" quickReasons={['ลงซ้ำ', 'ใส่ยอดผิด', 'เลือกผิดรายการ']} confirmLabel="ยกเลิกรายการ" keep={'exp' in voiding ? 'แสดงใต้รายการที่ยกเลิก' : undefined} onClose={() => setVoiding(null)}
           onSubmit={async reason => {
             const res = 'pay' in voiding ? await carRpc('car_void_payment', { p_pay: voiding.pay.id, p_reason: reason }) : await carRpc('car_void_expense', { p_id: voiding.exp.id, p_reason: reason })
             if (!res.ok) return { error: res.error }

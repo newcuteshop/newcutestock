@@ -19,6 +19,7 @@ import WhereBlock from './WhereBlock'
 interface Props {
   box: CarLinkBox; r: Rental; car: Car | undefined; settings: CarSettings; now: number
   anchor?: RefObject<HTMLDivElement>     // ให้ปุ่มในการ์ด "ขั้นต่อไป" เลื่อนมาหา
+  above?: 'check' | 'ask'                // ปุ่มนี้อยู่ในการ์ด "ขั้นต่อไป" ด้านบนแล้ว ไม่แสดงซ้ำ
   onMake(): void
   onFill(): void                         // ส่งลิงก์ให้ลูกค้ากรอกข้อมูลเอง
   onCheck(): void                        // ตรวจข้อมูลที่ลูกค้ากรอก
@@ -39,8 +40,8 @@ export default function LinkBlock(p: Props) {
         {status === 'ready' && !link && (
           <>
             <p className="text-sm leading-relaxed text-gray-700">{r.contract_ok ? 'ลูกค้าเปิดลิงก์บนมือถือเพื่อดูรายละเอียดการเช่าและสัญญา และแชร์ตำแหน่งให้ร้านได้' : 'ลูกค้าเปิดลิงก์บนมือถือเพื่ออ่านและเซ็นสัญญาเอง ดูรายละเอียดระหว่างเช่า และแชร์ตำแหน่งให้ร้านได้'}</p>
-            {fill && <button type="button" className="btn-soft w-full" onClick={onFill}><Link2 {...ICON_SM} />สร้างลิงก์ให้ลูกค้ากรอกข้อมูล</button>}
-            <button type="button" className={fill ? 'btn-ghost w-full' : 'btn-soft w-full sm:w-auto'} disabled={!car} onClick={onMake}><Link2 {...ICON_SM} />{fill ? 'สร้างลิงก์พร้อมสัญญา' : 'สร้างลิงก์ให้ลูกค้า'}</button>
+            {fill && p.above !== 'ask' && <button type="button" className="btn-soft w-full" onClick={onFill}><Link2 {...ICON_SM} />สร้างลิงก์ให้ลูกค้ากรอกข้อมูล</button>}
+            <button type="button" className={fill ? 'btn-ghost w-full' : 'btn-soft w-full sm:w-auto'} disabled={!car} onClick={onMake}><Link2 {...ICON_SM} />{r.contract_ok ? 'สร้างลิงก์ให้ลูกค้า' : fill ? 'สร้างลิงก์พร้อมสัญญา' : 'ส่งลิงก์ให้ลูกค้าเซ็น'}</button>
           </>
         )}
         {status === 'ready' && link && <Ready {...p} link={link} />}
@@ -49,7 +50,7 @@ export default function LinkBlock(p: Props) {
   )
 }
 
-function Ready({ box, r, car, settings, now, link, onMake, onCheck, onLine, onAsk }: Props & { link: CarLink }) {
+function Ready({ box, r, car, settings, now, link, above, onMake, onCheck, onLine, onAsk }: Props & { link: CarLink }) {
   const [copied, setCopied] = useState<'text' | 'url' | null>(null)
   const timer = useRef<number>()
   useEffect(() => () => window.clearTimeout(timer.current), [])
@@ -76,7 +77,7 @@ function Ready({ box, r, car, settings, now, link, onMake, onCheck, onLine, onAs
           <Link href={`/cars/customers/${twin.id}`} prefetch={false} className="btn-secondary"><ExternalLink {...ICON_SM} />เปิดดูลูกค้าคนนั้น</Link>
         </div>
       )}
-      {got && <button type="button" className="btn-soft w-full" onClick={onCheck}><ClipboardCheck {...ICON_SM} />ตรวจข้อมูลที่ลูกค้ากรอก</button>}
+      {got && above !== 'check' && <button type="button" className="btn-soft w-full" onClick={onCheck}><ClipboardCheck {...ICON_SM} />ตรวจข้อมูลที่ลูกค้ากรอก</button>}
       {usable && view.send && !got && <button type="button" className={asking ? 'btn-ghost w-full' : 'btn-soft w-full'} disabled={!car} onClick={onMake}><Send {...ICON_SM} />{view.send}</button>}
       {paid && (
         <div className="space-y-2">
@@ -106,15 +107,15 @@ function Ready({ box, r, car, settings, now, link, onMake, onCheck, onLine, onAs
 
       {(link.share_at || link.points.length > 0 || canAsk) && <WhereBlock link={link} now={now} canAsk={canAsk} onAsk={() => onLine('where')} onForget={() => onAsk('forget')} onRefresh={box.load} />}
 
-      <div className="border-t border-gray-200 pt-2">
-        {wait && !paid && <p className="pt-1 text-xs leading-relaxed text-gray-600">ถ้าแก้ข้อมูลร้าน ลูกค้า รถ สถานที่ หรือรับเงินเพิ่มหลังส่ง ให้ส่งสัญญาอีกครั้ง ลูกค้าจะได้อ่านข้อมูลล่าสุด</p>}
+      {!link.over && (link.open || r.status !== 'cancelled') && <div className="border-t border-gray-200 pt-2">
+        {wait && !paid && <p className="pt-1 text-xs leading-relaxed text-gray-600">กดส่งสัญญาอีกครั้งเมื่อแก้ข้อสัญญา ค่าปรับ หรือบัญชีรับเงินในตั้งค่าหลังส่ง ถ้าแค่ส่งลิงก์ซ้ำ ใช้ปุ่มส่งทาง LINE</p>}
         <div className="flex flex-wrap gap-x-1">
           {wait && !paid && <button type="button" className="btn-ghost px-3" disabled={!car} onClick={onMake}><Send {...ICON_SM} />ส่งสัญญาอีกครั้ง</button>}
           {usable && <button type="button" className="btn-ghost px-3" onClick={() => onAsk('new')}><RefreshCw {...ICON_SM} />เปลี่ยนลิงก์</button>}
           {link.open && <button type="button" className="btn-ghost px-3" onClick={() => onAsk('close')}><Link2Off {...ICON_SM} />ปิดลิงก์</button>}
-          {!link.open && r.status !== 'cancelled' && !link.over && <button type="button" className="btn-ghost px-3" onClick={() => (view.send ? onMake() : onAsk('open'))}><Link2 {...ICON_SM} />เปิดลิงก์ใหม่</button>}
+          {!link.open && <button type="button" className="btn-ghost px-3" onClick={() => (view.send ? onMake() : onAsk('open'))}><Link2 {...ICON_SM} />เปิดลิงก์ใหม่</button>}
         </div>
-      </div>
+      </div>}
     </>
   )
 }

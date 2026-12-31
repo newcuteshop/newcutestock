@@ -87,7 +87,7 @@ export function ClipCard({ clip: c, no, name, queue, onRemove }: { clip: Clip; n
       {c.error && (
         <div role="alert" className="space-y-2">
           <p className="break-words text-sm font-medium text-red-700">{c.error}</p>
-          <button type="button" className="btn-soft" onClick={() => queue.retry(c.key)}><RotateCcw {...ICON_SM} />ส่งต่อ</button>
+          {!c.dead && <button type="button" className="btn-soft" onClick={() => queue.retry(c.key)}><RotateCcw {...ICON_SM} />ส่งต่อ</button>}
         </div>
       )}
       {c.stage === 'send' && <a className="btn-secondary w-full" href={c.url} download={`${name}-${no}`}><Download {...ICON_SM} />เก็บลงเครื่อง</a>}
@@ -95,15 +95,15 @@ export function ClipCard({ clip: c, no, name, queue, onRemove }: { clip: Clip; n
   )
 }
 
-/** ปุ่มถ่ายและเลือกไฟล์ ; count = คลิปที่มีแล้ว */
-export function VideoAdder({ side, queue, count, big }: { side: Side; queue: VideoQueue; count: number; big?: boolean }) {
+/** ปุ่มถ่ายและเลือกไฟล์ ; count = คลิปที่มีแล้ว ; keep = คลิปที่บันทึกแล้วลบจากหน้านี้ไม่ได้ */
+export function VideoAdder({ side, queue, count, big, keep }: { side: Side; queue: VideoQueue; count: number; big?: boolean; keep?: boolean }) {
   const id = useId()
   const [open, setOpen] = useState(false)
   const [can, setCan] = useState(true)
   const quit = useRef<(() => void) | null>(null)
   useBackLayer(open, () => quit.current?.(), true)
   useEffect(() => setCan(recordKind() !== ''), []) // เซิร์ฟเวอร์ไม่รู้ว่าเครื่องถ่ายได้ไหม
-  if (count >= MAX_CLIPS) return <p className="text-sm text-gray-600">ครบ {MAX_CLIPS} คลิปแล้ว ลบคลิปที่ไม่ใช้ก่อนถ้าจะถ่ายใหม่</p>
+  if (count >= MAX_CLIPS) return <p className="text-sm text-gray-600">ครบ {MAX_CLIPS} คลิปแล้ว{keep ? '' : ' ลบคลิปที่ไม่ใช้ก่อนถ้าจะถ่ายใหม่'}</p>
   const file = (
     <label htmlFor={id} className={clsx(can ? 'btn-secondary' : 'btn-primary', 'w-full cursor-pointer focus-within:ring-2 focus-within:ring-brand-600', big && 'min-h-[52px]')}>
       <FolderOpen {...ICON_SM} />เลือกวิดีโอจากเครื่อง

@@ -1,6 +1,7 @@
 // ===== ตั้งค่าร้านเช่ารถ: ค่าในช่องกรอก ↔ car_settings + ตรวจข้อมูลก่อนส่ง =====
 // ฐานข้อมูล (car_save_settings) ไม่ตรวจทีละช่อง มีแค่เพดานรวม 200,000 ไบต์ → กติกาทั้งหมดอยู่ที่ไฟล์นี้ (ไม่มี React)
 // ส่งเฉพาะคีย์ที่แก้ ; รายการตรวจ มุมรูป และข้อสัญญาที่เหมือนชุดมาตรฐาน เก็บเป็น [] เพื่อให้ได้ข้อความใหม่เมื่อระบบปรับปรุงภายหลัง
+import { yearBad } from '@/components/cars/customers/customerModel'
 import { inked, parseCarSettings, type CarBank, type CarClause, type CarSettings } from '@/lib/cars'
 import { CLAUSE_VARS, DEFAULT_CAR_CHECKLIST, DEFAULT_CAR_CLAUSES, DEFAULT_PHOTO_SPOTS, freshClauses } from '@/lib/carsContract'
 import { parseMoneyInput } from '@/lib/money'
@@ -143,6 +144,8 @@ export function collect(f: SettingsForm): { values: Values; errors: Record<strin
     else values[k] = v
   }
   if (values.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(values.email))) { errors.email = 'อีเมลไม่ถูกต้อง เช่น shop@example.com'; delete values.email }
+  const late = f.vat && values.vat_from ? yearBad(String(values.vat_from)) : ''
+  if (late) { errors.vat_from = late; delete values.vat_from }
   if (values.phone && String(values.phone).replace(/[^0-9๐-๙]/g, '').length < 9) { errors.phone = 'เบอร์โทรไม่ครบ (9 หลักขึ้นไป)'; delete values.phone }
   // ชื่อกับลายเซ็นร้านบันทึกคู่กันเสมอ
   if (!!values.sign_name !== !!f.sign_ink || (f.sign_ink && !inked(f.sign_ink)) || f.sign_ink.length > SIGN_MAX) {

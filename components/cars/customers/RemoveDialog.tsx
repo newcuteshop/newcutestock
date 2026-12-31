@@ -5,7 +5,7 @@ import { useRef, useState } from 'react'
 import type { CarCustomer } from '@/lib/cars'
 import { carRpc } from '@/lib/carsRpc'
 import { removeCarFiles } from '@/lib/carsFiles'
-import ConfirmDialog from '@/components/integrations/ConfirmDialog'
+import ConfirmDialog from '@/components/cars/kit/ConfirmDialog'
 import { DialogMessage } from '@/components/cars/kit/CarDialog'
 
 export default function RemoveDialog({ customer: c, mode, onWiped, onDone, onClose }: {

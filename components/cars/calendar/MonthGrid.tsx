@@ -2,7 +2,7 @@
 // ปฏิทินเดือนแบบย่อ (มือถือ/แท็บเล็ตแนวตั้ง): แต่ละวันบอกว่ารถว่างกี่คัน + มีรถออก/รถคืนหรือไม่ — แตะวันเพื่อดูรายคันด้านล่าง
 import clsx from 'clsx'
 import { ArrowDownLeft, ArrowUpRight } from 'lucide-react'
-import type { Car, CarBlock, RentalRow } from '@/lib/cars'
+import { rentalFlag, type Car, type CarBlock, type RentalRow } from '@/lib/cars'
 import { formatThaiDayLong } from '@/lib/format'
 import { THAI_WEEKDAYS_FULL, THAI_WEEKDAYS_SHORT, dayOfMonth, dayRange, monthGridRange, monthOfDay } from '@/components/rental/calendar/dates'
 import { carDay, eventsOf } from './calendarModel'
@@ -11,6 +11,8 @@ export default function MonthGrid({ month, today, selected, cars, rows, blocks, 
   month: string; today: string; selected: string; cars: readonly Car[]; rows: readonly RentalRow[]; blocks: readonly CarBlock[]; now: number; onSelect(day: string): void
 }) {
   const { from, to } = monthGridRange(month)
+  // ลูกศรรถออก/รถคืน: เฉพาะรถที่กำลังดู และไม่นับคิวที่หมดเวลาล็อกแล้ว
+  const jobs = rows.filter(r => cars.some(c => c.id === r.car_id) && rentalFlag(r, now) !== 'hold_expired')
   return (
     <div className="p-2 sm:p-3">
       <div className="grid grid-cols-7 pb-1 text-center text-xs font-medium text-gray-600">
@@ -19,7 +21,7 @@ export default function MonthGrid({ month, today, selected, cars, rows, blocks, 
       <div className="grid grid-cols-7 gap-1">
         {dayRange(from, to).map(day => {
           const free = cars.filter(c => c.status === 'ready' && carDay(c.id, day, rows, blocks, now).open).length
-          const events = eventsOf(rows, day), out = events.filter(e => e.kind === 'out').length, back = events.length - out
+          const events = eventsOf(jobs, day), out = events.filter(e => e.kind === 'out').length, back = events.length - out
           const label = day < today ? '' : cars.length === 1 ? (free ? 'ว่าง' : 'ไม่ว่าง') : free ? `ว่าง ${free}` : 'เต็ม'
           return (
             <button key={day} type="button" onClick={() => onSelect(day)} aria-pressed={day === selected} aria-current={day === today ? 'date' : undefined}

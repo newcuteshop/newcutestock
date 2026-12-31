@@ -3,7 +3,7 @@
 import { forwardRef } from 'react'
 import { BankList, docMoney, SectionTitle, type DocMode } from '@/components/wedding/docs/docKit'
 import { sampleNote } from '@/lib/carModelPhotos'
-import { CAR_FUEL_LABEL, carName, carWhen, energyRule, payAsk, type Car, type CarSettings, type Rental } from '@/lib/cars'
+import { CAR_FUEL_LABEL, carName, carWhen, energyRule, payAsk, toBkkParts, vatOn, type Car, type CarSettings, type Rental } from '@/lib/cars'
 import { placeDoc } from '@/lib/carsPlace'
 import { baht, formatThaiDateTime } from '@/lib/format'
 import { formatPromptPayId, isValidPromptPayId } from '@/lib/promptpay'
@@ -66,7 +66,7 @@ export default forwardRef<HTMLDivElement, { mode: DocMode; rental: Rental; car: 
         </div>
 
         <section className="wdoc-sec wdoc-keep">
-          <SectionTitle aside={s.vat ? 'รวมภาษีมูลค่าเพิ่ม 7% แล้ว' : undefined}>ค่าเช่า</SectionTitle>
+          <SectionTitle aside={vatOn(s, toBkkParts(r.start_at).day) ? 'รวมภาษีมูลค่าเพิ่ม 7% แล้ว' : undefined}>ค่าเช่า</SectionTitle>
           <div className="wdoc-rows">
             <div className="wdoc-row"><span>ค่าเช่า {r.days} วัน วันละ {baht(r.day_price)}</span><span>{docMoney(r.days * r.day_price)}</span></div>
             {[...r.extras, ...r.charges].map((l, i) => <div key={i} className="wdoc-row"><span>{l.name}</span><span>{docMoney(l.amount)}</span></div>)}

@@ -62,6 +62,7 @@ export default function BankAccountsEditor({
                     <span className="whitespace-nowrap">บัญชีที่ {i + 1}</span>{i === 0 && <span className="chip whitespace-nowrap">บัญชีหลัก</span>}
                   </p>
                   <div className="flex shrink-0 items-center gap-1">
+                    {rows.length > 1 && <>{/* บัญชีเดียวไม่มีอะไรให้สลับ */}
                     <button
                       type="button"
                       onClick={() => move(i, -1)}
@@ -80,6 +81,7 @@ export default function BankAccountsEditor({
                     >
                       <ArrowDown {...ICON_SM} />
                     </button>
+                    </>}
                     <button
                       type="button"
                       onClick={() => remove(i)}

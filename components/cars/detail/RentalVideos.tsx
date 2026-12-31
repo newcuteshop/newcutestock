@@ -20,7 +20,7 @@ export default function RentalVideos({ r, queue }: { r: Rental; queue: VideoQueu
         {saved.length > 0 && <SavedClips videos={saved} label={title} />}
         {mine.map((c, i) => <ClipCard key={c.key} clip={c} no={saved.length + i + 1} name={`${r.code}-${key === 'out' ? 'send' : 'return'}`} queue={queue} onRemove={c.error ? () => queue.drop(c.key) : undefined} />)}
         {!has ? <p className="text-sm text-gray-600">ยังไม่ได้รับรถคืน</p> : saved.length + mine.length === 0 && <p className="text-sm text-gray-600">ยังไม่มีวิดีโอ</p>}
-        {has && <VideoAdder side={key} queue={queue} count={saved.length + mine.length} />}
+        {has && <VideoAdder side={key} queue={queue} count={saved.length + mine.length} keep />}
       </div>
     )
   }

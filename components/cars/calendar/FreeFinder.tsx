@@ -9,11 +9,11 @@ import { addDaysToKey, baht, daysBetweenKeys, isDayKey } from '@/lib/format'
 import { ICON_SM, ICON_XS } from '@/components/theme/icons'
 import CarDialog, { DialogMessage } from '@/components/cars/kit/CarDialog'
 import { DateField, TimeField } from '@/components/wedding/booking-form/fields'
-import { findFree, newRentalHref, parseCal, searchRange, type FreeCar } from './calendarModel'
+import { findFree, firstPickup, newRentalHref, parseCal, searchRange, type FreeCar } from './calendarModel'
 
 export default function FreeFinder({ cars, settings, today, day, onClose }: { cars: readonly Car[]; settings: CarSettings; today: string; day: string; onClose(): void }) {
   const uid = useId()
-  const [f, setF] = useState(() => ({ from: day, fromTime: '10:00', to: addDaysToKey(day, 1), toTime: '10:00' }))
+  const [f, setF] = useState(() => { const a = firstPickup(day, day === today ? Date.now() : 0); return { from: a.day, fromTime: a.time, to: addDaysToKey(a.day, 1), toTime: a.time } })
   const [list, setList] = useState<FreeCar[] | null>(null)
   const [tried, setTried] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -52,14 +52,14 @@ export default function FreeFinder({ cars, settings, today, day, onClose }: { ca
 
   return (
     <CarDialog wide title="หารถว่าง" subtitle="ใส่วันเวลาที่ลูกค้าต้องการ แล้วกดหา" icon={<Search {...ICON_SM} />} onClose={onClose}
-      footer={
+      footer={list ? undefined : ( // ได้ผลแล้ว: เปลี่ยนวันหรือเวลา ปุ่มค้นหากลับมาเอง
         <>
           {msg && <DialogMessage tone="err" text={msg} />}
           <button type="button" onClick={() => void search()} disabled={busy} className="btn-primary w-full">
-            {busy ? <Loader2 {...ICON_SM} className="animate-spin" /> : <Search {...ICON_SM} />}{busy ? 'กำลังหา...' : list ? 'หาอีกครั้ง' : 'หารถว่าง'}
+            {busy ? <Loader2 {...ICON_SM} className="animate-spin" /> : <Search {...ICON_SM} />}{busy ? 'กำลังหา...' : 'หารถว่าง'}
           </button>
         </>
-      }>
+      )}>
       <div className="grid gap-3 sm:grid-cols-2">
         <div className="grid grid-cols-[minmax(0,3fr)_minmax(0,2fr)] gap-3">
           <DateField id={`${uid}-from`} label="รับรถวันที่" value={f.from} onChange={setFrom} error={tried ? errs.from || null : null} />
@@ -71,7 +71,7 @@ export default function FreeFinder({ cars, settings, today, day, onClose }: { ca
         </div>
       </div>
       {start && end && !errs.to && <p className="text-sm text-gray-700">คิดค่าเช่า <b className="font-semibold text-gray-900">{rentDays(start, end, settings.grace_hours)} วัน</b></p>}
-      <div aria-live="polite" className="space-y-3">
+      <div aria-live="polite" className={list ? 'space-y-3 pb-[env(safe-area-inset-bottom)]' : 'space-y-3'}>
         {list && <p className="text-sm font-semibold text-gray-900">{free.length > 0 ? `ว่าง ${free.length} คัน` : 'ไม่มีรถว่างในช่วงนี้ ลองเปลี่ยนวันหรือเวลา'}</p>}
         {list?.map(x => (
           <div key={x.car.id} className="panel p-3 sm:flex sm:items-center sm:justify-between sm:gap-4">

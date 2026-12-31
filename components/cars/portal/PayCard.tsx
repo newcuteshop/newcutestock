@@ -34,7 +34,7 @@ export default function PayCard({ rent: r, now, api, preview }: { rent: MyCar; n
     if (!fail) { setAgain(false); setTimeout(() => document.getElementById('pay')?.scrollIntoView({ block: 'start' }), 60) }
     return fail
   }
-  const send = (label: string) => slip && <SlipSend slip={slip} ask={stage === 'pay'} label={label} preview={preview} onSend={post} />
+  const send = (label: string) => slip && <SlipSend slip={stage === 'wait' ? { ...slip, amount: 0 } : slip} ask={stage === 'pay'} label={label} preview={preview} onSend={post} />
 
   if (stage === 'wait') return (
     <Section id="pay" icon={Hourglass} title="ส่งสลิปแล้ว รอร้านตรวจ">

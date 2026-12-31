@@ -10,16 +10,19 @@ import { baht, isDayKey } from '@/lib/format'
 import { parseMoneyInput } from '@/lib/money'
 import { newUuid } from '@/lib/products'
 import CarDialog, { DialogMessage } from '@/components/cars/kit/CarDialog'
+import ConfirmDialog from '@/components/cars/kit/ConfirmDialog'
 import PhotoPicker from '@/components/cars/kit/Photos'
 import { Field } from '@/components/cars/kit/ui'
 
 const SHOP = 'shop' // ค่าใช้จ่ายกลาง ไม่ผูกกับรถ (car_id = null)
 const CATS = Object.keys(CAR_EXPENSE_LABEL) as CarExpenseCat[]
 
-export default function ExpenseDialog({ cars, carId, today, initial, onClose, onSaved }: {
+export default function ExpenseDialog({ cars, carId, today, day, cat, initial, onClose, onSaved }: {
   cars: readonly Car[]
   carId?: string | null                // เลือกคันไว้ให้ (null/ไม่ส่ง = ค่าใช้จ่ายส่วนกลางหรือให้เลือกเอง)
   today: string
+  day?: string                         // วันที่จ่ายที่ใส่ให้ก่อน (ไม่ส่ง = วันนี้)
+  cat?: CarExpenseCat                  // ประเภทที่เลือกให้ก่อน
   initial?: CarExpense                 // แก้รายการเดิม
   onClose(): void
   onSaved(e: CarExpense): void
@@ -30,9 +33,9 @@ export default function ExpenseDialog({ cars, carId, today, initial, onClose, on
   const [f, setF] = useState(() => {
     const active = cars.filter(c => c.status !== 'off')
     return {
-      cat: (initial?.cat ?? '') as CarExpenseCat | '',
+      cat: (initial?.cat ?? cat ?? '') as CarExpenseCat | '',
       amount: initial ? String(initial.amount) : '',
-      day: initial?.day ?? today,
+      day: initial?.day ?? day ?? today,
       // ร้านมีรถคันเดียว = เลือกให้เลย ; หลายคัน = ต้องเลือกเอง กันลงผิดคัน
       car: initial ? initial.car_id ?? SHOP : carId ?? (cars.length === 0 ? SHOP : active.length === 1 ? active[0].id : ''),
       vendor: initial?.vendor ?? '',
@@ -40,6 +43,8 @@ export default function ExpenseDialog({ cars, carId, today, initial, onClose, on
       slip: initial?.slip ? [initial.slip] : [] as string[],
     }
   })
+  const [was] = useState(f)
+  const [ask, setAsk] = useState(false)
   const [tried, setTried] = useState(false)
   const [uploading, setUploading] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -76,12 +81,15 @@ export default function ExpenseDialog({ cars, carId, today, initial, onClose, on
     else setError(res.error)
   }
 
+  /** แตะนอกกล่องเพื่อเก็บแป้นพิมพ์บ่อย: กรอกแล้วต้องถามก่อนปิด */
+  const close = () => { if (uploading || JSON.stringify(f) !== JSON.stringify(was)) setAsk(true); else onClose() }
+
   return (
     <CarDialog
       title={initial ? 'แก้ค่าใช้จ่าย' : 'ลงค่าใช้จ่าย'}
       icon={<ReceiptText {...ICON_SM} />}
       busy={busy}
-      onClose={onClose}
+      onClose={close}
       footer={
         <>
           <DialogMessage tone="err" text={error} />
@@ -125,6 +133,13 @@ export default function ExpenseDialog({ cars, carId, today, initial, onClose, on
           <PhotoPicker folder="exp" ownerId={id} value={f.slip} onChange={slip => set({ slip })} max={1} alt="บิล" addLabel="แนบรูป" disabled={busy} onBusy={setUploading} />
         </div>
       </div>
+      {ask && (
+        <div className="relative z-[70] !mt-0">
+          <ConfirmDialog open title="ยังไม่ได้บันทึก" confirmLabel="ออกโดยไม่บันทึก" tone="danger" onConfirm={onClose} onCancel={() => setAsk(false)}>
+            <p>ค่าใช้จ่ายที่กรอกไว้จะหาย</p>
+          </ConfirmDialog>
+        </div>
+      )}
     </CarDialog>
   )
 }

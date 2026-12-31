@@ -1,7 +1,7 @@
 'use client'
 // ยืนยันก่อน เปลี่ยน / ปิด / เปิดลิงก์ลูกค้าใหม่ และลบตำแหน่ง (car_link_set)
 import { useEffect, useRef, useState } from 'react'
-import ConfirmDialog from '@/components/integrations/ConfirmDialog'
+import ConfirmDialog from '@/components/cars/kit/ConfirmDialog'
 import { DialogMessage } from '@/components/cars/kit/CarDialog'
 import { carRpc } from '@/lib/carsRpc'
 import { linkError } from './linkModel'

@@ -29,7 +29,7 @@ export default function ChipsEditor({ value, onChange, suggestions = [], max = 2
       )}
       <div className="flex gap-2">
         <input className="input min-w-0 flex-1" value={text} maxLength={60} disabled={disabled || full} placeholder={full ? `ใส่ได้ไม่เกิน ${max} คำ` : placeholder} aria-label={label}
-          onChange={e => setText(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); add(text) } }} />
+          onChange={e => setText(e.target.value)} onBlur={() => { if (text.trim()) add(text) }} onKeyDown={e => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); add(text) } }} />
         <button type="button" className="btn-secondary shrink-0" disabled={disabled || full || !text.trim()} onClick={() => add(text)}><Plus {...ICON_SM} />เพิ่ม</button>
       </div>
       {!full && suggestions.some(s => !value.includes(s)) && (

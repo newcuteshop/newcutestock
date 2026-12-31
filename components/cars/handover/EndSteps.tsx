@@ -157,7 +157,7 @@ export function FinishedView({ r, car, boot, staff, just, videos, onRental }: { 
           {videos.clips.map((c, i) => <ClipCard key={c.key} clip={c} no={i + 1} name={`${r.code}-${c.side === 'out' ? 'send' : 'return'}`} queue={videos} onRemove={c.error ? () => videos.drop(c.key) : undefined} />)}
           {saved.length > 0 ? <ClipsButton videos={saved} label="วิดีโอ" /> : videos.clips.length === 0 && <p className="text-sm text-gray-600">ยังไม่มีวิดีโอ ถ่ายหรือเลือกจากเครื่องแนบได้</p>}
           {!out && <ClipsButton videos={r.out_info?.videos} label="วิดีโอตอนส่งรถ" />}
-          <VideoAdder side={side} queue={videos} count={saved.length + videos.clips.length} />
+          <VideoAdder side={side} queue={videos} count={saved.length + videos.clips.length} keep />
         </section>
       )}
       {!off && !out && r.next && <Note>คิวถัดไปของรถคันนี้: {r.next.name} รับรถ {carWhen(r.next.start_at)}</Note>}

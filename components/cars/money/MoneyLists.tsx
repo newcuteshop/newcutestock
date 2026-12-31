@@ -84,11 +84,11 @@ export function PaymentList({ rows, cars, single, canVoid, onVoid }: {
   const list = rows.filter(filter.ok)
   return (
     <>
-      <div className="border-b border-gray-150 px-4 py-3 sm:px-5">
+      {rows.length > 0 && <div className="border-b border-gray-150 px-4 py-3 sm:px-5">
         <div className="lift-scroll flex gap-2 overflow-x-auto scrollbar-none sm:flex-wrap" role="group" aria-label="กรองรายการเงิน">
           {FILTERS.map(f => <button key={f.label} type="button" className="chip-toggle lift-hover lift-tab" aria-pressed={f === filter} onClick={() => setFilter(f)}>{f.label}</button>)}
         </div>
-      </div>
+      </div>}
       <List key={filter.label} rows={list} empty={
         rows.length > 0 ? <p className="empty-state-title">ไม่มีรายการแบบที่เลือก</p> : (
           <>

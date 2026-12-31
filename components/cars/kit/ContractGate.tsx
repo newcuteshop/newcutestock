@@ -55,7 +55,7 @@ export default function ContractGate({ gate: g, carId, rentalId, disabled, drive
       {rest.length > 0 && (
         <div className="space-y-2">
           <DialogMessage tone="warn" text={`ควรเติมอีก ${rest.length} อย่าง แต่ไม่บังคับ`} />
-          <GapFix gaps={rest} {...fix} />
+          <GapFix gaps={rest} {...fix} done={g.must.map(x => x.where)} />
         </div>
       )}
     </div>

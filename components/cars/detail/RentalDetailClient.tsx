@@ -10,8 +10,8 @@ import { ICON, ICON_SM } from '@/components/theme/icons'
 import { baht } from '@/lib/format'
 import { CARS_MISSING_MSG, CAR_PAY_KIND_LABEL, carTitle, carWhen, freshBoot, rentalFlag, toBkkParts, vatOn, waitingSlips, type CarBoot, type CarPayKind, type CarPayment, type CarSlip, type Rental } from '@/lib/cars'
 import { carRpc, type CarResult } from '@/lib/carsRpc'
-import ConfirmDialog from '@/components/integrations/ConfirmDialog'
-import ReasonDialog from '@/components/rental/booking/ReasonDialog'
+import ConfirmDialog from '@/components/cars/kit/ConfirmDialog'
+import ReasonDialog from '@/components/cars/kit/ReasonDialog'
 import { useNow } from '@/components/rental/calendar/useNow'
 import PageToast, { useToast } from '@/components/wedding/settings/PageToast'
 import CustomerDialog from '@/components/cars/customers/CustomerDialog'
@@ -29,7 +29,7 @@ import LinkAskDialog, { type LinkAsk } from '@/components/cars/link/LinkAskDialo
 import LinkBlock from '@/components/cars/link/LinkBlock'
 import MakeLinkDialog from '@/components/cars/link/MakeLinkDialog'
 import { parseCarLink } from '@/lib/carsLink'
-import { ASK_MISSING_MSG, hasTail, isAsking, isWaiting, lacksInfo } from '@/components/cars/link/linkModel'
+import { ASK_MISSING_MSG, hasTail, isAsking, lacksInfo } from '@/components/cars/link/linkModel'
 import { useCarLink } from '@/components/cars/link/useCarLink'
 import { AssignDialog, ChargesDialog, NoteDialog } from './EditDialogs'
 import { Block } from './parts'
@@ -75,7 +75,9 @@ export default function RentalDetailClient({ boot, initial, canManage, me }: { b
   const box = useCarLink(r)
   const videos = useVideoQueue(r.id)
   useAttachVideos(videos, r, x => setR(v => withVideos(v, x)))
-  const guard = useUnsavedGuard(videos.clips.length > 0, '/cars/rentals')
+  const [ink, setInk] = useState(false) // มีลายเซ็นบนจอเซ็นสัญญาที่ยังไม่ได้บันทึก
+  const [askInk, setAskInk] = useState(false)
+  const guard = useUnsavedGuard(videos.clips.length > 0 || ink, '/cars/rentals')
   const refresh = useLateRefresh(videos.clips.length > 0)
   const now = useNow() ?? Date.parse(boot.now)
   const { settings, cars } = useMemo(() => freshBoot(boot, r), [boot, r]) // ข้อมูลรถและร้านชุดที่มากับใบเช่า ใหม่กว่าตอนเปิดหน้า
@@ -132,7 +134,6 @@ export default function RentalDetailClient({ boot, initial, canManage, me }: { b
     if (lock.current) return
     if (!hasTail(c)) {
       setOpen({ k: 'customer', back: 'ask' })
-      setToast({ ok: false, text: 'ใส่เบอร์โทรลูกค้าก่อน ลูกค้าใช้ 4 ตัวท้ายเปิดหน้ากรอกข้อมูล' })
       return
     }
     close()
@@ -241,12 +242,13 @@ export default function RentalDetailClient({ boot, initial, canManage, me }: { b
   const undo = canManage ? UNDO[r.status] : undefined
   const live = r.status === 'hold' || r.status === 'booked' || r.status === 'out'
   const cancellable = r.status === 'hold' || r.status === 'booked'
-  const waiting = isWaiting(box.link, r)
   const sendable = box.status === 'ready' ? box.link : null // หน้าลูกค้ายังใช้ไม่ได้ = ไม่มีข้อความแบบแนบลิงก์
 
+  const clips = videos.clips.length
   const ask = (
-    <ConfirmDialog open={guard.leaveTo !== null} title="วิดีโอยังส่งไม่ถึงร้าน" confirmLabel="ออกโดยไม่เก็บวิดีโอ" tone="danger" onConfirm={guard.leave} onCancel={guard.stay}>
-      <p>ถ้าออกตอนนี้ วิดีโอที่กำลังส่ง {videos.clips.length} คลิปจะหาย</p>
+    <ConfirmDialog open={guard.leaveTo !== null} title={ink ? 'ลายเซ็นยังไม่ได้บันทึก' : 'วิดีโอยังส่งไม่ถึงร้าน'} confirmLabel={ink ? 'ออกโดยไม่บันทึก' : 'ออกโดยไม่เก็บวิดีโอ'} tone="danger" onConfirm={guard.leave} onCancel={guard.stay}>
+      {ink && <p>ถ้าออกตอนนี้ ลายเซ็นที่เซ็นไว้จะหาย ต้องให้ลูกค้าเซ็นใหม่</p>}
+      {clips > 0 && <p>ถ้าออกตอนนี้ วิดีโอที่กำลังส่ง {clips} คลิปจะหาย</p>}
     </ConfirmDialog>
   )
 
@@ -254,9 +256,12 @@ export default function RentalDetailClient({ boot, initial, canManage, me }: { b
   if (signing && car) {
     return (
       <div ref={top} className="scroll-mt-4 space-y-4 sm:space-y-5">
-        <button type="button" className="btn-secondary" onClick={close}><ArrowLeft {...ICON_SM} />กลับไปใบเช่า</button>
+        <button type="button" className="btn-secondary" onClick={() => (ink ? setAskInk(true) : close())}><ArrowLeft {...ICON_SM} />กลับไปใบเช่า</button>
         {ask}
-        <ContractSign rental={r} car={car} settings={settings} manager={canManage} onSigned={x => done(x, 'บันทึกสัญญาที่เซ็นแล้ว')} onReload={x => { seq.current++; setR(x) }} onCustomer={() => setOpen({ k: 'customer', back: 'sign' })} />
+        <ConfirmDialog open={askInk && ink} title="ลายเซ็นยังไม่ได้บันทึก" confirmLabel="ออกโดยไม่บันทึก" tone="danger" onConfirm={() => { setAskInk(false); close() }} onCancel={() => setAskInk(false)}>
+          <p>ถ้ากลับตอนนี้ ลายเซ็นที่เซ็นไว้จะหาย ต้องให้ลูกค้าเซ็นใหม่</p>
+        </ConfirmDialog>
+        <ContractSign rental={r} car={car} settings={settings} manager={canManage} onInk={setInk} onSigned={x => done(x, 'บันทึกสัญญาที่เซ็นแล้ว')} onReload={x => { seq.current++; setR(x) }} onCustomer={() => setOpen({ k: 'customer', back: 'sign' })} />
       </div>
     )
   }
@@ -292,13 +297,10 @@ export default function RentalDetailClient({ boot, initial, canManage, me }: { b
             {step.act === 'ask' && <button type="button" className="btn-secondary" onClick={() => setOpen({ k: 'customer' })}><ClipboardPen {...ICON_SM} />กรอกแทนลูกค้า</button>}
             {step.act === 'ask' && car && canManage && <button type="button" className="btn-secondary" onClick={() => openContract('sign')}><FileSignature {...ICON_SM} />เซ็นที่ร้าน</button>}
             {(step.act === 'sign' || step.act === 'ask') && <Link href={`/cars/handover/${r.id}`} className="btn-secondary"><KeyRound {...ICON_SM} />ไปส่งรถเลย (เซ็นตอนส่ง)</Link>}
-            {step.act === 'sign' && car && box.status !== 'missing' && !box.link?.over && (
-              <button type="button" className="btn-secondary" disabled={box.status === 'load'} onClick={() => { if (waiting || box.status === 'error') showLink(); else openContract('link') }}><Link2 {...ICON_SM} />{waiting ? 'ดูลิงก์ที่รอลูกค้าเซ็น' : 'ส่งลิงก์ให้ลูกค้าเซ็น'}</button>
-            )}
             {late && <ContactButtons phone={r.phone} line={r.line} />}
             {late && <button type="button" className="btn-secondary" onClick={() => setOpen({ k: 'extend' })}><CalendarClock {...ICON_SM} />ลูกค้าขอใช้ต่อ</button>}
           </NextCard>
-          <LinkBlock box={box} r={r} car={car} settings={settings} now={now} anchor={linkAt} onMake={() => openContract('link')} onFill={() => void askInfo()} onCheck={() => void openCheck()} onLine={first => setOpen({ k: 'line', first })} onAsk={what => setOpen({ k: 'ask', what })} />
+          <LinkBlock box={box} r={r} car={car} settings={settings} now={now} anchor={linkAt} above={step.act === 'check' ? 'check' : step.act === 'ask' || (step.act === 'pay' && r.status === 'hold' && canAsk) ? 'ask' : undefined} onMake={() => openContract('link')} onFill={() => void askInfo()} onCheck={() => void openCheck()} onLine={first => setOpen({ k: 'line', first })} onAsk={what => setOpen({ k: 'ask', what })} />
           <TimeBlock className="order-2" r={r} car={car} now={now} settings={settings} onExtend={() => setOpen({ k: 'extend' })} onAssign={() => setOpen({ k: 'assign' })} onNote={() => setOpen({ k: 'note' })} />
           <DocsBlock className="order-6" r={r} car={car} settings={settings} manager={canManage} onCustomer={() => setOpen({ k: 'customer' })} onAsk={canAsk ? () => void askInfo() : undefined} onSign={() => openContract('sign')} onResign={() => setOpen({ k: 'resign' })} onDoc={doc => setOpen({ k: 'doc', doc })} />
           {r.status === 'out' && car && <Block className="order-2" title="GPS ของรถ" icon={Satellite}><CarGps key={car.id} car={car} manager={canManage} /></Block>}
@@ -328,7 +330,7 @@ export default function RentalDetailClient({ boot, initial, canManage, me }: { b
       {open?.k === 'line' && <LineDialog rental={r} car={car} settings={settings} link={sendable} first={open.first} onClose={() => { close(); if (open.first) void reload() }} />}
       {open?.k === 'link' && car && <MakeLinkDialog rental={r} car={car} settings={settings} link={box.link} manager={canManage} onClose={close} onMade={(raw, text) => { linkDone(raw, text); showLink(); refresh() }} onReload={x => { seq.current++; setR(x) }} onCustomer={() => setOpen({ k: 'customer', back: 'link' })} onAsk={canAsk ? () => void askInfo() : undefined} />}
       {open?.k === 'ask' && <LinkAskDialog what={open.what} rentalId={r.id} onClose={close} onDone={linkDone} onFail={() => void box.load()} />}
-      {open?.k === 'customer' && <CustomerDialog initial={r.customer} canManage={canManage} saveLabel={open.back !== 'check' ? undefined : r.status === 'hold' ? 'ข้อมูลถูกต้อง' : 'ข้อมูลถูกต้อง ไปส่งสัญญา'} onClose={close} onSaved={c => customerSaved(c, open.back, open.at)} />}
+      {open?.k === 'customer' && <CustomerDialog initial={r.customer} canManage={canManage} saveLabel={open.back !== 'check' ? undefined : r.status === 'hold' ? 'ข้อมูลถูกต้อง' : 'ข้อมูลถูกต้อง ไปส่งสัญญา'} needPhone={open.back === 'ask'} onClose={close} onSaved={c => customerSaved(c, open.back, open.at)} />}
       {open?.k === 'doc' && car && <CarDocDialog kind={open.doc} rental={r} car={car} settings={settings} payment={open.pay} onClose={close} />}
       {open?.k === 'cancel' && (
         <ReasonDialog

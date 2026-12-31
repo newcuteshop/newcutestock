@@ -6,7 +6,7 @@ import { CAR_STATUS_LABEL, carTitle, type Car, type CarBlock, type RentalRow } f
 import { addDaysToKey, formatThaiDayLong } from '@/lib/format'
 import { ICON_SM, ICON_XS } from '@/components/theme/icons'
 import { StatusBadge } from '@/components/cars/kit/ui'
-import { blockWhen, carDay, gapText, itemText, newRentalHref, type CarDay } from './calendarModel'
+import { blockWhen, carDay, gapText, gapTime, itemText, newRentalHref, type CarDay } from './calendarModel'
 
 /** สิ่งที่อยู่บนรถคันนี้ในวันนั้น (ใบเช่า = เปิดใบเช่า, ช่วงงด = แก้ช่วงงด) */
 export function DayItems({ d, day, now, onBlock }: { d: CarDay; day: string; now: number; onBlock(b: CarBlock): void }) {
@@ -59,7 +59,7 @@ export default function DayPanel({ day, today, cars, rows, blocks, now, onDay, o
               <DayItems d={d} day={day} now={now} onBlock={onBlock} />
               {d.gaps.length > 0 && car.status !== 'off' && (
                 <div className="flex flex-wrap gap-2">
-                  {car.status === 'ready' && <Link href={newRentalHref(car.id, day)} prefetch={false} className="btn-soft flex-1 px-3"><CalendarPlus {...ICON_SM} />จองคันนี้</Link>}
+                  {car.status === 'ready' && <Link href={newRentalHref(car.id, day, undefined, gapTime(d, day), gapTime(d, day))} prefetch={false} className="btn-soft flex-1 px-3"><CalendarPlus {...ICON_SM} />จองคันนี้</Link>}
                   <button type="button" onClick={() => onAdd(car.id, day)} className="btn-secondary flex-1 px-3"><Wrench {...ICON_SM} />งดให้เช่า</button>
                 </div>
               )}

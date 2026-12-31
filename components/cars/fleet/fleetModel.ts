@@ -1,6 +1,7 @@
 // ===== หน้ารถ: สถานะตอนนี้ เอกสาร กำไรต่อคัน และการแปลงแบบฟอร์มรถ (ฟังก์ชันล้วน ไม่แตะฐานข้อมูล) =====
 import { baht, daysBetweenKeys, formatThaiDate, isDayKey } from '@/lib/format'
 import { num, parseMoneyInput, round2 } from '@/lib/money'
+import { yearBad } from '@/components/cars/customers/customerModel'
 import {
   CAR_EXPENSE_LABEL, CAR_FUEL_LABEL, CAR_GEAR_LABEL, CAR_STATUS_LABEL, carAlerts, carWhen, occupiedRange, rateLabel, rentalFlag,
   type Car, type CarBlock, type CarExpense, type CarExpenseCat, type CarFuel, type CarGear, type CarLog, type CarRate, type CarSettings, type CarStatus, type RentalRow,
@@ -53,6 +54,8 @@ export function splitFeatures(text: string): string[] {
 // ---------- เอกสารรถ ----------
 export type PaperKind = 'tax' | 'prb' | 'ins' | 'service'
 export const PAPER_LABEL: Readonly<Record<PaperKind, string>> = { tax: 'ภาษีรถ', prb: 'พ.ร.บ.', ins: 'ประกันภัย', service: 'เช็กระยะ' }
+/** ประเภทค่าใช้จ่ายของการต่ออายุแต่ละอย่าง */
+export const PAPER_COST: Readonly<Record<PaperKind, CarExpenseCat>> = { tax: 'tax', prb: 'tax', ins: 'insurance', service: 'repair' }
 export const PAPER_DUE = { tax: 'tax_due', prb: 'prb_due', ins: 'ins_due', service: 'service_day' } as const
 export interface PaperRow { kind: PaperKind; tone: 'none' | 'ok' | 'warn' | 'late'; when: string; left: string }
 
@@ -150,7 +153,7 @@ export function fromDraft(d: CarDraft, s: CarSettings): { patch: CarPatch; error
   const errors: Partial<Record<DraftKey, string>> = {}, patch: CarPatch = {}
   for (const k of TEXTS) patch[k] = d[k].trim()
   if (!d.brand.trim() && !d.model.trim()) errors.brand = 'ใส่ยี่ห้อหรือรุ่นรถก่อน'
-  for (const k of DAYS) { patch[k] = d[k] || null; if (d[k] && !isDayKey(d[k])) errors[k] = 'วันที่ไม่ถูกต้อง' }
+  for (const k of DAYS) { patch[k] = d[k] || null; const bad = !d[k] ? '' : !isDayKey(d[k]) ? 'วันที่ไม่ถูกต้อง' : yearBad(d[k]); if (bad) errors[k] = bad }
   for (const k of ['year', 'seats', 'odo', 'service_odo', 'km_per_day'] as const) {
     const [lo, hi] = INTS[k]
     let n = d[k].trim() ? parseMoneyInput(d[k]) : null

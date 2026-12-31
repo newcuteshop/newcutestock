@@ -10,7 +10,7 @@ import { DialogMessage } from '@/components/cars/kit/CarDialog'
 import StatCard from '@/components/cars/kit/StatCard'
 import MoneyExports from '@/components/cars/money/MoneyExports'
 import RangeBar, { rangeText } from '@/components/cars/money/RangeBar'
-import { effectOf, parseMoney } from '@/components/cars/money/moneySum'
+import { effectOf, parseMoney, rangeFromQuery } from '@/components/cars/money/moneySum'
 import { useRangeData, useToday, type RangeFirst } from '@/components/cars/money/useRangeData'
 import CountUp from '@/components/motion/CountUp'
 import GrowBar from '@/components/motion/GrowBar'
@@ -48,7 +48,7 @@ const signed = (n: number) => (n < 0 ? 'text-red-700' : 'text-gray-900')
 
 export default function ReportsClient({ boot, first }: { boot: CarBoot; first: RangeFirst<ReportData> }) {
   const today = useToday(boot.today)
-  const { want, view, loading, error, load } = useRangeData(getReport, first)
+  const { want, view, loading, error, load } = useRangeData(getReport, first, q => rangeFromQuery(q, first))
   const [toast, setToast] = useToast()
   const go = (from: string, to: string) => void load(from, to)
   const r = useMemo(() => view && buildReport(view.data, boot.cars, view.from, view.to, view.at), [view, boot.cars])

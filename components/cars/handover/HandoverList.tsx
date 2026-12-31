@@ -59,7 +59,7 @@ export default function HandoverList({ boot, initial, staff }: { boot: CarBoot; 
   const late = jobs.filter(j => j.late > 0), rest = jobs.filter(j => j.late === 0 && j.day <= today)
   const days = Array.from(new Set(jobs.filter(j => j.day > today).map(j => j.day)))
   const finished = finishedOn(data.rows, today)
-  const cards = (list: Job[]) => <ul className="grid gap-3 lg:grid-cols-2 2xl:grid-cols-3">{list.map(j => <JobCard key={j.row.id} job={j} car={cars.get(j.row.car_id)} now={now} today={today} draft={drafts.has(j.row.id)} />)}</ul>
+  const cards = (list: Job[]) => <ul className="grid gap-3 lg:grid-cols-2 2xl:grid-cols-3">{list.map(j => <JobCard key={j.row.id} job={j} car={cars.get(j.row.car_id)} now={now} today={today} draft={drafts.has(j.row.id)} before={j.mode === 'out' ? data.rows.find(x => x.car_id === j.row.car_id && x.status === 'out' && x.id !== j.row.id) : undefined} />)}</ul>
 
   return (
     <div className="space-y-5">
@@ -80,7 +80,7 @@ export default function HandoverList({ boot, initial, staff }: { boot: CarBoot; 
             <span className="icon-bubble icon-bubble-lg"><ClipboardCheck size={28} strokeWidth={1.75} aria-hidden="true" /></span>
             <p className="empty-state-title">{filter === 'mine' ? 'วันนี้ยังไม่มีงานของคุณ' : filter === 'out' ? 'วันนี้ไม่มีรถต้องส่ง' : filter === 'done' ? 'วันนี้ไม่มีรถต้องรับคืน' : 'วันนี้ไม่มีงานส่งหรือรับรถ'}</p>
             <p>{filter === 'mine' ? `งานจะขึ้นเมื่อร้านเลือกชื่อ "${boot.me || 'ของคุณ'}" เป็นคนส่งหรือรับรถในใบเช่า` : 'งานจะขึ้นเองเมื่อมีการจองรถ'}</p>
-            {filter !== 'all' ? <button type="button" className="btn-secondary mt-2" onClick={() => choose('all')}>ดูงานทั้งหมด</button> : staff && <Link href="/cars/rentals/new" className="btn-secondary mt-2"><CalendarPlus {...ICON_SM} />จองรถใหม่</Link>}
+            {filter === 'all' && staff && <Link href="/cars/rentals/new" className="btn-secondary mt-2"><CalendarPlus {...ICON_SM} />จองรถใหม่</Link>}
           </div>
         )}
       </section>
@@ -111,7 +111,7 @@ export default function HandoverList({ boot, initial, staff }: { boot: CarBoot; 
   )
 }
 
-function JobCard({ job: j, car, now, today, draft }: { job: Job; car: Car | undefined; now: number; today: string; draft: boolean }) {
+function JobCard({ job: j, car, now, today, draft, before }: { job: Job; car: Car | undefined; now: number; today: string; draft: boolean; before?: Job['row'] }) {
   const { row, mode } = j, needs = needsOf(j, now), verb = mode === 'out' ? 'ส่งรถ' : 'รับรถ'
   return (
     <li className={clsx('card flex flex-col gap-3 p-4', j.late > 0 && 'border-red-300')}>
@@ -130,6 +130,12 @@ function JobCard({ job: j, car, now, today, draft }: { job: Job; car: Car | unde
       </div>
       <ContactRow phone={row.phone} line={row.line} place={j.place} />
       {needs.length > 0 && <ul className="flex flex-wrap gap-1.5" aria-label="ต้องทำ">{needs.map(n => <li key={n.text} className={clsx('rounded-full px-2.5 py-1 text-sm font-medium', NEED_TONE[n.tone])}>{n.text}</li>)}</ul>}
+      {before && (
+        <div className="alert-error flex-col !items-stretch text-sm">
+          <p className="break-words">รถคันนี้ยังไม่ได้รับคืนจาก {before.code} {before.name} ต้องรับคืนก่อนจึงส่งใบนี้ได้</p>
+          <Link href={`/cars/handover/${before.id}`} prefetch={false} className="btn-secondary w-full">ไปรับรถคืนใบนั้น</Link>
+        </div>
+      )}
       <Link href={`/cars/handover/${row.id}`} prefetch={false} className={clsx('mt-auto w-full min-h-[56px] text-lg', j.late > 0 || j.day <= today || draft ? 'btn-primary' : 'btn-secondary')}>
         {draft ? `ทำต่อ (${verb}ค้างไว้)` : mode === 'out' ? 'เริ่มส่งรถ' : 'เริ่มรับรถคืน'}
       </Link>

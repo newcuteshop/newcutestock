@@ -17,23 +17,24 @@ const NO_PLACE = 'ยังไม่กำหนดสถานที่ สอ�
 export default function TripCard({ rent: r, late, api }: { rent: MyCar; late: boolean; api: Pick<MyCarApi, 'checkPin'> }) {
   const [ask, setAsk] = useState(false)
   const before = r.status === 'hold' || r.status === 'booked', done = r.status === 'done'
-  const row = (label: string, when: string, place: string, note?: string) => (
+  // go = ยังต้องไปที่จุดนี้อยู่ : รับรถไปแล้ว ปุ่มนำทางของที่รับพาไปผิดที่ได้
+  const row = (label: string, when: string, place: string, go: boolean, note?: string) => (
     <Fact label={label}>
       <p className="text-lg font-semibold">{carWhen(when)} น.</p>
       {place.trim() ? (
         <>
           <p>{placeName(place)}</p>
-          {!done && /https?:\/\//i.test(place) && <div className="mt-2 flex flex-wrap gap-2"><PlaceButtons place={place} pinOnly /></div>}
+          {go && /https?:\/\//i.test(place) && <div className="mt-2 flex flex-wrap gap-2"><PlaceButtons place={place} pinOnly /></div>}
         </>
-      ) : !done && !r.place_hidden && <p>{NO_PLACE}</p>}
+      ) : go && !r.place_hidden && <p>{NO_PLACE}</p>}
       {note && <p className="mt-1 text-gray-700">{note}</p>}
     </Fact>
   )
   return (
     <Section icon={CalendarClock} title={`รับและคืนรถ (เช่า ${r.days} วัน)`}>
       <dl className="divide-y divide-gray-100">
-        {row(before ? 'รับรถ' : 'รับรถแล้วเมื่อ', (!before && r.out_at) || r.start_at, r.pickup_place, before ? 'วันรับรถ นำบัตรประชาชนและใบขับขี่ตัวจริงมาด้วย' : undefined)}
-        {row(done ? 'คืนรถแล้วเมื่อ' : 'คืนรถภายใน', (done && r.in_at) || r.end_at, r.return_place, done || late ? undefined : 'ถ้าจะใช้รถต่อ แจ้งร้านก่อนถึงเวลาคืน')}
+        {row(before ? 'รับรถ' : 'รับรถแล้วเมื่อ', (!before && r.out_at) || r.start_at, r.pickup_place, before, before ? 'วันรับรถ นำบัตรประชาชนและใบขับขี่ตัวจริงมาด้วย' : undefined)}
+        {row(done ? 'คืนรถแล้วเมื่อ' : 'คืนรถภายใน', (done && r.in_at) || r.end_at, r.return_place, !done, done || late ? undefined : 'ถ้าจะใช้รถต่อ แจ้งร้านก่อนถึงเวลาคืน')}
       </dl>
       {r.place_hidden && (ask
         ? <PinStep locked={r.pin === 'locked'} onCheck={api.checkPin} />

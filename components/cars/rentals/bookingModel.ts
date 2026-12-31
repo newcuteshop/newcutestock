@@ -4,7 +4,7 @@
 import { addDaysToKey, baht, daysBetweenKeys, formatThaiDate, isDayKey } from '@/lib/format'
 import { num, parseMoneyInput, round2, sameMoney } from '@/lib/money'
 import {
-  carName, carTitle, carWhen, dayPriceFor, fromBkkParts, occupiedRange, rentDays, rentalTotal, sumLines, toBkkParts,
+  carName, carTitle, carWhen, dayPriceFor, fromBkkParts, occupiedRange, rentDays, rentalTotal, sumLines, toBkkParts, vatOn,
   type Car, type CarBlock, type CarCustomer, type CarDriver, type CarPayMethod, type CarSettings, type MoneyLine, type Rental, type RentalRow, type RentalStatus,
 } from '@/lib/cars'
 import { placeLines } from '@/lib/carsPlace'
@@ -253,7 +253,7 @@ export function quoteText(d: BookingDraft, w: Worked, s: CarSettings): string {
     `ค่าเช่า ${w.days} วัน วันละ ${baht(w.price)} = ${baht(w.rent)}`,
     ...w.extras.map(l => `${l.name} ${baht(l.amount)}`),
     w.discount > 0 ? `ส่วนลด ${baht(w.discount)}` : '',
-    `รวม ${baht(w.total)}${s.vat ? ' (รวม VAT แล้ว)' : ''}`,
+    `รวม ${baht(w.total)}${vatOn(s, d.startDay) ? ' (รวม VAT แล้ว)' : ''}`,
     deposit > 0 ? `เงินประกัน ${baht(deposit)} (ได้คืนตอนคืนรถ)` : '',
     w.values.km_per_day ? `วิ่งได้วันละ ${num(w.values.km_per_day).toLocaleString('en-US')} กม. เกินคิด กม. ละ ${baht(num(w.values.over_km_fee))}` : 'ไม่จำกัดระยะทาง',
     book > 0 ? `มัดจำจองคิว ${baht(book)}` : '',

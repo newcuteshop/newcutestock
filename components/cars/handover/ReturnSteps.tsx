@@ -20,8 +20,8 @@ export function DamageStep({ x, patch, queue }: StepProps) {
   const { d, r } = x, fee = scratchOf(x)
   const before = r.out_info?.checks ?? []
   // ข้อที่ตอนส่งปกติแต่ตอนนี้ไม่ปกติ : เสนอเพิ่มเป็นรายการเสียหาย
-  const found = d.checks.filter(c => !c.ok && before.find(b => b.name === c.name)?.ok !== false).map(c => `${c.name}${c.note?.trim() ? `: ${c.note.trim()}` : ''}`)
-  const left = found.filter(t => !d.marks.some(m => m.note === t))
+  const found = d.checks.filter(c => !c.ok && before.find(b => b.name === c.name)?.ok !== false).map(c => ({ name: c.name, text: `${c.name}${c.note?.trim() ? `: ${c.note.trim()}` : ''}` }))
+  const left = found.filter(t => !d.marks.some(m => (m.from ? m.from === t.name : m.note === t.text))) // แก้ข้อความทีหลังได้ ไม่ถูกเสนอซ้ำ
   const marks = liveMarks('done', d).filter(m => m.scratch), sum = marks.reduce((n, m) => n + (parseMoneyInput(m.amount) ?? 0), 0)
   return (
     <div className="space-y-4">
@@ -34,7 +34,7 @@ export function DamageStep({ x, patch, queue }: StepProps) {
       {left.length > 0 && (
         <Note tone="warn">
           <p className="font-semibold">ขั้นตรวจรถพบของผิดปกติ</p>
-          <ul className="mt-1 space-y-2">{left.map(t => <li key={t} className="break-words">{t}<button type="button" className="btn-secondary mt-1 w-full" onClick={() => patch(v => ({ noDamage: false, marks: [...v.marks.filter(m => m.note || m.photos.length > 0), newMark(t)] }))}>เพิ่มเป็นรายการเสียหาย</button></li>)}</ul>
+          <ul className="mt-1 space-y-2">{left.map(t => <li key={t.name} className="break-words">{t.text}<button type="button" className="btn-secondary mt-1 w-full" onClick={() => patch(v => ({ noDamage: false, marks: [...v.marks.filter(m => m.note || m.photos.length > 0), newMark(t.text, t.name)] }))}>เพิ่มเป็นรายการเสียหาย</button></li>)}</ul>
         </Note>
       )}
       {!d.noDamage && d.marks.length > 0 && (

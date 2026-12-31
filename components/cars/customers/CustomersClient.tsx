@@ -13,11 +13,13 @@ import PageToast, { useToast } from '@/components/wedding/settings/PageToast'
 import TabBar, { tabPanelProps, type TabDef } from '@/components/wedding/settings/TabBar'
 import { CustomerBadges } from './CustomerBits'
 import CustomerDialog from './CustomerDialog'
-import { searchTerm } from './customerModel'
+import { setPageUrl } from '@/components/cars/kit/useBackLayer'
+import { presetFrom, searchTerm } from './customerModel'
 import OldDataTab, { type OldData } from './OldDataTab'
 import TicketTab from './TicketTab'
 
 type Tab = 'list' | 'ticket' | 'old'
+const STORE_KEY = 'cars-customers-search' // คำค้นของแท็บนี้: เปิดดูลูกค้าแล้วย้อนกลับ ผลค้นยังอยู่
 
 export default function CustomersClient({ boot, canManage, initialOld }: { boot: CarBoot; canManage: boolean; initialOld: OldData | null }) {
   const router = useRouter()
@@ -25,7 +27,7 @@ export default function CustomersClient({ boot, canManage, initialOld }: { boot:
   const want = params.get('tab')
   const tab: Tab = want === 'ticket' || (want === 'old' && canManage) ? want : 'list'
   const [old, setOld] = useState(initialOld)
-  const [adding, setAdding] = useState(false)
+  const [adding, setAdding] = useState<{ q: string } | null>(null) // q = คำที่ค้นแล้วไม่เจอ เติมให้ในฟอร์ม
   const [toast, setToast] = useToast()
 
   const tabs: TabDef<Tab>[] = [
@@ -38,15 +40,15 @@ export default function CustomersClient({ boot, canManage, initialOld }: { boot:
     <div className="space-y-4 sm:space-y-6">
       <div className="page-header">
         <div className="min-w-0"><h1 className="page-title">ลูกค้า</h1><p className="page-subtitle">ข้อมูลผู้เช่า ใบขับขี่ และประวัติการเช่า</p></div>
-        <div className="page-actions"><button type="button" className="btn-primary" onClick={() => setAdding(true)}><UserPlus {...ICON_SM} />เพิ่มลูกค้า</button></div>
+        <div className="page-actions"><button type="button" className="btn-primary" onClick={() => setAdding({ q: '' })}><UserPlus {...ICON_SM} />เพิ่มลูกค้า</button></div>
       </div>
-      <TabBar tabs={tabs} value={tab} idPrefix="cus" label="ส่วนของหน้าลูกค้า" onChange={k => window.history.replaceState(null, '', k === 'list' ? '/cars/customers' : `/cars/customers?tab=${k}`)} />
+      <TabBar tabs={tabs} value={tab} idPrefix="cus" label="ส่วนของหน้าลูกค้า" onChange={k => setPageUrl(k === 'list' ? '/cars/customers' : `/cars/customers?tab=${k}`)} />
       <div {...tabPanelProps('cus', tab)}>
-        {tab === 'list' && <CustomerList today={boot.today} now={Date.parse(boot.now)} onAdd={() => setAdding(true)} />}
+        {tab === 'list' && <CustomerList today={boot.today} now={Date.parse(boot.now)} onAdd={q => setAdding({ q })} />}
         {tab === 'ticket' && <TicketTab boot={boot} start={{ car: params.get('car') ?? '', day: params.get('day') ?? '', time: params.get('time') ?? '' }} onToast={setToast} />}
         {tab === 'old' && <OldDataTab data={old} onChange={setOld} onToast={setToast} />}
       </div>
-      {adding && <CustomerDialog initial={null} canManage={canManage} onClose={() => setAdding(false)} onSaved={c => { setAdding(false); router.push(`/cars/customers/${c.id}`) }} />}
+      {adding && <CustomerDialog initial={null} preset={presetFrom(adding.q)} canManage={canManage} onClose={() => setAdding(null)} onSaved={c => { setAdding(null); router.push(`/cars/customers/${c.id}`) }} />}
       <PageToast toast={toast} onClose={() => setToast(null)} />
     </div>
   )
@@ -57,9 +59,10 @@ export function lastText(c: CarCustomer, now: number): string {
   return c.last_at && Date.parse(c.last_at) > now ? `จองรับรถ ${formatThaiDate(c.last_at)}` : `ล่าสุด ${formatThaiDate(c.last_at)}`
 }
 
-function CustomerList({ today, now, onAdd }: { today: string; now: number; onAdd(): void }) {
+function CustomerList({ today, now, onAdd }: { today: string; now: number; onAdd(q: string): void }) {
   const [input, setInput] = useState('')
   const [q, setQ] = useState('')
+  const [ready, setReady] = useState(false)
   const [rows, setRows] = useState<CarCustomer[]>([])
   const [more, setMore] = useState(false)
   const [loading, setLoading] = useState<'first' | 'more' | null>('first')
@@ -67,6 +70,11 @@ function CustomerList({ today, now, onAdd }: { today: string; now: number; onAdd
   const seq = useRef(0)
   const skip = useRef(0)
 
+  useEffect(() => {
+    try { const old = sessionStorage.getItem(STORE_KEY); if (old) { setInput(old); setQ(searchTerm(old)) } } catch { /* อ่านไม่ได้ = เริ่มจากทั้งหมด */ }
+    setReady(true)
+  }, [])
+  useEffect(() => { if (ready) try { sessionStorage.setItem(STORE_KEY, input) } catch { /* ไม่จำก็ใช้งานได้ */ } }, [ready, input])
   useEffect(() => { const t = setTimeout(() => setQ(searchTerm(input)), 350); return () => clearTimeout(t) }, [input])
 
   const load = useCallback(async (reset: boolean) => {
@@ -83,7 +91,7 @@ function CustomerList({ today, now, onAdd }: { today: string; now: number; onAdd
     setMore(page.more)
     setRows(prev => (reset ? page.rows : [...prev, ...page.rows.filter(r => !prev.some(o => o.id === r.id))]))
   }, [q])
-  useEffect(() => { void load(true) }, [load])
+  useEffect(() => { if (ready) void load(true) }, [ready, load])
 
   return (
     <div className="space-y-4">
@@ -91,7 +99,7 @@ function CustomerList({ today, now, onAdd }: { today: string; now: number; onAdd
         <form role="search" className="flex items-center gap-2" onSubmit={e => { e.preventDefault(); setQ(searchTerm(input)) }}>
           <div className="input-icon min-w-0 flex-1">
             <Search {...ICON_SM} />
-            <input type="search" className="input pl-11" placeholder="ชื่อ / เบอร์โทร / LINE / เลขบัตร" aria-label="ค้นหาลูกค้า" enterKeyHint="search" autoComplete="off" maxLength={60} value={input} onChange={e => setInput(e.target.value)} />
+            <input type="search" className="input pl-11 [&::-webkit-search-cancel-button]:hidden" placeholder="ชื่อ / เบอร์โทร / LINE / เลขบัตร" aria-label="ค้นหาลูกค้า" enterKeyHint="search" autoComplete="off" maxLength={60} value={input} onChange={e => setInput(e.target.value)} />
           </div>
           {input && <button type="button" onClick={() => { setInput(''); setQ('') }} className="btn-icon shrink-0" aria-label="ล้างคำค้นหา"><X {...ICON_SM} /></button>}
         </form>
@@ -113,7 +121,7 @@ function CustomerList({ today, now, onAdd }: { today: string; now: number; onAdd
             <span className="icon-bubble icon-bubble-lg">{q ? <SearchX size={28} strokeWidth={1.75} aria-hidden="true" /> : <Contact size={28} strokeWidth={1.75} aria-hidden="true" />}</span>
             <p className="empty-state-title break-words">{q ? `ไม่พบลูกค้า "${input.trim()}"` : 'ยังไม่มีลูกค้า'}</p>
             <p className="text-sm text-gray-600">{q ? 'ลองพิมพ์แค่ชื่อเล่น นามสกุล หรือเลข 4 ตัวท้ายของเบอร์ ถ้าจะค้นจากทะเบียนรถ ใช้หน้าจอง/สัญญาเช่า' : 'เพิ่มลูกค้าไว้ก่อน หรือเพิ่มตอนทำใบเช่าก็ได้'}</p>
-            <button type="button" className="btn-primary mt-2" onClick={onAdd}><UserPlus {...ICON_SM} />เพิ่มลูกค้า</button>
+            <button type="button" className="btn-primary mt-2" onClick={() => onAdd(q ? input : '')}><UserPlus {...ICON_SM} />เพิ่มลูกค้า</button>
           </div>
         ) : (
           <>
@@ -125,7 +133,7 @@ function CustomerList({ today, now, onAdd }: { today: string; now: number; onAdd
                       <span className="flex flex-wrap items-center gap-x-2 gap-y-1"><span className="font-medium text-gray-900 break-words">{c.name}</span><CustomerBadges c={c} today={today} /></span>
                       <span className="block text-sm text-gray-600 tabular-nums break-words">{[c.phone, c.line && `LINE ${c.line}`].filter(Boolean).join(' · ') || '-'}</span>
                       {c.kind === 'company' && c.contact_name && <span className="block text-sm text-gray-600 break-words">ติดต่อ {c.contact_name}</span>}
-                      <span className="block text-xs text-gray-600">{c.trips ? `เช่า ${c.trips.toLocaleString('en-US')} ครั้ง · ` : ''}{lastText(c, now)}</span>
+                      <span className="block text-xs text-gray-600">{c.trips ? `${c.trips.toLocaleString('en-US')} ใบเช่า · ` : ''}{lastText(c, now)}</span>
                       {c.black && c.black_reason && <span className="block text-xs text-red-800 break-words">{c.black_reason}</span>}
                     </span>
                     <ChevronRight {...ICON_SM} className="shrink-0 text-gray-400" />
@@ -135,7 +143,7 @@ function CustomerList({ today, now, onAdd }: { today: string; now: number; onAdd
             </ul>
             <div className="hidden table-wrap lg:block">
               <table className="table-soft min-w-[680px]">
-                <thead><tr><th>ชื่อ</th><th>เบอร์โทร</th><th>LINE</th><th className="text-right">เช่า (ครั้ง)</th><th>เช่าล่าสุด</th></tr></thead>
+                <thead><tr><th>ชื่อ</th><th>เบอร์โทร</th><th>LINE</th><th className="text-right">ใบเช่า</th><th>เช่าล่าสุด</th></tr></thead>
                 <tbody>
                   {rows.map(c => (
                     <tr key={c.id}>

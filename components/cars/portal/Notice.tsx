@@ -1,10 +1,7 @@
 // การ์ดเดียวเต็มหน้า เมื่อยังไม่มีรายละเอียดให้ดู (ใช้ได้ทั้ง server และ client component)
 import clsx from 'clsx'
 import { CalendarX2, Link2Off, LockKeyhole, RefreshCw, WifiOff, Wrench } from 'lucide-react'
-import ContactButtons from '@/components/book/ContactButtons'
 import { ICON_SM } from '@/components/theme/icons'
-import type { MyCarShop } from '@/lib/carsLink'
-import { shopContact } from './Shell'
 
 /** short = ลิงก์ไม่มีรหัส ; none = ไม่พบ/ร้านเปลี่ยนลิงก์ ; closed = ร้านปิดหรือจบเกิน 30 วัน ; cancelled = ยกเลิก ; notReady = ระบบยังไม่ติดตั้ง ; error = โหลดไม่ได้ */
 export type NoticeKind = 'short' | 'none' | 'closed' | 'cancelled' | 'notReady' | 'error'
@@ -17,7 +14,7 @@ const TEXT: Readonly<Record<NoticeKind, { icon: typeof WifiOff; title: string; b
   error: { icon: WifiOff, title: 'โหลดข้อมูลไม่ได้', body: 'ตรวจอินเทอร์เน็ตแล้วลองอีกครั้ง ถ้ายังไม่ได้ ติดต่อร้านโดยตรง' },
 }
 
-export default function Notice({ kind, shop = null, code, retryHref }: { kind: NoticeKind; shop?: MyCarShop | null; code?: string; retryHref?: string }) {
+export default function Notice({ kind, code, retryHref }: { kind: NoticeKind; code?: string; retryHref?: string }) {
   const { icon: Icon, title, body } = TEXT[kind]
   return (
     <section className="card" aria-labelledby="my-car-notice">
@@ -27,7 +24,6 @@ export default function Notice({ kind, shop = null, code, retryHref }: { kind: N
         {code && <p className="text-base text-gray-700">เลขที่ {code}</p>}
         <p className="max-w-sm break-words text-base text-gray-700">{body}</p>
         {retryHref && <a href={retryHref} className="btn-primary mt-2"><RefreshCw {...ICON_SM} />ลองอีกครั้ง</a>}
-        {shop && <ContactButtons contact={shopContact(shop)} className="mt-3 w-full justify-center" />}
       </div>
     </section>
   )

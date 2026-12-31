@@ -11,7 +11,7 @@ import { ICON_SM } from '@/components/theme/icons'
 import { baht, formatThaiDate, formatThaiDateTime } from '@/lib/format'
 import {
   CAR_EXPENSE_LABEL, CAR_FUEL_LABEL, CAR_GEAR_LABEL, carName, carWhen, rateLabel,
-  type Car, type CarBlock, type CarBoot, type CarExpense, type CarLog, type RentalRow,
+  vatOn, type Car, type CarBlock, type CarBoot, type CarExpense, type CarExpenseCat, type CarLog, type RentalRow,
 } from '@/lib/cars'
 import { carFileUrls } from '@/lib/carsFiles'
 import { coverPath, sampleNote } from '@/lib/carModelPhotos'
@@ -28,12 +28,12 @@ import TabBar, { tabPanelProps } from '@/components/wedding/settings/TabBar'
 import CarCover from './CarCover'
 import CarGps from './CarGps'
 import RenewDialog from './RenewDialog'
-import { NOW_TONE, PAPER_LABEL, carNow, carPapers, carProfit, logView, splitFeatures, type CarCalendar, type PaperKind } from './fleetModel'
+import { AHEAD_DAYS, NOW_TONE, PAPER_COST, PAPER_LABEL, carNow, carPapers, carProfit, logView, splitFeatures, type CarCalendar, type PaperKind } from './fleetModel'
 
 const PosterDialog = dynamic(() => import('./PosterDialog'), { ssr: false })
 export interface CarHistory { rows: RentalRow[]; expenses: CarExpense[]; logs: CarLog[] }
 type Tab = 'rent' | 'expense' | 'block' | 'log'
-type Open = { what: 'poster' } | { what: 'expense' } | { what: 'renew'; kind: PaperKind } | { what: 'block'; block: CarBlock | null } | null
+type Open = { what: 'poster' } | { what: 'expense'; cat?: CarExpenseCat } | { what: 'renew'; kind: PaperKind } | { what: 'block'; block: CarBlock | null } | null
 const PAGE = 12
 
 export default function CarDetailClient({ boot, car, history, cal }: { boot: CarBoot; car: Car; history: CarHistory; cal: CarCalendar }) {
@@ -60,8 +60,8 @@ export default function CarDetailClient({ boot, car, history, cal }: { boot: Car
         <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
           {car.status !== 'off' && <Link href={`/cars/rentals/new?car=${car.id}`} className="btn-primary px-3"><CalendarPlus {...ICON_SM} />จองคันนี้</Link>}
           <button type="button" className="btn-soft px-3" onClick={() => setOpen({ what: 'poster' })}><Megaphone {...ICON_SM} />รูปโฆษณา</button>
-          <button type="button" className="btn-secondary px-3" onClick={() => setOpen({ what: 'block', block: null })}><CalendarOff {...ICON_SM} />งดให้เช่า</button>
-          <Link href={`/cars/calendar?car=${car.id}`} className="btn-secondary px-3"><CalendarDays {...ICON_SM} />ปฏิทิน</Link>
+          {car.status !== 'off' && <button type="button" className="btn-secondary px-3" onClick={() => setOpen({ what: 'block', block: null })}><CalendarOff {...ICON_SM} />งดให้เช่า</button>}
+          {car.status !== 'off' && <Link href={`/cars/calendar?car=${car.id}`} className="btn-secondary px-3"><CalendarDays {...ICON_SM} />ปฏิทิน</Link>}
         </div>
       </section>
 
@@ -79,7 +79,7 @@ export default function CarDetailClient({ boot, car, history, cal }: { boot: Car
                 {car.rates.map((r, i) => <tr key={r.min} className="border-b border-gray-150 last:border-0"><th scope="row" className="py-2.5 text-left font-normal text-gray-700">{rateLabel(car.rates, i)}</th><td className="money py-2.5 text-right text-base text-gray-900">{baht(r.price)}</td></tr>)}
               </tbody></table>
             )}
-            {settings.vat && car.rates.length > 0 && <p className="mt-1 text-xs text-gray-500">ราคารวม VAT แล้ว</p>}
+            {vatOn(settings, today) && car.rates.length > 0 && <p className="mt-1 text-xs text-gray-500">ราคารวม VAT แล้ว</p>}
           </Box>
           <Box title="GPS ของรถ" icon={<Satellite {...ICON_SM} />}><CarGps key={car.id} car={car} manager={manager} /></Box>
           <Box title="เอกสารและเช็กระยะ" icon={<FileText {...ICON_SM} />}>
@@ -110,7 +110,7 @@ export default function CarDetailClient({ boot, car, history, cal }: { boot: Car
         ]} />
         <div {...tabPanelProps('fleet', tab)}>
           {tab === 'rent' && (history.rows.length === 0
-            ? <Empty title="ยังไม่เคยให้เช่า" text="ใบจองและสัญญาของรถคันนี้จะขึ้นที่นี่">{car.status !== 'off' && <Link href={`/cars/rentals/new?car=${car.id}`} className="btn-secondary mt-1"><CalendarPlus {...ICON_SM} />จองคันนี้</Link>}</Empty>
+            ? <Empty title="ยังไม่เคยให้เช่า" text="ใบจองและสัญญาของรถคันนี้จะขึ้นที่นี่" />
             : <><div className="grid grid-cols-1 gap-3 md:grid-cols-2 2xl:grid-cols-3">{history.rows.slice(0, shown).map(r => <RentalCard key={r.id} row={r} car={car} now={now} />)}</div>{more(history.rows.length)}</>)}
 
           {tab === 'expense' && (
@@ -124,8 +124,8 @@ export default function CarDetailClient({ boot, car, history, cal }: { boot: Car
 
           {tab === 'block' && (
             <div className="card">
-              <div className="card-header"><h2 className="section-title min-w-0">ช่วงที่งดให้เช่า</h2><button type="button" className="btn-secondary shrink-0 px-3" onClick={() => setOpen({ what: 'block', block: null })}><Plus {...ICON_SM} />เพิ่มช่วง</button></div>
-              {blocks.length === 0 ? <Empty title="ไม่มีช่วงงดให้เช่า" text="รถเข้าศูนย์หรือใช้เอง ให้เพิ่มช่วงไว้ จะได้ไม่มีคนจองทับ" plain /> : (
+              <div className="card-header"><h2 className="section-title min-w-0">ช่วงที่งดให้เช่า</h2>{car.status !== 'off' && <button type="button" className="btn-secondary shrink-0 px-3" onClick={() => setOpen({ what: 'block', block: null })}><Plus {...ICON_SM} />เพิ่มช่วง</button>}</div>
+              {blocks.length === 0 ? <Empty title="ไม่มีช่วงงดให้เช่า" text={car.status === 'off' ? 'รถคันนี้เลิกใช้แล้ว จองไม่ได้อยู่แล้ว' : 'รถเข้าศูนย์หรือใช้เอง ให้เพิ่มช่วงไว้ จะได้ไม่มีคนจองทับ'} plain /> : (
                 <ul className="divide-y divide-gray-150">
                   {blocks.map(b => (
                     <li key={b.id} className="flex items-center justify-between gap-3 p-4 sm:px-5">
@@ -135,6 +135,7 @@ export default function CarDetailClient({ boot, car, history, cal }: { boot: Car
                   ))}
                 </ul>
               )}
+              {car.status !== 'off' && <p className="border-t border-gray-150 px-4 py-3 text-xs text-gray-600 sm:px-5">แสดง {AHEAD_DAYS} วันข้างหน้า ช่วงที่ไกลกว่านี้ดูที่<Link href={`/cars/calendar?car=${car.id}`} className="link ml-1">ปฏิทิน</Link></p>}
             </div>
           )}
 
@@ -157,9 +158,9 @@ export default function CarDetailClient({ boot, car, history, cal }: { boot: Car
       </section>
 
       {open?.what === 'poster' && <PosterDialog car={car} settings={settings} onClose={close} />}
-      {open?.what === 'renew' && <RenewDialog car={car} kind={open.kind} today={today} onClose={close} onSaved={expense => done('บันทึกกำหนดใหม่แล้ว', expense ? { what: 'expense' } : null)} />}
+      {open?.what === 'renew' && <RenewDialog car={car} kind={open.kind} today={today} onClose={close} onSaved={expense => done('บันทึกกำหนดใหม่แล้ว', expense ? { what: 'expense', cat: PAPER_COST[open.kind] } : null)} />}
       {open?.what === 'block' && <BlockDialog cars={boot.cars} carId={car.id} initial={open.block} onClose={close} onSaved={b => done(b ? 'บันทึกช่วงงดให้เช่าแล้ว' : 'ลบช่วงงดให้เช่าแล้ว')} />}
-      {open?.what === 'expense' && <ExpenseDialog cars={boot.cars} carId={car.id} today={today} onClose={close} onSaved={() => done('ลงค่าใช้จ่ายแล้ว')} />}
+      {open?.what === 'expense' && <ExpenseDialog cars={boot.cars} carId={car.id} today={today} cat={open.cat} onClose={close} onSaved={() => done('ลงค่าใช้จ่ายแล้ว')} />}
       <PageToast toast={toast} onClose={() => setToast(null)} />
     </div>
   )
@@ -168,8 +169,8 @@ export default function CarDetailClient({ boot, car, history, cal }: { boot: Car
 function Box({ title, icon, children }: { title: string; icon: ReactNode; children: ReactNode }) {
   return <section className="card"><div className="card-header"><h2 className="section-title">{icon}{title}</h2></div><div className="p-4 sm:p-5">{children}</div></section>
 }
-function Empty({ title, text, plain, children }: { title: string; text: string; plain?: boolean; children?: ReactNode }) {
-  return <div className={clsx('empty-state', !plain && 'card')}><p className="empty-state-title">{title}</p><p>{text}</p>{children}</div>
+function Empty({ title, text, plain }: { title: string; text: string; plain?: boolean }) {
+  return <div className={clsx('empty-state', !plain && 'card')}><p className="empty-state-title">{title}</p><p>{text}</p></div>
 }
 
 function Gallery({ car, manager }: { car: Car; manager: boolean }) {
@@ -223,8 +224,8 @@ function Profit({ car, history }: { car: Car; history: CarHistory }) {
   return (
     <section className="space-y-3 sm:space-y-4" aria-label="กำไรของรถคันนี้">
       <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4 xl:gap-6">
-        <StatCard label="กำไรสะสม" value={baht(p.profit)} sub="รายรับลบค่าใช้จ่าย" icon={TrendingUp} hot tone={p.profit < 0 ? 'neg' : undefined} />
-        <StatCard label="รายรับ" value={baht(p.income)} sub="ไม่รวมเงินประกันที่ถืออยู่" icon={Banknote} />
+        <StatCard label="กำไรสะสม" value={baht(p.profit)} sub="รายได้ลบค่าใช้จ่าย" icon={TrendingUp} hot tone={p.profit < 0 ? 'neg' : undefined} />
+        <StatCard label="รายได้" value={baht(p.income)} sub="ไม่รวมเงินประกันที่ถืออยู่" icon={Banknote} />
         <StatCard label="ค่าใช้จ่าย" value={baht(p.expense)} sub="เฉพาะที่ลงไว้กับรถคันนี้" icon={Wallet} />
         <StatCard label="ให้เช่าแล้ว" value={`${p.days.toLocaleString('en-US')} วัน`} sub={`${p.trips.toLocaleString('en-US')} ครั้ง`} icon={KeyRound} />
       </div>
@@ -236,7 +237,7 @@ function Profit({ car, history }: { car: Car; history: CarHistory }) {
               <p>{p.paidBack >= buy ? 'คุ้มราคาซื้อแล้ว' : `เหลืออีก ${baht(buy - p.paidBack)}`} จากราคาซื้อ {baht(buy)}</p>
             </div>
             <GrowBar pct={p.payPct} label="คืนทุนแล้ว" />
-            <p className="text-xs text-gray-600">คิดจากรายรับลบค่าใช้จ่าย ไม่หักค่างวด เพราะค่างวดคือการผ่อนราคาซื้ออยู่แล้ว</p>
+            <p className="text-xs text-gray-600">คิดจากรายได้ลบค่าใช้จ่าย ไม่หักค่างวด เพราะค่างวดคือการผ่อนราคาซื้ออยู่แล้ว</p>
           </>
         )}
         {!!car.month_cost && <p>ต้นทุนประจำเดือนละ {baht(car.month_cost)}{p.breakEvenDays !== null && ` ต้องให้เช่าประมาณ ${p.breakEvenDays.toLocaleString('en-US')} วันต่อเดือนถึงจะคุ้ม (คิดที่ราคาต่ำสุดของคันนี้)`}</p>}

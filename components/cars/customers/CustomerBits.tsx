@@ -14,7 +14,7 @@ export function CustomerBadges({ c, today }: { c: CarCustomer; today: string }) 
   )
 }
 
-/** 'เช่า 3 ครั้ง' ; ไม่มีตัวเลข (แถวที่เพิ่งบันทึก) = ไม่แสดง */
+/** '3 ใบเช่า' (นับใบที่ยังไม่รับรถด้วย ไม่นับใบที่ยกเลิก) ; ไม่มีตัวเลข (แถวที่เพิ่งบันทึก) = ไม่แสดง */
 export function tripsText(c: CarCustomer): string {
-  return c.trips === undefined ? '' : c.trips > 0 ? `เช่า ${c.trips.toLocaleString('en-US')} ครั้ง` : 'ยังไม่เคยเช่า'
+  return c.trips === undefined ? '' : c.trips > 0 ? `${c.trips.toLocaleString('en-US')} ใบเช่า` : 'ยังไม่เคยเช่า'
 }

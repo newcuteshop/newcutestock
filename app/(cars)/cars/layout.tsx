@@ -7,6 +7,7 @@ import { createClient } from '@/lib/supabase/server'
 import { canSwitchShop, requireCarDriver, shopAccess } from '@/lib/auth/permissions'
 import { NOSCRIPT_LOCK_HTML } from '@/lib/auth/entry-gate'
 import { loadCarBadges, loadCarBrand } from '@/lib/carsServer'
+import BackKeeper from '@/components/cars/kit/BackKeeper'
 
 // layout ของหลังร้านเช่ารถ (/cars/*) — โครงเดียวกับ app/(wedding)/wedding/layout.tsx
 // (ประตูเข้าระบบ + เมนูข้าง + แถบบนมือถือ)
@@ -53,6 +54,7 @@ export default async function CarsLayout({ children }: { children: React.ReactNo
         <EntryGate />
         {/* เปลี่ยนหน้ามาจาก /select หรือร้านอื่น → สลับสี <html> ก่อนวาด */}
         <ShopThemeSync shop="car" />
+        <BackKeeper />
         {/* มีโลโก้ร้าน → ไอคอนแท็บเป็นโลโก้ (ปิด favicon ของแอปชั่วคราวระหว่างอยู่ในร้านนี้) */}
         {brand.logoUrl && <ShopTabIcon href={brand.logoUrl} />}
 

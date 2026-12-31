@@ -1,5 +1,5 @@
 'use client'
-// ภาพรวมวันนี้: ตัวเลขของวัน → เรื่องที่ต้องทำตอนนี้ → ตารางรถออก/รถคืน → ตำแหน่งที่ลูกค้าแชร์ → รถว่าง + เอกสารรถ → รายรับ (ผู้จัดการ)
+// ภาพรวมวันนี้: ตัวเลขของวัน → เรื่องที่ต้องทำตอนนี้ → ตารางรถออก/รถคืน → ตำแหน่งที่ลูกค้าแชร์ → รถว่าง + เอกสารรถ → รายได้ (ผู้จัดการ)
 // อ่านอย่างเดียว ทุกปุ่มพาไปหน้าที่ลงมือทำ ; กลับมาที่แท็บหลังทิ้งไว้เกิน 1 นาที = โหลดใหม่เอง
 import { useEffect, useRef, useState, useTransition, type ReactNode } from 'react'
 import Link from 'next/link'
@@ -19,8 +19,7 @@ import { ICON, ICON_SM } from '@/components/theme/icons'
 import StatCard from '@/components/cars/kit/StatCard'
 import { RentalAlerts, StatusBadge } from '@/components/cars/kit/ui'
 import CarWhereCard from '@/components/cars/link/CarWhereCard'
-import { eventsOf, newRentalHref, timeOf, type CarEvent } from '@/components/cars/calendar/calendarModel'
-import { telHref } from '@/components/rental/calendar/rpc'
+import { eventsOf, newRentalHref, nextHalf, timeOf, type CarEvent } from '@/components/cars/calendar/calendarModel'
 import { useNow } from '@/components/rental/calendar/useNow'
 import ContractInfo, { contractInfo } from './ContractInfo'
 import IncomeChart from './IncomeChart'
@@ -55,6 +54,7 @@ export default function HomeClient({ boot, home }: { boot: CarBoot; home: CarHom
   const todos = todoList(rows, now), free = freeNow(boot.cars, rows, blocks, now), papers = carAlerts(boot.cars, today)
   const profit = round2((home.income_month ?? 0) - (home.expense_month ?? 0))
   const info = boot.manager ? contractInfo(boot) : []
+  const from = nextHalf(now) // จองคันที่ว่างตอนนี้ = เริ่มครึ่งชั่วโมงถัดไป
   const month = home.income_month !== undefined   // คีย์นี้มาเฉพาะผู้จัดการ
 
   const head = (
@@ -80,8 +80,8 @@ export default function HomeClient({ boot, home }: { boot: CarBoot; home: CarHom
         <StatCard icon={ArrowDownLeft} label="รับคืนวันนี้" value={`${back.length} คัน`} sub={done(back, 'รับ')} />
         <StatCard icon={KeyRound} label="กำลังเช่าอยู่" value={`${renting.size} คัน`} sub={`จากทั้งหมด ${boot.cars.filter(c => c.status !== 'off' || renting.has(c.id)).length} คัน`} />
         <StatCard icon={Wallet} label="รายได้วันนี้" value={baht(home.income_today)} sub="ไม่รวมเงินประกัน" tone={home.income_today < 0 ? 'neg' : undefined} />
-        {month && <StatCard icon={TrendingUp} label="รายรับเดือนนี้" value={baht(home.income_month ?? 0)} sub={`เดือนก่อนทั้งเดือน ${baht(home.income_last ?? 0)}`} />}
-        {month && <StatCard icon={Scale} label="กำไรเดือนนี้" value={baht(profit)} sub={`หักรายจ่าย ${baht(home.expense_month ?? 0)}`} tone={profit < 0 ? 'neg' : undefined} />}
+        {month && <StatCard icon={TrendingUp} label="รายได้เดือนนี้" value={baht(home.income_month ?? 0)} sub={`เดือนก่อนทั้งเดือน ${baht(home.income_last ?? 0)}`} />}
+        {month && <StatCard icon={Scale} label="กำไรเดือนนี้" value={baht(profit)} sub={`หักค่าใช้จ่าย ${baht(home.expense_month ?? 0)}`} tone={profit < 0 ? 'neg' : undefined} />}
       </div>
 
       <div className="grid grid-cols-1 items-start gap-4 sm:gap-6 xl:grid-cols-3">
@@ -120,9 +120,9 @@ export default function HomeClient({ boot, home }: { boot: CarBoot; home: CarHom
                     <div className="min-w-[9rem] flex-1">
                       <p className="break-words text-sm font-semibold text-gray-900">{carTitle(car)}</p>
                       <p className="text-xs text-gray-600">{car.rates[0] ? `${baht(car.rates[0].price)} ต่อวัน` : 'ยังไม่ได้ตั้งราคาค่าเช่า'}</p>
-                      <p className="text-xs text-gray-600">{next ? `คิวถัดไป ${carWhen(next.start_at, true)}` : 'ยังไม่มีคิวถัดไป'}</p>
+                      <p className="text-xs text-gray-600">{next ? `คิวถัดไป ${carWhen(next.start_at, true)}` : 'ยังไม่มีใบจองถัดไป'}</p>
                     </div>
-                    <Link href={newRentalHref(car.id, today)} prefetch={false} className="btn-soft flex-1 px-4 sm:flex-none"><CalendarPlus {...ICON_SM} />จองคันนี้</Link>
+                    <Link href={newRentalHref(car.id, from.day, undefined, from.time, from.time)} prefetch={false} className="btn-soft flex-1 whitespace-nowrap px-4 sm:flex-none"><CalendarPlus {...ICON_SM} />จองคันนี้</Link>
                   </li>
                 ))}
               </ul>
@@ -165,7 +165,7 @@ function Section({ id, icon: Icon, title, count, children }: { id: string; icon:
 }
 
 function TodoItem({ t, car }: { t: TodoRow; car: Car | undefined }) {
-  const Icon = TODO_ICON[t.kind], late = t.kind === 'overdue' || t.kind === 'late_pickup', tel = telHref(t.row.phone)
+  const Icon = TODO_ICON[t.kind], late = t.kind === 'overdue' || t.kind === 'late_pickup', tel = (t.row.phone ?? '').replace(/[^0-9+]/g, '')
   return (
     <li className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:px-5">
       <Link href={`/cars/rentals/${t.row.id}`} prefetch={false} className="flex min-w-0 flex-1 items-start gap-3">
@@ -178,7 +178,7 @@ function TodoItem({ t, car }: { t: TodoRow; car: Car | undefined }) {
       </Link>
       <div className="flex shrink-0 gap-2">
         <Link href={`/cars/${t.handover ? 'handover' : 'rentals'}/${t.row.id}`} prefetch={false} className={clsx(late ? 'btn-primary' : 'btn-secondary', 'flex-1 px-4 sm:flex-none')}>{t.action}</Link>
-        {tel && <a href={tel} className="btn-icon shrink-0" aria-label={`โทรหา ${t.row.name}`}><Phone {...ICON_SM} /></a>}
+        {tel && <a href={`tel:${tel}`} className="btn-icon shrink-0" aria-label={`โทรหา ${t.row.name}`}><Phone {...ICON_SM} /></a>}
       </div>
     </li>
   )

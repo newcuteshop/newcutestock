@@ -21,6 +21,16 @@ export default function CarWhereCard({ cars, now, stamp }: {
     void carRpc('car_where').then(res => { if (alive && res.ok) setRows(parseCarWhere(res.data)) })
     return () => { alive = false }
   }, [stamp])
+  // มีคนกำลังแชร์อยู่ = อ่านตำแหน่งใหม่ทุกนาทีเมื่อเปิดหน้านี้อยู่
+  const sharing = rows.some(w => w.on)
+  useEffect(() => {
+    if (!sharing) return
+    let alive = true
+    const t = setInterval(() => {
+      if (document.visibilityState === 'visible') void carRpc('car_where').then(res => { if (alive && res.ok) setRows(parseCarWhere(res.data)) })
+    }, 60_000)
+    return () => { alive = false; clearInterval(t) }
+  }, [sharing])
   if (rows.length === 0) return null
   return (
     <section className="card overflow-hidden" aria-labelledby="car-where">

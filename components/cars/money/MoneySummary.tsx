@@ -1,6 +1,6 @@
 'use client'
 // แท็บ "สรุปยอด" ของหน้าการเงิน: แยกตามวิธี · รายได้มาจากอะไร · เงินประกัน · นับเงินสด / ยอดรายวัน
-import { useState, type ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import clsx from 'clsx'
 import { Banknote, CalendarDays, Coins, ShieldCheck, Wallet } from 'lucide-react'
 import CountUp from '@/components/motion/CountUp'
@@ -29,13 +29,15 @@ function Box({ title, icon, children }: { title: string; icon: ReactNode; childr
   return <section className="card min-w-0 p-4 sm:p-5" aria-label={title}><h2 className="section-title mb-2">{icon}{title}</h2>{children}</section>
 }
 
-export default function MoneySummary({ data, sums, day, manager, heldNow, onDay }: {
+export default function MoneySummary({ data, sums, day, manager, heldNow, onDay, count = NO_COUNT, onCount = () => {} }: {
   data: MoneyData
   sums: Sums
   day: string | null       // ดูวันเดียว = วันนั้น ; หลายวัน = null
   manager: boolean
   heldNow: number | null   // เงินประกันที่ถืออยู่ทั้งร้านตอนนี้ (ผู้จัดการ)
   onDay(day: string): void
+  count?: Count            // ตัวเลขที่นับไว้ของวันนั้น (หน้าการเงินถือไว้ให้)
+  onCount?(v: Count): void
 }) {
   const top = Math.max(...sums.methods.map(m => m.in))
   const cash = sums.methods.find(m => m.method === 'cash')?.net ?? 0
@@ -81,21 +83,23 @@ export default function MoneySummary({ data, sums, day, manager, heldNow, onDay 
         </dl>
       </Box>
 
-      {day ? <CashCount key={day} cash={cash} note={sums.expense > 0 ? `ค่าใช้จ่ายที่${manager ? '' : 'คุณ'}ลงไว้ ${baht(sums.expense)} ใส่เฉพาะที่จ่ายจากลิ้นชัก` : undefined} /> : <Days data={data} onDay={onDay} />}
+      {day ? <CashCount v={count} setV={onCount} cash={cash} note={sums.expense > 0 ? `ค่าใช้จ่ายที่${manager ? '' : 'คุณ'}ลงไว้ ${baht(sums.expense)} ใส่เฉพาะที่จ่ายจากลิ้นชัก` : undefined} /> : <Days data={data} onDay={onDay} />}
     </div>
   )
 }
 
+/** ตัวเลขที่พิมพ์ในกล่องนับเงินสด */
+export interface Count { start: string; paid: string; counted: string }
+export const NO_COUNT: Count = { start: '', paid: '', counted: '' }
 /** นับเงินสดปิดวัน: เงินทอน + เงินสดสุทธิของวัน - ที่หยิบไปจ่าย */
-function CashCount({ cash, note }: { cash: number; note?: string }) {
-  const [v, setV] = useState({ start: '', paid: '', counted: '' })
+function CashCount({ cash, note, v, setV }: { cash: number; note?: string; v: Count; setV(v: Count): void }) {
   const read = (s: string) => { const n = s.trim() === '' ? 0 : parseMoneyInput(s); return n === null || n < 0 ? null : n }
   const start = read(v.start), paid = read(v.paid), counted = read(v.counted)
   const want = start === null || paid === null ? null : round2(start + cash - paid)
   const diff = want === null || counted === null || v.counted.trim() === '' ? null : round2(counted - want)
-  const box = (k: keyof typeof v, label: string, bad: boolean, hint?: string) => (
+  const box = (k: keyof Count, label: string, bad: boolean, hint?: string) => (
     <Field label={label} hint={hint} error={bad ? 'ใส่เป็นตัวเลข' : undefined}>
-      {p => <input {...p} className="input text-right" inputMode="decimal" autoComplete="off" maxLength={16} placeholder="0" value={v[k]} onChange={e => setV(o => ({ ...o, [k]: e.target.value }))} />}
+      {p => <input {...p} className="input text-right" inputMode="decimal" autoComplete="off" maxLength={16} placeholder="0" value={v[k]} onChange={e => setV({ ...v, [k]: e.target.value })} />}
     </Field>
   )
   return (

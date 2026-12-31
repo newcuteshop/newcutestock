@@ -40,7 +40,7 @@ export default function PlacePicker({ title, value, own, home, onPick, onClose }
   const map = useRef<PinMapApi>(null), alive = useRef<AbortController | null>(null), job = useRef(0)
   const wait = useRef<Promise<Spot | null>>(Promise.resolve(null)), timer = useRef<ReturnType<typeof setTimeout>>()
 
-  useBackLayer(true, onClose)
+  useBackLayer(true, onClose, true)
   useEffect(() => {
     const ctl = new AbortController()
     alive.current = ctl

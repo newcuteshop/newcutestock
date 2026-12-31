@@ -5,7 +5,7 @@ import { ICON_SM } from '@/components/theme/icons'
 import { carWhen } from '@/lib/cars'
 import type { MyCar } from '@/lib/carsLink'
 import { Section } from './parts'
-import { canSign, infoStage, waiting, type ContractPage } from './portalModel'
+import { canSign, holdOver, infoStage, waiting, type ContractPage } from './portalModel'
 
 export default function ContractCard({ rent: r, now, onOpen }: { rent: MyCar; now: number; onOpen(p: ContractPage): void }) {
   const open = (prev: boolean, read: string, save: string) => (
@@ -44,7 +44,7 @@ export default function ContractCard({ rent: r, now, onOpen }: { rent: MyCar; no
   return (
     <Section icon={FileText} title="สัญญาเช่ารถ">
       <p className="text-base text-gray-700">
-        {waiting(r) ? 'เลยเวลาเก็บคิวรถแล้ว ติดต่อร้านก่อนเซ็นสัญญา' : old ? 'ร้านแก้ไขใบเช่าแล้ว และจะส่งสัญญาฉบับใหม่ให้คุณเซ็น' + (infoStage(r) === 'fill' ? ' กรอกข้อมูลผู้เช่าที่ขาดไว้ก่อนได้เลย' : ' ตอนนี้ยังไม่ต้องทำอะไร') : infoStage(r) === 'fill' ? 'กรอกข้อมูลผู้เช่าก่อน แล้วร้านจะส่งสัญญามาให้อ่านและเซ็นที่นี่' : 'ร้านกำลังเตรียมสัญญา ตอนนี้ยังไม่ต้องทำอะไร'}
+        {waiting(r) || holdOver(r, now) ? 'เลยเวลาเก็บคิวรถแล้ว ติดต่อร้านก่อนเซ็นสัญญา' : old ? 'ร้านแก้ไขใบเช่าแล้ว และจะส่งสัญญาฉบับใหม่ให้คุณเซ็น' + (infoStage(r) === 'fill' ? ' กรอกข้อมูลผู้เช่าที่ขาดไว้ก่อนได้เลย' : '') : infoStage(r) === 'fill' ? 'กรอกข้อมูลผู้เช่าก่อน แล้วร้านจะส่งสัญญามาให้อ่านและเซ็นที่นี่' : 'ร้านกำลังเตรียมสัญญา จะส่งมาให้อ่านและเซ็นที่นี่'}
       </p>
       {old}
     </Section>

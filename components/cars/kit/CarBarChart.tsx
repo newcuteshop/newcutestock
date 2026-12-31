@@ -1,5 +1,5 @@
 'use client'
-// กราฟแท่งรายรับ/รายจ่าย (Chart.js) — สีอ่านจากตัวแปร CSS ของร้าน เพราะ canvas ใช้คลาส Tailwind ไม่ได้
+// กราฟแท่งรายได้/ค่าใช้จ่าย (Chart.js) — สีอ่านจากตัวแปร CSS ของร้าน เพราะ canvas ใช้คลาส Tailwind ไม่ได้
 import { BarElement, CategoryScale, Chart as ChartJS, LinearScale, Tooltip } from 'chart.js'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Bar } from 'react-chartjs-2'
@@ -34,8 +34,8 @@ export default function CarBarChart({ data, ariaLabel }: { data: readonly CarBar
       data={{
         labels: data.map(d => d.label),
         datasets: [
-          { label: 'รายรับ', data: data.map(d => d.income), backgroundColor: ctx => ((data[ctx.dataIndex]?.income ?? 0) < 0 ? C.neg : barGradient(ctx, C.bar, C.edge)), borderColor: C.edge, borderWidth: 1, borderRadius: 4, borderSkipped: 'start', maxBarThickness: 40 },
-          ...(hasExpense ? [{ label: 'รายจ่าย', data: data.map(d => d.expense ?? 0), backgroundColor: C.exp, borderColor: C.neg, borderWidth: 1, borderRadius: 4, borderSkipped: 'start' as const, maxBarThickness: 40 }] : []),
+          { label: 'รายได้', data: data.map(d => d.income), backgroundColor: ctx => ((data[ctx.dataIndex]?.income ?? 0) < 0 ? C.neg : barGradient(ctx, C.bar, C.edge)), borderColor: C.edge, borderWidth: 1, borderRadius: 4, borderSkipped: 'start', maxBarThickness: 40 },
+          ...(hasExpense ? [{ label: 'ค่าใช้จ่าย', data: data.map(d => d.expense ?? 0), backgroundColor: C.exp, borderColor: C.neg, borderWidth: 1, borderRadius: 4, borderSkipped: 'start' as const, maxBarThickness: 40 }] : []),
         ],
       }}
       options={{

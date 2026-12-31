@@ -6,6 +6,7 @@ import { Fragment, useEffect, useId, useRef, useState, type InputHTMLAttributes,
 import Link from 'next/link'
 import { AlertTriangle, Ban, ChevronDown, Info, Loader2, Save, UserPlus, UserRound } from 'lucide-react'
 import type { CarCustomer } from '@/lib/cars'
+import { hasTail } from '@/components/cars/link/linkModel'
 import { carRpc } from '@/lib/carsRpc'
 import { openCarFile, removeCarFiles } from '@/lib/carsFiles'
 import { bangkokTodayKey } from '@/lib/format'
@@ -15,7 +16,7 @@ import CarDialog, { DialogMessage } from '@/components/cars/kit/CarDialog'
 import PhotoPicker from '@/components/cars/kit/Photos'
 import { Field } from '@/components/cars/kit/ui'
 import { useUnsavedGuard } from '@/components/cars/kit/useUnsavedGuard'
-import ConfirmDialog from '@/components/integrations/ConfirmDialog'
+import ConfirmDialog from '@/components/cars/kit/ConfirmDialog'
 import { DateField, SwitchRow } from '@/components/wedding/booking-form/fields'
 import CardScan from './CardScan'
 import { CustomerBadges, tripsText } from './CustomerBits'
@@ -35,11 +36,12 @@ async function findSame(keys: string[], selfId: string): Promise<CarCustomer[]> 
 
 const READING_MSG = 'ยังอ่านรูปบัตรไม่เสร็จ รอสักครู่ หรือกดบันทึกอีกครั้งเพื่อบันทึกเลย'
 
-export default function CustomerDialog({ initial, preset, canManage, saveLabel, onClose, onSaved }: {
+export default function CustomerDialog({ initial, preset, canManage, saveLabel, needPhone, onClose, onSaved }: {
   initial: CarCustomer | null          // null = ลูกค้าใหม่
   preset?: Partial<CarCustomer>        // ค่าที่กรอกให้ก่อน (เช่น ชื่อที่พิมพ์ค้นหา)
   canManage: boolean                   // ผู้จัดการ: ตั้ง/ปลดบัญชีดำได้
   saveLabel?: string                   // ตรวจข้อมูลที่ลูกค้ากรอก: คำบนปุ่ม ; ไม่ได้แก้อะไร = ไปต่อเลย ไม่บันทึกซ้ำ
+  needPhone?: boolean                  // ลูกค้าต้องใช้เบอร์ 4 ตัวท้ายเปิดลิงก์: ต้องมีเบอร์ก่อนบันทึก
   onClose(): void
   onSaved(c: CarCustomer): void        // บันทึกแล้ว หรือเลือกใช้ลูกค้าเดิมที่ซ้ำกัน
 }) {
@@ -75,6 +77,7 @@ export default function CustomerDialog({ initial, preset, canManage, saveLabel, 
   const dirty = uploading || JSON.stringify(f) !== JSON.stringify(start)
   const guard = useUnsavedGuard(dirty)
   const errs = customerErrors(f, today, canManage)
+  if (needPhone && !errs.phone && !hasTail(f)) errs.phone = 'ใส่เบอร์โทรก่อน ลูกค้าใช้ 4 ตัวท้ายเปิดลิงก์'
   const show = (k: CustomerKey) => (tried ? errs[k] : undefined)
   const warnId = idWarning(f)
   const lic = licenseNote(f, today)
@@ -204,6 +207,7 @@ export default function CustomerDialog({ initial, preset, canManage, saveLabel, 
         }
       >
         <div ref={body} className="space-y-6">
+          {needPhone && <DialogMessage tone="info" text="ใส่เบอร์โทรของลูกค้าแล้วบันทึก ลูกค้าต้องใช้ 4 ตัวท้ายเปิดหน้ากรอกข้อมูล จากนั้นระบบเปิดข้อความพร้อมลิงก์ให้ส่ง" />}
           {saveLabel && <DialogMessage tone="info" text="เทียบชื่อ เลขบัตร ที่อยู่ และใบขับขี่กับรูปที่ลูกค้าส่งมา ถ้าผิดแก้ตรงนี้ได้เลย" />}
           <section className="space-y-4">
             <div className="grid grid-cols-2 gap-2" role="group" aria-label="ประเภทลูกค้า">
@@ -213,7 +217,7 @@ export default function CustomerDialog({ initial, preset, canManage, saveLabel, 
             <div className="grid gap-4 sm:grid-cols-2">
               {text('name', company ? 'ชื่อบริษัท' : 'ชื่อ-นามสกุล', { required: true, className: 'sm:col-span-2', hint: company ? 'ตามหนังสือรับรองบริษัท' : 'ตามบัตร ชื่อนี้จะอยู่ในสัญญา', input: { maxLength: 200 } })}
               {company && text('contact_name', 'ผู้ติดต่อ / ผู้ลงนามสัญญา', { className: 'sm:col-span-2', hint: 'คนเซ็นต้องเป็นกรรมการผู้มีอำนาจตามหนังสือรับรอง ถ้าเป็นคนอื่นให้ขอหนังสือมอบอำนาจ', input: { maxLength: 200 } })}
-              {text('phone', 'เบอร์โทร', { input: { ...phone('phone'), placeholder: 'เช่น 081-234-5678' } })}
+              {text('phone', 'เบอร์โทร', { required: needPhone, input: { ...phone('phone'), placeholder: 'เช่น 081-234-5678' } })}
               {more && text('phone2', 'เบอร์สำรอง', { input: phone('phone2') })}
               {text('line', 'LINE ID', { input: { autoCapitalize: 'none', spellCheck: false } })}
               {more && text('email', 'อีเมล', { hint: 'แบบสัญญาเช่ารถมีช่องนี้ และใช้ส่งสำเนาสัญญา', input: { type: 'email', inputMode: 'email', autoCapitalize: 'none', spellCheck: false } })}

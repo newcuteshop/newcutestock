@@ -1,6 +1,6 @@
 'use client'
 // ชิ้นส่วนที่ทุกแท็บของหน้าตั้งค่าใช้ร่วมกัน (ช่องข้อความ ช่องตัวเลข รายการข้อความ)
-import { createContext, useContext, useState, type HTMLInputTypeAttribute, type InputHTMLAttributes, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useState, type HTMLInputTypeAttribute, type InputHTMLAttributes, type ReactNode } from 'react'
 import clsx from 'clsx'
 import { ArrowDown, ArrowUp, ArrowUpDown, Plus, RotateCcw, Trash2, type LucideIcon } from 'lucide-react'
 import { ICON, ICON_SM } from '@/components/theme/icons'
@@ -99,6 +99,8 @@ export function WordList({ k, item, placeholder, empty, cell, show = x => x }: {
   const isPreset = rows.length === preset.length && rows.every((r, i) => r.text.trim() === preset[i])
   const id = (key: string, part = '') => `cs-${k}-${key}${part}`
   const full = rows.length >= rule.max
+  const alone = rows.length < 2
+  useEffect(() => { if (alone) setSorting(false) }, [alone]) // เหลือแถวเดียว ปุ่มปิดโหมดเรียงหายไปแล้ว ต้องปิดให้เอง
 
   function addAt(i: number) {
     if (full) return

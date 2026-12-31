@@ -1,6 +1,7 @@
 'use client'
 // ชิ้นส่วนของงานส่ง-รับรถ: ปุ่มติ๊กใหญ่ ช่องถ่ายรูปตามมุม และรายการร่องรอย/ความเสียหาย
-import { useCallback, useId, useRef, type ReactNode } from 'react'
+import ConfirmDialog from '@/components/cars/kit/ConfirmDialog'
+import { useCallback, useId, useRef, type ReactNode, useState } from 'react'
 import clsx from 'clsx'
 import { AlertTriangle, Camera, Check, Info, Loader2, Plus, RotateCcw, Trash2, X, XCircle } from 'lucide-react'
 import { ICON, ICON_LG, ICON_SM } from '@/components/theme/icons'
@@ -120,6 +121,8 @@ export function MarkList({ x, patch, queue }: Pick<StepProps, 'x' | 'patch' | 'q
   const urls = useCarUrls(d.marks.flatMap(m => m.photos))
   const set = (key: string, p: (m: Mark) => Partial<Mark>) => patch(v => ({ marks: v.marks.map(m => (m.key === key ? { ...m, ...p(m) } : m)) }))
   const fee = scratchOf(x) // อัตราต่อรอยที่ลูกค้าเซ็นตกลงตอนรับรถ (0 = ไม่มี)
+  const [gone, setGone] = useState<string | null>(null) // รอยที่กำลังถามก่อนลบ
+  const remove = (key: string) => { queue.shots.filter(s => s.to === `mark:${key}`).forEach(s => queue.drop(s.key)); patch(v => ({ marks: v.marks.filter(k => k.key !== key) })) }
   return (
     <div className="space-y-3">
       {d.marks.map((m, i) => {
@@ -128,7 +131,7 @@ export function MarkList({ x, patch, queue }: Pick<StepProps, 'x' | 'patch' | 'q
           <div key={m.key} className="panel space-y-3 p-3">
             <div className="flex items-center justify-between gap-2">
               <p className="font-semibold text-gray-900">{what}ที่ {i + 1}</p>
-              <button type="button" className="btn-icon btn-icon-plain" aria-label={`ลบ${what}ที่ ${i + 1}`} onClick={() => { queue.shots.filter(s => s.to === to).forEach(s => queue.drop(s.key)); patch(v => ({ marks: v.marks.filter(k => k.key !== m.key) })) }}><Trash2 {...ICON_SM} /></button>
+              <button type="button" className="btn-icon btn-icon-plain" aria-label={`ลบ${what}ที่ ${i + 1}`} onClick={() => (m.note.trim() || m.photos.length > 0 || queue.shots.some(s => s.to === to) ? setGone(m.key) : remove(m.key))}><Trash2 {...ICON_SM} /></button>
             </div>
             <Field label={mode === 'out' ? 'เป็นรอยอะไร ตรงไหน' : m.scratch ? 'รอยอยู่ตรงไหน' : 'เสียหายอะไร ตรงไหน'}>
               {p => <input {...p} className="input" maxLength={200} placeholder="เช่น รอยขีดประตูหน้าซ้าย ยาว 5 ซม." value={m.note} onChange={e => { const note = e.target.value; set(m.key, () => ({ note })) }} />}
@@ -148,10 +151,13 @@ export function MarkList({ x, patch, queue }: Pick<StepProps, 'x' | 'patch' | 'q
       })}
       {mode === 'done' && fee > 0 && <button type="button" className="btn-soft w-full min-h-[52px]" onClick={() => patch(v => ({ marks: [...v.marks, newScratch(fee)], noDamage: false }))}><Plus {...ICON_SM} />เพิ่มรอยใหม่ ({baht(fee)})</button>}
       <button type="button" className="btn-dashed w-full min-h-[52px]" onClick={() => patch(v => ({ marks: [...v.marks, newMark()], noDamage: false }))}><Plus {...ICON_SM} />{mode === 'out' ? 'เพิ่มร่องรอย' : fee > 0 ? 'เพิ่มความเสียหายอื่น' : 'เพิ่มรายการเสียหาย'}</button>
+      <ConfirmDialog open={gone !== null} title="ลบรายการนี้" confirmLabel="ลบ" tone="danger" onCancel={() => setGone(null)} onConfirm={() => { if (gone) remove(gone); setGone(null) }}>
+        <p>รูปและข้อความของรายการนี้จะหาย</p>
+      </ConfirmDialog>
     </div>
   )
 }
 let seq = 0
 // เวลาในรหัสกันซ้ำกับร่างที่เปิดกลับมาทำต่อ
-export const newMark = (note = ''): Mark => ({ key: `m${Date.now()}-${++seq}`, note, photos: [], amount: '' })
+export const newMark = (note = '', from = ''): Mark => ({ key: `m${Date.now()}-${++seq}`, note, photos: [], amount: '', ...(from ? { from } : {}) })
 export const newScratch = (fee: number): Mark => ({ ...newMark(), amount: String(fee), scratch: true })

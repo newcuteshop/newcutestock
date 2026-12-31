@@ -72,7 +72,7 @@ export default function ContractView({ rent: r, api, page: { prev, save }, previ
         <p className="text-base text-gray-600">เลขที่ {r.code}</p>
       </div>
       {!signed && !wait ? (
-        <Message tone="info">ร้านกำลังเตรียมสัญญา ตอนนี้ยังไม่ต้องทำอะไร</Message>
+        <Message tone="info">ร้านกำลังเตรียมสัญญา จะส่งมาให้อ่านและเซ็นที่นี่</Message>
       ) : r.pin !== 'ok' ? (
         <section className="card p-4 sm:p-5"><PinStep locked={r.pin === 'locked'} onCheck={api.checkPin} /></section>
       ) : doc ? (

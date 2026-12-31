@@ -10,22 +10,24 @@ import { carRpc } from '@/lib/carsRpc'
 import CarDialog, { DialogMessage } from '@/components/cars/kit/CarDialog'
 import { Field } from '@/components/cars/kit/ui'
 import { DateField, SwitchRow } from '@/components/wedding/booking-form/fields'
+import { yearBad } from '@/components/cars/customers/customerModel'
 import { PAPER_DUE, PAPER_LABEL, changedOnly, nextYear, type CarPatch, type PaperKind } from './fleetModel'
 
 export default function RenewDialog({ car, kind, today, onClose, onSaved }: { car: Car; kind: PaperKind; today: string; onClose(): void; onSaved(expense: boolean): void }) {
   const uid = useId()
   const service = kind === 'service', old = car[PAPER_DUE[kind]]
+  const first = !old && !(service && car.service_odo) // ยังไม่เคยใส่กำหนด = แค่ลงข้อมูล ไม่ได้เพิ่งต่ออายุ
   const [day, setDay] = useState(() => (service || !old ? '' : nextYear(old)))
   const [odo, setOdo] = useState('')
   const [ins, setIns] = useState({ ins_company: car.ins_company, ins_policy: car.ins_policy, ins_class: car.ins_class })
-  const [expense, setExpense] = useState(true)
+  const [expense, setExpense] = useState(!first)
   const [tried, setTried] = useState(false)
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState('')
   const busyRef = useRef(false)
 
   const km = odo.trim() ? parseMoneyInput(odo) : null
-  const dayErr = !day ? (service && odo.trim() ? '' : service ? 'ใส่วันหรือเลขไมล์ครั้งต่อไป' : 'เลือกวันครบกำหนดใหม่') : !isDayKey(day) || day <= today ? 'ต้องเป็นวันหลังจากวันนี้' : ''
+  const dayErr = !day ? (service && odo.trim() ? '' : service ? 'ใส่วันหรือเลขไมล์ครั้งต่อไป' : 'เลือกวันครบกำหนดใหม่') : yearBad(day) || (!isDayKey(day) || day <= today ? 'ต้องเป็นวันหลังจากวันนี้' : '')
   const odoErr = odo.trim() && (km === null || !Number.isInteger(km) || km <= car.odo || km > 3000000) ? `ต้องมากกว่าเลขไมล์ตอนนี้ (${car.odo.toLocaleString('en-US')} กม.)` : ''
 
   async function save() {
@@ -44,7 +46,7 @@ export default function RenewDialog({ car, kind, today, onClose, onSaved }: { ca
   }
 
   return (
-    <CarDialog title={service ? 'เช็กระยะเสร็จแล้ว' : `ต่ออายุ ${PAPER_LABEL[kind]}`} subtitle={carTitle(car)} icon={<CalendarClock {...ICON_SM} />} busy={busy} onClose={onClose} footer={
+    <CarDialog title={first ? `ใส่กำหนด${service ? '' : ' '}${PAPER_LABEL[kind]}` : service ? 'เช็กระยะเสร็จแล้ว' : `ต่ออายุ ${PAPER_LABEL[kind]}`} subtitle={carTitle(car)} icon={<CalendarClock {...ICON_SM} />} busy={busy} onClose={onClose} footer={
       <>
         <DialogMessage tone="err" text={msg} />
         <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
@@ -54,7 +56,7 @@ export default function RenewDialog({ car, kind, today, onClose, onSaved }: { ca
       </>
     }>
       {old && <p className="text-sm text-gray-600">กำหนดเดิม {formatThaiDate(old)}</p>}
-      <DateField id={`${uid}-day`} label={service ? 'เช็กระยะครั้งต่อไปวันที่' : 'หมดอายุครั้งต่อไป'} value={day} onChange={setDay} disabled={busy} error={tried ? dayErr : null} hint={service ? 'ไม่รู้วันก็เว้นได้ ใส่เลขไมล์แทน' : undefined} />
+      <DateField id={`${uid}-day`} label={service ? 'เช็กระยะครั้งต่อไปวันที่' : first ? 'หมดอายุวันที่' : 'หมดอายุครั้งต่อไป'} value={day} onChange={setDay} disabled={busy} error={tried ? dayErr : null} hint={service ? 'ไม่รู้วันก็เว้นได้ ใส่เลขไมล์แทน' : undefined} />
       {service && (
         <Field label="หรือเมื่อครบ (กม.)" error={tried ? odoErr : undefined} hint={`เลขไมล์ตอนนี้ ${car.odo.toLocaleString('en-US')} กม.`}>
           {p => <input {...p} className="input text-right" inputMode="numeric" value={odo} maxLength={10} disabled={busy} onChange={e => setOdo(e.target.value)} />}

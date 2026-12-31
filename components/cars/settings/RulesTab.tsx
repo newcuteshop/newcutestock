@@ -4,8 +4,9 @@ import Link from 'next/link'
 import { CalendarClock, Clock, FileText, Gauge, Wallet } from 'lucide-react'
 import { ICON_SM } from '@/components/theme/icons'
 import { DialogMessage } from '@/components/cars/kit/CarDialog'
-import { carTitle, energyRule, type Car } from '@/lib/cars'
+import { carTitle, energyRule } from '@/lib/cars'
 import { NumField, SectionCard, TextField, useSettings } from './parts'
+import { OWN } from './ownRules'
 import { ruleExample, sampleRates } from './ruleExamples'
 import type { NumKey } from './settingsForm'
 
@@ -27,9 +28,6 @@ const LABEL: Readonly<Partial<Record<NumKey, [label: string, hint: string]>>> = 
   scratch_fee: ['ค่าซ่อมรอยใหม่ รอยละ', 'ลูกค้าเซ็นตกลงก่อนรับรถ ตอนรับคืนระบบคิดให้ตามจำนวนรอย · ใส่ 0 = ไม่ใช้'],
   deductible: ['ค่าเสียหายส่วนแรก สูงสุด', 'ส่วนที่ลูกค้าจ่ายเองเมื่อเป็นฝ่ายผิด ต่อ 1 เหตุการณ์'],
 }
-const OWN: readonly [keyof Pick<Car, 'deposit' | 'km_per_day' | 'over_km_fee' | 'late_fee_hour' | 'deductible'>, string][] = [
-  ['deposit', 'เงินประกัน'], ['km_per_day', 'กม.ต่อวัน'], ['over_km_fee', 'ค่ากิโลเมตรเกิน'], ['late_fee_hour', 'ค่าคืนช้า'], ['deductible', 'ค่าเสียหายส่วนแรก'],
-]
 
 export default function RulesTab() {
   const { live, boot } = useSettings()
@@ -47,7 +45,7 @@ export default function RulesTab() {
         <div className="alert-info">
           <Gauge {...ICON_SM} />
           <div className="min-w-0 space-y-1">
-            <p>รถเหล่านี้ตั้งค่าของตัวเองไว้ แก้หน้านี้แล้วรถไม่เปลี่ยนตาม ต้องแก้ที่รถคันนั้น</p>
+            <p>รถเหล่านี้ใช้ตัวเลขไม่ตรงกับค่าร้าน เพราะตั้งเองหรือยังเป็นตัวเลขเดิม ใบเช่าใช้ตัวเลขของรถ แก้หน้านี้แล้วบันทึก ระบบจะถามว่าให้ปรับรถที่ใช้ตัวเลขเดิมของร้านด้วยไหม</p>
             <ul>{own.map(({ car, diff }) => <li key={car.id} className="break-words"><Link href={`/cars/fleet/${car.id}`} className="link inline-flex min-h-[44px] items-center">{carTitle(car)}</Link> ({diff.join(', ')})</li>)}</ul>
           </div>
         </div>

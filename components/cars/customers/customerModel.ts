@@ -44,8 +44,8 @@ const phoneBad = (v: string) => {
   return v.trim() !== '' && (!/^[0-9๐-๙ ()+.-]+$/.test(v.trim()) || n < 9 || n > 15) ? 'ใส่เบอร์เดียว ตัวเลข 9-15 หลัก' : ''
 }
 /** ช่องวันของเบราว์เซอร์เป็น ค.ศ. — พิมพ์ 2569 ลงไปจะกลายเป็นอีก 543 ปีข้างหน้า */
-const yearBad = (day: string | null) => {
-  const y = Number(day?.slice(0, 4) ?? 2000)
+export const yearBad = (day: string | null) => {
+  const y = day ? Number(day.slice(0, 4)) : 2000 // ว่าง = ยังไม่ใส่ ไม่ใช่ปีผิด
   return y < 1950 || y > 2200 ? 'ช่องนี้ใช้ปี ค.ศ. เช่น 2026 (พ.ศ. 2569)' : ''
 }
 

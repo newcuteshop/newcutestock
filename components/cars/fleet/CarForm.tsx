@@ -13,8 +13,9 @@ import { carPublicUrl } from '@/lib/carsServer'
 import { DialogMessage } from '@/components/cars/kit/CarDialog'
 import PhotoPicker, { PhotoTile } from '@/components/cars/kit/Photos'
 import { Field } from '@/components/cars/kit/ui'
+import { dropPage } from '@/components/cars/kit/useBackLayer'
 import { useUnsavedGuard } from '@/components/cars/kit/useUnsavedGuard'
-import ConfirmDialog from '@/components/integrations/ConfirmDialog'
+import ConfirmDialog from '@/components/cars/kit/ConfirmDialog'
 import { DateField, SwitchRow } from '@/components/wedding/booking-form/fields'
 import ChipsEditor from './ChipsEditor'
 import RatesEditor from './RatesEditor'
@@ -32,7 +33,8 @@ function Section({ title, icon, note, children }: { title: string; icon: ReactNo
   )
 }
 
-export default function CarForm({ car, settings }: { car: Car | null; settings: CarSettings }) {
+/** rented = เคยมีใบเช่า (รวมใบที่ยกเลิก) ฐานข้อมูลไม่ให้ลบรถคันนั้น */
+export default function CarForm({ car, settings, rented }: { car: Car | null; settings: CarSettings; rented?: boolean }) {
   const router = useRouter()
   const [id] = useState(() => car?.id ?? newUuid())
   const [d, setD] = useState<CarDraft>(() => toDraft(car, settings))
@@ -49,7 +51,7 @@ export default function CarForm({ car, settings }: { car: Car | null; settings: 
   const root = useRef<HTMLDivElement>(null)
   const { patch, errors } = useMemo(() => fromDraft(d, settings), [d, settings])
   const dirty = JSON.stringify(d) !== start
-  const guard = useUnsavedGuard(dirty && !saved)
+  const guard = useUnsavedGuard(dirty && !saved, car ? `/cars/fleet/${car.id}` : '/cars/fleet')
   const set = (p: Partial<CarDraft>) => { setD(v => ({ ...v, ...p })); setError('') }
   const bad = Object.keys(errors).length
 
@@ -67,8 +69,7 @@ export default function CarForm({ car, settings }: { car: Car | null; settings: 
     if (!res.ok) { setError(res.error); return }
     setSaved(true)
     void removeCarFiles(CAR_PUBLIC_BUCKET, Array.from(files.current).filter(p => !d.photos.includes(p)))
-    router.push(`/cars/fleet/${id}`)
-    router.refresh()
+    dropPage(() => { router.replace(`/cars/fleet/${id}`); router.refresh() }) // ปัดกลับแล้วไม่เจอฟอร์มเดิม
   }
   async function remove() {
     if (busyRef.current) return
@@ -80,8 +81,7 @@ export default function CarForm({ car, settings }: { car: Car | null; settings: 
     setBusy(false)
     if (!res.ok) { setDelError(res.error); return }
     setSaved(true)
-    router.push('/cars/fleet')
-    router.refresh()
+    dropPage(() => { router.replace('/cars/fleet'); router.refresh() })
   }
 
   const err = (k: keyof CarDraft) => (tries > 0 ? errors[k] : undefined)
@@ -202,7 +202,8 @@ export default function CarForm({ car, settings }: { car: Car | null; settings: 
             </div>
           </Section>
 
-          {car && (
+          {car && rented && d.status !== 'off' && <p className="px-1 text-sm text-gray-600">รถคันนี้เคยมีใบเช่าจึงลบไม่ได้ ถ้าเลิกให้เช่าแล้ว เปลี่ยนสถานะเป็น &quot;เลิกใช้&quot;</p>}
+          {car && !rented && (
             <Section title="ลบรถคันนี้" icon={<Trash2 {...ICON_SM} />}>
               <p className="text-sm text-gray-600">ลบได้เฉพาะรถที่ไม่เคยมีใบเช่า ถ้าเคยให้เช่าแล้วให้เปลี่ยนสถานะเป็น &quot;เลิกใช้&quot; ประวัติและรายงานเงินจะได้ครบ</p>
               <button type="button" className="btn-danger-soft" disabled={busy} onClick={() => { setDelError(''); setAsk(true) }}><Trash2 {...ICON_SM} />ลบรถ</button>

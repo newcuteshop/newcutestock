@@ -5,8 +5,8 @@ import Link from 'next/link'
 import clsx from 'clsx'
 import { ArrowLeft, ArrowRight, CalendarClock, Car as CarIcon, Check, ChevronDown, FileCheck2, FileText, Loader2, MapPin, RotateCcw, SkipForward } from 'lucide-react'
 import { ICON, ICON_SM } from '@/components/theme/icons'
-import ConfirmDialog from '@/components/integrations/ConfirmDialog'
-import ReasonDialog from '@/components/rental/booking/ReasonDialog'
+import ConfirmDialog from '@/components/cars/kit/ConfirmDialog'
+import ReasonDialog from '@/components/cars/kit/ReasonDialog'
 import { useUnsavedGuard } from '@/components/cars/kit/useUnsavedGuard'
 import { setPageUrl, useLateRefresh } from '@/components/cars/kit/useBackLayer'
 import { useAttachVideos, useVideoQueue, withVideos, type VideoQueue } from '@/components/cars/kit/useVideoQueue'
@@ -27,8 +27,11 @@ import { useAgreedTerms } from './useAgreedTerms'
 import { useLiveLink, type LiveLink } from './useLiveLink'
 import { usePhotoQueue } from './usePhotoQueue'
 
+/** ใบอื่นของรถคันนี้ที่ยังไม่ได้รับคืน : ฐานข้อมูลไม่ให้ส่งรถซ้อน */
+export type Before = Pick<Rental, 'id' | 'code' | 'name'>
+
 /** sent = เปิดจากรายการ "ส่งรถเสร็จแล้ววันนี้" → โชว์ผลและเอกสารของการส่ง ไม่ใช่หน้ารับคืน */
-export default function HandoverClient({ initial, boot: opened, staff, sent = false }: { initial: Rental; boot: CarBoot; staff: boolean; sent?: boolean }) {
+export default function HandoverClient({ initial, boot: opened, staff, sent = false, before = null }: { initial: Rental; boot: CarBoot; staff: boolean; sent?: boolean; before?: Before | null }) {
   const [rental, setRental] = useState(initial)
   const [just, setJust] = useState<Mode | null>(sent && initial.status === 'out' ? 'out' : null)
   const [note, setNote] = useState('')
@@ -45,6 +48,7 @@ export default function HandoverClient({ initial, boot: opened, staff, sent = fa
     if (modeOf(r.status) !== mode) {
       dropDrafts(deviceStore(), r.id)
       setNote('ใบเช่านี้ถูกบันทึกจากเครื่องอื่นไปแล้ว หน้านี้แสดงข้อมูลล่าสุด')
+      if (mode === 'out' && r.status === 'out') { setJust('out'); setPageUrl('?done=out') } // เพิ่งส่งรถ ไม่ใช่เวลารับคืน
     }
     setRental(r)
   }, [mode])
@@ -63,6 +67,9 @@ export default function HandoverClient({ initial, boot: opened, staff, sent = fa
         {mode && <Link href="/cars/handover" className="btn-secondary shrink-0"><ArrowLeft {...ICON_SM} />งานทั้งหมด</Link>}
       </div>
       {note && <div className="mx-auto max-w-2xl"><Note tone="warn">{note}</Note></div>}
+      {mode === 'out' && before && (
+        <div className="mx-auto max-w-2xl"><Note tone="err">รถคันนี้ยังไม่ได้รับคืนจาก {before.code} {before.name} ต้องรับคืนใบนั้นก่อน จึงจะยืนยันส่งใบนี้ได้<Link href={`/cars/handover/${before.id}`} className="btn-secondary mt-2 w-full">ไปรับรถคืนใบ {before.code}</Link></Note></div>
+      )}
       {others.length > 0 && <div className="mx-auto max-w-2xl space-y-3"><Note tone="warn">กำลังส่งวิดีโอตอนส่งรถอีก {others.length} คลิป อย่าเพิ่งปิดหน้านี้</Note>{others.filter(c => c.error).map((c, i) => <ClipCard key={c.key} clip={c} no={i + 1} name={`${rental.code}-send`} queue={videos} onRemove={() => videos.drop(c.key)} />)}</div>}
       {!car ? <Note tone="err">ไม่พบรถของใบเช่านี้ โทรแจ้งร้านก่อนทำต่อ</Note>
         : mode ? <Wizard key={mode} mode={mode} rental={rental} car={car} boot={boot} staff={staff} videos={videos} onRental={onRental} onFinish={onFinish} />
@@ -208,10 +215,14 @@ function Wizard({ mode, rental: r, car, boot, staff, videos, onRental, onFinish 
   const { read } = agreed
   useEffect(() => { if (step === 'sign' || step === 'finish') void read() }, [step, read])
 
+  // รูปที่ส่งไม่สำเร็จ ; ตอบว่าไม่มีความเสียหาย = รูปของรายการนั้นไม่ได้ใช้และมองไม่เห็น
+  const broken = queue.shots.filter(s => s.error && !(mode === 'done' && d.noDamage && s.to.startsWith('mark:')))
+  const away = broken.map((s): StepKey => (mode === 'done' && s.to.startsWith('mark:') ? 'damage' : 'photos')).find(k => k !== step)
   /** null = เสร็จ ; ข้อความ = ยังไม่สำเร็จ */
   async function save(skip = ''): Promise<string | null> {
     if (lock.current) return 'กำลังบันทึก รอสักครู่'
     if (queue.waiting > 0) return `รอส่งรูปอีก ${queue.waiting} รูปก่อน`
+    if (broken.length > 0) return 'มีรูปส่งไม่สำเร็จ กลับไปกดส่งใหม่ หรือกดกากบาทเอารูปออกก่อน'
     lock.current = true
     setBusy(true)
     setError('')
@@ -245,7 +256,7 @@ function Wizard({ mode, rental: r, car, boot, staff, videos, onRental, onFinish 
   const last = step === 'finish'
   const View = last ? null : mode === 'done' && step === 'money' ? ChargeStep : VIEWS[step]
   const props: StepProps = { x, patch, queue, videos, boot, live, onRental, onBusy: setUploading, onHold: setHold }
-  const failed = queue.shots.length - queue.waiting, going = clips.filter(c => c.stage !== 'sent'), stuck = going.filter(c => c.error).length
+  const going = clips.filter(c => c.stage !== 'sent'), stuck = going.filter(c => c.error).length
 
   return (
     <div className="mx-auto w-full max-w-2xl space-y-4 pb-40">
@@ -279,10 +290,10 @@ function Wizard({ mode, rental: r, car, boot, staff, videos, onRental, onFinish 
       <div className="fixed inset-x-0 bottom-0 z-20 md:left-[var(--nav-w)] bottom-bar">
         <div className="mx-auto max-w-2xl space-y-2 px-3 pt-3 pb-[calc(0.75rem_+_env(safe-area-inset-bottom))]">
           {error && <Note tone="err">{error}</Note>}
-          {queue.waiting > 0 && !error && <p className="flex items-center gap-2 text-sm text-gray-700" role="status"><Loader2 {...ICON_SM} className="animate-spin" />กำลังส่งรูปอีก {queue.waiting} รูป ทำขั้นต่อไปได้เลย</p>}
+          {queue.waiting > 0 && !error && <p className="flex items-center gap-2 text-sm text-gray-700" role="status"><Loader2 {...ICON_SM} className="animate-spin" />{last ? `รอส่งรูปอีก ${queue.waiting} รูป เสร็จแล้วกดยืนยันได้` : `กำลังส่งรูปอีก ${queue.waiting} รูป ทำขั้นต่อไปได้เลย`}</p>}
           {going.length > stuck && step !== 'video' && !error && <p className="flex items-center gap-2 text-sm text-gray-700" role="status"><Loader2 {...ICON_SM} className="animate-spin" />กำลังส่งวิดีโอ {going.find(c => !c.error)?.pct}% ทำขั้นต่อไปได้เลย อย่าปิดหน้านี้</p>}
           {stuck > 0 && step !== 'video' && <button type="button" className="alert-warn w-full text-left" onClick={() => leave('video')}>วิดีโอส่งไม่สำเร็จ {stuck} คลิป แตะเพื่อกลับไปส่งต่อ</button>}
-          {failed > 0 && step !== 'photos' && <button type="button" className="alert-warn w-full text-left" onClick={() => leave(queue.shots.find(s => s.error)?.to.startsWith('mark:') && mode === 'done' ? 'damage' : 'photos')}>มีรูปส่งไม่สำเร็จ {failed} รูป แตะเพื่อกลับไปส่งใหม่</button>}
+          {away && <button type="button" className="alert-warn w-full text-left" onClick={() => leave(away)}>มีรูปส่งไม่สำเร็จ {broken.length} รูป แตะเพื่อกลับไปส่งใหม่</button>}
           {nag === step && here.length > 0 && <Todo list={here} onLater={last || hold ? undefined : () => go(steps[at + 1])} />}
           <div className="flex gap-2">
             {at > 0 && <button type="button" className="btn-secondary min-h-[56px] shrink-0 px-4" disabled={busy || uploading} onClick={() => leave(steps[at - 1])}><ArrowLeft {...ICON} />กลับ</button>}
