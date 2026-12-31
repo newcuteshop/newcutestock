@@ -2,6 +2,7 @@
 import { SIGNED_BY_LINK } from '@/components/cars/link/linkModel'
 import { baht } from '@/lib/format'
 import { num } from '@/lib/money'
+import { pairText, placeDoc, readPlace } from '@/lib/carsPlace'
 import { CAR_PAY_KIND_LABEL, CAR_PAY_METHOD_LABEL, carTitle, carWhen, parseMoneyLines, type Car, type CarLog, type CarPayKind, type CarPayMethod } from '@/lib/cars'
 
 const FIELD: Readonly<Record<string, string>> = {
@@ -24,6 +25,7 @@ function value(key: string, v: unknown, cars: readonly Car[]): string {
   if (key === 'days') return `${num(v)} วัน`
   if (MONEY.includes(key)) return baht(num(v))
   if (key.endsWith('_at') || key === 'hold_until') return carWhen(v as string | null, true)
+  if (key === 'pickup_place' || key === 'return_place') { const p = readPlace(String(v ?? '')); return p.name && p.url ? `${p.name} (${p.at ? `หมุด ${pairText(p.at)}` : p.url})` : placeDoc(String(v ?? '')) || 'ว่าง' }
   return String(v ?? '').trim() || 'ว่าง'
 }
 

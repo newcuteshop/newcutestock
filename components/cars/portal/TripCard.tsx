@@ -6,6 +6,8 @@ import { CalendarClock, MapPin } from 'lucide-react'
 import { ICON_SM } from '@/components/theme/icons'
 import { carWhen } from '@/lib/cars'
 import type { MyCar } from '@/lib/carsLink'
+import { placeName } from '@/lib/carsPlace'
+import { PlaceButtons } from '@/components/cars/place/PlaceText'
 import { Fact, Section } from './parts'
 import PinStep from './PinStep'
 import type { MyCarApi } from './useMyCar'
@@ -18,7 +20,12 @@ export default function TripCard({ rent: r, late, api }: { rent: MyCar; late: bo
   const row = (label: string, when: string, place: string, note?: string) => (
     <Fact label={label}>
       <p className="text-lg font-semibold">{carWhen(when)} น.</p>
-      {place.trim() ? <p>{place.trim()}</p> : !done && !r.place_hidden && <p>{NO_PLACE}</p>}
+      {place.trim() ? (
+        <>
+          <p>{placeName(place)}</p>
+          {!done && /https?:\/\//i.test(place) && <div className="mt-2 flex flex-wrap gap-2"><PlaceButtons place={place} pinOnly /></div>}
+        </>
+      ) : !done && !r.place_hidden && <p>{NO_PLACE}</p>}
       {note && <p className="mt-1 text-gray-700">{note}</p>}
     </Fact>
   )

@@ -90,7 +90,9 @@ export function NumField({ k, label, hint, example }: { k: NumKey; label: string
 
 const GROW = 'input col-start-1 row-start-1 !min-h-[44px] !py-[9px] !leading-6'
 /** รายการข้อความ: เพิ่ม แก้ ลบ เรียงลำดับ คืนค่าเริ่มต้น (Enter = เพิ่มบรรทัดถัดไป) */
-export function WordList({ k, item, placeholder, empty }: { k: ListKey; item: string; placeholder: string; empty?: string }) {
+export interface CellProps { id: string; text: string; label: string; placeholder: string; bad: boolean; onText(v: string): void; onEnter(): void }
+/** cell/show = ช่องแบบพิเศษแทนช่องข้อความ และข้อความที่ใช้เรียกบรรทัดนั้น */
+export function WordList({ k, item, placeholder, empty, cell, show = x => x }: { k: ListKey; item: string; placeholder: string; empty?: string; cell?(p: CellProps): ReactNode; show?(text: string): string }) {
   const { form, set, errors, ask } = useSettings()
   const [sorting, setSorting] = useState(false)
   const rows = form[k], rule = LIST_RULES[k], preset = LIST_DEFAULTS[k] ?? DEFAULT_CAR_SETTINGS[k]
@@ -120,7 +122,7 @@ export function WordList({ k, item, placeholder, empty }: { k: ListKey; item: st
             <li key={r.key} className="min-w-0">
               <div className="flex items-center gap-2">
                 <span className="w-6 shrink-0 text-right text-sm tabular-nums text-gray-500">{i + 1}</span>
-                {sorting ? <span className="min-w-0 flex-1 break-words text-sm text-gray-900">{r.text}</span> : (
+                {sorting ? <span className="min-w-0 flex-1 break-words text-sm text-gray-900">{show(r.text)}</span> : cell ? cell({ id: id(r.key), text: r.text, label: `${item}ที่ ${i + 1}`, placeholder, bad: !!err, onText: text => set(k, rows.map(x => (x.key === r.key ? { ...x, text } : x))), onEnter: () => addAt(i + 1) }) : (
                   // ช่องสูงตามข้อความ (กล่องซ่อนด้านหลังเป็นตัวดันความสูง) : ข้อยาวอ่านได้ครบบนมือถือ
                   <span className="grid min-w-0 flex-1">
                     <span aria-hidden="true" className={clsx(GROW, 'invisible whitespace-pre-wrap break-words')}>{r.text} </span>
@@ -131,8 +133,8 @@ export function WordList({ k, item, placeholder, empty }: { k: ListKey; item: st
                 )}
                 {sorting ? (
                   <>
-                    <button type="button" id={id(r.key, '-up')} disabled={i === 0} onClick={() => move(i, -1)} className="btn-icon btn-icon-plain shrink-0" aria-label={`เลื่อน ${r.text} ขึ้น`}><ArrowUp {...ICON_SM} /></button>
-                    <button type="button" id={id(r.key, '-down')} disabled={i === rows.length - 1} onClick={() => move(i, 1)} className="btn-icon btn-icon-plain shrink-0" aria-label={`เลื่อน ${r.text} ลง`}><ArrowDown {...ICON_SM} /></button>
+                    <button type="button" id={id(r.key, '-up')} disabled={i === 0} onClick={() => move(i, -1)} className="btn-icon btn-icon-plain shrink-0" aria-label={`เลื่อน ${show(r.text)} ขึ้น`}><ArrowUp {...ICON_SM} /></button>
+                    <button type="button" id={id(r.key, '-down')} disabled={i === rows.length - 1} onClick={() => move(i, 1)} className="btn-icon btn-icon-plain shrink-0" aria-label={`เลื่อน ${show(r.text)} ลง`}><ArrowDown {...ICON_SM} /></button>
                   </>
                 ) : <button type="button" onClick={() => set(k, rows.filter(x => x.key !== r.key))} className="btn-icon btn-icon-plain shrink-0" aria-label={`ลบ${item}ที่ ${i + 1}`}><Trash2 {...ICON_SM} /></button>}
               </div>

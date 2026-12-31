@@ -5,6 +5,7 @@ import {
   type MoneyLine, type Rental, type RentalRow, type RentalStatus, type SuggestedCharge,
 } from '@/lib/cars'
 import { checklistFor, photoSpotsOf } from '@/lib/carsContract'
+import { placeHref, placeName } from '@/lib/carsPlace'
 import { baht, formatThaiDate } from '@/lib/format'
 import { parseMoneyInput, round2 } from '@/lib/money'
 import { newUuid } from '@/lib/products'
@@ -392,8 +393,5 @@ export function needsOf({ row, mode }: Pick<Job, 'row' | 'mode'>, now: number): 
 }
 /** สถานที่ → ข้อความ + ลิงก์แผนที่ ('ที่ร้าน' ไม่ต้องมีลิงก์) */
 export function placeLink(place: string): { text: string; href: string } {
-  const url = place.match(/https?:\/\/[^\s<>"']+/i)?.[0] ?? ''
-  const text = place.replace(url, '').trim()
-  if (url) return { text: text || 'ตามลิงก์แผนที่', href: url }
-  return { text: text || 'ยังไม่ได้ระบุสถานที่', href: !text || /^(ที่)?ร้าน$/.test(text) ? '' : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(text)}` }
+  return { text: placeName(place) || 'ยังไม่ได้ระบุสถานที่', href: placeHref(place) }
 }

@@ -15,6 +15,7 @@ import type { CarDocKind } from '@/components/cars/docs/CarDocDialog'
 import { DialogMessage } from '@/components/cars/kit/CarDialog'
 import GapFix from '@/components/cars/kit/GapFix'
 import { ContactButtons } from '@/components/cars/kit/ui'
+import { PlaceText } from '@/components/cars/place/PlaceText'
 import { SIGN_AGAIN, signedByLink } from '@/components/cars/link/linkModel'
 import { liveNext } from './logic'
 import { logView } from './logText'
@@ -65,14 +66,6 @@ export function CustomerBlock({ r, onEdit, className }: { r: Rental; onEdit(): v
   )
 }
 
-/** จุดนัดเป็นลิงก์แผนที่ (วางลิงก์แผนที่ไว้ = เปิดลิงก์นั้น) ; ที่ร้านไม่ต้องเปิด */
-export function Place({ place }: { place: string }) {
-  if (!place.trim()) return <span className="text-gray-600">ยังไม่ได้ระบุสถานที่</span>
-  if (/^(ที่|หน้า)?ร้าน$/.test(place.trim())) return <>{place}</>
-  const url = place.match(/https?:\/\/\S+/)?.[0] ?? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(place.trim())}`
-  return <a href={url} rel="noopener noreferrer" className="link min-w-0 max-w-full"><MapPin {...ICON_XS} className="shrink-0" /><span className="min-w-0 break-words">{place}</span></a>
-}
-
 export function TimeBlock({ r, car, now, settings, onExtend, onAssign, onNote, className }: {
   r: Rental; car: Car | undefined; now: number; settings: CarSettings; onExtend(): void; onAssign(): void; onNote(): void; className?: string
 }) {
@@ -84,7 +77,7 @@ export function TimeBlock({ r, car, now, settings, onExtend, onAssign, onNote, c
     <div className="panel min-w-0 space-y-1 p-3">
       <p className="section-kicker">{title}</p>
       <p className="font-semibold text-gray-900">{carWhen(at)}</p>
-      <div className="text-sm text-gray-700"><Place place={place} /></div>
+      <div className="text-sm text-gray-700"><PlaceText place={place} /></div>
       <p className="break-words text-sm text-gray-700">พนักงาน: {by || 'ยังไม่ได้มอบหมาย'}</p>
       {real && <p className="text-sm font-medium text-brand-800">{realLabel} {carWhen(real, true)}</p>}
     </div>

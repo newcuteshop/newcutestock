@@ -11,6 +11,7 @@ import {
 } from 'lucide-react'
 import { carAlerts, carTitle, carWhen, type CarBoot, type CarHome, type Car } from '@/lib/cars'
 import { coverPath } from '@/lib/carModelPhotos'
+import { placeName } from '@/lib/carsPlace'
 import { carPublicUrl } from '@/lib/carsServer'
 import { addDaysToKey, baht, formatThaiDate, formatThaiDayLong } from '@/lib/format'
 import { round2 } from '@/lib/money'
@@ -200,7 +201,7 @@ function DayJobs({ title, list, cars, now }: { title: string; list: readonly Car
                   {e.done ? <span className="inline-flex items-center gap-1 text-xs font-medium text-emerald-800"><CheckCircle2 {...ICON_SM} size={14} />{e.kind === 'out' ? 'ส่งแล้ว' : 'รับคืนแล้ว'}</span> : <StatusBadge status={e.row.status} />}
                 </span>
                 <span className="block break-words text-sm text-gray-900">{carTitle(cars.get(e.row.car_id))}</span>
-                <span className="block break-words text-xs text-gray-600">{[e.row.name, e.place, e.staff ? `${e.kind === 'out' ? 'คนส่ง' : 'คนรับ'} ${e.staff}` : e.done ? '' : 'ยังไม่ได้มอบหมายคน'].filter(Boolean).join(' · ')}</span>
+                <span className="block break-words text-xs text-gray-600">{[e.row.name, placeName(e.place), e.staff ? `${e.kind === 'out' ? 'คนส่ง' : 'คนรับ'} ${e.staff}` : e.done ? '' : 'ยังไม่ได้มอบหมายคน'].filter(Boolean).join(' · ')}</span>
                 {!e.done && <RentalAlerts row={e.row} now={now} />}
               </span>
               <ChevronRight {...ICON_SM} className="mt-1 shrink-0 text-gray-500" />

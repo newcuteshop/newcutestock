@@ -5,6 +5,7 @@ import { forwardRef } from 'react'
 import { amount } from '@/components/rental/docs/docKit'
 import { carName, carShopName, carSpan, carWhen, scratchRule, shopSign, type Car, type CarSettings, type HandoverInfo, type Rental } from '@/lib/cars'
 import { checklistFor } from '@/lib/carsContract'
+import { placeDoc } from '@/lib/carsPlace'
 import { PaperDoc, Rows, Signers, Tick, type PaperBlock, type PaperProps } from './paper'
 
 const LINE = '....................'
@@ -51,7 +52,7 @@ export function inspectBlocks({ kind, rental: r, car, settings, photos, logoSrc 
               { label: 'สี', value: car.color }, { label: 'เลขตัวถัง', value: car.vin },
               { label: back ? 'รับคืนเมื่อ' : 'ส่งมอบเมื่อ', value: (back ? r.in_at : r.out_at) ? carWhen(back ? r.in_at : r.out_at) : LINE },
               { label: 'กำหนดคืน', value: carWhen(r.end_at) + (late > 0 && r.in_at ? ` (ช้า ${carSpan(late)})` : '') },
-              { label: back ? 'สถานที่รับคืน' : 'สถานที่ส่งมอบ', value: back ? r.return_place : r.pickup_place },
+              { label: back ? 'สถานที่รับคืน' : 'สถานที่ส่งมอบ', value: placeDoc(back ? r.return_place : r.pickup_place) },
             ]} />
           </div>
           <table>

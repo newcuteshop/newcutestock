@@ -5,6 +5,7 @@
 import type { Car, CarClause, CarSettings, Rental } from '@/lib/cars'
 import { normalizeIdCard, thaiIdChecksumOk } from '@/components/rental/customers/customerModel'
 import { CAR_FUEL_LABEL, CAR_GEAR_LABEL, carShopName, carWhen, energyRule, isCompanyName, scratchRule, toBkkParts, vatOn, vatParts } from '@/lib/cars'
+import { placeDoc } from '@/lib/carsPlace'
 import { formatThaiDate } from '@/lib/format'
 
 /** ช่องที่ระบบเติมให้ในข้อสัญญา (แสดงเป็นปุ่มแทรกในหน้าตั้งค่า) */
@@ -193,7 +194,7 @@ export function buildContractSnap(r: Rental, car: Car, s: CarSettings): Contract
       ],
     },
     rent: [
-      row('รับรถ', carWhen(r.start_at)), row('คืนรถ', carWhen(r.end_at)), row('จำนวน', `${r.days} วัน`), row('สถานที่รับรถ', r.pickup_place), row('สถานที่คืนรถ', r.return_place),
+      row('รับรถ', carWhen(r.start_at)), row('คืนรถ', carWhen(r.end_at)), row('จำนวน', `${r.days} วัน`), row('สถานที่รับรถ', placeDoc(r.pickup_place)), row('สถานที่คืนรถ', placeDoc(r.return_place)),
       row('จุดหมาย', r.dest), row('ระยะทาง', r.km_per_day ? `วันละ ${baht(r.km_per_day)} กม. เกินคิด กม. ละ ${baht(r.over_km_fee)} บาท` : 'ไม่จำกัด'),
     ],
     money: {

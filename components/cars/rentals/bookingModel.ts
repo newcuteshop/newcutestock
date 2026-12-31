@@ -7,6 +7,7 @@ import {
   carName, carTitle, carWhen, dayPriceFor, fromBkkParts, occupiedRange, rentDays, rentalTotal, sumLines, toBkkParts,
   type Car, type CarBlock, type CarCustomer, type CarDriver, type CarPayMethod, type CarSettings, type MoneyLine, type Rental, type RentalRow, type RentalStatus,
 } from '@/lib/cars'
+import { placeLines } from '@/lib/carsPlace'
 import { fromDrafts, toDrafts, type LineDraft } from '@/components/cars/kit/ui'
 
 export type TermKey = 'deposit' | 'km_per_day' | 'over_km_fee' | 'late_fee_hour' | 'deductible'
@@ -247,8 +248,8 @@ export function quoteText(d: BookingDraft, w: Worked, s: CarSettings): string {
   const deposit = num(w.values.deposit), book = Math.min(s.booking_money, w.total)
   return [
     `เช่ารถ ${carName(w.car)}`,
-    `รับ ${carWhen(w.start)}${d.pickup.trim() ? ` ${d.pickup.trim()}` : ''}`,
-    `คืน ${carWhen(w.end)}${w.back.trim() ? ` ${w.back.trim()}` : ''}`,
+    `รับ ${carWhen(w.start)}`, ...placeLines(d.pickup),
+    `คืน ${carWhen(w.end)}`, ...placeLines(w.back, w.back === d.pickup),
     `ค่าเช่า ${w.days} วัน วันละ ${baht(w.price)} = ${baht(w.rent)}`,
     ...w.extras.map(l => `${l.name} ${baht(l.amount)}`),
     w.discount > 0 ? `ส่วนลด ${baht(w.discount)}` : '',

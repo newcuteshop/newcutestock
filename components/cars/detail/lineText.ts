@@ -3,6 +3,7 @@ import { baht } from '@/lib/format'
 import { formatPromptPayId, isValidPromptPayId } from '@/lib/promptpay'
 import { carName, carShopName, carWhen, energyRule, payAsk, rentalFlag, type Car, type CarSettings, type MoneyLine, type Rental } from '@/lib/cars'
 import { SHARE_KEEP_DAYS, type CarLink } from '@/lib/carsLink'
+import { placeLines } from '@/lib/carsPlace'
 
 export type LineKind = 'confirm' | 'back' | 'due' | 'link' | 'where'
 export const LINE_KIND_LABEL: Readonly<Record<LineKind, string>> = { confirm: 'ยืนยันการจอง', back: 'เตือนวันคืนรถ', due: 'แจ้งยอดค้าง', link: 'ลิงก์ลูกค้า', where: 'ขอตำแหน่ง' }
@@ -25,7 +26,7 @@ function payTo(s: CarSettings): string[] {
 export function lineText(kind: LineKind, r: Rental, car: Car | undefined, s: CarSettings, link?: LineLink, now = Date.now()): string {
   const shop = carShopName(s.shop_name)
   const name = `${carName(car)}${car?.plate.trim() ? ` ทะเบียน ${car.plate.trim()}` : ''}`
-  const back = [`คืนรถ: ${carWhen(r.end_at)} น.`, r.return_place && `ที่: ${r.return_place}`]
+  const back = [`คืนรถ: ${carWhen(r.end_at)} น.`, ...placeLines(r.return_place, kind === 'confirm' && r.return_place === r.pickup_place)]
   const ask = s.phone ? `สอบถามโทร ${s.phone}` : ''
   const rule = energyRule(s, car?.fuel, r.out_info), energy = rule && `${car?.fuel === 'ev' ? 'แบตเตอรี่' : 'น้ำมัน/แบตเตอรี่'}: ${rule}`
   const costs = [
@@ -70,7 +71,7 @@ export function lineText(kind: LineKind, r: Rental, car: Car | undefined, s: Car
     const first = r.status === 'hold' ? Math.min(r.due, s.booking_money) : 0
     blocks = [
       [`${shop} ${r.status === 'hold' ? 'รายละเอียดการจองรถ (รอมัดจำ)' : 'ยืนยันการจองรถ'}`, `เลขที่ ${r.code}`],
-      [`ผู้เช่า: ${r.customer.name}`, `รถ: ${name}`, `รับรถ: ${carWhen(r.start_at)} น.`, r.pickup_place && `ที่: ${r.pickup_place}`, ...back],
+      [`ผู้เช่า: ${r.customer.name}`, `รถ: ${name}`, `รับรถ: ${carWhen(r.start_at)} น.`, ...placeLines(r.pickup_place), ...back],
       [...costs, r.deposit > 0 && `เงินประกัน ${baht(r.deposit)}${held > 0 ? '' : ' (วางแล้ว)'} คืนให้ในวันคืนรถเมื่อรถเรียบร้อย`],
       [r.km_per_day ? `ใช้รถได้วันละ ${r.km_per_day.toLocaleString('en-US')} กม. เกินคิด กม. ละ ${baht(r.over_km_fee)}` : 'ใช้รถได้ไม่จำกัดระยะทาง', energy],
       [first > 0 && `โอนมัดจำ ${baht(first)}${r.hold_until ? ` ภายใน ${carWhen(r.hold_until)} น.` : ''} เพื่อยืนยันคิว`, ...(r.due > 0 || held > 0 ? payTo(s) : [])],

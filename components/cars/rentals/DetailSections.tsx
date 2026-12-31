@@ -5,9 +5,11 @@ import CustomerPicker from '@/components/cars/customers/CustomerPicker'
 import { DialogMessage } from '@/components/cars/kit/CarDialog'
 import PhotoPicker from '@/components/cars/kit/Photos'
 import { Field, LinesEditor } from '@/components/cars/kit/ui'
+import PlaceField from '@/components/cars/place/PlaceField'
 import { ICON, ICON_SM } from '@/components/theme/icons'
 import { DateField, MoreFields, SwitchRow, TimeField } from '@/components/wedding/booking-form/fields'
 import { CAR_PAY_METHOD_LABEL, type CarDriver, type CarPayMethod } from '@/lib/cars'
+import { readPlace } from '@/lib/carsPlace'
 import { baht, formatThaiDate } from '@/lib/format'
 import { num } from '@/lib/money'
 import { TERM_KEYS, termDefault } from './bookingModel'
@@ -30,12 +32,13 @@ export function CustomerSection({ f: { d, boot, busy, set, err, can } }: { f: Fo
 export function PlaceSection({ f: { d, w, boot: { settings: s }, busy, set, err, can } }: { f: FormBits }) {
   const setDriver = (i: number, p: Partial<CarDriver>) => set({ drivers: d.drivers.map((x, n) => (n === i ? { ...x, ...p } : x)) })
   const company = d.customer?.kind === 'company'
+  const pickupAt = readPlace(d.pickup).at, home = s.places.map(p => readPlace(p).at).find(Boolean) ?? null // เปิดแผนที่ใกล้ร้านก่อน
   const filled = [d.dest, d.sendBy, d.takeBy, d.source].filter(x => x.trim()).length + d.drivers.length
   return (
-    <Section icon={<MapPin {...ICON} />} title="รับ-คืนรถ" note="พิมพ์ชื่อสถานที่ หรือวางลิงก์ Google Maps ที่ลูกค้าส่งมา">
+    <Section icon={<MapPin {...ICON} />} title="รับ-คืนรถ" note="ปักหมุดแล้วคนส่งรถและลูกค้ากดเปิด Google Maps ไปตรงจุดได้เลย">
       <div className="grid gap-4 md:grid-cols-2">
-        <ChoiceInput label="ที่รับรถ" value={d.pickup} choices={s.places} disabled={busy || !can('pickup_place')} onChange={pickup => set({ pickup })} />
-        <ChoiceInput label="ที่คืนรถ" value={w.back} choices={s.places} disabled={busy || !can('return_place')} hint={d.back === null ? 'ที่เดียวกับที่รับรถ' : undefined} onChange={back => set({ back: back === d.pickup ? null : back })} />
+        <PlaceField label="ที่รับรถ" value={d.pickup} choices={s.places} home={home} disabled={busy || !can('pickup_place')} onChange={pickup => set({ pickup })} />
+        <PlaceField label="ที่คืนรถ" value={w.back} choices={s.places} home={pickupAt ?? home} disabled={busy || !can('return_place')} same={d.back === null ? 'ที่เดียวกับที่รับรถ' : undefined} onChange={back => set({ back: back === d.pickup ? null : back })} />
       </div>
       <MoreFields label="ผู้ขับเพิ่ม พนักงาน และอื่นๆ (ไม่บังคับ)" contents="ปลายทาง ผู้ขับเพิ่ม คนส่ง-รับรถ รู้จักร้านจากไหน" filled={filled} initialOpen={filled > 0} problem={!!err('drivers')}>
         <Field label="ปลายทาง / พื้นที่ที่จะใช้รถ" hint={s.area ? `ร้านให้ใช้รถได้: ${s.area}` : undefined}>

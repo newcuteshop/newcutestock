@@ -4,6 +4,7 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import clsx from 'clsx'
 import { RENTAL_STATUS_LABEL, carTitle, type Car, type CarBlock, type RentalRow } from '@/lib/cars'
+import { placeName } from '@/lib/carsPlace'
 import { baht, formatThaiDayLong } from '@/lib/format'
 import { STATUS_TONE, StatusBadge } from '@/components/cars/kit/ui'
 import { THAI_WEEKDAYS_FULL, dayOfMonth, dayRange, monthGridRange, monthOfDay } from '@/components/rental/calendar/dates'
@@ -100,4 +101,4 @@ function Lift({ spot, today, cars, rows, blocks, now }: Shared & { spot: Spot })
     </div>
   )
 }
-const placeOf = (e: DayEntry, day: string) => (e.first === day ? e.row?.pickup_place : e.last === day ? e.row?.return_place : '') ?? ''
+const placeOf = (e: DayEntry, day: string) => placeName(e.first === day ? e.row?.pickup_place : e.last === day ? e.row?.return_place : '')

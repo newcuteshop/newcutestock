@@ -24,6 +24,7 @@ export default async function (t) {
     resolve(specifier, context, next) {
       const from = context.parentURL ?? ''
       if (/\/(components|app|lib)\//.test(from)) {
+        if (specifier === 'next/dynamic') return js('export default()=>()=>null')
         if (specifier === 'next/link') return next(pathToFileURL(path.join(t.repo, 'node_modules/next/link.js')).href, context)
         if (specifier === 'next/navigation') return js('export const usePathname=()=>"/cars";export const useRouter=()=>({refresh(){},push(){},replace(){}})')
         // carsRpc ชุดแยกของไฟล์นี้ (ชุดทดสอบอื่นในโปรเซสเดียวกันมีฐานข้อมูลปลอมคนละแบบ)

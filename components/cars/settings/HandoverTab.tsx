@@ -6,10 +6,13 @@ import { ICON_SM } from '@/components/theme/icons'
 import { DialogMessage } from '@/components/cars/kit/CarDialog'
 import { DEFAULT_CAR_SHOP_NAME, HANDOVER_STEP_LABEL, handoverMissing, type HandoverStep } from '@/lib/cars'
 import { checklistFor, photoSpotsOf } from '@/lib/carsContract'
+import { placeName, readPlace } from '@/lib/carsPlace'
+import PlaceCell from './PlaceCell'
 import { NumField, SectionCard, WordList, useSettings } from './parts'
 
 export default function HandoverTab({ canUsers }: { canUsers: boolean }) {
-  const { live } = useSettings()
+  const { live, form } = useSettings()
+  const home = form.places.map(r => readPlace(r.text).at).find(Boolean) ?? null
   const photos = live.min_photos, spots = photoSpotsOf(live).length, checks = checklistFor(live, 'ev').length
   const how: Readonly<Record<HandoverStep, [out: string, back: string]>> = {
     id: ['ดูบัตรประชาชนและใบขับขี่ตัวจริง หน้าต้องตรงกับคนรับรถ ใบขับขี่ยังไม่หมดอายุ', ''],
@@ -56,8 +59,8 @@ export default function HandoverTab({ canUsers }: { canUsers: boolean }) {
         </div>
       </SectionCard>
 
-      <SectionCard icon={MapPin} title="จุดส่งและรับรถ" note="เลือกได้ตอนจอง และพิมพ์ในสัญญา">
-        <WordList k="places" item="จุดส่ง-รับ" placeholder="เช่น สนามบินดอนเมือง อาคาร 1" empty="ยังไม่มีจุดส่ง-รับ ตอนจองต้องพิมพ์เองทุกครั้ง" />
+      <SectionCard icon={MapPin} title="จุดส่งและรับรถ" note="ปักหมุดไว้ครั้งเดียว ใบจองใหม่ที่เลือกจุดนี้จะมีแผนที่ให้เอง">
+        <WordList k="places" item="จุดส่ง-รับ" placeholder="เช่น สนามบินดอนเมือง อาคาร 1" empty="ยังไม่มีจุดส่ง-รับ ตอนจองต้องพิมพ์เองทุกครั้ง" show={placeName} cell={p => <PlaceCell {...p} home={home} />} />
       </SectionCard>
 
       <SectionCard icon={Camera} title="รูปถ่ายรถ" note="ใช้เทียบก่อนส่งกับหลังคืน เป็นหลักฐานเรื่องรอยใหม่">

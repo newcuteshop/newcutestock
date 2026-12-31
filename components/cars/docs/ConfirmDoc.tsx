@@ -4,6 +4,7 @@ import { forwardRef } from 'react'
 import { BankList, docMoney, SectionTitle, type DocMode } from '@/components/wedding/docs/docKit'
 import { sampleNote } from '@/lib/carModelPhotos'
 import { CAR_FUEL_LABEL, carName, carWhen, energyRule, payAsk, type Car, type CarSettings, type Rental } from '@/lib/cars'
+import { placeDoc } from '@/lib/carsPlace'
 import { baht, formatThaiDateTime } from '@/lib/format'
 import { formatPromptPayId, isValidPromptPayId } from '@/lib/promptpay'
 import { CarDocFrame, CarDocHead } from './carDocKit'
@@ -60,8 +61,8 @@ export default forwardRef<HTMLDivElement, { mode: DocMode; rental: Rental; car: 
           </div>
         </div>
         <div className="cardoc-trip wdoc-keep">
-          <div className="cardoc-stop"><p className="wdoc-kicker">รับรถ</p><b>{carWhen(r.start_at)} น.</b><p className="wdoc-sline">{r.pickup_place || 'ยังไม่กำหนดสถานที่'}</p></div>
-          <div className="cardoc-stop"><p className="wdoc-kicker">คืนรถ</p><b>{carWhen(r.end_at)} น.</b><p className="wdoc-sline">{r.return_place || 'ยังไม่กำหนดสถานที่'}</p></div>
+          <div className="cardoc-stop"><p className="wdoc-kicker">รับรถ</p><b>{carWhen(r.start_at)} น.</b><p className="wdoc-sline">{placeDoc(r.pickup_place) || 'ยังไม่กำหนดสถานที่'}</p></div>
+          <div className="cardoc-stop"><p className="wdoc-kicker">คืนรถ</p><b>{carWhen(r.end_at)} น.</b><p className="wdoc-sline">{placeDoc(r.return_place) || 'ยังไม่กำหนดสถานที่'}</p></div>
         </div>
 
         <section className="wdoc-sec wdoc-keep">

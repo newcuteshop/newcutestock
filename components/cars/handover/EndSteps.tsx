@@ -12,6 +12,7 @@ import { ClipCard, ClipsButton, VideoAdder } from '@/components/cars/kit/Videos'
 import type { VideoQueue } from '@/components/cars/kit/useVideoQueue'
 import { DateField, TimeField } from '@/components/wedding/booking-form/fields'
 import { CAR_FUEL_LABEL, CAR_PAY_KIND_LABEL, CAR_PAY_METHOD_LABEL, carTitle, carWhen, scratchRule, toBkkParts, type Car, type CarBoot, type CarPayment, type Rental } from '@/lib/cars'
+import { placeName } from '@/lib/carsPlace'
 import { carRpc } from '@/lib/carsRpc'
 import { baht } from '@/lib/format'
 import SlipNotice from './SlipNotice'
@@ -44,7 +45,7 @@ export function SignStep({ x, patch, queue }: StepProps) {
   const tell: Record<string, { title: string; sub: string }> = {
     scratch: { title: `ค่าซ่อมรอยใหม่ รอยละ ${baht(fee)}`, sub: 'คิดเฉพาะรอยที่ไม่มีตอนส่งรถ ค่าซ่อมจริงถูกกว่านี้คิดตามจริง' },
     use: car.fuel === 'ev' ? { title: 'วิธีใช้รถและวิธีชาร์จ', sub: 'สตาร์ต เปลี่ยนเกียร์ เปิดช่องชาร์จ ใช้สายและตู้ชาร์จ' } : { title: 'วิธีใช้รถและชนิดน้ำมัน', sub: `สตาร์ต เปลี่ยนเกียร์ เปิดฝาถัง ${car.fuel === 'hybrid' ? 'เติมน้ำมันตามที่เขียนไว้ที่ฝาถัง' : `เติม${CAR_FUEL_LABEL[car.fuel]}`}` },
-    back: { title: 'กำหนดคืนรถ', sub: [`${carWhen(r.end_at)} ${r.return_place || 'ที่ร้าน'}`, r.late_fee_hour > 0 && `คืนช้าคิดชั่วโมงละ ${baht(r.late_fee_hour)}`, tellEnergy(x) && `${energyWord(car.fuel)}: ${tellEnergy(x)}`].filter(Boolean).join(' · ') },
+    back: { title: 'กำหนดคืนรถ', sub: [`${carWhen(r.end_at)} ${placeName(r.return_place) || 'ที่ร้าน'}`, r.late_fee_hour > 0 && `คืนช้าคิดชั่วโมงละ ${baht(r.late_fee_hour)}`, tellEnergy(x) && `${energyWord(car.fuel)}: ${tellEnergy(x)}`].filter(Boolean).join(' · ') },
     smoke: { title: 'ห้ามสูบบุหรี่ในรถ', sub: s.smoke_fee > 0 ? `ถ้ามีกลิ่นบุหรี่ คิดค่ากำจัดกลิ่นไม่เกิน ${baht(s.smoke_fee)}` : 'รวมถึงบุหรี่ไฟฟ้า' },
     help: { title: 'เบอร์ฉุกเฉิน', sub: [s.phone ? `ร้าน ${s.phone}` : 'ร้านยังไม่ได้ตั้งเบอร์ บอกเบอร์คุณให้ลูกค้าแทน', car.ins_company && `ประกัน ${car.ins_company}`, 'มีเหตุให้โทรก่อนย้ายรถ'].filter(Boolean).join(' · ') },
   }

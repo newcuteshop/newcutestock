@@ -41,7 +41,7 @@ export type NumKey = keyof typeof NUM_RULES
 // ---------- รายการข้อความ ----------
 export const LIST_RULES = {
   staff: { max: 40, len: 80, need: false },
-  places: { max: 40, len: 200, need: false },
+  places: { max: 40, len: 600, need: false }, // ชื่อ + ลิงก์แผนที่
   sources: { max: 40, len: 80, need: false },
   checklist: { max: 60, len: 200, need: true },
   photo_spots: { max: 20, len: 120, need: true },

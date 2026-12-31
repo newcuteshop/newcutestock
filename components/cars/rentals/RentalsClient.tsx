@@ -9,6 +9,7 @@ import { useNow } from '@/components/rental/calendar/useNow'
 import { ICON_SM } from '@/components/theme/icons'
 import PageToast, { useToast } from '@/components/wedding/settings/PageToast'
 import { RENTAL_STATUS_LABEL, carName, carTitle, carWhen, type Car, type RentalRow, type RentalStatus } from '@/lib/cars'
+import { placeDoc, readPlace } from '@/lib/carsPlace'
 import { carRpc } from '@/lib/carsRpc'
 import { excelTextCell } from '@/lib/csvCore'
 import { baht } from '@/lib/format'
@@ -43,10 +44,12 @@ const columns = (byId: Map<string, Car>): readonly Col<RentalRow>[] => [
   { header: 'เงินประกันที่ต้องวาง', cell: r => r.deposit },
   { header: 'เงินประกันที่ถืออยู่', cell: r => r.held },
   { header: 'เซ็นสัญญา', cell: r => (r.contract_ok ? 'เซ็นแล้ว' : 'ยังไม่เซ็น') },
-  { header: 'ที่รับรถ', cell: r => r.pickup_place },
-  { header: 'ที่คืนรถ', cell: r => r.return_place },
+  { header: 'ที่รับรถ', cell: r => placeDoc(r.pickup_place) },
+  { header: 'ที่คืนรถ', cell: r => placeDoc(r.return_place) },
   { header: 'คนส่งรถ', cell: r => r.send_by },
   { header: 'คนรับรถคืน', cell: r => r.take_by },
+  { header: 'แผนที่รับรถ', cell: r => readPlace(r.pickup_place).url },
+  { header: 'แผนที่คืนรถ', cell: r => readPlace(r.return_place).url },
 ]
 
 export default function RentalsClient({ cars, serverNow, today, manager, initialQ = '' }: { cars: Car[]; serverNow: number; today: string; manager: boolean; initialQ?: string }) {

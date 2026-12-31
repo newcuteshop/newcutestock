@@ -12,6 +12,7 @@ export default async function (t) {
   registerHooks({
     resolve(specifier, context, next) {
       if (/\/(components|app|lib)\//.test(context.parentURL ?? '')) {
+        if (specifier === 'next/dynamic') return js('export default()=>()=>null')
         if (specifier === 'next/link') return next(pathToFileURL(path.join(t.repo, 'node_modules/next/link.js')).href, context)
         if (specifier === 'next/navigation') return js('export const useRouter=()=>({refresh(){},push(){}})')
         if (specifier === '@/lib/supabase/client') return js('export const createClient=()=>({})')

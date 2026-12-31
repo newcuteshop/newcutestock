@@ -13,6 +13,7 @@ import { ICON_SM } from '@/components/theme/icons'
 import { carTitle, carWhen, freshWho, inked, type Car, type CarSettings, type Rental } from '@/lib/cars'
 import { contractGaps } from '@/lib/carsContract'
 import type { CarLink } from '@/lib/carsLink'
+import { placeDoc } from '@/lib/carsPlace'
 import { carRpc } from '@/lib/carsRpc'
 import { baht, formatThaiDate } from '@/lib/format'
 import { hasTail, linkError } from './linkModel'
@@ -27,7 +28,7 @@ export default function MakeLinkDialog({ rental: r, car, settings: s, link, mana
   onCustomer(): void                   // ไปแก้ข้อมูลลูกค้า
   onAsk?(): void                       // ส่งลิงก์ให้ลูกค้ากรอกข้อมูลเองก่อน
 }) {
-  const [typedPlace, setPlace] = useState<string | null>(null), place = typedPlace ?? r.pickup_place // ไม่ได้พิมพ์เอง = ตามใบเช่าล่าสุด
+  const [typedPlace, setPlace] = useState<string | null>(null), place = typedPlace ?? placeDoc(r.pickup_place) // ไม่ได้พิมพ์เอง = ตามใบเช่าล่าสุด
   const [asOf] = useState(() => formatThaiDate(new Date())) // วันที่ของยอดเงินในสัญญา = วันที่เปิดหน้านี้ ข้ามเที่ยงคืนลายเซ็นไม่หาย
   const snap = useMemo(() => makeDocSnap(r, car, s, place, asOf), [r, car, s, place, asOf])
   const key = useMemo(() => JSON.stringify(snap), [snap])
@@ -61,7 +62,7 @@ export default function MakeLinkDialog({ rental: r, car, settings: s, link, mana
     setBusy(false)
     if (res.ok) { onMade(res.data, signed ? 'สร้างลิงก์แล้ว ส่งให้ลูกค้าได้เลย' : 'สัญญาพร้อมให้ลูกค้าเซ็นแล้ว ส่งลิงก์ให้ลูกค้าได้เลย'); return }
     if (!fresh?.ok) { setMsg({ tone: 'err', text: fresh ? fresh.error : `${linkError(res.error)}${shop.drawn ? '\nลายเซ็นยังอยู่ กดอีกครั้งได้' : ''}` }); return }
-    const last = freshWho(car, s, fresh.data), same = JSON.stringify(makeDocSnap(fresh.data, last.car, last.settings, typedPlace ?? fresh.data.pickup_place, asOf)) === key
+    const last = freshWho(car, s, fresh.data), same = JSON.stringify(makeDocSnap(fresh.data, last.car, last.settings, typedPlace ?? placeDoc(fresh.data.pickup_place), asOf)) === key
     setMsg({ tone: 'warn', text: fresh.data.contract_ok ? 'ลูกค้าเพิ่งเซ็นสัญญาแล้ว ร้านไม่ต้องเซ็นอีก กดสร้างลิงก์ได้เลย' : same ? 'ข้อมูลเพิ่งถูกแก้จากอีกเครื่อง แต่ข้อความในสัญญาเหมือนเดิม กดส่งอีกครั้งได้' : `ข้อมูลเพิ่งถูกแก้จากอีกเครื่อง ข้อความในสัญญาเปลี่ยน ${shop.live ? 'ตรวจแล้วเซ็นชื่อฝั่งร้านใหม่' : 'ตรวจอีกครั้งแล้วกดส่ง'}` })
     onReload(fresh.data)
   }

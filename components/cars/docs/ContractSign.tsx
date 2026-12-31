@@ -12,6 +12,7 @@ import { Field } from '@/components/cars/kit/ui'
 import { ICON_SM } from '@/components/theme/icons'
 import { carTitle, carWhen, freshWho, inked, type Car, type CarSettings, type Rental } from '@/lib/cars'
 import { contractGaps, type ContractSigns } from '@/lib/carsContract'
+import { placeDoc } from '@/lib/carsPlace'
 import { carRpc } from '@/lib/carsRpc'
 import { baht } from '@/lib/format'
 import { newUuid } from '@/lib/products'
@@ -33,7 +34,7 @@ export default function ContractSign({ rental: r, car, settings: s, manager, dri
   onReload(r: Rental): void            // ข้อมูลใบเช่าเปลี่ยนระหว่างอ่าน: โหลดใหม่แล้ว ต้องอ่านอีกครั้ง
 }) {
   const [id] = useState(newUuid)
-  const [typedPlace, setPlace] = useState<string | null>(null), place = typedPlace ?? r.pickup_place // ไม่ได้พิมพ์เอง = ตามใบเช่าล่าสุด
+  const [typedPlace, setPlace] = useState<string | null>(null), place = typedPlace ?? placeDoc(r.pickup_place) // ไม่ได้พิมพ์เอง = ตามใบเช่าล่าสุด
   const snap = useMemo(() => makeDocSnap(r, car, s, place), [r, car, s, place])
   const key = useMemo(() => JSON.stringify(snap), [snap])
   const [reading, setReading] = useState(false)
@@ -97,7 +98,7 @@ export default function ContractSign({ rental: r, car, settings: s, manager, dri
     if (!fresh?.ok) { setMsg({ tone: 'err', text: fresh ? fresh.error : `${res.error}\nลายเซ็นยังอยู่ กดบันทึกอีกครั้งได้` }); return }
     // เน็ตหลุดหลังบันทึกแล้ว หรือมีคนเซ็นจากอีกเครื่อง
     if (fresh.data.contract_ok && !r.contract_ok) { onSigned(fresh.data); return }
-    const last = freshWho(car, s, fresh.data), same = JSON.stringify(makeDocSnap(fresh.data, last.car, last.settings, typedPlace ?? fresh.data.pickup_place)) === key
+    const last = freshWho(car, s, fresh.data), same = JSON.stringify(makeDocSnap(fresh.data, last.car, last.settings, typedPlace ?? placeDoc(fresh.data.pickup_place))) === key
     setMsg({ tone: 'warn', text: same ? 'ใบเช่าเพิ่งถูกแก้จากอีกเครื่อง แต่ข้อความในสัญญาเหมือนเดิม ลายเซ็นยังอยู่ กดบันทึกอีกครั้งได้' : 'ใบเช่าเพิ่งถูกแก้จากอีกเครื่อง ข้อความในสัญญาเปลี่ยน ให้ลูกค้าอ่านและเซ็นใหม่' })
     onReload(fresh.data)
   }

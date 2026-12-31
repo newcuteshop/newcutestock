@@ -2,14 +2,15 @@
 // ชิ้นส่วนของงานส่ง-รับรถ: ปุ่มติ๊กใหญ่ ช่องถ่ายรูปตามมุม และรายการร่องรอย/ความเสียหาย
 import { useCallback, useId, useRef, type ReactNode } from 'react'
 import clsx from 'clsx'
-import { AlertTriangle, Camera, Check, Info, Loader2, MapPin, Plus, RotateCcw, Trash2, X, XCircle } from 'lucide-react'
+import { AlertTriangle, Camera, Check, Info, Loader2, Plus, RotateCcw, Trash2, X, XCircle } from 'lucide-react'
 import { ICON, ICON_LG, ICON_SM } from '@/components/theme/icons'
 import { PhotoTile, useCarUrls } from '@/components/cars/kit/Photos'
 import { ContactButtons, Field } from '@/components/cars/kit/ui'
 import type { VideoQueue } from '@/components/cars/kit/useVideoQueue'
+import { PlaceButtons } from '@/components/cars/place/PlaceText'
 import type { CarBoot, Rental } from '@/lib/cars'
 import { baht } from '@/lib/format'
-import { placeLink, scratchOf, type Ctx, type Draft, type Mark } from './model'
+import { scratchOf, type Ctx, type Draft, type Mark } from './model'
 import type { PhotoQueue, Shot } from './usePhotoQueue'
 
 export type Patch = (p: Partial<Draft> | ((d: Draft) => Partial<Draft>)) => void
@@ -38,13 +39,12 @@ export function Note({ tone = 'info', children }: { tone?: 'info' | 'warn' | 'er
   )
 }
 
-/** โทร / LINE / แผนที่ ในแถวเดียว (แผนที่มีเมื่อสถานที่เป็นลิงก์หรือที่อยู่) */
+/** โทร / LINE / แผนที่ / นำทาง (แผนที่มีเมื่อสถานที่เป็นลิงก์หรือที่อยู่ นำทางมีเมื่อปักหมุดไว้) */
 export function ContactRow({ phone, line, place }: { phone: string; line: string; place: string }) {
-  const { href } = placeLink(place)
   return (
     <div className="flex flex-wrap gap-2">
       <ContactButtons phone={phone} line={line} />
-      {href && <a href={href} target="_blank" rel="noopener noreferrer" className="btn-secondary"><MapPin {...ICON_SM} />เปิดแผนที่</a>}
+      <PlaceButtons place={place} />
     </div>
   )
 }
